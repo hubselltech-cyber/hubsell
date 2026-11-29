@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { needsCarrierLookup, returnShipView } from "./return-shipping";
+import { needsCarrierLookup, returnShipView } from "../return-shipping";
 
 /**
  * Chạy (không cần RN): từ backend/

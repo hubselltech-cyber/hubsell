@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AD_SPEND_BANDS, isHighAdSpend, parseAdSpendBand } from "./ad-spend-band";
+import { AD_SPEND_BANDS, isHighAdSpend, parseAdSpendBand } from "../ad-spend-band";
 
 describe("parseAdSpendBand", () => {
   it("nhận đúng 5 giá trị hợp lệ", () => {

@@ -73,14 +73,6 @@ export function channelScope(req: AuthRequest): ChannelScope {
 }
 
 /**
- * Có đang thu hẹp về một phần gian hàng hay không (để chú thích trên báo cáo).
- * Lọc theo sàn cũng tính: chi phí vận hành vẫn là của toàn shop trong cả hai trường hợp.
- */
-export function hasChannelFilter(req: AuthRequest): boolean {
-  return readChannelId(req) !== "" || readChannelName(req) !== undefined;
-}
-
-/**
  * THU/CHI VẬN HÀNH NHẬP TAY — luật lọc theo sàn/gian (khoản gắn 3 mức: đích
  * danh gian / chung cấp sàn `fundPlatform` / chung toàn shop):
  *   - "Tất cả sàn" (không lọc)   → tính HẾT (cả khoản chung mọi mức).

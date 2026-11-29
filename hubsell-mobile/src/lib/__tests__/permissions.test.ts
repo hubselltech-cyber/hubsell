@@ -1,9 +1,9 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accessOf, bellTabFor, hasPermission, homePathFor } from "./permissions";
-import { resolveNotificationTarget, targetAllowed } from "./notification-target";
-import type { AuthUser } from "../types/api";
+import { accessOf, bellTabFor, hasPermission, homePathFor } from "../permissions";
+import { resolveNotificationTarget, targetAllowed } from "../notification-target";
+import type { AuthUser } from "../../types/api";
 
 /**
  * Chạy (không cần RN): từ backend/

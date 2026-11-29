@@ -3,7 +3,6 @@ import type {
   AnalyticsResponse,
   CashFlowResponse,
   OverviewAnalytics,
-  RealizedPnlResponse,
 } from "../types/api";
 
 /**
@@ -27,13 +26,6 @@ function reportQuery(from: string, to: string, scope?: string | ReportScope): st
   if (s.channelName) q.set("channelName", s.channelName);
   if (s.channelId) q.set("channelId", s.channelId);
   return q.toString();
-}
-
-/** Chỉ cần summary (thẻ chỉ số + biểu đồ) — lấy trang 1 nhỏ nhất cho nhẹ. */
-export function fetchPnlSummary(from: string, to: string, scope?: string | ReportScope) {
-  return api<RealizedPnlResponse>(
-    `/api/finance/realized-pnl?page=1&pageSize=20&${reportQuery(from, to, scope)}`
-  );
 }
 
 /**

@@ -65,7 +65,7 @@ thấy ô Gian hàng ở Tổng quan, không thấy mục Thông báo và Gói d
 ## 5. Đã kiểm
 
 - `npx tsc --noEmit` sạch; eslint các tệp đã sửa không tăng lỗi nào so với bản cũ.
-- `permissions.test.ts` 7 ca (bảng chéo quyền × thanh tab × màn mở đầu): `npx tsx --test ../hubsell-mobile/src/lib/permissions.test.ts`
+- `permissions.test.ts` 7 ca (bảng chéo quyền × thanh tab × màn mở đầu): `npx tsx --test ../hubsell-mobile/src/lib/__tests__/permissions.test.ts`
   chạy từ `backend/`.
 - Giả lập web + backend local, 8 tài khoản nhân viên tạo qua đúng `POST /api/staff`:
 

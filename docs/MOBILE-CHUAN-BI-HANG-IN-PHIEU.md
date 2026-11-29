@@ -393,8 +393,8 @@ G1 sai → phải dò từng tệp → việc dò phải chuyển sang tiến tr
 - `screens/LabelTemplateScreen.tsx`, `app/label-template.tsx`
 - `api/fulfill.ts`, `api/label-template.ts`, `api/client.ts` (`apiBinary`)
 - `lib/fulfill.ts` (cả luật tích đơn: `workStageOf`, `selectionCounts`, `selectAllStages`),
-  `lib/label-template.ts`, `lib/print-labels.ts`, `lib/fulfill.test.ts`
-- `lib/channel-groups.ts` + `lib/channel-groups.test.ts` (cây Sàn → gian của hộp Bộ lọc, mục 2.3);
+  `lib/label-template.ts`, `lib/print-labels.ts`, `lib/__tests__/fulfill.test.ts`
+- `lib/channel-groups.ts` + `lib/__tests__/channel-groups.test.ts` (cây Sàn → gian của hộp Bộ lọc, mục 2.3);
   `components/FilterChips.tsx` (chip cắt "…"), `screens/ChannelsScreen.tsx` (dùng chung `PLATFORM_ORDER`)
 - `package.json`: `expo-print`, `expo-sharing`, `expo-file-system`; `scripts/dev-proxy.js` chuyển tiếp header
   tóm tắt tệp in

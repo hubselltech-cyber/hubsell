@@ -1,8 +1,8 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { costSegments, waterfallSteps } from "./finance-breakdown";
-import type { OverviewAnalytics } from "../types/api";
+import { costSegments, waterfallSteps } from "../finance-breakdown";
+import type { OverviewAnalytics } from "../../types/api";
 
 /**
  * Chạy (không cần RN): từ backend/

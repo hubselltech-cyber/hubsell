@@ -225,8 +225,6 @@ export const ROLE_META: Record<OpsRole, { label: string }> = {
   MARKETING: { label: "Marketing" },
 };
 
-export const OPS_ROLES: OpsRole[] = ["ADMIN", "KHO", "KE_TOAN", "MARKETING"];
-
 // ───────────────────────── PHÂN QUYỀN ─────────────────────────
 
 /** Tag nào mỗi vai trò được XEM. "all" = mọi tag (chỉ ADMIN). */

@@ -1,8 +1,8 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flashOfError, flashOfResponse, isNetworkFailure } from "./pack-scan-feedback";
-import type { PackingScanResponse } from "../types/api";
+import { flashOfError, flashOfResponse, isNetworkFailure } from "../pack-scan-feedback";
+import type { PackingScanResponse } from "../../types/api";
 
 /**
  * Chạy (không cần RN): từ backend/

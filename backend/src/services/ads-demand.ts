@@ -360,10 +360,6 @@ export function pulseMinFor(p: AdsPriority): number {
   return snapshot?.cadence.pulseMin[p] ?? ADS_CADENCE.PULSE_MIN;
 }
 
-export function adsDemandSnapshot(): AdsDemandSnapshot | null {
-  return snapshot;
-}
-
 /** Một dòng cho log / HQ. */
 export function describeAdsDemand(s: AdsDemandSnapshot): string {
   const c = s.cadence;
@@ -372,10 +368,4 @@ export function describeAdsDemand(s: AdsDemandSnapshot): string {
   const cls = ADS_PRIORITIES.map((p) => `lớp ${p}: ${s.shops[p]} gian, xung ${c.pulseMin[p]}'${c.stretched[p] ? " (GIÃN)" : ""}${s.overdue[p] ? `, ${s.overdue[p]} trễ hạn chót` : ""}`).join(" · ");
   const shopMax = Math.max(c.shopUtilization[1], c.shopUtilization[2], c.shopUtilization[3]);
   return `${c.red ? "ĐỎ thiếu quota — " : ""}${cls} · chặt nhất ${util} · mỗi gian dùng ${Math.round(shopMax * 100)} % trần gian×endpoint`;
-}
-
-/** Chỉ dùng trong test: xóa cache. */
-export function _resetAdsDemandForTest(): void {
-  snapshot = null;
-  refreshing = null;
 }

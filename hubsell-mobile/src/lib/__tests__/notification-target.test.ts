@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { notificationOrderCode, resolveNotificationTarget, type NotificationTarget } from "./notification-target";
+import { notificationOrderCode, resolveNotificationTarget, type NotificationTarget } from "../notification-target";
 
 /**
  * BẢNG RÀ: mọi link backend đang ghi vào Notification (grep `link:` / `href:`

@@ -189,9 +189,6 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   return res.json();
 }
 
-// Mã lỗi khi shop chưa kết nối gian hàng nào (Onboarding guard)
-export const NO_CHANNEL_CODE = "NO_CHANNEL";
-
 // ----- Kiểu dữ liệu -----
 
 export type ChannelName = "SHOPEE" | "LAZADA" | "TIKTOK" | "OFFLINE";
@@ -1561,16 +1558,6 @@ export function notifyUserChanged(user: AuthUser) {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent<AuthUser>("hubsell:user-changed", { detail: user }));
   }
-}
-
-/**
- * Tên đăng nhập chủ shop còn trống không? (endpoint công khai — form đăng ký
- * báo "đã có người sử dụng" ngay khi gõ, không đợi submit dính 409.)
- */
-export function checkUsernameAvailable(username: string) {
-  return apiFetch<{ available: boolean }>(
-    `/api/auth/check-username?username=${encodeURIComponent(username)}`
-  );
 }
 
 export function fetchMe() {

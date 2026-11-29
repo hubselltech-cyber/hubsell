@@ -121,7 +121,7 @@ Khác bản khảo sát:
 ### 7.2 Đã kiểm
 
 - `npx tsc --noEmit` sạch. eslint toàn `src`: 52 lỗi trước → 51 sau (nền cũ react-compiler, không phát sinh mới).
-- Test (từ `backend/`, `npx tsx --test ../hubsell-mobile/src/lib/<tệp>.test.ts`): `pack-scan-gate` 12 ca (cùng mã trong khung, tem hai mã vạch, mã phân tuyến đọc trước, sang kiện kế, hỏng mạng, 1.000 kiện), `pack-scan-feedback` 13 ca (mọi nhánh của `decidePackingScan` + mã lỗi của route), `notification-target` 33 ca cũ — 58/58.
+- Test (từ `backend/`, `npx tsx --test ../hubsell-mobile/src/lib/__tests__/<tệp>.test.ts`): `pack-scan-gate` 12 ca (cùng mã trong khung, tem hai mã vạch, mã phân tuyến đọc trước, sang kiện kế, hỏng mạng, 1.000 kiện), `pack-scan-feedback` 13 ca (mọi nhánh của `decidePackingScan` + mã lỗi của route), `notification-target` 33 ca cũ — 58/58.
 - **Giả lập web local** (backend local cổng 4010 + launch config `mobile-web-http`, tài khoản seed, 13 đơn mẫu `PACKDEMO-*`), soi 320 / 360 / 390 px + giao diện tối, không tràn ngang:
   - Bộ lọc: chip con hiện khi chọn Đã xử lý, số 2 / 7 / 1 cộng đúng 10; áp Chờ đóng gói → "7 đơn khớp bộ lọc".
   - Phiếu nhặt hàng: gọi đúng `pick-summary?shippingStatus=PROCESSED&printed=yes` (28 ms); "15 sản phẩm · 7 đơn · 8 SKU", 4 món hỏa tốc — khớp số tay của 7 đơn mẫu; sau khi quét 2 kiện còn 13 · 5.

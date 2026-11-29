@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { goodsRowText, groupOrderLines, lineText, lineTotals, looksLikeMachineSku } from "./order-lines";
+import { goodsRowText, groupOrderLines, lineText, lineTotals, looksLikeMachineSku } from "../order-lines";
 
 /** Chạy (không cần RN): từ backend/  npx tsx --test ../hubsell-mobile/src/lib/order-lines.test.ts */
 

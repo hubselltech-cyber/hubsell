@@ -15,9 +15,10 @@
 
 import { prisma } from "../lib/prisma";
 
-/** Tỷ lệ hoa hồng affiliate MẶC ĐỊNH — 10% trên mọi lượt thanh toán thành công. */
-export const REFERRAL_COMMISSION_RATE = 0.1;
-/** Cùng con số trên, dạng phần trăm — để ghép chuỗi hiển thị và so với mức riêng. */
+/**
+ * Hoa hồng affiliate MẶC ĐỊNH, dạng phần trăm — 10% trên mọi lượt thanh toán thành công.
+ * Dùng để tính tiền, ghép chuỗi hiển thị và so với mức riêng.
+ */
 export const DEFAULT_COMMISSION_PERCENT = 10;
 
 /**

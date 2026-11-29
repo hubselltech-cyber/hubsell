@@ -34,11 +34,6 @@ export function heldShown(p: StockFields): number {
   return isOnHand(p) ? (p.heldQuantity ?? p.holdQuantity ?? 0) : (p.holdQuantity ?? 0);
 }
 
-/** Số tối đa xuất tay / bán thêm được ngay: sổ tồn bán (không đổi theo cách hiển thị). */
-export function sellableNow(p: Pick<Product, "quantityInStock">): number {
-  return p.quantityInStock;
-}
-
 /** Tổng "Đang giữ" của cả mẫu (dòng cha). */
 export function groupHeld(rows: StockFields[]): number {
   return rows.reduce((s, p) => s + heldShown(p), 0);

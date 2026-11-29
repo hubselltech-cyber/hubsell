@@ -5,13 +5,6 @@
  */
 export type RangeKey = "today" | "7d" | "30d" | "month";
 
-export const RANGE_OPTIONS: { key: RangeKey; label: string }[] = [
-  { key: "today", label: "Hôm nay" },
-  { key: "7d", label: "7 ngày" },
-  { key: "30d", label: "30 ngày" },
-  { key: "month", label: "Tháng này" },
-];
-
 function toKey(d: Date): string {
   const p = (x: number) => String(x).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;

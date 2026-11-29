@@ -37,7 +37,7 @@ Không đổi: app mobile (màn Đăng ký trong app giữ nguyên, không gửi
 - Trình duyệt thường, chế độ tối: còn nút Google, ô đã chọn tô màu rõ.
 - HQ Khách hàng: dòng "Ads/tháng: 10–30 triệu" xanh đậm dưới cột Quy mô.
 - `detectInAppBrowser`: 9/9 user agent mẫu đúng (TikTok ×2, Facebook, Messenger, Instagram, Zalo, Chrome máy tính,
-  Safari iPhone, Chrome Android). `backend/src/lib/ad-spend-band.test.ts` 3/3. tsc + eslint sạch.
+  Safari iPhone, Chrome Android). `backend/src/lib/__tests__/ad-spend-band.test.ts` 3/3. tsc + eslint sạch.
 - Tài khoản thử đã xóa khỏi DB local.
 
 **Chưa kiểm:** máy thật trong app TikTok (user agent thật có thể khác mẫu); thư HQ (local không cấu hình mailer);

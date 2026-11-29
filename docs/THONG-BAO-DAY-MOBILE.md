@@ -157,7 +157,7 @@ Chưa kiểm được trên prod vì cần một đơn hủy thật sau deploy �
 |---|---|---|
 | 1. Link web → **đích có kiểu** | `hubsell-mobile/src/lib/notification-target.ts` | TypeScript thuần, không import gì. `resolveNotificationTarget({type, link})` → `NotificationTarget` (orders / warehouse / finance / ads / tiktok_campaign / assistant / plan / external) hoặc `null`. Cùng link nhưng **type** khác → đích khác: `tiktok-ads-auto` → tab Lịch sử (mã video + lý do loại), `tiktok-ads-advice` → tab Video. |
 | 2. Đích → **màn app** | `hubsell-mobile/src/lib/notification-links.ts` | `hrefForTarget()` biết tên route + tên tham số từng màn; thêm `n` = id thông báo để hai tin cùng đích vẫn đổi params (màn đang mở áp lại bộ lọc). `destinationFor(n)` dùng chung cho dòng chuông (`NotificationsContext.open`), tin đẩy (data `{notificationId, type, link}`) và chữ "Mở" trên màn Thông báo. |
-| Bảng rà | `hubsell-mobile/src/lib/notification-target.test.ts` | 33 ca = mọi `link:` / `href:` backend đang ghi (grep 25/10). Chạy từ `backend/`: `npx tsx --test ../hubsell-mobile/src/lib/notification-target.test.ts`. Thêm `notify()` mới → thêm một dòng. |
+| Bảng rà | `hubsell-mobile/src/lib/__tests__/notification-target.test.ts` | 33 ca = mọi `link:` / `href:` backend đang ghi (grep 25/10). Chạy từ `backend/`: `npx tsx --test ../hubsell-mobile/src/lib/__tests__/notification-target.test.ts`. Thêm `notify()` mới → thêm một dòng. |
 
 **Bảng đích (tóm tắt, chi tiết ở test):**
 

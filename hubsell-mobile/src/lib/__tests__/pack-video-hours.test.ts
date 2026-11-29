@@ -8,7 +8,7 @@ import {
   outOfHours,
   parsePackHours,
   type PackHours,
-} from "./pack-video-hours";
+} from "../pack-video-hours";
 
 const h = (purchasedSeconds: number, usedSeconds: number): PackHours => ({
   purchasedSeconds,

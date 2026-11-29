@@ -105,12 +105,6 @@ export function vnMonthBounds(month: string): { start: Date; end: Date } {
   };
 }
 
-/** "11/2026" từ "2026-11" — cho câu chữ. */
-export function monthLabel(month: string): string {
-  const [y, m] = month.split("-");
-  return `${m}/${y}`;
-}
-
 /** "20/11" theo giờ VN. */
 function vnDayMonth(d: Date): string {
   const vn = new Date(d.getTime() + VN_OFFSET_MS);

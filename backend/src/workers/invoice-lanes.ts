@@ -76,9 +76,6 @@ let workerId = `${hostname()}:${process.pid}:${randomBytes(3).toString("hex")}`;
 export function setInvoiceLaneWorkerId(id: string): void {
   workerId = id;
 }
-export function invoiceLaneWorkerId(): string {
-  return workerId;
-}
 
 let stopping = false;
 const running = new Map<string, Promise<void>>();

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { primaryPrintVia, secondaryPrintVia } from "./print-via";
+import { primaryPrintVia, secondaryPrintVia } from "../print-via";
 
 const BOTH = { print: true, share: true };
 

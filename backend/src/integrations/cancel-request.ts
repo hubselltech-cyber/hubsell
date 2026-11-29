@@ -66,12 +66,6 @@ function channelLabel(name: string): string {
   return CHANNEL_LABELS[name] ?? name;
 }
 
-/** Số giờ còn lại tới hạn (âm = quá hạn), để log/thông báo. */
-export function hoursUntil(dueAt: Date | null, now: Date = new Date()): number | null {
-  if (!dueAt) return null;
-  return Math.round(((dueAt.getTime() - now.getTime()) / 36e5) * 10) / 10;
-}
-
 // ─────────────────── ĐƠN ĐÃ CHUẨN BỊ HÀNG BỊ HỦY (23/10/2026 tối) ───────────────────
 //
 // Anh Trung thử thật: khách hủy đơn đã chuẩn bị nhưng không có thông báo — pha

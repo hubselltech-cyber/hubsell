@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMPANION_MS, NETWORK_RETRY_MS, PackScanGate, REARM_MS } from "./pack-scan-gate";
+import { COMPANION_MS, NETWORK_RETRY_MS, PackScanGate, REARM_MS } from "../pack-scan-gate";
 
 /**
  * Chạy (không cần RN): từ backend/

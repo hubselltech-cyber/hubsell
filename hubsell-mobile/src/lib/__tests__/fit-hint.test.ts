@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fitHint } from "./fit-hint";
+import { fitHint } from "../fit-hint";
 
 /**
  * Chạy (không cần RN): từ backend/

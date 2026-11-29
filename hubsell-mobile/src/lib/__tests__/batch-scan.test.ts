@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flashOfBatchError, flashOfBatchScan, summarizeBatch, type BatchOrder } from "./batch-scan";
+import { flashOfBatchError, flashOfBatchScan, summarizeBatch, type BatchOrder } from "../batch-scan";
 
 /** Chạy (không cần RN): từ backend/  npx tsx --test ../hubsell-mobile/src/lib/batch-scan.test.ts */
 

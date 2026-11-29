@@ -5,6 +5,7 @@ import Image from "next/image";
 import { RotateCcw, Volume2, VolumeX } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import type { TourStep, TourTarget } from "@/lib/guide-tours";
 import { cn } from "@/lib/utils";
 
 /**
@@ -17,25 +18,6 @@ import { cn } from "@/lib/utils";
  * mục của trang Hướng dẫn sử dụng (/guide). Bộ bước của từng tour nằm ở
  * lib/guide-tours.ts — ảnh + tọa độ sinh từ scripts/capture-*-assets.js.
  */
-
-export type TourTarget = { x: number; y: number; w: number; h: number };
-
-export type TourStep = {
-  img: string;
-  title: string;
-  desc: string;
-  /** Tâm + kích thước mục tiêu, tính bằng % khung ảnh 3:2 (1440x960). */
-  target: TourTarget;
-  /** Mức phóng to khi "camera" zoom vào mục tiêu. */
-  zoom: number;
-  /** Ảnh dọc (vd trang uỷ quyền Shopee): hiển thị trọn trong khung thay vì phủ kín. */
-  fit?: "contain";
-  /**
-   * Mô phỏng GÕ PHÍM trong pha zoom: mỗi field là một ô trên ảnh (tọa độ %
-   * khung) được phủ nền trắng che placeholder rồi chữ hiện dần từng ký tự.
-   */
-  typing?: { box: TourTarget; text: string }[];
-};
 
 // Nhịp một bước: con trỏ lướt tới → click (gợn sóng) → zoom vào ngắm → thu về.
 const MOVE_MS = 1000;

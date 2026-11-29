@@ -14,13 +14,6 @@
 /** Chuỗi lưu ở InvoiceLog.cqtStatus. */
 export type CqtStatus = "WAITING" | "SEND_ERROR" | "ACCEPTED" | "REJECTED";
 
-export const CQT_STATUS_VALUES: readonly CqtStatus[] = [
-  "WAITING",
-  "SEND_ERROR",
-  "ACCEPTED",
-  "REJECTED",
-];
-
 /**
  * @param sendTaxStatus  SendTaxStatus meInvoice trả (null = không có trường).
  * @param withCode       Ký hiệu có mã CQT (ký tự thứ 2 = "C").

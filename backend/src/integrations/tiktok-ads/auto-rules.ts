@@ -149,16 +149,6 @@ export interface AutoVideoInput {
 
 export type AutoVerdict = "learning" | "protected" | "insufficient" | "exclude" | "grace" | "flag" | "healthy";
 
-export const AUTO_VERDICT_LABEL: Record<AutoVerdict, string> = {
-  learning: "Đang học",
-  protected: "Khách đã khôi phục",
-  insufficient: "Chưa đủ dữ liệu",
-  exclude: "Sẽ loại",
-  grace: "Ân hạn",
-  flag: "Cần xem",
-  healthy: "Ổn",
-};
-
 export interface AutoAssessment {
   videoId: string;
   spuId: string;

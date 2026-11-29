@@ -26,7 +26,7 @@ src/
 ├── components/   # thành phần dùng chung
 ├── api/ auth/    # gọi API + phiên đăng nhập (Google / Apple / email)
 ├── plan/         # trần gói, mua gói trong app (IAP)
-└── theme/ lib/ types/
+└── theme/ lib/ types/   # lib/__tests__/ = test hàm thuần (node:test); chạy từ backend/: npx tsx --test ../hubsell-mobile/src/lib/__tests__/*.test.ts
 scripts/
 ├── asc-release.mjs · asc-cancel-rename.mjs   # App Store Connect qua API (khóa EXPO_ASC_*)
 ├── play-status.mjs · play-release-notes.mjs  # Google Play qua API (service account)

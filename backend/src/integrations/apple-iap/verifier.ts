@@ -69,12 +69,6 @@ function verifierFor(env: AppleEnv): SignedDataVerifier {
   return v;
 }
 
-/** Cho test: thay bộ xác minh bằng bản giả (không đụng chứng chỉ thật). */
-export function __setVerifierForTests(env: AppleEnv, v: SignedDataVerifier | null): void {
-  if (v) verifiers[env] = v;
-  else delete verifiers[env];
-}
-
 export class AppleVerifyError extends Error {
   constructor(message: string, readonly status: VerificationStatus | null) {
     super(message);

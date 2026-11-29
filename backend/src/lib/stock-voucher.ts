@@ -96,8 +96,6 @@ export function parsePaymentAmount(v: unknown): number | null {
   return Math.round(n);
 }
 
-export type VoucherPaymentMode = "full" | "none" | "partial";
-
 /**
  * Cách thanh toán lúc LẬP phiếu nhập (ô "Thanh toán" trên Phiếu nhiều mã): `full` = trả đủ ngay,
  * `none` = ghi nợ toàn bộ, `partial` = trả một phần (amount < giá trị phiếu). Không gửi → không theo dõi

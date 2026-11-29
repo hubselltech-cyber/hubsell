@@ -81,10 +81,6 @@ export const SHIPPING_DIFF_REASON_ORDER: ShippingDiffReason[] = [
 /** Giá trị gửi lên `?reason=`: hai nhóm gộp + từng mã. */
 export type ShippingDiffReasonFilter = "CLAIMABLE" | "POLICY" | "" | ShippingDiffReason;
 
-export function shippingDiffReasonLabel(reason: ShippingDiffReason | undefined): string {
-  return reason ? SHIPPING_DIFF_REASON_META[reason].label : "—";
-}
-
 // ------------------------------------------------------------
 // TÁCH TIỀN một đơn lệch + cờ "có bảo đảm, vẫn lệch" (13/11/2026) — khớp backend
 // `lib/shipping-diff-parts.ts`. Nhãn nguyên nhân là MỘT nhãn cho cả đơn; phần này nói trong số

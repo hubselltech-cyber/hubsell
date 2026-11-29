@@ -19,8 +19,8 @@ import {
   type OptionGroupLike,
   type QueueGroupLike,
   type WorkStage,
-} from "./fulfill";
-import { rowParts, sameTemplate, stepZone, toggleColumn, type LabelTemplate } from "./label-template";
+} from "../fulfill";
+import { rowParts, sameTemplate, stepZone, toggleColumn, type LabelTemplate } from "../label-template";
 
 /** Chạy (không cần RN): từ backend/  npx tsx --test ../hubsell-mobile/src/lib/fulfill.test.ts */
 

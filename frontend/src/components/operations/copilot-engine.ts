@@ -35,13 +35,6 @@ export interface CopilotSuggestion {
   intent: "SIZE_ADVICE" | "STOCK_CHECK" | "GENERAL";
 }
 
-/** Câu hỏi mẫu để demo nhanh trên UI — bấm là giả lập khách nhắn. */
-export const SAMPLE_QUESTIONS = [
-  "Sản phẩm này size L cao 1m70 mặc vừa không?",
-  "Shop ơi mã này còn hàng màu đen không?",
-  "Mình cao 1m60 nặng 52kg thì mặc size gì?",
-];
-
 // ─── Khối ngữ cảnh nạp cho AI ────────────────────────────────────────────────
 
 /** Số tồn của một biến thể theo nguồn seller đã chọn. */

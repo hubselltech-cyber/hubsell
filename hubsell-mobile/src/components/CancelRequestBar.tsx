@@ -35,15 +35,6 @@ function deadlineText(dueAt: string | null | undefined): string {
   return `còn ${Math.round(h / 24)} ngày`;
 }
 
-/** Viên nhỏ cạnh mã đơn trên thẻ (như viên Hỏa tốc). */
-export function CancelRequestPill() {
-  return (
-    <View className="rounded-full bg-red-500 px-2 py-0.5">
-      <Text className="text-[10px] font-bold text-white">Khách xin hủy</Text>
-    </View>
-  );
-}
-
 /**
  * Dải đỏ + nút Trả lời sàn. Tự ẩn khi đơn không có cờ. `onDecided` để màn
  * ngoài tải lại danh sách sau khi sàn chốt.

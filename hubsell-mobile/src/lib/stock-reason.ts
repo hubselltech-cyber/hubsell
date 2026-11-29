@@ -28,11 +28,3 @@ export const STOCK_REASONS: Record<"IMPORT" | "EXPORT", { code: StockReasonCode;
     { code: "CORRECTION", label: "Sửa sai số" },
   ],
 };
-
-/**
- * Lý do chọn sẵn khi mở hộp: NHẬP = "Nhập hàng" (gần như mọi lần nhập); XUẤT để trống — chọn sẵn một
- * lý do xuất là đoán thay người làm, đoán sai thì báo cáo hàng hỏng / mất sai theo.
- */
-export function defaultStockReason(type: "IMPORT" | "EXPORT"): StockReasonCode | "" {
-  return type === "IMPORT" ? "RECEIVED" : "";
-}

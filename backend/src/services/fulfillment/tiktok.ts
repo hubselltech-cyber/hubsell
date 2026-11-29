@@ -58,13 +58,6 @@ import {
   type ShippingOptionSlot,
 } from "./types";
 
-export const TIKTOK_FULFILLMENT_PATHS = {
-  shipPackage: (packageId: string) => `/fulfillment/202309/packages/${packageId}/ship`,
-  batchShip: "/fulfillment/202309/packages/ship",
-  shippingDocuments: (packageId: string) =>
-    `/fulfillment/202309/packages/${packageId}/shipping_documents`,
-} as const;
-
 /** "Địa chỉ" giả định — TikTok lấy hàng tại địa chỉ gian cài trên Seller Center. */
 const DEFAULT_ADDRESS_ID = "seller-center";
 /** Đợi sàn cấp tracking sau khi ship: 3 vòng × 2s. */

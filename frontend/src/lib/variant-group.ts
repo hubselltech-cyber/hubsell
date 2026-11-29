@@ -56,25 +56,3 @@ export function variantLabel(fullName: string): string | null {
 export function variantGroupKey(name: string): string {
   return normalizeText(baseProductName(name));
 }
-
-/**
- * Gom danh sách theo mẫu gốc.
- * Chỉ trả về những nhóm có từ 2 dòng trở lên — nhóm một mình thì không có gì
- * để "áp dụng hàng loạt" cả.
- */
-export function groupVariants<T>(
-  items: T[],
-  getName: (item: T) => string
-): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    const key = variantGroupKey(getName(item));
-    const list = groups.get(key);
-    if (list) list.push(item);
-    else groups.set(key, [item]);
-  }
-  for (const [key, list] of groups) {
-    if (list.length < 2) groups.delete(key);
-  }
-  return groups;
-}

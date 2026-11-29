@@ -9,7 +9,7 @@ import {
   recordFileName,
   recordsToResume,
   type QueueRecord,
-} from "./pack-video-queue-record";
+} from "../pack-video-queue-record";
 
 const rec = (patch: Partial<QueueRecord> = {}): QueueRecord => ({
   v: 1,

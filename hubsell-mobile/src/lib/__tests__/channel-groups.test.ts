@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { groupChannelsByPlatform } from "./channel-groups";
+import { groupChannelsByPlatform } from "../channel-groups";
 
 const ch = (channelName: string, shopName: string) => ({ id: `${channelName}:${shopName}`, channelName, shopName });
 

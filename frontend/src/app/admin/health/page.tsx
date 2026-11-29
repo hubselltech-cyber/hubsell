@@ -17,7 +17,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { AdminError, AdminPageHeader, StatCard, formatCount, useAdminPage } from "@/components/admin/shared";
-import { PackStorageCard } from "./pack-storage-card";
+import { PackStorageCard } from "@/components/admin/pack-storage-card";
 
 /**
  * HQ → SỨC KHỎE (docs/HQ-SUC-KHOE.md, 12/09/2026)

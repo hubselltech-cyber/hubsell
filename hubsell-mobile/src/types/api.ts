@@ -209,43 +209,6 @@ export interface ReceiveReturnResponse {
   unannounced: boolean;
 }
 
-export interface PnlDailyPoint {
-  date: string; // yyyy-mm-dd (ngày nghiệp vụ giờ VN)
-  label: string; // dd/mm
-  profit: number;
-  returnLoss: number;
-  orderCount: number;
-  returnCount: number;
-  returnRatePercent: number;
-}
-
-export interface PnlSummary {
-  count: number;
-  settledCount: number;
-  /** Doanh thu thực nhận (đã trừ tiền hoàn khách). */
-  totalNetRevenue: number;
-  returnCount: number;
-  totalRefunded: number;
-  returnLoss: { total: number; costLoss: number; platformKept: number; refundLoss: number };
-  daily: PnlDailyPoint[];
-  totalProfit: number;
-  totalPlatformTax: number;
-  additionalTax: number;
-  /** Lợi nhuận ròng sau mọi loại thuế — con số cho thẻ "Lợi nhuận ròng". */
-  totalProfitAfterTax: number;
-  byPlatform: Record<
-    string,
-    { count: number; profit: number; returnCount: number; returnLoss: number }
-  >;
-}
-
-export interface RealizedPnlResponse {
-  summary: PnlSummary;
-  total: number;
-  page: number;
-  pageCount: number;
-}
-
 /** Một gian hàng trong GET /api/finance/cash-flow (vị trí thực của dòng tiền). */
 export interface CashFlowRow {
   channelId: string;

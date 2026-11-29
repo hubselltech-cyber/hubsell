@@ -1880,7 +1880,7 @@ mỗi 120 giây; đang bị chặn mà khách vẫn đưa tem thì hỏi lại n
 ≈ 240 lượt / ngày / máy thay vì 1.000. Hai số 120 giây / 10 giây là số em TỰ CHỌN (web làm mới mỗi 30 giây).
 
 **Đã kiểm:** `tsc` sạch; eslint cả `src` = 47 (mức nền); 8 / 8 ca test (`backend/` → `npx tsx --test
-../../../HubsellVideo/hubsell-mobile/src/lib/pack-video-hours.test.ts`).
+../../../HubsellVideo/hubsell-mobile/src/lib/__tests__/pack-video-hours.test.ts`).
 **CHƯA kiểm:** chưa chạy trên máy nào — màn quay dùng camera gốc nên giả lập web không mở được; ca hết giờ thật chưa thử (tài
 khoản admin prod đang còn giờ → muốn thử phải có tài khoản hết giờ hoặc điều chỉnh sổ giờ, anh quyết).
 **Còn nợ của màn quay app (chưa làm):** hàng chờ tải lên còn nằm trong bộ nhớ (tắt app là mất lượt gửi, tệp vẫn trên máy); clip

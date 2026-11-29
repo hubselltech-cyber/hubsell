@@ -38,7 +38,7 @@ Phần dưới đây là lịch sử kỹ thuật của hệ thống, giữ nguy
 > ℹ️ Thư viện `xlsx` được cài từ **CDN chính thức của SheetJS** (`cdn.sheetjs.com/xlsx-0.20.3`) — bản đã vá lỗ hổng bảo mật, vì bản trên npm đã ngừng cập nhật.
 - **Database:** PostgreSQL 17 (cài native trên Windows, service `postgresql-x64-17`)
 
-## Cấu trúc dự án (Monorepo) — cây rà lại 15/10/2026
+## Cấu trúc dự án (Monorepo) — cây rà lại 29/11/2026
 
 **Luật đặt tệp (giữ cây gọn để sửa về sau):**
 
@@ -50,7 +50,7 @@ Phần dưới đây là lịch sử kỹ thuật của hệ thống, giữ nguy
 | Tiến trình chạy theo nhịp | `backend/src/workers/<tên>.ts` + đăng ký trong `workers/index.ts`; KHÔNG giữ trạng thái nghiệp vụ ở biến cấp module (test `no-module-state` chặn) | setInterval rải trong route/service |
 | Gọi API sàn / nhà cung cấp | `backend/src/integrations/<sàn>/` | trong services |
 | Hằng số cấu hình tĩnh, registry | `backend/src/config/` | rải trong mã |
-| Test | `__tests__/` cạnh thư mục của mã được test (`*.test.ts`; test DB đặt tên `*-db.test.ts`) | cạnh tệp nguồn |
+| Test | `__tests__/` cạnh thư mục của mã được test (`*.test.ts`; test DB đặt tên `*-db.test.ts`). Backend chạy vitest; mobile (`hubsell-mobile/src/lib/__tests__/`) và bộ quay web (`frontend/src/lib/pack-video-recorder/__tests__/`) chạy `node:test` từ `backend/`: `npx tsx --test <đường dẫn>` | cạnh tệp nguồn |
 | Script chạy một lần (backfill, probe, bench) | `backend/scripts/` | `backend/prisma/` (chỉ schema + migrations + seed) |
 | Đổi schema | `backend/prisma/migrations/<YYYYMMDDHHMMSS>_<tên>/migration.sql` + `schema.prisma`; SQL áp tay cũ giữ ở `prisma/manual-migrations/` | ALTER tay không có migration |
 | Trang web mới | `frontend/src/app/<nhóm>/<trang>/page.tsx` | tệp lẻ ngoài `app/`; component/helper của trang đặt ở `components/<nhóm>/`, KHÔNG cạnh `page.tsx` (21/10/2026 đã dời 12 tệp HQ) |
@@ -68,7 +68,7 @@ hubsell/
 ├── .easignore                           # EAS Build đóng gói từ GỐC kho git: chỉ cho hubsell-mobile/ lên máy build Expo
 ├── scripts/                             # gen-certs.sh, dev-https.sh (HTTPS local)
 ├── tools/                               # Công cụ ngoài app: mail-digest/ (tóm tắt thư 07:30), phap-ly/ (sinh hồ sơ PDF), do-hoa/ (ảnh store + bìa Facebook)
-├── docs/                                # 45+ tài liệu — chỉ mục theo chủ đề: docs/README.md
+├── docs/                                # 110+ tài liệu — chỉ mục theo chủ đề: docs/README.md
 │   ├── marketing/ · store/ · archive/   # Định vị, video, bài FB · hồ sơ App Store / Google Play, thư trả Apple · nhật ký phiên cũ
 │   ├── landing-persona/ · bang-thong-worker-do-2026-10-12/   # Tư liệu đo đạc
 │   └── *.md                             # KIEN-TRUC-QUY-MO-TRIEU-DON, HANG-DOI-BEN, SO-CAI-DON, DONG-BO-GIAI-DOAN-3,
@@ -103,10 +103,10 @@ hubsell/
 │   │   ├── schema.prisma · seed.ts
 │   │   ├── migrations/                  # Tự áp khi deploy (migrate deploy)
 │   │   └── manual-migrations/           # SQL áp tay (supabase-schema.sql, ads 08/2026, bật RLS 09/2026, dọn pg-boss evt.order 10/2026) — tư liệu
-│   ├── scripts/                         # 55 script chạy tay: dev-payos-mock.mjs (cổng payOS GIẢ LẬP cho dev local — chạy qua cấu hình backend-http-payos trong .claude/launch.json), seed-*, probe-* (probe-listing-adapter = dò adapter đăng SP trên 1 gian; label-delivered-probe = sàn còn trả vận đơn cho đơn đã giao không), bench-*, ledger-backfill, shadow-enroll (rà 21/10/2026: script một lần đã chạy xong thì xóa, git giữ lịch sử)
+│   ├── scripts/                         # 64 script chạy tay: dev-payos-mock.mjs (cổng payOS GIẢ LẬP cho dev local — chạy qua cấu hình backend-http-payos trong .claude/launch.json), seed-*, probe-* (probe-listing-adapter = dò adapter đăng SP trên 1 gian; label-delivered-probe = sàn còn trả vận đơn cho đơn đã giao không), bench-*, ledger-backfill, shadow-enroll (rà 21/10/2026: script một lần đã chạy xong thì xóa, git giữ lịch sử)
 │   └── src/
 │       ├── index.ts                     # Khởi động theo HUBSELL_ROLE=all|web|worker
-│       ├── app.ts                       # Express app: mount 36 route + middleware gác quyền/gói
+│       ├── app.ts                       # Express app: mount 42 tệp route + middleware gác quyền/gói
 │       ├── middleware/auth.ts           # JWT, requireAuth, requirePermission, requirePlatformPermission
 │       ├── config/                      # permission-registry, platform-permission-registry, tax-config,
 │       │                                #   ads-cadence, capacity-plan, marketplace-read (lớp đọc sàn Pha B)
@@ -127,9 +127,9 @@ hubsell/
 │       │                                #   job-view · job-submit · job-worker · batch · manual · images · review-check — docs/SAO-CHEP-SAN-PHAM.md mục 29),
 │       │                                #   cursor-reader + marketplace-gateway + sync-lanes (lớp đọc sàn Pha B,
 │       │                                #   chưa nối worker — docs/CUNG-HOA-LOP-GOI-SAN.md mục 5b), ...
-│       ├── routes/                      # 36 nhóm endpoint /api/*: auth, orders, products, finance, tax,
+│       ├── routes/                      # 42 nhóm endpoint /api/*: auth, orders, products, finance, tax,
 │       │                                #   subscription, ads, tiktok-ads, webhooks, admin*, support, ...
-│       ├── workers/                     # 33 tiến trình nền, đăng ký trong workers/index.ts:
+│       ├── workers/                     # 36 tệp tiến trình nền, đăng ký trong workers/index.ts:
 │       │                                #   order-auto-sync (lịch từng gian), event-queue (webhook pg-boss),
 │       │                                #   stock-queue, stock-reconcile, order-ledger, token-refresh,
 │       │                                #   plan-hibernate, plan-overage-close (chốt phí vượt từ 06:00 mùng 2), subscription-reminder, invoice-*, review-auto-reply,
@@ -146,7 +146,7 @@ hubsell/
 │                                        #   error-text (dịch lỗi sàn → câu tiếng Việt cho người bán), attribute-names-vi (từ điển tên thuộc tính)
 │
 ├── hubsell-mobile/                      # Expo — một bản dựng iOS/Android (Google Play đã phát hành)
-│   └── src/{app,screens,components,api,auth,plan,theme,lib,types}
+│   └── src/{app,screens,components,api,auth,notifications,plan,theme,lib,types}   # test thuần ở lib/__tests__/
 │
 └── hubsell-marketing/                   # Làm marketing, KHÔNG có mã app (luật riêng: hubsell-marketing/CLAUDE.md)
     ├── .agents/product-marketing.md     # Bối cảnh sản phẩm mọi skill đọc

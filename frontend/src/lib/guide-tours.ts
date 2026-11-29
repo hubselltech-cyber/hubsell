@@ -1,5 +1,3 @@
-import type { TourStep } from "@/components/tour/guide-tour-player";
-
 /**
  * DỮ LIỆU 4 TOUR HƯỚNG DẪN ĐỘNG — dùng bởi màn onboarding lần đầu đăng nhập
  * (tour Liên kết gian hàng) và trang Hướng dẫn sử dụng /guide (cả 4 tour).
@@ -15,6 +13,25 @@ import type { TourStep } from "@/components/tour/guide-tour-player";
  * (tour gian hàng) và generate-guide-voice.js (các tour kia) — LỜI THOẠI phải sửa
  * cùng lúc với title/desc ở đây rồi sinh lại file.
  */
+
+export type TourTarget = { x: number; y: number; w: number; h: number };
+
+export type TourStep = {
+  img: string;
+  title: string;
+  desc: string;
+  /** Tâm + kích thước mục tiêu, tính bằng % khung ảnh 3:2 (1440x960). */
+  target: TourTarget;
+  /** Mức phóng to khi "camera" zoom vào mục tiêu. */
+  zoom: number;
+  /** Ảnh dọc (vd trang uỷ quyền Shopee): hiển thị trọn trong khung thay vì phủ kín. */
+  fit?: "contain";
+  /**
+   * Mô phỏng GÕ PHÍM trong pha zoom: mỗi field là một ô trên ảnh (tọa độ %
+   * khung) được phủ nền trắng che placeholder rồi chữ hiện dần từng ký tự.
+   */
+  typing?: { box: TourTarget; text: string }[];
+};
 
 export type GuideTour = {
   steps: TourStep[];
