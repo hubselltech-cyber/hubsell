@@ -5,7 +5,7 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
-## Phiên 29/11 (8) — Gắn link "Video hướng dẫn" vào Tổng kho (như Trợ lý quảng cáo) — ĐÃ COMMIT local 29/11, CHƯA PUSH (anh: "đây là link video hướng dẫn sử dụng tính năng Quản lý kho. Em cũng làm tương tự với Trợ lý quảng cáo nhé… Vị trí anh khoanh đỏ")
+## Phiên 29/11 (8) — Gắn link "Video hướng dẫn" vào Tổng kho (như Trợ lý quảng cáo) — ĐÃ PUSH `93837afd` 29/11 (anh: "Push đi em") (anh: "đây là link video hướng dẫn sử dụng tính năng Quản lý kho. Em cũng làm tương tự với Trợ lý quảng cáo nhé… Vị trí anh khoanh đỏ")
 
 - **Video:** `https://www.youtube.com/watch?v=o2CglAt7WLo` — "Hướng dẫn quản lý kho Hubsell: đồng bộ tồn kho Shopee, TikTok Shop từ 1 kho tổng" (kênh Hubsell). Hằng `WAREHOUSE_VIDEO_ID` trong `frontend/src/components/tour/guide-video-dialog.tsx`, cạnh 2 hằng video quảng cáo.
 - **Tổng kho (`app/products/page.tsx`, tab Tồn kho):** link đỏ "Video hướng dẫn" ở hàng chip lọc, bên TRÁI nút "Cài cảnh báo & tồn an toàn" (đúng chỗ anh khoanh). Dùng lại nguyên `GuideVideoLink` của Trợ lý quảng cáo: bấm là mở hộp nổi phát video ngay trên trang, X / Esc để tắt (gỡ iframe nên video dừng hẳn). Hiện cho cả nhân viên (nút Cài cảnh báo vẫn chỉ chủ shop); hàng chip lọc ẩn (kho chưa có SKU nào) thì link ẩn theo.
