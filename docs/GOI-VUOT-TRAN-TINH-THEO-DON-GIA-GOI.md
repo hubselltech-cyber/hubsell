@@ -266,7 +266,7 @@ Bảng giá trong app tự bỏ chữ "(từ 12/2026)" (`/me.overageStartMonth` 
 `subscriptions` chỉ tính lại khi họ mở app). CHƯA kiểm worker đã lên bản mới. Mô tả gói Starter (dữ liệu HQ) còn câu
 "vượt trần cần nâng gói cao hơn" — chưa sửa.
 
-## 11. Đếm theo CHU KỲ THÁNG CỦA GÓI, hạn trả 1 ngày (anh chốt 29/11/2026 — ĐÃ CODE local, CHƯA commit / push)
+## 11. Đếm theo CHU KỲ THÁNG CỦA GÓI, hạn trả 1 ngày (anh chốt 29/11/2026 — ĐÃ PUSH `53601b5e`, landing `ed99abf`)
 
 **Mở đầu:** khách Business (10.000 đơn) mua 20/11, kỳ 20/11 → 20/12, thấy thanh "3.072 / 3.528 đơn (87 %)" và hỏi vì
 sao mua 10.000 mà chỉ có 3.528. Không phải lỗi mã — luật mục 4 chia trần theo phần THÁNG DƯƠNG LỊCH được phủ. Em tính
@@ -299,12 +299,12 @@ tháng thì cứ vượt đơn là phải trả ngay khi hết chu kỳ tháng).
 - **Chuyển tiếp:** chỉ chu kỳ BẮT ĐẦU từ 00:00 01/11/2026 mới có thể có phiếu. Chu kỳ bắt đầu trong tháng 10 mà kết
   thúc trong tháng 11 thì bỏ (có lợi cho khách). Hệ quả so với mục 10: KHÔNG còn lượt chốt 02/12 cho tháng 11 dương
   lịch; khách hết gói 06/11 (Nguyễn Văn Hiển, 53.790 ₫ theo luật cũ) sẽ KHÔNG có phiếu; khách còn lại ra phiếu vào ngày
-  hết chu kỳ của riêng họ. Em CHƯA đo lại prod theo luật mới (ai ra phiếu ngày nào, bao nhiêu).
+  hết chu kỳ của riêng họ. Đã đo prod 29/11 21:05 — xem "Kiểm prod" bên dưới.
 - **Hết hạn gói mà không gia hạn:** ân hạn 7 ngày rồi mới khóa + ngủ đông — GIỮ như cũ (em đã hỏi, anh chưa trả lời câu
   này). Riêng phần vượt chưa trả thì khóa sau 1 ngày theo luật trên.
 - Dùng thử / thuê bao không có kỳ trả tiền nào đang phủ: vẫn đếm theo tháng dương lịch + luật khóa mềm 120 % / 7 ngày.
 
-**Mã (CHƯA commit):**
+**Mã (commit `53601b5e`):**
 - `backend/src/services/plan-overage.ts` — viết lại câu SQL: `cycleRowsSql` (chứng từ → `LEAD` tìm kỳ đè → tách chu kỳ
   bằng `generate_series` → đếm đơn bằng LATERAL chỉ cho chu kỳ lọt lọc). `monthOverageFor` → `cycleOverageFor`;
   `closeMonthOverage(month)` → `closeCycleOverage(now)` (vẫn MỘT câu INSERT … SELECT, không vòng for). Bỏ
@@ -320,8 +320,15 @@ tháng thì cứ vượt đơn là phải trả ngay khi hết chu kỳ tháng).
 - Web: `lib/overage.ts`, `lib/api.ts`, `settings/plan/page.tsx`, `overage-panel.tsx`, `overage-charge-popup.tsx`,
   `plan-quota-guard.tsx`, `plan-pricing-matrix.tsx`, `order-volume-picker.tsx`, `admin/overage-charges-section.tsx`,
   `guide-tours.ts`. FE đọc được cả backend bản cũ (trường mới là tùy chọn).
-- Landing (repo riêng, CHƯA commit): `sections/faq-cta.tsx` câu `cap` + ô "Vượt số đơn của gói?" ở `sections/pricing.tsx`.
+- Landing (repo riêng, commit `ed99abf`): `sections/faq-cta.tsx` câu `cap` + ô "Vượt số đơn của gói?" ở `sections/pricing.tsx`.
 - CHƯA sửa: Điều khoản + Quy chế (vẫn luật cũ — việc mở từ mục 10); mô tả gói Starter ở HQ.
+
+**Kiểm prod 29/11 21:05 (sau deploy):**
+- `/health` web = `8f8cc6bc` (bản sau, đã gồm `53601b5e`). Câu SELECT trên Supabase đọc được cột `cycleStart` → migration đã áp.
+- Màn `/settings/plan` của một shop thật (Business 12 tháng, mua 17/09): "Đơn hàng chu kỳ này (17/11 → 17/12) 839/10.000 đơn (8%)" + câu chữ mới; bảng giá ô Enterprise câu mới. Landing `/bang-gia` đã có câu "chốt khi hết chu kỳ tháng của gói".
+- `plan_overage_charges` = 0 dòng: ĐÚNG, vì chưa chu kỳ nào bắt đầu từ 01/11 mà đã kết thúc → rủi ro "ra phiếu ngay sau deploy" KHÔNG xảy ra với ai.
+- 35 chu kỳ đang chạy của khách đã trả (SQL chỉ đọc, không lấy tên): chưa ai vượt trừ Growth 12 tháng chu kỳ 13/11 → 13/12 đang 1.250 / 1.000 (theo nhịp ≈ 2.270 → phiếu ≈ 250 nghìn ₫ ngày 13/12). Theo nhịp hiện tại sẽ vượt: Growth 22/11 → 22/12 (789 / 1.000 khi mới 24 % thời gian → ≈ 3.290, phiếu ≈ 455 nghìn ₫, đắt hơn nâng Pro) và Starter 13/11 → 13/12 (285 / 300 → ≈ 518, ≈ 72 nghìn ₫). Sát trần: Business 20/11 → 20/12 (khách trong ảnh, 3.207 → ≈ 10.000) và Business 3 tháng 09/11 → 09/12 (6.568 → ≈ 9.800). Số "theo nhịp" là em nhân đều theo thời gian, không phải dự báo chắc.
+- ❌ CHƯA kiểm được worker chốt trên prod: chu kỳ đầu tiên thuộc diện kết thúc 11:10 ngày 02/12 (Business 12 tháng, 02/11 → 02/12) — sau 12:10 hôm đó bảng phải có ít nhất một dòng (NONE nếu không vượt). Chưa có = worker chưa lên bản mới / lỗi.
 
 **Quy mô:** câu chốt mỗi giờ chỉ đọc chứng từ có kỳ kết thúc trong 45 ngày gần nhất (chỉ mục mới) và chỉ đếm đơn cho
 chu kỳ vừa hết mà chưa có phiếu (≈ số khách ÷ 720 mỗi giờ). Tạm tính cho khách: một chủ shop, cache 60 giây như cũ.
