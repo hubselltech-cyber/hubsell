@@ -81,6 +81,7 @@ import { SyncAlertBanner } from "@/components/products/sync-alert-banner";
 import { LocationSelect } from "@/components/products/location-select";
 import { CopyFromChannelDialog } from "@/components/products/copy-from-channel-dialog";
 import { InventoryStatsDialog } from "@/components/products/inventory-stats-dialog";
+import { GuideVideoLink, WAREHOUSE_VIDEO_ID } from "@/components/tour/guide-video-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -1564,24 +1565,33 @@ export default function ProductsHubPage() {
                 {/* CÀI NHANH cho các SKU đang tích (09/11/2026, khách xin; vị trí theo ảnh anh Trung
                     khoanh — góc phải hàng lọc). Luôn hiện để khách biết có tính năng; chưa tích gì
                     thì bấm vào được nhắc tích trước. */}
-                {isAdmin && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="ml-auto"
-                    onClick={() => {
-                      if (selected.size === 0) {
-                        toast.info("Tích ô đầu dòng của các sản phẩm cần cài, rồi bấm lại nút này.");
-                        return;
-                      }
-                      setBulkSettingsOpen(true);
-                    }}
-                  >
-                    <BellRing className="size-3.5" />
-                    Cài cảnh báo &amp; tồn an toàn
-                    {selected.size > 0 && <span className="tabular-nums">({formatNumber(selected.size)})</span>}
-                  </Button>
-                )}
+                <span className="ml-auto flex items-center gap-3">
+                  {/* Video hướng dẫn anh Trung tự quay — mở ngay trên trang, nút X để tắt (29/11, như
+                      Trợ lý quảng cáo; vị trí theo ảnh anh khoanh — bên trái nút Cài cảnh báo). Hiện cho
+                      cả nhân viên, không chỉ chủ shop. */}
+                  <GuideVideoLink
+                    videoId={WAREHOUSE_VIDEO_ID}
+                    title="Hướng dẫn Quản lý kho"
+                    hint="Video hướng dẫn: tạo sản phẩm kho, nối sản phẩm trên sàn, đồng bộ tồn lên các gian"
+                  />
+                  {isAdmin && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        if (selected.size === 0) {
+                          toast.info("Tích ô đầu dòng của các sản phẩm cần cài, rồi bấm lại nút này.");
+                          return;
+                        }
+                        setBulkSettingsOpen(true);
+                      }}
+                    >
+                      <BellRing className="size-3.5" />
+                      Cài cảnh báo &amp; tồn an toàn
+                      {selected.size > 0 && <span className="tabular-nums">({formatNumber(selected.size)})</span>}
+                    </Button>
+                  )}
+                </span>
               </div>
             )}
             </div>

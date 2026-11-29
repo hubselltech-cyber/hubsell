@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 /** Video hướng dẫn anh Trung tự quay (YouTube) — dùng chung cho trang tính năng + /guide. */
 export const TIKTOK_ADS_VIDEO_ID = "aw2YXOBquH4";
 export const SHOPEE_ADS_VIDEO_ID = "WY4uqur-MXg";
+/** "Hướng dẫn quản lý kho Hubsell: đồng bộ tồn kho Shopee, TikTok Shop từ 1 kho tổng" (29/11). */
+export const WAREHOUSE_VIDEO_ID = "o2CglAt7WLo";
 
 /** Khung YouTube 16:9 (nocookie, không gợi ý video kênh khác ở cuối). */
 export function YoutubeEmbed({ videoId, title, autoplay = false }: { videoId: string; title: string; autoplay?: boolean }) {

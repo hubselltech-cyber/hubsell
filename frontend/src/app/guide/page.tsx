@@ -20,7 +20,7 @@ import {
 import { AppShell } from "@/components/shell/app-shell";
 import { SupportRequestDialog } from "@/components/support/support-request-dialog";
 import { TourPlayer } from "@/components/tour/guide-tour-player";
-import { SHOPEE_ADS_VIDEO_ID, TIKTOK_ADS_VIDEO_ID, YoutubeEmbed } from "@/components/tour/guide-video-dialog";
+import { SHOPEE_ADS_VIDEO_ID, TIKTOK_ADS_VIDEO_ID, WAREHOUSE_VIDEO_ID, YoutubeEmbed } from "@/components/tour/guide-video-dialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -101,6 +101,7 @@ const SECTIONS: GuideSection[] = [
       "Nguyên lý kho trung tâm trước, rồi 3 bước thiết lập: kéo sản phẩm từ sàn về, nối SKU vào một kho duy nhất, bật đồng bộ tồn lên mọi gian.",
     tour: WAREHOUSE_TOUR,
     deckSrc: "/huong-dan-quan-ly-kho.html",
+    youtubeId: WAREHOUSE_VIDEO_ID,
   },
   {
     key: "finance",
