@@ -5,7 +5,7 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
-## Phiên 29/11 (2) — Lãi/Lỗ thực hiện: GHIM nhóm cột trắng bên trái khi kéo thanh ngang — ĐÃ COMMIT, CHƯA PUSH (anh: "cố định các cột khoanh tròn… kéo thanh ngang thì chỉ những cột phía bên phải xuất hiện dần ra" + "Cố định các cột màu trắng bên trái")
+## Phiên 29/11 (2) — Lãi/Lỗ thực hiện: GHIM nhóm cột trắng bên trái khi kéo thanh ngang — ĐÃ PUSH `d1752c79` 29/11 (anh: "Em push lên đi") (anh: "cố định các cột khoanh tròn… kéo thanh ngang thì chỉ những cột phía bên phải xuất hiện dần ra" + "Cố định các cột màu trắng bên trái")
 
 - **Phạm vi:** cả 3 tab Shopee / TikTok / Lazada. Cột ghim = ô chọn + nhóm "Thông tin đơn & Sản phẩm" (Shopee 6 cột, TikTok 8, Lazada 5). Tiêu đề 2 tầng vẫn bám đỉnh hộp như cũ.
 - **Mã (cây `components/finance/realized-pnl/`):** tệp MỚI `pinned-columns.tsx` = `usePinnedColumns` (đo bề rộng thật từng cột, ghi biến CSS `--pnl-left-i / --pnl-pos-i / --pnl-edge-i` lên `<table>`) + `pinCell(i)` (thuộc tính cho th / td) + `PinnedGroupHead` (ô tiêu đề nhóm). 3 bảng chỉ gắn vào (hằng `INFO_COLS` mỗi bảng); `cells.tsx` gắn ô chọn = cột 0; nền đặc ô ghim theo hover / đang chọn ở `globals.css` mục "LÃI/LỖ — CỘT GHIM" (dòng thêm `data-selected`). Không ép bề rộng cột, không đụng backend / mobile / Excel.
