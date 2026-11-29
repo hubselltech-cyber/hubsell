@@ -36,7 +36,7 @@ import {
 } from "../../services/gateway-checkout";
 import { recordPackagePayment } from "../../services/subscription-service";
 import { waiveOverageCharge } from "../../services/plan-overage-payment";
-import { closeMonthOverage } from "../../services/plan-overage";
+import { closeCycleOverage } from "../../services/plan-overage";
 
 const STAMP = Date.now();
 const MONTH = "2026-12";
@@ -73,7 +73,8 @@ async function ownerWithOpenCharge(key: string) {
       createdAt: new Date("2026-12-10T03:00:00Z"),
     })),
   });
-  const r = await closeMonthOverage(MONTH, new Date("2027-01-01T23:00:00Z"), owners[key].id);
+  // Kỳ 20/11 → chu kỳ đầu 20/11–20/12 kết thúc 03:00Z 20/12; chốt ngay sau đó.
+  const r = await closeCycleOverage(new Date("2026-12-20T04:00:00Z"), owners[key].id);
   return r.open[0].id;
 }
 

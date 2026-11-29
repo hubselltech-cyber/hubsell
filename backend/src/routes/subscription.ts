@@ -25,7 +25,7 @@ import {
   createOverageCheckout,
 } from "../services/gateway-checkout";
 import {
-  OVERAGE_DUE_DAY,
+  OVERAGE_GRACE_HOURS,
   OVERAGE_START_MONTH,
   overageFloorPrice,
   overageUnitPrice,
@@ -330,10 +330,10 @@ router.get("/me", async (req: AuthRequest, res, next) => {
       expiry: state.expiry,
       locked: state.locked,
       lockedReason: state.lockedReason,
-      // Phí vượt: đơn giá gói đang dùng, số tạm tính tháng này, phiếu chờ trả.
+      // Phí vượt: đơn giá gói đang dùng, số tạm tính chu kỳ này, phiếu chờ trả.
       overage: state.overage,
-      // Hạn trả phần vượt (ngày trong tháng sau) — FE in câu thông báo.
-      overageDueDay: OVERAGE_DUE_DAY,
+      // Hạn trả phần vượt (số giờ sau khi chu kỳ kết thúc) — FE in câu thông báo.
+      overageGraceHours: OVERAGE_GRACE_HOURS,
       // Gói thường bắt đầu tính phí vượt từ tháng này; null = đã áp dụng. FE ghi "(từ 12/2026)"
       // cạnh đơn giá vượt trên bảng giá cho tới lúc đó, để không hứa điều chưa chạy.
       overageStartMonth: vnMonthKey(new Date()) < OVERAGE_START_MONTH ? OVERAGE_START_MONTH : null,

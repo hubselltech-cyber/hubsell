@@ -22,7 +22,7 @@ import {
   type GatewayCheckout,
   type MySubscriptionResponse,
 } from "@/lib/api";
-import { OVERAGE_PAY_HREF, overageLastPayDay, overageMonthLabel } from "@/lib/overage";
+import { OVERAGE_PAY_HREF, overageDueLabel, overagePeriodLabel, overagePeriodTitle } from "@/lib/overage";
 import { cn } from "@/lib/utils";
 import { GatewayCheckoutDialog } from "@/components/settings/gateway-checkout-dialog";
 import { Button } from "@/components/ui/button";
@@ -93,7 +93,7 @@ export function OverageChargePopup({ data }: { data: MySubscriptionResponse }) {
       toast.error(err instanceof ApiError ? err.message : "Không tạo được mã thanh toán — thử lại sau."),
   });
 
-  const month = charge ? overageMonthLabel(charge.month) : "";
+  const period = charge ? overagePeriodLabel(charge) : "";
   return (
     <>
       {charge && (
@@ -102,10 +102,10 @@ export function OverageChargePopup({ data }: { data: MySubscriptionResponse }) {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <ReceiptText className="size-5 shrink-0 text-amber-600" />
-                Tháng {month} vượt {nf.format(charge.overOrders)} đơn
+                {overagePeriodTitle(charge)} vượt {nf.format(charge.overOrders)} đơn
               </DialogTitle>
               <DialogDescription>
-                Số đơn tháng {month} nhiều hơn số đơn của gói. Phần vượt tính theo đúng đơn giá của gói
+                Số đơn {period} nhiều hơn số đơn của gói. Phần vượt tính theo đúng đơn giá của gói
                 bạn đang dùng.
               </DialogDescription>
             </DialogHeader>
@@ -135,7 +135,7 @@ export function OverageChargePopup({ data }: { data: MySubscriptionResponse }) {
             >
               {charge.overdue
                 ? "Đã quá hạn thanh toán — các tính năng nâng cao đang tạm dừng. Thanh toán là mở lại ngay; đơn hàng và tồn kho vẫn được đồng bộ đầy đủ."
-                : `Thanh toán trước hết ngày ${overageLastPayDay(charge.dueAt)}. Quá hạn chưa thanh toán thì các tính năng nâng cao tạm dừng; đơn hàng và tồn kho vẫn được đồng bộ đầy đủ.`}
+                : `Thanh toán trước ${overageDueLabel(charge.dueAt)}. Quá hạn chưa thanh toán thì các tính năng nâng cao tạm dừng; đơn hàng và tồn kho vẫn được đồng bộ đầy đủ.`}
             </p>
 
             {data.gateway ? (

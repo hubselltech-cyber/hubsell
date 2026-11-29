@@ -3898,6 +3898,8 @@ model PackagePayment {
 
   @@index([userId, createdAt])
   @@index([occurredAt])
+  /// Chốt phí vượt theo chu kỳ (mỗi giờ): lọc chứng từ PLAN còn phủ / vừa hết kỳ.
+  @@index([kind, periodEnd])
   @@map("package_payments")
 }
 
@@ -3923,18 +3925,23 @@ enum PlanOverageStatus {
 model PlanOverageCharge {
   id               String            @id @default(cuid())
   ownerId          String
-  /// Tháng dương lịch giờ VN bị vượt, "yyyy-MM".
+  /// Tháng giờ VN ("yyyy-MM") của lúc chu kỳ KẾT THÚC (lúc phiếu ra) — chỉ còn để đọc / mã chuyển khoản.
+  /// Trước 29/11/2026 đây là khóa (phiếu theo tháng dương lịch); nay khóa là cycleStart.
   month            String
+  /// CHU KỲ THÁNG CỦA GÓI bị vượt [cycleStart, cycleEnd) — tính từ ngày khách mua (anh Trung
+  /// chốt 29/11/2026, services/plan-overage.ts). Phiếu đời trước: hai đầu tháng dương lịch.
+  cycleStart       DateTime
+  cycleEnd         DateTime
   planCode         String
   planName         String
-  /// Trần áp cho tháng (đã nhân phần tháng kỳ đã trả phủ) + số đơn đếm trong phần đó.
+  /// Trần đơn của chu kỳ (trọn trần gói) + số đơn đếm trong chu kỳ.
   orderCap         Int
   ordersCounted    Int
   overOrders       Int
   unitPrice        Decimal           @db.Decimal(10, 2)
   amount           Decimal           @db.Decimal(14, 2)
   status           PlanOverageStatus @default(OPEN)
-  /// Qua mốc này mà còn OPEN thì khóa tính năng nâng cao (00:00 ngày sau hạn trả, giờ VN).
+  /// Qua mốc này mà còn OPEN thì khóa tính năng nâng cao (= cycleEnd + 1 ngày).
   dueAt            DateTime
   paidAt           DateTime?
   packagePaymentId String?
@@ -3946,7 +3953,7 @@ model PlanOverageCharge {
 
   owner User @relation("PlanOverageOwner", fields: [ownerId], references: [id], onDelete: Cascade)
 
-  @@unique([ownerId, month])
+  @@unique([ownerId, cycleStart])
   @@index([status, dueAt])
   @@map("plan_overage_charges")
 }

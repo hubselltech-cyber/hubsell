@@ -2,7 +2,8 @@
 
 // ============================================================
 // HQ → Gói dịch vụ: PHÍ VƯỢT TRẦN ĐƠN (11/11/2026, "tính thẳng").
-// Worker chốt tháng trước lúc 06:00 mùng 2; khách tự trả qua payOS thì phiếu tự đóng.
+// 29/11/2026: đếm theo chu kỳ tháng của gói (từ ngày khách mua) — worker chốt mỗi giờ các chu
+// kỳ vừa kết thúc, hạn trả 1 ngày; khách tự trả qua payOS thì phiếu tự đóng.
 // Ở đây kế toán chỉ làm hai việc ngoại lệ: GHI NHẬN khi khách chuyển khoản tay (cùng lõi
 // chứng từ → sổ quỹ → hóa đơn "mua thêm N đơn hàng" → hoa hồng) và MIỄN (bắt buộc lý do,
 // có nhật ký). Chưa có phiếu nào thì khối không hiện — trang không thêm chỗ trống.
@@ -21,7 +22,7 @@ import {
   type PlatformOverageCharge,
 } from "@/lib/api";
 import { formatVND } from "@/lib/format";
-import { overageLastPayDay, overageMonthLabel } from "@/lib/overage";
+import { overageDueLabel, overagePeriodLabel, overagePeriodTitle } from "@/lib/overage";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -120,8 +121,9 @@ export function OverageChargesSection() {
           )}
         </p>
         <p className="text-xs text-muted-foreground">
-          Chốt tự động 06:00 mùng 2 cho tháng trước: số đơn vượt × đơn giá của gói khách đang dùng. Khách
-          tự trả qua payOS thì phiếu tự đóng; quá hạn chưa trả thì tính năng nâng cao của khách tạm khóa.
+          Chốt tự động khi chu kỳ tháng của gói kết thúc (tính từ ngày khách mua): số đơn vượt × đơn giá
+          của gói khách đang dùng, hạn trả 1 ngày. Khách tự trả qua payOS thì phiếu tự đóng; quá hạn chưa
+          trả thì tính năng nâng cao của khách tạm khóa.
         </p>
       </div>
       <Card>
@@ -130,7 +132,7 @@ export function OverageChargesSection() {
             <TableHeader>
               <TableRow>
                 {/* Gộp cột (tháng + gói, vượt + số đơn) để bảng không cuộn ngang ở màn 1280 */}
-                <TableHead>Tháng · gói</TableHead>
+                <TableHead>Chu kỳ · gói</TableHead>
                 <TableHead>Khách hàng</TableHead>
                 <TableHead className="text-right">Vượt × đơn giá</TableHead>
                 <TableHead className="text-right">Thành tiền</TableHead>
@@ -142,7 +144,7 @@ export function OverageChargesSection() {
               {data.charges.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="whitespace-nowrap text-sm">
-                    <span className="tabular-nums">{overageMonthLabel(c.month)}</span>
+                    <span className="tabular-nums">{overagePeriodTitle(c)}</span>
                     <p className="text-xs text-muted-foreground">{c.planName}</p>
                   </TableCell>
                   <TableCell className="max-w-[14rem]">
@@ -170,7 +172,7 @@ export function OverageChargesSection() {
                       title={c.status === "WAIVED" ? (c.waivedNote ?? undefined) : undefined}
                     >
                       {c.status === "OPEN"
-                        ? `Hạn hết ${overageLastPayDay(c.dueAt, true)}`
+                        ? `Hạn ${overageDueLabel(c.dueAt, true)}`
                         : c.status === "PAID" && c.paidAt
                           ? `Trả ngày ${dayLabel(c.paidAt)}`
                           : c.status === "WAIVED"
@@ -221,7 +223,7 @@ export function OverageChargesSection() {
             <DialogTitle>Miễn phí vượt</DialogTitle>
             {waiveFor && (
               <DialogDescription>
-                {waiveFor.owner.fullName} — tháng {overageMonthLabel(waiveFor.month)}: {nf.format(waiveFor.overOrders)} đơn,{" "}
+                {waiveFor.owner.fullName} — {overagePeriodLabel(waiveFor)}: {nf.format(waiveFor.overOrders)} đơn,{" "}
                 <span className="font-semibold tabular-nums text-foreground">{formatVND(waiveFor.amount)}</span>.
                 Miễn là không thu, không xuất hóa đơn; khách được mở khóa ngay. Không hoàn tác được.
               </DialogDescription>
@@ -266,7 +268,7 @@ export function OverageChargesSection() {
             <DialogTitle>Ghi nhận thanh toán phí vượt</DialogTitle>
             {payFor && (
               <DialogDescription>
-                {payFor.owner.fullName} — tháng {overageMonthLabel(payFor.month)}, mua thêm{" "}
+                {payFor.owner.fullName} — {overagePeriodLabel(payFor)}, mua thêm{" "}
                 {nf.format(payFor.overOrders)} đơn hàng. Một xác nhận tự sinh: bút toán THU sổ quỹ, hóa đơn
                 điện tử và hoa hồng giới thiệu. Không gia hạn thuê bao.
               </DialogDescription>

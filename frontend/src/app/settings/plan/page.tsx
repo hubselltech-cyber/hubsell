@@ -40,6 +40,7 @@ import { PLAN_FEATURES, useMyPlan } from "@/components/shell/plan-quota-guard";
 import { GatewayCheckoutDialog } from "@/components/settings/gateway-checkout-dialog";
 import { CYCLES, PlanPricingMatrix, priceOf } from "@/components/settings/plan-pricing-matrix";
 import { overageNotice } from "@/components/settings/order-volume-picker";
+import { overageCycleRange } from "@/lib/overage";
 import { OveragePanel } from "@/components/settings/overage-panel";
 import { SettingsShell } from "@/components/settings/settings-shell";
 import { Button } from "@/components/ui/button";
@@ -656,7 +657,7 @@ export default function SettingsPlanPage() {
         </CardHeader>
         {data && data.hasSubscription && (
           <CardContent className="space-y-4 pt-4">
-            {/* Phí vượt: phiếu chờ trả (một nút Thanh toán) + số tạm tính tháng này */}
+            {/* Phí vượt: phiếu chờ trả (một nút Thanh toán) + số tạm tính chu kỳ này */}
             <OveragePanel data={data} canPay={data.billingProfile !== null} onCheckout={setCheckout} />
             {data.locked && data.lockedReason !== "OVERAGE_UNPAID" && (
               <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200">
@@ -669,9 +670,12 @@ export default function SettingsPlanPage() {
             <div className="grid gap-x-8 gap-y-4 md:grid-cols-3">
               <UsageBar
                 label={
-                  data.committedOrders != null
-                    ? `Đơn hàng tháng này (đã chọn ${nf.format(data.committedOrders)} đơn)`
-                    : "Đơn hàng tháng này"
+                  // Kỳ đã trả tiền đếm theo chu kỳ tháng của gói, từ ngày mua (29/11/2026).
+                  data.orders.cycleStart && data.orders.cycleEnd
+                    ? `Đơn hàng chu kỳ này (${overageCycleRange(data.orders.cycleStart, data.orders.cycleEnd)})`
+                    : data.committedOrders != null
+                      ? `Đơn hàng tháng này (đã chọn ${nf.format(data.committedOrders)} đơn)`
+                      : "Đơn hàng tháng này"
                 }
                 used={data.orders.used}
                 limit={data.orders.limit}
@@ -691,16 +695,12 @@ export default function SettingsPlanPage() {
               />
             </div>
             <p className={TEXT_SUB}>
-              {/* Tháng đầu mua giữa chừng: số đơn của gói chia theo số ngày gói có hiệu lực
-                  trong tháng — nói rõ để khách không tưởng bị cắt bớt. */}
-              {data.overage?.billable &&
-              data.orders.planCap != null &&
-              data.orders.limit != null &&
-              data.orders.limit !== data.orders.planCap
-                ? `Gói ${nf.format(data.orders.planCap)} đơn/tháng; tháng này gói chỉ có hiệu lực một phần tháng nên tính ${nf.format(data.orders.limit)} đơn, và chỉ đếm đơn phát sinh từ lúc gói có hiệu lực. `
-                : ""}
-              {data.committedOrders != null || data.overage?.billable
-                ? `Số đơn tính theo tháng dương lịch trên mọi gian hàng của shop, gồm mọi đơn phát sinh trên sàn (kể cả đơn hủy). ${overageNotice(data.overage?.unitPrice ?? data.plan?.pricePerOrder, data.overageDueDay)} Trong tháng mọi tính năng vẫn dùng bình thường.`
+              {/* Kỳ đã trả tiền: đếm theo chu kỳ tháng của gói, từ ngày khách mua, trọn số đơn
+                  của gói (anh Trung chốt 29/11/2026 — không còn chia theo tháng dương lịch). */}
+              {data.orders.cycleStart && data.orders.cycleEnd
+                ? `Số đơn đếm theo chu kỳ tháng của gói, tính từ ngày mua (chu kỳ này: ${overageCycleRange(data.orders.cycleStart, data.orders.cycleEnd)}), trên mọi gian hàng của shop, gồm mọi đơn phát sinh trên sàn (kể cả đơn hủy). ${overageNotice(data.overage?.unitPrice ?? data.plan?.pricePerOrder)} Trong chu kỳ mọi tính năng vẫn dùng bình thường.`
+                : data.committedOrders != null || data.overage?.billable
+                ? `Số đơn tính trên mọi gian hàng của shop, gồm mọi đơn phát sinh trên sàn (kể cả đơn hủy). ${overageNotice(data.overage?.unitPrice ?? data.plan?.pricePerOrder)} Trong chu kỳ mọi tính năng vẫn dùng bình thường.`
                 : "Trần đơn tính theo tháng dương lịch trên mọi gian hàng của shop. Vượt trần đơn vẫn được đồng bộ đầy đủ — chỉ các tính năng nâng cao tạm khóa sau thời gian ân hạn nếu chưa nâng gói."}
             </p>
           </CardContent>
@@ -843,7 +843,6 @@ export default function SettingsPlanPage() {
             onWalletBuy={(p, cycle) =>
               guardPlanChange(p, cycle, () => withBillingStep(() => setWalletBuy({ plan: p, cycle })))
             }
-            overageDueDay={data.overageDueDay}
             overageStartMonth={data.overageStartMonth}
             enterpriseDefaultOrders={
               data.enterprisePlan && data.plan?.id === data.enterprisePlan.id ? data.committedOrders : null

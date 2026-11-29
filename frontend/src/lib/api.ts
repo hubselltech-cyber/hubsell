@@ -7631,6 +7631,8 @@ export interface PlatformSubscriptionsResponse {
 export interface PlatformOverageCharge {
   id: string;
   month: string;
+  cycleStart?: string | null;
+  cycleEnd?: string | null;
   planName: string;
   orderCap: number;
   ordersCounted: number;
@@ -7895,15 +7897,18 @@ export interface MyUpgradePlan extends MyPlanInfo {
   priceYearly: number;
 }
 
-/** Phiếu phí vượt trần đơn của một tháng, đang chờ trả. */
+/** Phiếu phí vượt trần đơn của một chu kỳ tháng của gói, đang chờ trả. */
 export interface MyOverageCharge {
   id: string;
-  /** "yyyy-MM" */
+  /** "yyyy-MM" — chỉ còn để đọc; phiếu đời trước (theo tháng dương lịch) dùng nó làm tên. */
   month: string;
+  /** Chu kỳ bị vượt [cycleStart, cycleEnd) — vắng mặt = backend bản cũ. */
+  cycleStart?: string | null;
+  cycleEnd?: string | null;
   overOrders: number;
   unitPrice: number;
   amount: number;
-  /** Qua mốc này còn chưa trả thì tính năng nâng cao tạm khóa (00:00 ngày sau hạn). */
+  /** Qua mốc này còn chưa trả thì tính năng nâng cao tạm khóa (= hết chu kỳ + 1 ngày). */
   dueAt: string;
   overdue: boolean;
 }
@@ -7926,9 +7931,13 @@ export interface MySubscriptionResponse {
   usage: { channels: number; staff: number; ordersThisMonth: number };
   orders: {
     limit: number | null;
-    /** Trần TRỌN THÁNG của gói. Khác `limit` ở tháng đầu mua giữa chừng: `limit` đã chia
-     *  theo phần tháng kỳ đã trả phủ (đúng số sẽ dùng để tính phí vượt). */
+    /** Trần của gói. Khác `limit` chỉ khi chu kỳ đang chạy được tính theo trần gói cao hơn
+     *  (đổi gói giữa chu kỳ). */
     planCap?: number | null;
+    /** Chu kỳ tháng của gói đang đếm [cycleStart, cycleEnd) — tính từ ngày khách mua
+     *  (29/11/2026). null/vắng = đang đếm theo tháng dương lịch (dùng thử / backend bản cũ). */
+    cycleStart?: string | null;
+    cycleEnd?: string | null;
     used: number;
     ratio: number | null;
     state: OrderQuotaState;
@@ -7940,21 +7949,23 @@ export interface MySubscriptionResponse {
   lockedReason: "ORDERS" | "EXPIRED" | "OVERAGE_UNPAID" | null;
   /**
    * PHÍ VƯỢT "tính thẳng" (11/11/2026): billable = kỳ đang chạy đã trả tiền → vượt không
-   * khóa, tính tiền đầu tháng sau theo đơn giá của gói. Vắng mặt = backend bản cũ.
+   * khóa trong chu kỳ, chốt tiền khi chu kỳ kết thúc theo đơn giá của gói. Vắng mặt =
+   * backend bản cũ.
    */
   overage?: {
     billable: boolean;
     unitPrice: number | null;
     estOverOrders: number;
     estAmount: number;
-    dueDay: number;
-    /** Đơn thứ mấy trong tháng thì tiền vượt bằng mức chênh lên gói trên. */
+    /** Hạn trả: số giờ sau khi chu kỳ kết thúc (24). */
+    graceHours?: number;
+    /** Đơn thứ mấy trong chu kỳ thì tiền vượt bằng mức chênh lên gói trên. */
     breakEvenOrder: number | null;
     nextPlanName: string | null;
     openCharges: MyOverageCharge[];
   };
-  /** Hạn trả phần vượt: hết ngày này của tháng sau (anh chốt mùng 5). */
-  overageDueDay: number;
+  /** Hạn trả phần vượt: số giờ sau khi chu kỳ kết thúc (anh chốt 29/11/2026: 1 ngày). */
+  overageGraceHours?: number;
   /** Gói thường bắt đầu tính phí vượt từ tháng này ("yyyy-MM"); null/vắng = đã áp dụng. */
   overageStartMonth?: string | null;
   /** Các gói đang bán bậc cao hơn — nội dung bảng chọn của popup nâng gói. */

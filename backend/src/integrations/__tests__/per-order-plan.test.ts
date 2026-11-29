@@ -19,7 +19,6 @@ import {
 } from "../../services/per-order-plan";
 import { getOwnerPlanState, invalidatePlanState } from "../../services/plan-enforcement";
 import { recordPackagePayment } from "../../services/subscription-service";
-import { vnMonthBounds, vnMonthKey } from "../../services/plan-overage";
 
 const ENTERPRISE = {
   priceMonthly: 1_300_000,
@@ -150,12 +149,13 @@ describe("recordPackagePayment + getOwnerPlanState — gói tính theo đơn", (
     const st = await getOwnerPlanState(ownerId);
     expect(st.committedOrders).toBe(12);
     expect(st.orders.planCap).toBe(12);
-    // Mua giữa tháng: trần THÁNG ĐẦU chia theo phần tháng kỳ đã trả phủ (phí vượt "tính
-    // thẳng" 11/11/2026) — số khách thấy là đúng số sẽ chốt đầu tháng sau.
+    // Mua ngày nào đếm từ ngày đó: chu kỳ đầu được TRỌN số đơn đã mua (anh Trung chốt
+    // 29/11/2026 — không còn chia theo phần tháng dương lịch).
     const pay = await prisma.packagePayment.findFirstOrThrow({ where: { userId: ownerId }, orderBy: { createdAt: "asc" } });
-    const { start, end } = vnMonthBounds(vnMonthKey(pay.periodStart));
-    const monthCap = Math.ceil((12 * (end.getTime() - pay.periodStart.getTime())) / (end.getTime() - start.getTime()));
+    const monthCap = 12;
     expect(st.orders.limit).toBe(monthCap);
+    expect(st.orders.cycleStart?.getTime()).toBe(pay.periodStart.getTime());
+    expect(st.orders.cycleEnd?.getTime()).toBe(pay.periodEnd.getTime());
     expect(st.orders.used).toBe(18);
     expect(st.orders.state).toBe("over");
     expect(st.orders.graceDeadline).toBeNull();

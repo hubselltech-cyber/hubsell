@@ -1,5 +1,9 @@
 # Vượt trần đơn = tính theo đơn giá của chính gói — bản khảo sát TRÌNH ANH (11/11/2026 tối)
 
+> ⚠️ **29/11/2026 anh đổi luật đếm: theo CHU KỲ THÁNG CỦA GÓI (từ ngày khách mua), hạn trả = hết chu kỳ + 1 ngày —
+> xem MỤC 11.** Mọi chỗ bên dưới ghi "tháng dương lịch / chia theo phần tháng / chốt mùng 2 / hạn mùng 5 / khóa mùng 6"
+> là luật CŨ, chỉ còn giá trị lịch sử.
+>
 > Trạng thái: **ĐÃ CODE, ĐÃ COMMIT + PUSH 11/11/2026 khuya** (mục 9; anh: "Dọn dẹp sạch code thừa… commit rồi push nhé").
 > Anh chốt "tính thẳng" (mục 3a). Gói thường bắt đầu bị tính từ tháng 12/2026 — TRƯỚC ngày đó phải sửa chữ landing +
 > Điều khoản + Quy chế và báo khách đang trả tiền (mục 9, "CHƯA LÀM").
@@ -261,6 +265,66 @@ Bảng giá trong app tự bỏ chữ "(từ 12/2026)" (`/me.overageStartMonth` 
 "(từ 12/2026)" ở cả 5 gói. CHƯA thấy tận mắt màn của khách bị khóa (không có đăng nhập của khách; dòng
 `subscriptions` chỉ tính lại khi họ mở app). CHƯA kiểm worker đã lên bản mới. Mô tả gói Starter (dữ liệu HQ) còn câu
 "vượt trần cần nâng gói cao hơn" — chưa sửa.
+
+## 11. Đếm theo CHU KỲ THÁNG CỦA GÓI, hạn trả 1 ngày (anh chốt 29/11/2026 — ĐÃ CODE local, CHƯA commit / push)
+
+**Mở đầu:** khách Business (10.000 đơn) mua 20/11, kỳ 20/11 → 20/12, thấy thanh "3.072 / 3.528 đơn (87 %)" và hỏi vì
+sao mua 10.000 mà chỉ có 3.528. Không phải lỗi mã — luật mục 4 chia trần theo phần THÁNG DƯƠNG LỊCH được phủ. Em tính
+thêm: tháng 11 được 3.528 + tháng 12 ≈ 6.264 (19,4 / 31 ngày) = ≈ 9.792 đơn cho một tháng tiền, hụt ≈ 200 đơn chỉ vì
+tháng 12 có 31 ngày (số tính từ ảnh, CHƯA kiểm prod).
+
+**Lời anh 29/11:** "Khách mua từ ngày nào thì tính từ ngày đó chứ? Mà sao phải 5 ngày nhỉ." … "Khách mua gói 20/10 tới
+20/11 cho gói 10K đơn. Vậy cứ đếm số đơn từ [ngày mua] là 0 đơn. Nếu tới 20/11 khách không dùng hết gói 10K thì kệ
+khách. Nếu tới 15/11 mà khách đã dùng hết rồi thì kệ để khách dùng hết chu kỳ, sau đó tới hạn 21/11 (sau ngày hết hạn
+1 ngày) khóa tính năng và thông báo khách trả tiền vượt rồi mới dùng tiếp (áp dụng cho khách mua 1 tháng hay nhiều
+tháng thì cứ vượt đơn là phải trả ngay khi hết chu kỳ tháng)."
+
+**Luật mới (thay mục 4 "mua / đổi gói giữa tháng" + mọi chỗ ghi "chốt mùng 2, hạn mùng 5, khóa mùng 6"):**
+
+| Việc | Luật |
+|---|---|
+| Chu kỳ | Kỳ 1 tháng = một chu kỳ [ngày mua, ngày hết kỳ). Kỳ 3 / 6 / 12 tháng chia thành các chu kỳ tháng tính từ ngày mua (20/11–20/12, 20/12–20/01…), chu kỳ cuối kết đúng ngày hết kỳ trên chứng từ. |
+| Trần | Mỗi chu kỳ được TRỌN trần của gói, đếm lại từ 0. Dùng không hết thì thôi, không cộng dồn. |
+| Trong chu kỳ | Vượt vẫn dùng đủ mọi tính năng (giữ "tính thẳng" 11/11). |
+| Chốt | Khi chu kỳ kết thúc (worker mỗi giờ → trễ tối đa ~1 giờ). Đơn về sau lúc chốt không tính thêm. |
+| Hạn trả | Hết chu kỳ + 24 giờ (`OVERAGE_GRACE_HOURS`). Quá hạn chưa trả → khóa tính năng nâng cao tới khi trả (`OVERAGE_UNPAID`, như cũ). |
+| Đơn giá, cách trả, hóa đơn | Không đổi: giá tháng ÷ trần; trả = "mua thêm N đơn hàng"; hóa đơn lúc tiền về. |
+
+**Chỗ em tự chọn (anh chưa phán — gạt được):**
+- **Đổi gói giữa chu kỳ** (kỳ mới bắt đầu từ ngày thu tiền, đè lên kỳ cũ): chu kỳ đang chạy kết thúc tại lúc đổi. Gói
+  mới trần CAO hơn → đoạn đã chạy tính theo trần + đơn giá gói mới (giữ câu đã nói với khách "nâng gói thì số đơn gói
+  mới áp ngay"); hạ gói → đoạn đã chạy vẫn hưởng trần cũ. Gói mới đếm lại từ 0.
+- **Phiếu ra trễ** (worker ngừng): hạn lùi tới lúc phiếu ra + 12 giờ (`OVERAGE_LATE_FLOOR_HOURS`) để không ai bị khóa
+  cùng lúc nhận phiếu. Worker nhìn lùi 45 ngày (`OVERAGE_CLOSE_LOOKBACK_DAYS`), cũ hơn thì bỏ, không truy thu.
+- **Chuyển tiếp:** chỉ chu kỳ BẮT ĐẦU từ 00:00 01/11/2026 mới có thể có phiếu. Chu kỳ bắt đầu trong tháng 10 mà kết
+  thúc trong tháng 11 thì bỏ (có lợi cho khách). Hệ quả so với mục 10: KHÔNG còn lượt chốt 02/12 cho tháng 11 dương
+  lịch; khách hết gói 06/11 (Nguyễn Văn Hiển, 53.790 ₫ theo luật cũ) sẽ KHÔNG có phiếu; khách còn lại ra phiếu vào ngày
+  hết chu kỳ của riêng họ. Em CHƯA đo lại prod theo luật mới (ai ra phiếu ngày nào, bao nhiêu).
+- **Hết hạn gói mà không gia hạn:** ân hạn 7 ngày rồi mới khóa + ngủ đông — GIỮ như cũ (em đã hỏi, anh chưa trả lời câu
+  này). Riêng phần vượt chưa trả thì khóa sau 1 ngày theo luật trên.
+- Dùng thử / thuê bao không có kỳ trả tiền nào đang phủ: vẫn đếm theo tháng dương lịch + luật khóa mềm 120 % / 7 ngày.
+
+**Mã (CHƯA commit):**
+- `backend/src/services/plan-overage.ts` — viết lại câu SQL: `cycleRowsSql` (chứng từ → `LEAD` tìm kỳ đè → tách chu kỳ
+  bằng `generate_series` → đếm đơn bằng LATERAL chỉ cho chu kỳ lọt lọc). `monthOverageFor` → `cycleOverageFor`;
+  `closeMonthOverage(month)` → `closeCycleOverage(now)` (vẫn MỘT câu INSERT … SELECT, không vòng for). Bỏ
+  `OVERAGE_DUE_DAY`, `vnPreviousMonthKey`.
+- `backend/src/workers/plan-overage-close.ts` — bỏ mốc "06:00 mùng 2", mỗi giờ chốt chu kỳ vừa hết.
+- `backend/src/services/plan-enforcement.ts` — thanh mức dùng = chu kỳ đang chạy (`orders.cycleStart / cycleEnd`); mốc
+  chuông 80 / 100 % đặt lại theo chu kỳ (cột `quotaMonth` giữ khóa `c:<đầu chu kỳ>`); câu chữ chuông.
+- `plan-overage-payment.ts`, `gateway-checkout.ts`, `routes/subscription.ts` (`overageGraceHours` thay `overageDueDay`),
+  `routes/admin-plans.ts`.
+- Migration `20261129100000_plan_overage_by_cycle`: `plan_overage_charges` thêm `cycleStart`, `cycleEnd`; khóa duy nhất
+  (ownerId, month) → (ownerId, cycleStart); phiếu cũ (nếu có) điền hai đầu tháng dương lịch. Chỉ mục mới
+  `package_payments(kind, periodEnd)`.
+- Web: `lib/overage.ts`, `lib/api.ts`, `settings/plan/page.tsx`, `overage-panel.tsx`, `overage-charge-popup.tsx`,
+  `plan-quota-guard.tsx`, `plan-pricing-matrix.tsx`, `order-volume-picker.tsx`, `admin/overage-charges-section.tsx`,
+  `guide-tours.ts`. FE đọc được cả backend bản cũ (trường mới là tùy chọn).
+- Landing (repo riêng, CHƯA commit): `sections/faq-cta.tsx` câu `cap` + ô "Vượt số đơn của gói?" ở `sections/pricing.tsx`.
+- CHƯA sửa: Điều khoản + Quy chế (vẫn luật cũ — việc mở từ mục 10); mô tả gói Starter ở HQ.
+
+**Quy mô:** câu chốt mỗi giờ chỉ đọc chứng từ có kỳ kết thúc trong 45 ngày gần nhất (chỉ mục mới) và chỉ đếm đơn cho
+chu kỳ vừa hết mà chưa có phiếu (≈ số khách ÷ 720 mỗi giờ). Tạm tính cho khách: một chủ shop, cache 60 giây như cũ.
 
 ## 8. Anh chốt giúp 4 câu
 

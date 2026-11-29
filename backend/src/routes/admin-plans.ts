@@ -600,6 +600,8 @@ router.get(
         charges: rows.map((c) => ({
           id: c.id,
           month: c.month,
+          cycleStart: c.cycleStart,
+          cycleEnd: c.cycleEnd,
           planName: c.planName,
           orderCap: c.orderCap,
           ordersCounted: c.ordersCounted,
@@ -644,7 +646,7 @@ router.post(
       });
       await writeAuditLog(req, {
         action: "overage.waive",
-        detail: { ownerId: charge.ownerId, month: charge.month, overOrders: charge.overOrders, amount: toNumber(charge.amount), note: charge.waivedNote },
+        detail: { ownerId: charge.ownerId, month: charge.month, cycleStart: charge.cycleStart, cycleEnd: charge.cycleEnd, overOrders: charge.overOrders, amount: toNumber(charge.amount), note: charge.waivedNote },
       });
       res.json({ ok: true });
     } catch (err) {

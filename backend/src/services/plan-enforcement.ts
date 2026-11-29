@@ -21,7 +21,9 @@
 //   (⚠️ gói tạo qua UI có features = {} — nếu sau này gate LLM/auto-chat theo
 //   gói thì PHẢI coi {} là full, đừng coi là "không có gì").
 //
-// Đếm đơn: theo THÁNG DƯƠNG LỊCH, mọi gian của chủ shop, KHÔNG trừ đơn hủy.
+// Đếm đơn: kỳ ĐÃ TRẢ TIỀN đếm theo CHU KỲ THÁNG CỦA GÓI tính từ ngày mua (anh Trung chốt
+// 29/11/2026 — services/plan-overage.ts); dùng thử / thuê bao chưa có kỳ trả tiền nào vẫn
+// theo THÁNG DƯƠNG LỊCH. Mọi gian của chủ shop, KHÔNG trừ đơn hủy.
 // Order.createdAt là ngày phát sinh trên SÀN (mọi luồng upsert đều override),
 // nên backfill đơn cũ không làm phồng tháng hiện tại → đếm bằng query trên
 // index (channelId, createdAt) + cache TTL trong RAM, không counter tăng dần
@@ -36,10 +38,9 @@ import { mailHq } from "./hq-mail";
 import type { AuthRequest } from "../middleware/auth";
 import { isPerOrderPlan } from "./per-order-plan";
 import {
-  OVERAGE_DUE_DAY,
-  OVERAGE_START_MONTH,
-  monthLabel as overageMonthLabel,
-  monthOverageFor,
+  OVERAGE_GRACE_HOURS,
+  cycleLabel,
+  cycleOverageFor,
   overageFloorPrice,
   overageNoticeText,
   overageUnitPrice,
@@ -68,8 +69,11 @@ export type LockedReason = "ORDERS" | "EXPIRED" | "OVERAGE_UNPAID" | null;
 /** Phiếu phí vượt còn chờ trả của chủ shop (thường 0–1 dòng). */
 export interface OpenOverageCharge {
   id: string;
-  /** "yyyy-MM" */
+  /** "yyyy-MM" — tháng của lúc chu kỳ kết thúc (chỉ còn để đọc). */
   month: string;
+  /** Chu kỳ tháng của gói bị vượt [cycleStart, cycleEnd). */
+  cycleStart: Date;
+  cycleEnd: Date;
   overOrders: number;
   unitPrice: number;
   amount: number;
@@ -106,9 +110,13 @@ export interface OwnerPlanState {
   usage: { channels: number; staff: number; ordersThisMonth: number };
   orders: {
     limit: number | null;
-    /** Trần TRỌN THÁNG của gói / số đơn cam kết. Khác `limit` khi kỳ đã trả chỉ phủ một phần
-     *  tháng (tháng đầu mua giữa chừng): `limit` đã chia theo phần tháng — FE giải thích. */
+    /** Trần của gói / số đơn cam kết. Khác `limit` chỉ khi chu kỳ đang chạy được tính theo
+     *  trần gói cao hơn (đổi gói giữa chu kỳ). */
     planCap: number | null;
+    /** Chu kỳ tháng của gói đang đếm [cycleStart, cycleEnd) — null = đang đếm theo tháng dương
+     *  lịch (dùng thử / chưa có kỳ trả tiền). */
+    cycleStart: Date | null;
+    cycleEnd: Date | null;
     used: number;
     /** used/limit — null khi không giới hạn. */
     ratio: number | null;
@@ -124,9 +132,9 @@ export interface OwnerPlanState {
   };
   /**
    * PHÍ VƯỢT "tính thẳng" (11/11/2026, services/plan-overage.ts). `billable` = kỳ đang
-   * chạy đã trả tiền và gói có trần đơn → vượt KHÔNG khóa, tính tiền đầu tháng sau.
-   * Khi billable, `orders.limit/used` là trần + số đơn của ĐÚNG phép tính sẽ chốt (mua
-   * giữa tháng thì trần đã chia theo phần tháng) — số khách thấy = số trên phiếu.
+   * chạy đã trả tiền và gói có trần đơn → vượt KHÔNG khóa trong chu kỳ, chốt tiền khi chu
+   * kỳ kết thúc. Khi billable, `orders.limit/used` là trần + số đơn của ĐÚNG phép tính sẽ
+   * chốt (chu kỳ tháng của gói, đếm từ ngày mua) — số khách thấy = số trên phiếu.
    */
   overage: {
     billable: boolean;
@@ -134,9 +142,9 @@ export interface OwnerPlanState {
     unitPrice: number | null;
     estOverOrders: number;
     estAmount: number;
-    /** Hạn trả: hết ngày này của tháng sau. */
-    dueDay: number;
-    /** Đơn thứ mấy trong tháng thì tiền vượt bằng mức chênh lên gói trên (mốc BÁO, không chặn). */
+    /** Hạn trả: số giờ kể từ lúc chu kỳ kết thúc; quá hạn chưa trả thì khóa. */
+    graceHours: number;
+    /** Đơn thứ mấy trong chu kỳ thì tiền vượt bằng mức chênh lên gói trên (mốc BÁO, không chặn). */
     breakEvenOrder: number | null;
     nextPlanName: string | null;
     openCharges: OpenOverageCharge[];
@@ -240,8 +248,17 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
     // Nợ phí vượt đi theo CHỦ SHOP, không theo gói: hạ gói / hết hạn vẫn còn.
     prisma.planOverageCharge.findMany({
       where: { ownerId, status: "OPEN" },
-      orderBy: { month: "asc" },
-      select: { id: true, month: true, overOrders: true, unitPrice: true, amount: true, dueAt: true },
+      orderBy: { cycleStart: "asc" },
+      select: {
+        id: true,
+        month: true,
+        cycleStart: true,
+        cycleEnd: true,
+        overOrders: true,
+        unitPrice: true,
+        amount: true,
+        dueAt: true,
+      },
     }),
   ]);
 
@@ -249,6 +266,8 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   const openCharges: OpenOverageCharge[] = openChargeRows.map((c) => ({
     id: c.id,
     month: c.month,
+    cycleStart: c.cycleStart,
+    cycleEnd: c.cycleEnd,
     overOrders: c.overOrders,
     unitPrice: Number(c.unitPrice),
     amount: Number(c.amount),
@@ -265,14 +284,23 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
       committedOrders: null,
       subscription: null,
       usage,
-      orders: { limit: null, planCap: null, used: ordersThisMonth, ratio: null, state: "ok", graceDeadline: null },
+      orders: {
+        limit: null,
+        planCap: null,
+        cycleStart: null,
+        cycleEnd: null,
+        used: ordersThisMonth,
+        ratio: null,
+        state: "ok",
+        graceDeadline: null,
+      },
       expiry: { expired: false, lockDeadline: null, locked: false },
       overage: {
         billable: false,
         unitPrice: null,
         estOverOrders: 0,
         estAmount: 0,
-        dueDay: OVERAGE_DUE_DAY,
+        graceHours: OVERAGE_GRACE_HOURS,
         breakEvenOrder: null,
         nextPlanName: null,
         openCharges,
@@ -322,13 +350,14 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   }
 
   // ---- PHÍ VƯỢT "tính thẳng" (anh Trung chốt 11/11/2026): kỳ ĐÃ TRẢ TIỀN của gói có
-  // trần đơn thì vượt không khóa — tính tiền đầu tháng sau theo đơn giá của gói. Trần +
-  // số đơn lấy từ ĐÚNG câu SQL sẽ chốt (monthOverageFor) nên số khách thấy trong tháng
-  // khớp phiếu. Dùng thử / gói thường trước OVERAGE_START_MONTH / thuê bao HQ đổi tay
-  // không có kỳ trả tiền nào → est = null → giữ luật khóa mềm cũ bên dưới. ----
-  const overageEligible = !sub.isTrial && (perOrder || monthKey >= OVERAGE_START_MONTH);
+  // trần đơn thì vượt không khóa trong chu kỳ — chốt tiền khi chu kỳ tháng của gói kết thúc
+  // (29/11/2026: đếm từ ngày khách mua, không còn tháng dương lịch). Trần + số đơn lấy từ
+  // ĐÚNG câu SQL sẽ chốt (cycleOverageFor) nên số khách thấy trong chu kỳ khớp phiếu. Dùng
+  // thử / thuê bao HQ đổi tay không có kỳ trả tiền nào đang phủ → est = null → giữ luật
+  // khóa mềm cũ (tháng dương lịch) bên dưới. ----
+  const overageEligible = !sub.isTrial;
   const [est, floor] = await Promise.all([
-    overageEligible ? monthOverageFor(ownerId, { month: monthKey }).catch(() => null) : Promise.resolve(null),
+    overageEligible ? cycleOverageFor(ownerId, { at: now }).catch(() => null) : Promise.resolve(null),
     overageFloorPrice().catch(() => null),
   ]);
   const billable = est !== null;
@@ -350,10 +379,15 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
     }
   }
 
-  // ---- Trần đơn tháng: reset lười khi sang tháng, ghi mốc ân hạn khi chạm 100%. ----
+  // ---- Trần đơn: reset lười khi sang chu kỳ / tháng mới, ghi mốc ân hạn khi chạm 100%. ----
   const limit = billable ? est!.orderCap : perOrder ? committedOrders : sub.plan.maxOrdersPerMonth;
   const usedOrders = billable ? est!.ordersCounted : ordersThisMonth;
-  const sameMonth = sub.quotaMonth === monthKey;
+  // Khóa của "kỳ đếm" đang chạy: chu kỳ gói (đã trả tiền) hoặc tháng dương lịch (còn lại) —
+  // cột quotaMonth giữ chuỗi này để mốc chuông 80/100 % báo lại ở mỗi chu kỳ mới.
+  const quotaKey = billable ? `c:${est!.cycleStart.toISOString().slice(0, 16)}` : monthKey;
+  // Tên kỳ đếm trong câu chữ: "chu kỳ 20/11–20/12" hoặc "tháng 11/2026".
+  const periodLabel = billable ? `chu kỳ ${cycleLabel(est!.cycleStart, est!.cycleEnd)}` : `tháng ${monthLabelOf(now)}`;
+  const sameMonth = sub.quotaMonth === quotaKey;
   let overSince = sameMonth ? sub.overQuotaSince : null;
   let notifiedLevel = sameMonth ? sub.quotaNotifiedLevel : 0;
 
@@ -393,20 +427,19 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   const estOverOrders = billable ? est!.overOrders : 0;
   const estAmount = billable ? est!.amount : 0;
   if (noOrderLock && targetLevel > notifiedLevel && limit) {
-    // Gói tính tiền phần vượt: không bao giờ khóa vì vượt — chỉ báo phần vượt tính thêm.
-    const monthLabel = monthLabelOf(now);
+    // Gói tính tiền phần vượt: không khóa vì vượt trong chu kỳ — chỉ báo phần vượt tính thêm.
     const base = `${usedOrders.toLocaleString("vi-VN")}/${limit.toLocaleString("vi-VN")} đơn — gói ${sub.plan.name}`;
     void notify(ownerId, {
       type: "plan_quota",
       title:
         targetLevel === 80
-          ? `Đã dùng ${Math.floor(ratio! * 100)}% số đơn của gói tháng ${monthLabel}`
+          ? `Đã dùng ${Math.floor(ratio! * 100)}% số đơn của gói ${periodLabel}`
           : targetLevel === 110
             ? `Nâng lên gói ${nextPlanName} từ giờ sẽ rẻ hơn trả phần vượt`
-            : `Đã vượt số đơn của gói tháng ${monthLabel}`,
+            : `Đã vượt số đơn của gói ${periodLabel}`,
       body:
         targetLevel === 110
-          ? `${base}. Phần vượt tạm tính ${estAmount.toLocaleString("vi-VN")} ₫ đã bằng mức chênh lên gói ${nextPlanName}. Nâng gói trong tháng này thì số đơn của gói mới áp cho cả tháng.`
+          ? `${base}. Phần vượt tạm tính ${estAmount.toLocaleString("vi-VN")} ₫ đã bằng mức chênh lên gói ${nextPlanName}. Nâng gói ngay thì chu kỳ đang chạy được tính theo số đơn của gói mới.`
           : `${base}. ${overageNoticeText(overagePrice)}`,
       link: "/settings/plan",
     });
@@ -425,9 +458,9 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
         .then((u) =>
           mailHq({
             subject: `[Hubsell] Khách ${u?.fullName ?? ownerId} ${what} (gói ${sub.plan.name})`,
-            html: `<p><b>${u?.fullName ?? ownerId}</b> (${u?.email ?? "—"}${u?.phone ? ` · ${u.phone}` : ""}) — gói ${sub.plan.name}, tháng ${monthLabel}: <b>${base.split(" — ")[0]}</b>.</p>${
+            html: `<p><b>${u?.fullName ?? ownerId}</b> (${u?.email ?? "—"}${u?.phone ? ` · ${u.phone}` : ""}) — gói ${sub.plan.name}, ${periodLabel}: <b>${base.split(" — ")[0]}</b>.</p>${
               estAmount > 0 ? `<p>Phần vượt tạm tính: ${estOverOrders.toLocaleString("vi-VN")} đơn ≈ <b>${estAmount.toLocaleString("vi-VN")}₫</b>.</p>` : ""
-            }<p>Gợi ý: gọi khách ${targetLevel === 110 ? `mời nâng gói ${nextPlanName} (nâng trong tháng thì số đơn gói mới áp cả tháng)` : "tư vấn số đơn cho kỳ sau"}.</p>`,
+            }<p>Gợi ý: gọi khách ${targetLevel === 110 ? `mời nâng gói ${nextPlanName} (nâng ngay thì chu kỳ đang chạy tính theo số đơn gói mới)` : "tư vấn số đơn cho kỳ sau"}.</p>`,
           })
         )
         .catch(() => {});
@@ -485,14 +518,14 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
 
   // ---- Ghi lười các cột theo dõi — chỉ khi có thay đổi thật. ----
   const dirty =
-    sub.quotaMonth !== monthKey ||
+    sub.quotaMonth !== quotaKey ||
     (sub.overQuotaSince?.getTime() ?? null) !== (overSince?.getTime() ?? null) ||
     sub.quotaNotifiedLevel !== nextNotifiedLevel;
   if (dirty) {
     await prisma.subscription
       .update({
         where: { id: sub.id },
-        data: { quotaMonth: monthKey, overQuotaSince: overSince, quotaNotifiedLevel: nextNotifiedLevel },
+        data: { quotaMonth: quotaKey, overQuotaSince: overSince, quotaNotifiedLevel: nextNotifiedLevel },
       })
       .catch(() => {}); // theo dõi trần là tiện ích — không được làm vỡ request đang gọi
   }
@@ -515,6 +548,8 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
     orders: {
       limit: limit ?? null,
       planCap: (perOrder ? committedOrders : sub.plan.maxOrdersPerMonth) ?? null,
+      cycleStart: billable ? est!.cycleStart : null,
+      cycleEnd: billable ? est!.cycleEnd : null,
       used: usedOrders,
       ratio,
       state: orderState,
@@ -526,7 +561,7 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
       unitPrice,
       estOverOrders,
       estAmount,
-      dueDay: OVERAGE_DUE_DAY,
+      graceHours: OVERAGE_GRACE_HOURS,
       breakEvenOrder,
       nextPlanName,
       openCharges,
@@ -634,6 +669,12 @@ export function respondPlanLimit(res: Response, err: unknown): boolean {
 // CHẶN MỀM tầng giá trị gia tăng — middleware gắn vào các mount app.ts.
 // ============================================================
 
+/** " chu kỳ 20/11–20/12" của phiếu phí vượt đang quá hạn (rỗng nếu không có). */
+function overdueCycleLabel(st: OwnerPlanState): string {
+  const c = st.overage.openCharges.find((x) => x.overdue);
+  return c ? ` chu kỳ ${cycleLabel(c.cycleStart, c.cycleEnd)}` : "";
+}
+
 /**
  * Khóa nhóm API giá trị gia tăng khi vượt ân hạn trần đơn / gói hết hạn quá
  * ân hạn. Nhóm SỐNG CÒN (đơn hàng, kho, kênh bán, dashboard) KHÔNG gắn
@@ -662,7 +703,7 @@ export async function requirePlanUnlocked(
         st.lockedReason === "EXPIRED"
           ? `Gói ${st.plan?.name ?? "dịch vụ"} đã hết hạn — gia hạn để tiếp tục dùng các tính năng nâng cao và nối lại đồng bộ đơn hàng, tồn kho (đang tạm ngừng). Dữ liệu đã có giữ nguyên.`
           : st.lockedReason === "OVERAGE_UNPAID"
-            ? `Phần đơn vượt gói tháng ${overageMonthLabel(st.overage.openCharges.find((c) => c.overdue)?.month ?? "")} chưa được thanh toán — thanh toán ở trang Gói dịch vụ để mở lại các tính năng nâng cao. Đơn hàng và tồn kho vẫn được đồng bộ đầy đủ.`
+            ? `Phần đơn vượt gói${overdueCycleLabel(st)} chưa được thanh toán — thanh toán ở trang Gói dịch vụ để mở lại các tính năng nâng cao. Đơn hàng và tồn kho vẫn được đồng bộ đầy đủ.`
           : `Shop đã vượt trần đơn của gói ${st.plan?.name ?? "hiện tại"} — nâng gói để mở lại các tính năng nâng cao. Đơn hàng và tồn kho vẫn được đồng bộ đầy đủ.`,
       code: "PLAN_LOCKED",
       reason: st.lockedReason,

@@ -30,7 +30,7 @@ import {
 } from "../integrations/payos/client";
 import { notify } from "./notifications";
 import { CYCLE_LABEL, planPriceFor, recordPackagePayment } from "./subscription-service";
-import { monthLabel } from "./plan-overage";
+import { cycleLabel } from "./plan-overage";
 import { OverageChargeError, recordOveragePayment } from "./plan-overage-payment";
 import { PerOrderInputError, isPerOrderPlan, perOrderPlanPrice, validateCommittedOrders } from "./per-order-plan";
 import { PACK_VIDEO_HOUR_TRANSFER_CODE, packVideoHourSalesOpen } from "../config/pack-video";
@@ -214,7 +214,7 @@ export async function createOverageCheckout(input: {
     packHours: null,
     amount,
     descriptionCode: `VUOT${m}${y.slice(2)}`,
-    itemName: `Mua thêm ${charge.overOrders.toLocaleString("vi-VN")} đơn hàng tháng ${monthLabel(charge.month)}`,
+    itemName: `Mua thêm ${charge.overOrders.toLocaleString("vi-VN")} đơn hàng chu kỳ ${cycleLabel(charge.cycleStart, charge.cycleEnd)}`,
     buyer: input.buyer,
   });
 }

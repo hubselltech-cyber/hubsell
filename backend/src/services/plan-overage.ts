@@ -1,30 +1,37 @@
 // ============================================================
-// PHÍ VƯỢT TRẦN ĐƠN — "TÍNH THẲNG" cho MỌI gói (anh Trung chốt 11/11/2026).
+// PHÍ VƯỢT TRẦN ĐƠN — "TÍNH THẲNG" cho MỌI gói (anh Trung chốt 11/11/2026), đếm theo
+// CHU KỲ THÁNG CỦA GÓI (anh Trung chốt 29/11/2026).
 //
-// Câu hỏi của khách: "Lỡ đang dùng mà vượt thì sao?" → vẫn dùng đủ mọi tính năng; phần
-// vượt tính theo đúng đơn giá của gói đang dùng (giá 1 THÁNG ÷ trần đơn — anh: "gói 300
-// đơn là 99K vậy vượt là tính 99K/300 × số đơn vượt"), trả trước hết mùng 5 tháng sau.
-// KHÔNG có nấc vượt tối đa, KHÔNG có trần phí (anh: "Chốt tính thẳng" — đừng thêm lại).
-// Nâng gói trong tháng thì trần gói mới áp cho cả tháng đó.
+// Câu hỏi của khách: "Lỡ đang dùng mà vượt thì sao?" → vẫn dùng đủ mọi tính năng tới hết
+// chu kỳ; phần vượt tính theo đúng đơn giá của gói đang dùng (giá 1 THÁNG ÷ trần đơn — anh:
+// "gói 300 đơn là 99K vậy vượt là tính 99K/300 × số đơn vượt"). KHÔNG có nấc vượt tối đa,
+// KHÔNG có trần phí (anh: "Chốt tính thẳng" — đừng thêm lại).
 //
-// MỘT câu SQL (overageRowsSql) cho cả hai việc — số tạm tính khách thấy trong tháng và
-// phiếu chốt đầu tháng sau không thể lệch nhau vì là cùng một phép tính:
-//   - tạm tính cho một chủ shop  → monthOverageFor()
-//   - chốt tháng trước cho mọi chủ shop → closeMonthOverage(): INSERT … SELECT … ON
-//     CONFLICT DO NOTHING, không vòng for, chạy lại vô hại.
+// ★ 29/11/2026 — bỏ tháng dương lịch. Khách mua gói 10.000 đơn ngày 20/11 thấy trần tháng
+// 11 chỉ còn 3.528 (trần × phần tháng được phủ) và hỏi vì sao. Anh Trung: "Khách mua từ
+// ngày nào thì tính từ ngày đó… cứ đếm số đơn từ [ngày mua] là 0 đơn. Tới [hết chu kỳ]
+// khách không dùng hết thì kệ khách; dùng hết sớm thì kệ để khách dùng hết chu kỳ, sau đó
+// tới hạn (sau ngày hết hạn 1 ngày) khóa tính năng và thông báo khách trả tiền vượt rồi mới
+// dùng tiếp — mua 1 tháng hay nhiều tháng thì cứ vượt đơn là phải trả ngay khi hết chu kỳ
+// tháng." ⛔ Đừng quay lại chia trần theo tháng dương lịch / hạn "mùng 5 tháng sau".
 //
-// Luật của tháng M (giờ Việt Nam) cho một chủ shop:
-//   - chỉ xét các KỲ ĐÃ TRẢ TIỀN (package_payments kind PLAN) có phần nằm trong M;
-//   - gói áp cho tháng = kỳ có TRẦN CAO NHẤT trong số đó (nâng gói giữa tháng → trần mới
-//     áp cả tháng; hạ gói giữa tháng → khách vẫn hưởng trần cũ hết tháng);
-//   - trần tháng = trần gói × phần tháng được kỳ đã trả phủ (mua ngày 20 thì chỉ ~1/3
-//     trần, và chỉ đếm đơn phát sinh từ ngày 20), làm tròn LÊN có lợi cho khách;
-//   - đếm mọi đơn phát sinh trên sàn trong phần đó, kể cả đơn hủy (đúng định nghĩa trần
-//     đang hiển thị — plan-enforcement.ts);
-//   - phí = max(0, đơn − trần) × đơn giá, làm tròn tới đồng.
+// Luật của MỘT CHU KỲ (cycleRowsSql — một câu SQL cho cả tạm tính lẫn chốt, nên số khách
+// thấy trong chu kỳ không thể lệch phiếu):
+//   - chỉ xét các KỲ ĐÃ TRẢ TIỀN (package_payments kind PLAN). Kỳ 1 tháng = một chu kỳ
+//     [periodStart, periodEnd). Kỳ 3/6/12 tháng chia thành các chu kỳ tháng tính từ ngày
+//     mua: [periodStart + k tháng, periodStart + (k+1) tháng), chu kỳ cuối kết ở periodEnd;
+//   - mỗi chu kỳ được TRỌN trần đơn của gói, đếm lại từ 0; đếm mọi đơn phát sinh trên sàn
+//     trong chu kỳ, kể cả đơn hủy, không tính đơn bán tại quầy;
+//   - đổi gói giữa chu kỳ (kỳ mới bắt đầu từ ngày thu tiền, đè lên kỳ cũ): chu kỳ đang chạy
+//     kết thúc tại lúc đổi; nếu gói mới có trần CAO HƠN thì đoạn đã chạy được tính theo trần
+//     + đơn giá gói mới (giữ lời đã nói với khách: nâng gói thì số đơn gói mới áp ngay);
+//     hạ gói thì đoạn đã chạy vẫn hưởng trần cũ. Gói mới đếm lại từ 0;
+//   - phí = max(0, đơn − trần) × đơn giá, làm tròn tới đồng;
+//   - chốt khi chu kỳ kết thúc; hạn trả = kết thúc chu kỳ + 1 ngày (OVERAGE_GRACE_HOURS),
+//     quá hạn còn chưa trả thì khóa tính năng nâng cao tới khi trả.
 // Dùng thử (chưa trả tiền) không có kỳ nào → không có phí vượt; luật khóa mềm cũ giữ.
 //
-// Thiết kế + các quyết định: docs/GOI-VUOT-TRAN-TINH-THEO-DON-GIA-GOI.md.
+// Thiết kế + các quyết định: docs/GOI-VUOT-TRAN-TINH-THEO-DON-GIA-GOI.md (mục 11).
 // ============================================================
 
 import { Prisma } from "@prisma/client";
@@ -33,33 +40,48 @@ import { prisma } from "../lib/prisma";
 /**
  * Gói THƯỜNG bắt đầu tính phí vượt từ tháng này. Ban đầu đặt 12/2026 (em tự chọn 11/11/2026
  * để báo trước khách đang trả tiền); anh Trung chốt 21/11/2026: "áp dụng luôn cách tính thêm
- * tiền cho tất cả các thuê bao đã trả tiền đi, sao phải đợi sang tháng 12" → 11/2026. Lý do
- * thật: luật khóa cũ đếm cả tháng dương lịch nên khách mua giữa tháng bị khóa oan vì đơn lúc
- * còn dùng thử. Từ tháng này mọi kỳ đã trả tiền đều vượt là tính tiền, không khóa.
+ * tiền cho tất cả các thuê bao đã trả tiền đi, sao phải đợi sang tháng 12" → 11/2026.
  */
 export const OVERAGE_START_MONTH = "2026-11";
 
 /**
- * Tháng ĐẦU TIÊN có thể có phiếu (11/2026 = tháng Enterprise tự phục vụ lên sóng và khách
- * được báo rõ phần vượt lúc mua). Không bao giờ tính lùi về trước — khách của các tháng đó
- * chưa từng được báo luật này.
+ * Tháng ĐẦU TIÊN thuộc diện tính phí vượt (11/2026 = tháng Enterprise tự phục vụ lên sóng
+ * và khách được báo rõ phần vượt lúc mua). Không bao giờ tính lùi về trước — khách của các
+ * tháng đó chưa từng được báo luật này. Từ 29/11/2026 mốc này áp cho CHU KỲ: chỉ chu kỳ BẮT
+ * ĐẦU từ 00:00 01/11/2026 giờ VN mới có thể có phiếu (chu kỳ bắt đầu trong tháng 10 mà kết
+ * thúc trong tháng 11 thì bỏ — có lợi cho khách).
  */
 export const OVERAGE_FIRST_MONTH = "2026-11";
 
 /**
- * Hạn thanh toán phần vượt: hết ngày này của tháng sau, khóa từ 00:00 ngày kế (anh Trung
- * chốt 11/11/2026: "thanh toán vào mùng 5 của tháng tiếp theo"). Một chỗ duy nhất — /me
- * trả số này cho mọi câu chữ ở FE.
+ * Hạn trả phần vượt: số giờ kể từ lúc chu kỳ kết thúc; quá mốc này còn chưa trả thì khóa
+ * (anh Trung chốt 29/11/2026: "tới hạn 21/11 (sau ngày hết hạn 1 ngày) khóa tính năng").
+ * Một chỗ duy nhất — /me trả số này cho mọi câu chữ ở FE.
  */
-export const OVERAGE_DUE_DAY = 5;
+export const OVERAGE_GRACE_HOURS = 24;
+
+/**
+ * Phiếu ra TRỄ (worker ngừng) thì khách vẫn có ít nhất chừng này giờ kể từ lúc phiếu ra —
+ * không ai bị khóa cùng lúc nhận phiếu. Em tự chọn 12 giờ (29/11/2026), anh chưa phán.
+ */
+export const OVERAGE_LATE_FLOOR_HOURS = 12;
+
+/**
+ * Worker chốt nhìn lùi chừng này ngày: chu kỳ đã kết thúc lâu hơn mà chưa có phiếu (worker
+ * tắt hơn 45 ngày) thì bỏ, không truy thu. Em tự chọn — chỉ để câu chốt mỗi giờ không quét
+ * cả lịch sử chứng từ.
+ */
+export const OVERAGE_CLOSE_LOOKBACK_DAYS = 45;
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const VN_OFFSET_MS = 7 * HOUR_MS;
 
 /** Câu thông báo phần vượt dùng cho chuông (FE có bản riêng đọc cùng số từ /me). */
 export function overageNoticeText(unitPrice: number | null): string {
   const price = unitPrice != null ? `${unitPrice.toLocaleString("vi-VN")} ₫` : "theo giá gói";
-  return `Vượt số đơn đã mua: tính ${price} cho mỗi đơn vượt, thanh toán trước hết ngày mùng ${OVERAGE_DUE_DAY} tháng sau. Mọi tính năng vẫn dùng bình thường.`;
+  return `Vượt số đơn của gói: tính ${price} cho mỗi đơn vượt, thanh toán khi hết chu kỳ (hạn 1 ngày). Trong chu kỳ mọi tính năng vẫn dùng bình thường.`;
 }
-
-const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 /** Date → chuỗi 'yyyy-MM-dd HH:mm:ss.SSS' UTC cho cột TIMESTAMP(3) không múi giờ: ép kiểu từ
  *  chuỗi nên không phụ thuộc múi giờ phiên DB (Date gắn thẳng sẽ thành timestamptz). */
@@ -83,28 +105,38 @@ export function vnMonthBounds(month: string): { start: Date; end: Date } {
   };
 }
 
-/** Tháng liền trước của một thời điểm, "yyyy-MM" giờ VN. */
-export function vnPreviousMonthKey(now: Date): string {
-  const { start } = vnMonthBounds(vnMonthKey(now));
-  return vnMonthKey(new Date(start.getTime() - 1));
-}
-
 /** "11/2026" từ "2026-11" — cho câu chữ. */
 export function monthLabel(month: string): string {
   const [y, m] = month.split("-");
   return `${m}/${y}`;
 }
 
+/** "20/11" theo giờ VN. */
+function vnDayMonth(d: Date): string {
+  const vn = new Date(d.getTime() + VN_OFFSET_MS);
+  return `${String(vn.getUTCDate()).padStart(2, "0")}/${String(vn.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** "20/11–20/12" (giờ VN) — tên một chu kỳ trong câu chữ gửi khách / sổ quỹ. */
+export function cycleLabel(start: Date, end: Date): string {
+  return `${vnDayMonth(start)}–${vnDayMonth(end)}`;
+}
+
+/** "10:00 21/11" (giờ VN) — mốc hạn trả in cho khách. */
+export function vnDueLabel(d: Date): string {
+  const vn = new Date(d.getTime() + VN_OFFSET_MS);
+  return `${String(vn.getUTCHours()).padStart(2, "0")}:${String(vn.getUTCMinutes()).padStart(2, "0")} ${vnDayMonth(d)}`;
+}
+
 /**
- * Mốc KHÓA của phiếu tháng M: 00:00 ngày (OVERAGE_DUE_DAY + 1) tháng sau, giờ VN — tức
- * khách có tới hết ngày mùng 5. Phiếu chốt trễ (worker ngừng vài ngày) thì khách vẫn có
- * ít nhất 3 ngày kể từ lúc phiếu ra.
+ * Mốc KHÓA của phiếu một chu kỳ: kết thúc chu kỳ + OVERAGE_GRACE_HOURS. Phiếu chốt trễ
+ * (worker ngừng) thì lùi tới lúc phiếu ra + OVERAGE_LATE_FLOOR_HOURS. Câu INSERT chốt tính
+ * cùng công thức bằng SQL — hàm này để test và để đọc.
  */
-export function overageDueAt(month: string, createdAt: Date = new Date(0)): Date {
-  const { end } = vnMonthBounds(month); // = 00:00 mùng 1 tháng sau, giờ VN
-  const standard = new Date(end.getTime() + OVERAGE_DUE_DAY * 24 * 60 * 60 * 1000);
-  const lateFloor = new Date(createdAt.getTime() + 3 * 24 * 60 * 60 * 1000);
-  return standard.getTime() >= lateFloor.getTime() ? standard : lateFloor;
+export function overageDueAt(cycleEnd: Date, createdAt: Date = new Date(0)): Date {
+  const standard = cycleEnd.getTime() + OVERAGE_GRACE_HOURS * HOUR_MS;
+  const lateFloor = createdAt.getTime() + OVERAGE_LATE_FLOOR_HOURS * HOUR_MS;
+  return new Date(Math.max(standard, lateFloor));
 }
 
 type PlanForOverage = {
@@ -135,7 +167,7 @@ export function overageUnitPrice(plan: PlanForOverage, floor: number | null): nu
 }
 
 /**
- * Đơn thứ bao nhiêu trong tháng thì tiền vượt bằng mức chênh lên gói trên — mốc báo khách
+ * Đơn thứ bao nhiêu trong chu kỳ thì tiền vượt bằng mức chênh lên gói trên — mốc báo khách
  * "từ đây nâng gói rẻ hơn" và báo sale gọi. Chỉ là mốc BÁO, không chặn, không đổi cách
  * tính tiền (anh chốt tính thẳng). null = không có gói trên / gói trên không đắt hơn.
  */
@@ -159,11 +191,14 @@ export async function overageFloorPrice(): Promise<number | null> {
   return p?.pricePerOrder != null ? Number(p.pricePerOrder) : null;
 }
 
-export interface MonthOverageRow {
+export interface CycleOverageRow {
   ownerId: string;
   planCode: string;
   planName: string;
-  /** Trần áp cho tháng (đã nhân phần tháng được phủ, làm tròn lên). */
+  /** Hai đầu chu kỳ [cycleStart, cycleEnd). */
+  cycleStart: Date;
+  cycleEnd: Date;
+  /** Trần đơn của chu kỳ (trọn trần gói; đổi lên gói cao hơn giữa chu kỳ thì trần gói mới). */
   orderCap: number;
   ordersCounted: number;
   overOrders: number;
@@ -172,50 +207,57 @@ export interface MonthOverageRow {
 }
 
 /**
- * Phép tính phí vượt của tháng [start, end) — một dòng cho mỗi chủ shop có kỳ ĐÃ TRẢ TIỀN
- * nằm trong tháng và gói có trần đơn. `ownerId` = chỉ tính một chủ (tạm tính); bỏ trống =
- * mọi chủ. `asOf` chặn đầu trên khi đếm đơn (tháng đang chạy).
+ * Phép tính phí vượt theo CHU KỲ — hai chế độ dùng CHUNG một câu:
+ *   · "current": chu kỳ đang chứa thời điểm `at` (tạm tính cho khách xem);
+ *   · "close":   mọi chu kỳ đã kết thúc tính tới `at` mà chưa có phiếu (lượt chốt).
+ * `ownerId` = chỉ một chủ shop; bỏ trống = mọi chủ (chỉ lượt chốt dùng).
  *
  * Tên bảng/cột: User / Channel / Order không @@map (PascalCase), bảng gói có @@map.
- * Đếm đơn đi bằng chỉ mục Order(channelId, createdAt) qua LATERAL theo từng chủ shop.
+ * Đếm đơn đi bằng chỉ mục Order(channelId, createdAt) qua LATERAL — và CHỈ cho các chu kỳ
+ * đã lọt mọi điều kiện (một chủ shop khi tạm tính; các chu kỳ vừa kết thúc khi chốt).
+ * Chứng từ lọc bằng chỉ mục package_payments(kind, periodEnd).
  */
-function overageRowsSql(opts: {
-  month: string;
+function cycleRowsSql(opts: {
+  mode: "current" | "close";
+  at: Date;
   floor: number | null;
   ownerId?: string;
-  /** Bỏ qua chủ shop đã có phiếu tháng đó (lượt chốt) — khỏi đếm đơn của họ lần nữa. */
-  skipClosed?: boolean;
-  asOf?: Date;
+  /** Chặn đầu trên khi đếm đơn của chu kỳ đang chạy (chỉ test / xem lại). */
+  countUntil?: Date;
 }): Prisma.Sql {
-  const { start, end } = vnMonthBounds(opts.month);
-  const asOf = opts.asOf && opts.asOf.getTime() < end.getTime() ? opts.asOf : end;
-  const monthMs = end.getTime() - start.getTime();
   const floor = opts.floor ?? 0;
-  const ownerFilter = Prisma.sql`${
-    opts.ownerId ? Prisma.sql`AND pp."userId" = ${opts.ownerId}` : Prisma.empty
-  } ${
-    opts.skipClosed
-      ? Prisma.sql`AND NOT EXISTS (
-        SELECT 1 FROM "plan_overage_charges" c WHERE c."ownerId" = pp."userId" AND c."month" = ${opts.month}
-      )`
-      : Prisma.empty
-  }`;
-  // Gói thường chỉ tính từ OVERAGE_START_MONTH. Gói tính theo đơn tính từ tháng mua, nhưng
-  // CHỈ với kỳ có ghi số đơn đã chọn (committedOrders) — tức kỳ mua từ khi tự phục vụ lên
-  // sóng, khách đã đọc câu báo phần vượt; khoản HQ ghi tay kiểu cũ (không có số) thì không.
-  // Tháng trước OVERAGE_FIRST_MONTH: không kỳ nào được tính.
-  const anyAllowed = opts.month >= OVERAGE_FIRST_MONTH;
-  const regularAllowed = opts.month >= OVERAGE_START_MONTH;
+  const at = ts(opts.at);
+  const firstCycleStart = ts(vnMonthBounds(OVERAGE_FIRST_MONTH).start);
+  // Chứng từ cần đọc: kỳ còn phủ `at` (tạm tính) / kỳ kết thúc trong khoảng nhìn lùi (chốt).
+  // Kỳ ĐÈ lên một kỳ như thế (đổi gói) luôn kết thúc muộn hơn nên cũng nằm trong tập này.
+  const payLower =
+    opts.mode === "current" ? at : ts(new Date(opts.at.getTime() - OVERAGE_CLOSE_LOOKBACK_DAYS * DAY_MS));
+  const ownerFilter = opts.ownerId ? Prisma.sql`AND pp."userId" = ${opts.ownerId}` : Prisma.empty;
+  const cycleFilter =
+    opts.mode === "current"
+      ? Prisma.sql`c_start <= ${at}::timestamp AND c_end > ${at}::timestamp`
+      : Prisma.sql`c_end <= ${at}::timestamp AND c_end > ${payLower}::timestamp
+          -- Chu kỳ đã chốt là cuối cùng: không chốt chu kỳ nào chồng lên một phiếu đã có
+          -- (kể cả phiếu tháng dương lịch đời trước và chu kỳ bị đổi mốc do HQ ghi lùi ngày).
+          AND NOT EXISTS (
+            SELECT 1 FROM "plan_overage_charges" c
+            WHERE c."ownerId" = owner_id AND c."cycleStart" < c_end AND c."cycleEnd" > c_start
+          )`;
+  const countUpper =
+    opts.countUntil != null
+      ? Prisma.sql`LEAST(cy.c_end, ${ts(opts.countUntil)}::timestamp)`
+      : Prisma.sql`cy.c_end`;
 
   return Prisma.sql`
-    WITH paid AS (
-      -- Mỗi kỳ đã trả có phần nằm trong tháng: trần + đơn giá (chụp lúc mua, khoản cũ thì
-      -- đọc bảng giá hiện hành) và đoạn giao với tháng.
+    WITH pays AS (
+      -- Mỗi kỳ đã trả: trần + đơn giá (chụp lúc mua, khoản cũ thì đọc bảng giá hiện hành).
       SELECT
         pp."userId" AS owner_id,
         pp."planCode" AS plan_code,
         pp."planName" AS plan_name,
-        pp."periodStart" AS period_start,
+        pp."periodStart" AS ps,
+        pp."periodEnd" AS pe,
+        (CASE pp."cycle"::text WHEN 'QUARTERLY' THEN 3 WHEN 'SEMIANNUAL' THEN 6 WHEN 'YEARLY' THEN 12 ELSE 1 END) AS months,
         COALESCE(pp."orderCap", pp."committedOrders", sp."minOrdersPerMonth", sp."maxOrdersPerMonth") AS cap,
         COALESCE(
           pp."overageUnitPrice",
@@ -225,107 +267,145 @@ function overageRowsSql(opts: {
               THEN GREATEST(ROUND(sp."priceMonthly" / COALESCE(sp."minOrdersPerMonth", sp."maxOrdersPerMonth"), 2), ${floor}::numeric)
           END
         ) AS unit_price,
-        GREATEST(pp."periodStart", ${ts(start)}::timestamp) AS seg_start,
-        LEAST(pp."periodEnd", ${ts(end)}::timestamp) AS seg_end
+        -- Gói tính theo đơn: CHỈ kỳ có ghi số đơn đã chọn (mua từ khi tự phục vụ lên sóng,
+        -- khách đã đọc câu báo phần vượt); khoản HQ ghi tay kiểu cũ (không có số) thì không.
+        (CASE WHEN sp."minOrdersPerMonth" IS NOT NULL THEN pp."committedOrders" IS NOT NULL ELSE TRUE END) AS chargeable
       FROM "package_payments" pp
       LEFT JOIN "service_plans" sp ON sp."code" = pp."planCode"
       WHERE pp."kind" = 'PLAN'
-        AND pp."periodStart" < ${ts(end)}::timestamp
-        AND pp."periodEnd" > ${ts(start)}::timestamp
-        AND ${anyAllowed}::boolean
-        AND (CASE WHEN sp."minOrdersPerMonth" IS NOT NULL
-               THEN pp."committedOrders" IS NOT NULL
-               ELSE ${regularAllowed}::boolean END)
+        AND pp."periodEnd" > ${payLower}::timestamp
+        AND pp."periodEnd" > pp."periodStart"
         ${ownerFilter}
     ),
-    owner_month AS (
-      -- Gói áp cho tháng = kỳ có trần cao nhất (trùng trần thì kỳ mua sau); phần tháng
-      -- được phủ = từ đầu đoạn sớm nhất tới cuối đoạn muộn nhất.
-      SELECT DISTINCT ON (owner_id)
-        owner_id, plan_code, plan_name, cap, unit_price,
-        MIN(seg_start) OVER (PARTITION BY owner_id) AS covered_from,
-        MAX(seg_end) OVER (PARTITION BY owner_id) AS covered_to
-      FROM paid
-      WHERE cap IS NOT NULL AND cap > 0 AND unit_price IS NOT NULL AND unit_price > 0
-      ORDER BY owner_id, cap DESC, period_start DESC
+    seq AS (
+      -- Kỳ kế tiếp của cùng chủ shop: bắt đầu TRƯỚC khi chu kỳ này kết thúc = đổi gói giữa chừng.
+      SELECT
+        p.*,
+        LEAD(p.ps) OVER w AS next_ps,
+        LEAD(p.cap) OVER w AS next_cap,
+        LEAD(p.unit_price) OVER w AS next_unit,
+        LEAD(p.plan_code) OVER w AS next_code,
+        LEAD(p.plan_name) OVER w AS next_name
+      FROM pays p
+      WINDOW w AS (PARTITION BY p.owner_id ORDER BY p.ps, p.pe)
+    ),
+    split AS (
+      -- Chu kỳ tháng tính từ ngày mua; chu kỳ cuối kết đúng periodEnd của chứng từ.
+      SELECT
+        s.*,
+        s.ps + make_interval(months => k) AS c_start,
+        (CASE WHEN k = s.months - 1 THEN s.pe ELSE s.ps + make_interval(months => k + 1) END) AS natural_end
+      FROM seq s
+      CROSS JOIN LATERAL generate_series(0, s.months - 1) AS k
+      WHERE s.chargeable AND s.cap IS NOT NULL AND s.cap > 0 AND s.unit_price IS NOT NULL AND s.unit_price > 0
+    ),
+    cyc AS (
+      SELECT
+        owner_id,
+        c_start,
+        LEAST(natural_end, COALESCE(next_ps, natural_end)) AS c_end,
+        -- Bị kỳ mới cắt VÀ gói mới trần cao hơn → đoạn đã chạy tính theo gói mới.
+        (next_ps IS NOT NULL AND next_ps < natural_end AND next_cap IS NOT NULL AND next_cap > cap
+          AND next_unit IS NOT NULL AND next_unit > 0) AS boosted,
+        plan_code, plan_name, cap, unit_price, next_code, next_name, next_cap, next_unit
+      FROM split
+    ),
+    picked AS (
+      SELECT
+        owner_id, c_start, c_end,
+        (CASE WHEN boosted THEN next_code ELSE plan_code END) AS plan_code,
+        (CASE WHEN boosted THEN next_name ELSE plan_name END) AS plan_name,
+        (CASE WHEN boosted THEN next_cap ELSE cap END)::int AS cycle_cap,
+        (CASE WHEN boosted THEN next_unit ELSE unit_price END) AS unit_price
+      FROM cyc
+      WHERE c_start < c_end
+        AND c_start >= ${firstCycleStart}::timestamp
+        AND ${cycleFilter}
     ),
     counted AS (
-      SELECT
-        om.*,
-        CEIL(om.cap * (EXTRACT(EPOCH FROM (om.covered_to - om.covered_from)) * 1000 / ${monthMs}::numeric))::int AS month_cap,
-        oc.n::int AS orders_counted
-      FROM owner_month om
+      SELECT cy.*, oc.n::int AS orders_counted
+      FROM picked cy
       CROSS JOIN LATERAL (
         SELECT COUNT(*) AS n
         FROM "Order" o
         JOIN "Channel" ch ON ch."id" = o."channelId"
-        WHERE ch."userId" = om.owner_id
+        WHERE ch."userId" = cy.owner_id
           -- Đơn bán tại quầy (gian OFFLINE) KHÔNG tính (anh Trung chốt 11/11/2026: "Không
           -- tính") — cùng lý với trần số gian: không đồng bộ, không ăn hạn mức API của sàn.
           AND ch."channelName" <> 'OFFLINE'
-          AND o."createdAt" >= om.covered_from
-          AND o."createdAt" < LEAST(om.covered_to, ${ts(asOf)}::timestamp)
+          AND o."createdAt" >= cy.c_start
+          AND o."createdAt" < ${countUpper}
       ) oc
     )
     SELECT
       owner_id AS "ownerId",
       plan_code AS "planCode",
       plan_name AS "planName",
-      month_cap AS "orderCap",
+      c_start AS "cycleStart",
+      c_end AS "cycleEnd",
+      cycle_cap AS "orderCap",
       orders_counted AS "ordersCounted",
-      GREATEST(orders_counted - month_cap, 0) AS "overOrders",
+      GREATEST(orders_counted - cycle_cap, 0) AS "overOrders",
       unit_price::float8 AS "unitPrice",
-      ROUND(GREATEST(orders_counted - month_cap, 0) * unit_price)::float8 AS "amount"
+      ROUND(GREATEST(orders_counted - cycle_cap, 0) * unit_price)::float8 AS "amount"
     FROM counted
   `;
 }
 
 /**
- * Tạm tính phí vượt của MỘT chủ shop cho một tháng (mặc định tháng này). KHÔNG chặn đầu
- * trên theo đồng hồ máy chủ: đồng hồ Node và đồng hồ DB lệch nhau vài chục mili giây là đơn
- * vừa về bị bỏ sót (đã dẫm ở test 11/11/2026) — đơn thật không có createdAt ở tương lai.
- * `asOf` chỉ dành cho test / xem lại "tới ngày N của tháng đó thì vượt bao nhiêu".
+ * Tạm tính phí vượt của MỘT chủ shop cho chu kỳ ĐANG CHẠY (chu kỳ chứa `at`, mặc định bây
+ * giờ). null = lúc đó không nằm trong kỳ đã trả tiền nào thuộc diện tính phí vượt.
+ * KHÔNG chặn đầu trên khi đếm đơn theo đồng hồ máy chủ: đồng hồ Node và đồng hồ DB lệch nhau
+ * vài chục mili giây là đơn vừa về bị bỏ sót (đã dẫm ở test 11/11/2026) — đơn thật không có
+ * createdAt ở tương lai. `countUntil` chỉ dành cho test / xem lại.
  */
-export async function monthOverageFor(
+export async function cycleOverageFor(
   ownerId: string,
-  opts: { month?: string; asOf?: Date } = {}
-): Promise<MonthOverageRow | null> {
+  opts: { at?: Date; countUntil?: Date } = {}
+): Promise<CycleOverageRow | null> {
   const floor = await overageFloorPrice();
-  const rows = await prisma.$queryRaw<MonthOverageRow[]>(
-    overageRowsSql({ month: opts.month ?? vnMonthKey(new Date()), floor, ownerId, asOf: opts.asOf })
+  const rows = await prisma.$queryRaw<CycleOverageRow[]>(
+    Prisma.sql`${cycleRowsSql({ mode: "current", at: opts.at ?? new Date(), floor, ownerId, countUntil: opts.countUntil })}
+      ORDER BY "cycleStart" DESC LIMIT 1`
   );
   return rows[0] ?? null;
 }
 
+export type ClosedCycleCharge = CycleOverageRow & { id: string; dueAt: Date };
+
 /**
- * CHỐT phí vượt của một tháng cho mọi chủ shop chưa có phiếu — MỘT câu INSERT … SELECT.
- * Chủ không vượt cũng được một dòng status NONE (đánh dấu đã chốt + giữ số đối chiếu) để
- * lượt chạy lại không đếm đơn của họ lần nữa. Trả về các phiếu OPEN vừa sinh (để báo khách).
- * Chỉ chốt tháng ĐÃ QUA: gọi với tháng hiện tại/tương lai là ném lỗi.
+ * CHỐT phí vượt cho mọi chu kỳ ĐÃ KẾT THÚC (tính tới `now`) chưa có phiếu — MỘT câu
+ * INSERT … SELECT, không vòng for, chạy lại vô hại (unique ownerId + cycleStart, ON CONFLICT
+ * DO NOTHING). Chu kỳ không vượt cũng được một dòng status NONE (đánh dấu đã chốt + giữ số
+ * đối chiếu) để lượt sau không đếm đơn của nó lần nữa. Trả về các phiếu OPEN vừa sinh.
  */
-export async function closeMonthOverage(
-  month: string,
+export async function closeCycleOverage(
   now: Date = new Date(),
   /** Chỉ chốt cho một chủ shop (HQ chốt tay / test) — bỏ trống = mọi chủ. */
   onlyOwnerId?: string
-): Promise<{ created: number; open: Array<MonthOverageRow & { id: string; dueAt: Date }> }> {
-  const { end } = vnMonthBounds(month);
-  if (end.getTime() > now.getTime()) throw new Error(`Tháng ${month} chưa kết thúc — không chốt phí vượt`);
+): Promise<{ created: number; open: ClosedCycleCharge[] }> {
   const floor = await overageFloorPrice();
-  const dueAt = overageDueAt(month, now);
-  const rows = await prisma.$queryRaw<Array<MonthOverageRow & { id: string; status: string; dueAt: Date }>>(Prisma.sql`
+  const rows = await prisma.$queryRaw<Array<ClosedCycleCharge & { status: string }>>(Prisma.sql`
     INSERT INTO "plan_overage_charges"
-      ("id", "ownerId", "month", "planCode", "planName", "orderCap", "ordersCounted", "overOrders",
-       "unitPrice", "amount", "status", "dueAt", "createdAt", "updatedAt")
+      ("id", "ownerId", "month", "cycleStart", "cycleEnd", "planCode", "planName", "orderCap",
+       "ordersCounted", "overOrders", "unitPrice", "amount", "status", "dueAt", "createdAt", "updatedAt")
     SELECT
-      gen_random_uuid()::text, r."ownerId", ${month}, r."planCode", r."planName", r."orderCap",
+      gen_random_uuid()::text, r."ownerId",
+      -- "month" = tháng giờ VN của lúc chu kỳ KẾT THÚC (lúc phiếu ra) — mã chuyển khoản VUOTmmyy.
+      to_char(r."cycleEnd" + interval '7 hours', 'YYYY-MM'),
+      r."cycleStart", r."cycleEnd", r."planCode", r."planName", r."orderCap",
       r."ordersCounted", r."overOrders", r."unitPrice", r."amount",
       (CASE WHEN r."amount" > 0 THEN 'OPEN' ELSE 'NONE' END)::"PlanOverageStatus",
-      ${ts(dueAt)}::timestamp, ${ts(now)}::timestamp, ${ts(now)}::timestamp
-    FROM (${overageRowsSql({ month, floor, ownerId: onlyOwnerId, skipClosed: true })}) r
-    ON CONFLICT ("ownerId", "month") DO NOTHING
-    RETURNING "id", "ownerId", "planCode", "planName", "orderCap", "ordersCounted", "overOrders",
-      "unitPrice"::float8 AS "unitPrice", "amount"::float8 AS "amount", "status"::text AS "status", "dueAt"
+      GREATEST(
+        r."cycleEnd" + make_interval(hours => ${OVERAGE_GRACE_HOURS}::int),
+        ${ts(now)}::timestamp + make_interval(hours => ${OVERAGE_LATE_FLOOR_HOURS}::int)
+      ),
+      ${ts(now)}::timestamp, ${ts(now)}::timestamp
+    FROM (${cycleRowsSql({ mode: "close", at: now, floor, ownerId: onlyOwnerId })}) r
+    ON CONFLICT ("ownerId", "cycleStart") DO NOTHING
+    RETURNING "id", "ownerId", "planCode", "planName", "cycleStart", "cycleEnd", "orderCap",
+      "ordersCounted", "overOrders", "unitPrice"::float8 AS "unitPrice", "amount"::float8 AS "amount",
+      "status"::text AS "status", "dueAt"
   `);
   return { created: rows.length, open: rows.filter((r) => r.status === "OPEN") };
 }

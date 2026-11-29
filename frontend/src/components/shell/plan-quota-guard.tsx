@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 
 import { fetchMySubscription, type MySubscriptionResponse } from "@/lib/api";
-import { OVERAGE_PAY_HREF, overageLastPayDay, overageMonthLabel } from "@/lib/overage";
+import { OVERAGE_PAY_HREF, overageDueLabel, overagePeriodLabel, overagePeriodTitle } from "@/lib/overage";
 import { qk } from "@/lib/query-keys";
 import { cn } from "@/lib/utils";
 import { overageNotice } from "@/components/settings/order-volume-picker";
@@ -118,6 +118,10 @@ function bannerContentOf(data: MySubscriptionResponse): BannerContent | null {
   const month = monthKeyNow();
   const planName = data.plan.name;
   const { orders, subscription, expiry } = data;
+  // Kỳ đã trả tiền đếm theo chu kỳ tháng của gói (29/11/2026): khóa "đã tắt dải" + câu chữ
+  // đi theo chu kỳ, để sang chu kỳ mới dải nhắc hiện lại.
+  const quotaPeriodKey = orders.cycleStart ?? month;
+  const thisPeriod = orders.cycleStart ? "chu kỳ này" : "tháng này";
   const usedOfLimit =
     orders.limit != null ? `${nf.format(orders.used)}/${nf.format(orders.limit)} đơn` : "";
 
@@ -137,9 +141,9 @@ function bannerContentOf(data: MySubscriptionResponse): BannerContent | null {
   const overdueCharge = overage?.openCharges.find((c) => c.overdue) ?? null;
   if (data.locked && data.lockedReason === "OVERAGE_UNPAID" && overdueCharge) {
     return {
-      key: `${overdueCharge.month}:locked-overage`,
+      key: `${overdueCharge.id}:locked-overage`,
       tone: "red",
-      lead: `Phần đơn vượt gói tháng ${overageMonthLabel(overdueCharge.month)} chưa thanh toán — tính năng nâng cao tạm khóa`,
+      lead: `Phần đơn vượt gói ${overagePeriodLabel(overdueCharge)} chưa thanh toán — tính năng nâng cao tạm khóa`,
       detail: `${nf.format(overdueCharge.overOrders)} đơn × ${nf.format(overdueCharge.unitPrice)} ₫ = ${nf.format(overdueCharge.amount)} ₫. Thanh toán là mở lại ngay; đơn hàng và tồn kho vẫn được đồng bộ đầy đủ.`,
       autoPopup: false,
       dismissible: false,
@@ -168,14 +172,14 @@ function bannerContentOf(data: MySubscriptionResponse): BannerContent | null {
       dismissible: false,
     };
   }
-  // Phiếu phí vượt tháng trước còn trong hạn: nhắc trả, vàng, KHÔNG tắt được (có hạn).
+  // Phiếu phí vượt chu kỳ trước còn trong hạn: nhắc trả, vàng, KHÔNG tắt được (có hạn).
   const openCharge = overage?.openCharges[0] ?? null;
   if (openCharge) {
     return {
-      key: `${openCharge.month}:overage-open`,
+      key: `${openCharge.id}:overage-open`,
       tone: "amber",
-      lead: `Tháng ${overageMonthLabel(openCharge.month)} vượt ${nf.format(openCharge.overOrders)} đơn × ${nf.format(openCharge.unitPrice)} ₫ = ${nf.format(openCharge.amount)} ₫`,
-      detail: `Thanh toán trước hết ngày ${overageLastPayDay(openCharge.dueAt)}. Quá hạn chưa thanh toán thì các tính năng nâng cao tạm dừng; đơn hàng và tồn kho vẫn đồng bộ.`,
+      lead: `${overagePeriodTitle(openCharge)} vượt ${nf.format(openCharge.overOrders)} đơn × ${nf.format(openCharge.unitPrice)} ₫ = ${nf.format(openCharge.amount)} ₫`,
+      detail: `Thanh toán trước ${overageDueLabel(openCharge.dueAt)}. Quá hạn chưa thanh toán thì các tính năng nâng cao tạm dừng; đơn hàng và tồn kho vẫn đồng bộ.`,
       autoPopup: false,
       dismissible: false,
       action: { kind: "pay", label: "Thanh toán" },
@@ -197,21 +201,21 @@ function bannerContentOf(data: MySubscriptionResponse): BannerContent | null {
     const cheaperToUpgrade =
       overage?.breakEvenOrder != null && orders.used >= overage.breakEvenOrder && overage.nextPlanName != null;
     return {
-      key: `${month}:overage-${cheaperToUpgrade ? "upgrade" : orders.state}`,
+      key: `${quotaPeriodKey}:overage-${cheaperToUpgrade ? "upgrade" : orders.state}`,
       tone: "amber",
       lead:
         orders.state === "over"
-          ? `Đã vượt số đơn của gói tháng này (${usedOfLimit}, gói ${planName})`
-          : `Đã dùng ${Math.floor((orders.ratio ?? 0) * 100)}% số đơn của gói tháng này (${usedOfLimit}, gói ${planName})`,
+          ? `Đã vượt số đơn của gói ${thisPeriod} (${usedOfLimit}, gói ${planName})`
+          : `Đã dùng ${Math.floor((orders.ratio ?? 0) * 100)}% số đơn của gói ${thisPeriod} (${usedOfLimit}, gói ${planName})`,
       detail: `${
         orders.state === "over" && overOrders > 0
           ? `Đang vượt ${nf.format(overOrders)} đơn ≈ ${nf.format(estAmount)} ₫ (tạm tính). `
           : ""
       }${
         cheaperToUpgrade
-          ? `Từ mức này nâng lên gói ${overage!.nextPlanName} rẻ hơn trả phần vượt — nâng trong tháng thì số đơn của gói mới áp cho cả tháng. `
+          ? `Từ mức này nâng lên gói ${overage!.nextPlanName} rẻ hơn trả phần vượt — nâng ngay thì chu kỳ đang chạy được tính theo số đơn của gói mới. `
           : ""
-      }${overageNotice(unit, overage?.dueDay ?? data.overageDueDay)} Trong tháng mọi tính năng vẫn dùng bình thường.`,
+      }${overageNotice(unit)} Trong chu kỳ mọi tính năng vẫn dùng bình thường.`,
       autoPopup: false,
       dismissible: true,
       action: cheaperToUpgrade
@@ -425,7 +429,7 @@ export function UpgradePlanDialog({
                 Đang dùng gói <span className="text-foreground">{plan.name}</span>
                 {orders.limit != null && (
                   <>
-                    {" "}— tháng này đã có{" "}
+                    {" "}— {orders.cycleStart ? "chu kỳ này" : "tháng này"} đã có{" "}
                     <span className="font-medium tabular-nums text-foreground">
                       {nf.format(orders.used)}/{nf.format(orders.limit)}
                     </span>{" "}
@@ -622,7 +626,7 @@ export function PlanLockedScreen({
           <div className="space-y-1.5">
             <h2 className="text-lg font-semibold">
               {unpaid
-                ? `Phần đơn vượt gói tháng ${overageMonthLabel(unpaid.month)} chưa được thanh toán`
+                ? `Phần đơn vượt gói ${overagePeriodLabel(unpaid)} chưa được thanh toán`
                 : "Phần đơn vượt gói chưa được thanh toán"}
             </h2>
             <p className="text-sm text-muted-foreground">

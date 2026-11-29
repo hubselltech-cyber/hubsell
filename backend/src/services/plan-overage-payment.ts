@@ -21,7 +21,7 @@ import {
 import { prisma } from "../lib/prisma";
 import { kickHqAutoInvoice } from "../integrations/invoice/hq-auto-invoice";
 import { invalidatePlanState } from "./plan-enforcement";
-import { monthLabel, vnMonthBounds } from "./plan-overage";
+import { cycleLabel } from "./plan-overage";
 import { creditReferralCommission } from "./referral-wallet";
 
 type Tx = Prisma.TransactionClient;
@@ -60,7 +60,6 @@ export async function recordOveragePaymentTx(tx: Tx, input: RecordOveragePayment
   const amount = input.amount ?? Number(charge.amount);
   if (!Number.isFinite(amount) || amount < 0) throw new OverageChargeError("Số tiền thanh toán không hợp lệ");
 
-  const { start, end } = vnMonthBounds(charge.month);
   const confirmedByName =
     input.actorName ??
     (input.method === PackagePaymentMethod.WALLET ? "Hệ thống (Ví Hubsell)" : "Hệ thống");
@@ -73,11 +72,11 @@ export async function recordOveragePaymentTx(tx: Tx, input: RecordOveragePayment
       overageChargeId: charge.id,
       planCode: charge.planCode,
       planName: charge.planName,
-      // Cột bắt buộc của chứng từ: kỳ = tháng bị vượt; số đơn = số đơn MUA THÊM (tên dòng
+      // Cột bắt buộc của chứng từ: kỳ = chu kỳ bị vượt; số đơn = số đơn MUA THÊM (tên dòng
       // hóa đơn đọc số này). Không phải kỳ hạn gói — mọi truy vấn kỳ hạn lọc kind PLAN.
       cycle: BillingCycle.MONTHLY,
-      periodStart: start,
-      periodEnd: end,
+      periodStart: charge.cycleStart,
+      periodEnd: charge.cycleEnd,
       committedOrders: charge.overOrders,
       amount,
       method: input.method,
@@ -100,7 +99,7 @@ export async function recordOveragePaymentTx(tx: Tx, input: RecordOveragePayment
         direction: LedgerDirection.IN,
         source: LedgerSource.SUBSCRIPTION,
         amount,
-        note: `Thu phí mua thêm ${charge.overOrders.toLocaleString("vi-VN")} đơn hàng tháng ${monthLabel(charge.month)} — gói ${charge.planName}`,
+        note: `Thu phí mua thêm ${charge.overOrders.toLocaleString("vi-VN")} đơn hàng chu kỳ ${cycleLabel(charge.cycleStart, charge.cycleEnd)} — gói ${charge.planName}`,
         customerId: charge.ownerId,
         packagePaymentId: payment.id,
         occurredAt,

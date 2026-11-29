@@ -302,8 +302,6 @@ export type PlanPricingMatrixProps = {
   onConsult: () => void;
   /** Enterprise tự phục vụ: số đơn/tháng điền sẵn (đang dùng Enterprise = số đã mua). */
   enterpriseDefaultOrders?: number | null;
-  /** Hạn trả phần vượt (ngày trong tháng sau) — từ /me, anh chốt mùng 5. */
-  overageDueDay?: number;
   /** Gói thường bắt đầu tính phí vượt từ tháng này ("yyyy-MM") — null = đã áp dụng, khỏi ghi chú. */
   overageStartMonth?: string | null;
   /** Enterprise tự phục vụ: mua kỳ `cycle` cho `orders` đơn/tháng. */
@@ -457,7 +455,6 @@ export function PlanPricingMatrix({
   onConsult,
   enterpriseDefaultOrders,
   onEnterpriseCheckout,
-  overageDueDay = 5,
   overageStartMonth = null,
 }: PlanPricingMatrixProps) {
   // Kỳ đã chọn theo TỪNG gói (mặc định 1 tháng) — khách so giá kỳ dài tự do.
@@ -607,11 +604,11 @@ export function PlanPricingMatrix({
       <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-[13px] text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-100">
         <Info className="mt-0.5 size-4 shrink-0" />
         <div className="space-y-0.5">
-          <p className="font-semibold">{overageNotice(enterprisePlan?.pricePerOrder, overageDueDay)}</p>
+          <p className="font-semibold">{overageNotice(enterprisePlan?.pricePerOrder)}</p>
           <p className="opacity-85">
-            Trong tháng mọi tính năng vẫn dùng bình thường. Quá hạn chưa thanh toán thì các tính năng
-            nâng cao tạm dừng tới khi thanh toán. Số đơn tính mọi đơn phát sinh trên sàn trong tháng
-            (kể cả đơn hủy).
+            Số đơn đếm theo chu kỳ tháng tính từ ngày mua, gồm mọi đơn phát sinh trên sàn (kể cả đơn
+            hủy). Trong chu kỳ mọi tính năng vẫn dùng bình thường; quá hạn chưa thanh toán phần vượt
+            thì các tính năng nâng cao tạm dừng tới khi thanh toán.
           </p>
         </div>
       </div>

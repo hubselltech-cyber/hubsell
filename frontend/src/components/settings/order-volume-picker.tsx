@@ -18,13 +18,13 @@ import { cn } from "@/lib/utils";
 const nf = new Intl.NumberFormat("vi-VN");
 
 /**
- * Câu thông báo PHẦN VƯỢT của gói tính theo đơn (anh Trung 11/11/2026: "vượt trần gói
- * đã mua thì tính 65đ/1 đơn vượt và thanh toán vào mùng 5 của tháng tiếp theo") —
- * một nguồn chữ cho bảng giá, thẻ gói và thanh cảnh báo; giá + ngày đọc từ /me.
+ * Câu thông báo PHẦN VƯỢT (anh Trung 11/11/2026: vượt trần gói đã mua thì tính tiền theo
+ * đơn vượt; 29/11/2026: "cứ vượt đơn là phải trả ngay khi hết chu kỳ tháng", khóa sau ngày
+ * hết chu kỳ 1 ngày) — một nguồn chữ cho bảng giá, thẻ gói và thanh cảnh báo; giá đọc từ /me.
  */
-export function overageNotice(pricePerOrder: number | null | undefined, dueDay: number): string {
+export function overageNotice(pricePerOrder: number | null | undefined): string {
   const price = pricePerOrder != null ? `${nf.format(pricePerOrder)} ₫` : "theo giá gói";
-  return `Vượt số đơn đã mua: tính ${price} cho mỗi đơn vượt, thanh toán trước hết ngày mùng ${dueDay} tháng sau.`;
+  return `Vượt số đơn của gói: tính ${price} cho mỗi đơn vượt, thanh toán khi hết chu kỳ (hạn 1 ngày).`;
 }
 
 /** Mức gợi ý từ mức tối thiểu: ×1 · ×1,5 · ×2,5 · ×5 (20k → 20k/30k/50k/100k), tròn nghìn. */
