@@ -5,7 +5,7 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
-## Phiên 29/11 (6) — RÀ DỌN CODE THỪA + CÂY THƯ MỤC (web, backend, mobile) — CHƯA PUSH (anh: "sắp xếp lại code thật chuyên nghiệp, xóa code thừa hoặc hàm không bao giờ gọi tới, yêu cầu phải thật cẩn thận… sắp xếp lại mô hình tree")
+## Phiên 29/11 (6) — RÀ DỌN CODE THỪA + CÂY THƯ MỤC (web, backend, mobile) — ĐÃ PUSH `8f8cc6bc` 29/11 (anh: "Push lên") (anh: "sắp xếp lại code thật chuyên nghiệp, xóa code thừa hoặc hàm không bao giờ gọi tới, yêu cầu phải thật cẩn thận… sắp xếp lại mô hình tree")
 
 - **Cách rà:** `npx knip` bị chặn quyền → bộ quét tự viết bằng `typescript` đã cài trong từng app (đồ thị import từ điểm vào: `src/index.ts` + `scripts/` + test với backend; `app/**/page|layout|route` với web; `src/app/` với mobile) ra tệp không ai import + export không ai import; rồi đối chiếu từng tên trên TOÀN repo (mọi app, script, tools, cấu hình) và đọc mã quanh từng chỗ trước khi cắt. Mốc trước khi sửa: `tsc` 3 app sạch, vitest backend 3.226 qua / 7 rớt ở 5 tệp test DB local.
 - **Backend — cắt 15 thứ không nơi nào gọi:** `HQ_PERMISSION_PRESETS` (bản chép phía máy chủ, web dùng bản riêng), `__setVerifierForTests`, `hoursUntil`, `CQT_STATUS_VALUES`, `AUTO_VERDICT_LABEL`, `hasChannelFilter`, `TERMS_SOURCES` + `isTermsSource`, kiểu `VoucherPaymentMode`, `adsDemandSnapshot` + `_resetAdsDemandForTest`, `TIKTOK_FULFILLMENT_PATHS` (đường dẫn thật nằm ở `integrations/tiktok/client.ts`), `monthLabel` trong `plan-overage.ts` (sót sau khi đổi sang chu kỳ gói sáng nay), `REFERRAL_COMMISSION_RATE` (tiền tính bằng `DEFAULT_COMMISSION_PERCENT`), `invoiceLaneWorkerId`.
