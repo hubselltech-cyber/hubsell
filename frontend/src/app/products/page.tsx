@@ -178,6 +178,19 @@ const COL_HEAD_CLASS: Record<string, string> = {
 /** Bề rộng tối thiểu của bảng: có cột Vị trí thì rộng hơn 40px bù cho cột mã (xem COL_HEAD_CLASS.skuCode). */
 const TABLE_MIN_W = { plain: "min-w-[1000px]", withLocations: "min-w-[1040px]" } as const;
 
+/**
+ * Tiêu đề bảng BÁM DÍNH khi kéo xuống (anh Trung 29/11). Khung bảng rộng ≥ 1.040px (bảng vừa,
+ * không cần cuộn ngang): bỏ hộp cuộn → thead bám ngay dưới thanh đầu app (h-16) như trang Giá vốn.
+ * Khung hẹp hơn (laptop 1280 mở sidebar + cột Vị trí): bảng phải cuộn ngang mà hộp cuộn ngang
+ * chặn sticky theo trang → biến thành hộp cuộn 2 chiều cao gần màn hình, thead bám đỉnh hộp.
+ * Điều kiện @max đo bề rộng CardContent (@container). Nền thead ĐẶC để che dòng bên dưới.
+ * KHÔNG overscroll-contain (17/09, xem DataTable): chặn cuộn lan ra trang.
+ */
+const STICKY_SCROLLER =
+  "overflow-visible @max-[65rem]:max-h-[calc(100dvh-9rem)] @max-[65rem]:overflow-auto";
+const STICKY_HEAD =
+  "sticky top-16 z-20 bg-slate-50 shadow-[0_1px_0_0_var(--color-slate-200)] @max-[65rem]:top-0 [&_th:first-child]:rounded-tl-xl [&_th:last-child]:rounded-tr-xl";
+
 /** Đệm ngang riêng của Ô theo cột — phải khớp với tiêu đề cột ở COL_HEAD_CLASS. */
 const CELL_PAD: Record<string, string> = {
   skuCode: "px-2",
@@ -1579,7 +1592,8 @@ export default function ProductsHubPage() {
             {/* Cảnh báo lệch tồn với sàn — việc vận hành, chỉ hiện khi có lỗi chưa xử lý */}
             <SyncAlertBanner />
 
-            <Card>
+            {/* overflow-visible: overflow-hidden mặc định của Card chặn tiêu đề bảng bám dính (STICKY_HEAD). */}
+            <Card className="overflow-visible">
               {/* @container: cột Giá trị tồn hiện / ẩn theo bề rộng KHUNG BẢNG này (xem STOCK_VALUE_SHOW). */}
               <CardContent className="@container p-0">
                 {error ? (
@@ -1640,8 +1654,11 @@ export default function ProductsHubPage() {
                   // xuống dòng. Dưới 1.000px (laptop 1280 mở sidebar + có cột Vị trí) hộp cuộn ngang
                   // thay vì để số đè lên nhau — ô số không được phép tràn. Bề rộng cột ở COL_HEAD_CLASS.
                   <Refreshing active={switching}>
-                  <Table className={cn("table-fixed", locationsEnabled ? TABLE_MIN_W.withLocations : TABLE_MIN_W.plain)}>
-                    <TableHeader>
+                  <Table
+                    className={cn("table-fixed", locationsEnabled ? TABLE_MIN_W.withLocations : TABLE_MIN_W.plain)}
+                    containerClassName={STICKY_SCROLLER}
+                  >
+                    <TableHeader className={STICKY_HEAD}>
                       {table.getHeaderGroups().map((headerGroup) => (
                         <TableRow key={headerGroup.id}>
                           {headerGroup.headers.map((header) => (
