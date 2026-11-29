@@ -5,7 +5,7 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
-## Phiên 29/11 (1) — Tổng kho: hàng tiêu đề bảng bám dính khi kéo xuống — CHƯA COMMIT (anh: "Thiết kế lại khu vực này để khi kéo xuống thì tiêu đề ở trên kéo theo")
+## Phiên 29/11 (1) — Tổng kho: hàng tiêu đề bảng bám dính khi kéo xuống — ĐÃ COMMIT `0af5e84e`, CHƯA PUSH (anh: "Thiết kế lại khu vực này để khi kéo xuống thì tiêu đề ở trên kéo theo")
 
 - **Gốc:** khung bảng `overflow-x-auto` (mặc định của `Table`) + Card `overflow-hidden` đều chặn `position: sticky` theo trang.
 - **Sửa (chỉ `frontend/src/app/products/page.tsx`):** Card `overflow-visible`; hằng mới `STICKY_SCROLLER` / `STICKY_HEAD`. Khung bảng rộng ≥ 65rem (1.040px, bảng vừa khung): bỏ hộp cuộn, thead `sticky top-16` bám ngay dưới thanh đầu app như trang Giá vốn. Khung hẹp hơn (1280 mở sidebar): bảng thành hộp cuộn 2 chiều cao `100dvh − 9rem` như Lãi/Lỗ, thead bám đỉnh hộp (điều kiện đo bằng container query `@max-[65rem]` trên CardContent sẵn có). Nền tiêu đề đặc `bg-slate-50` + vạch dưới 1px để che dòng bên dưới.
