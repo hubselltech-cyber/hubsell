@@ -26,7 +26,7 @@ import {
 } from "./cells";
 import { PinnedGroupHead, pinCell, usePinnedColumns } from "./pinned-columns";
 
-/** Số cột nhóm "Thông tin đơn & Sản phẩm" — GHIM bên trái cùng ô chọn (xem pinned-columns.ts). */
+/** Số cột nhóm "Thông tin đơn & Sản phẩm" — GHIM bên trái cùng ô chọn (xem pinned-columns.tsx). */
 const INFO_COLS = 6;
 
 /**

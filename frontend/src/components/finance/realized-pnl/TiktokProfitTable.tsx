@@ -91,8 +91,8 @@ export function visibleTiktokColumns(rows: TiktokProfitRow[]): TiktokColumnDef[]
   );
 }
 
-/** Số cột nhóm "Thông tin đơn & Sản phẩm" — GHIM bên trái cùng ô chọn (xem pinned-columns.ts). */
-const INFO_COLS = 8;
+/** Số cột nhóm "Thông tin đơn & Sản phẩm" — GHIM bên trái cùng ô chọn (xem pinned-columns.tsx). */
+const INFO_COLS = 6;
 
 export function TiktokProfitTable({
   rows,
@@ -109,7 +109,7 @@ export function TiktokProfitTable({
     cols: cols.filter((c) => c.group === g),
   })).filter((g) => g.cols.length > 0);
   const { scrollerRef, tableRef, pinned } = usePinnedColumns(INFO_COLS + 1, rows.length);
-  const minWidth = 1180 + cols.length * 128;
+  const minWidth = 960 + cols.length * 128;
 
   return (
     <div>
@@ -149,8 +149,6 @@ export function TiktokProfitTable({
               "Shop",
               "Ngày tạo",
               "ĐVVC",
-              "Ngày gửi ĐVVC",
-              "Khách hàng",
               "Chi tiết sản phẩm",
             ].map((label, i) => (
               <th key={label} {...pinCell(i + 1)} className={cn(HEADER_COL, "text-left")}>
@@ -232,11 +230,8 @@ export function TiktokProfitTable({
                 <td {...pinCell(5)} className={cn(cell, BLOCK.info, "text-slate-600")}>
                   {b.carrier ? carrierShort(b.carrier) : "—"}
                 </td>
-                <td {...pinCell(6)} className={cn(cell, BLOCK.info, "text-slate-600")}>
-                  {b.shippedAt ? formatDayVN(new Date(b.shippedAt)) : "—"}
-                </td>
-                <td {...pinCell(7)} className={cn(cell, BLOCK.info, "text-slate-600")}>{b.customerName}</td>
-                <td {...pinCell(8)} className={cn(cell, BLOCK.info)}>
+                {/* Cột "Ngày gửi ĐVVC" + "Khách hàng" đã bỏ 29/11/2026 (anh Trung: "Không cần dùng"). */}
+                <td {...pinCell(6)} className={cn(cell, BLOCK.info)}>
                   <ProductLines items={b.items} />
                 </td>
 

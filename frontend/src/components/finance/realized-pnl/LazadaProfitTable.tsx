@@ -117,7 +117,7 @@ const TAX_COLS: Col[] = [
   ["Thuế TNCN", (d) => d.incomeTaxFee],
 ];
 
-/** Số cột nhóm "Thông tin đơn & Sản phẩm" — GHIM bên trái cùng ô chọn (xem pinned-columns.ts). */
+/** Số cột nhóm "Thông tin đơn & Sản phẩm" — GHIM bên trái cùng ô chọn (xem pinned-columns.tsx). */
 const INFO_COLS = 5;
 
 export function LazadaProfitTable({

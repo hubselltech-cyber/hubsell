@@ -85,7 +85,7 @@ export function PinnedGroupHead({
 }
 
 /**
- * @param count số cột ghim tính cả ô chọn (Shopee 7, TikTok 9, Lazada 6).
+ * @param count số cột ghim tính cả ô chọn (Shopee 7, TikTok 7, Lazada 6).
  * @param dataKey đổi khi dữ liệu đổi (vd số dòng) — ResizeObserver đã bắt phần lớn, đây là lưới an toàn.
  * @returns ref cho khung cuộn + bảng, và `pinned` = số cột đang ghim (0 = không ghim).
  */

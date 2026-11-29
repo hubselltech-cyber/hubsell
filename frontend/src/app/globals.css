@@ -537,7 +537,7 @@ tr[data-selected="true"]:hover > td.dt-pin {
 
 /* ============================================================
    LÃI/LỖ THỰC HIỆN — CỘT GHIM bên trái (nhóm "Thông tin đơn", 29/11/2026).
-   Vị trí / bật-tắt ghim do components/finance/realized-pnl/pinned-columns.ts ghi
+   Vị trí / bật-tắt ghim do components/finance/realized-pnl/pinned-columns.tsx ghi
    bằng biến CSS; ở đây chỉ lo NỀN ĐẶC để cột số trượt bên dưới không xuyên qua.
    Tỉ lệ pha khớp nền dòng trong 3 bảng: hover bg-primary/4%, đang chọn 7%.
    ============================================================ */

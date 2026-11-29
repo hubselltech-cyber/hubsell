@@ -5,6 +5,12 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 29/11 (3) — Lãi/Lỗ thực hiện tab TikTok: bỏ 2 cột "Ngày gửi ĐVVC" + "Khách hàng" — ĐÃ PUSH 29/11 (anh: "Dọn dẹp, commit và push nhé") (anh: "ở tiktok em loại bỏ hẳn 2 cột này đi cho anh. Không cần dùng")
+
+- **Sửa (chỉ `frontend/src/components/finance/realized-pnl/TiktokProfitTable.tsx`):** bỏ 2 tiêu đề + 2 ô dữ liệu; `INFO_COLS` 8 → 6 (nhóm ghim còn ô chọn + Mã đơn · Trạng thái · Shop · Ngày tạo · ĐVVC · Chi tiết sản phẩm, giống tab Shopee); bề rộng tối thiểu bảng 1180 → 960 (+128 mỗi cột phí). Trường `shippedAt` / `customerName` vẫn có trong API, chỉ không hiện ở bảng này; không đụng backend / xuất Excel.
+- **Kiểm local** (tài khoản thử reviewer, 1640px): hàng tiêu đề 20 cột = 20 ô mỗi dòng, ĐVVC đứng liền Chi tiết sản phẩm, 7/7 cột ghim khi kéo ngang; `tsc --noEmit` + eslint sạch. Chưa xem trên shop thật.
+
+---
 ## Phiên 29/11 (2) — Lãi/Lỗ thực hiện: GHIM nhóm cột trắng bên trái khi kéo thanh ngang — ĐÃ PUSH `d1752c79` 29/11 (anh: "Em push lên đi") (anh: "cố định các cột khoanh tròn… kéo thanh ngang thì chỉ những cột phía bên phải xuất hiện dần ra" + "Cố định các cột màu trắng bên trái")
 
 - **Phạm vi:** cả 3 tab Shopee / TikTok / Lazada. Cột ghim = ô chọn + nhóm "Thông tin đơn & Sản phẩm" (Shopee 6 cột, TikTok 8, Lazada 5). Tiêu đề 2 tầng vẫn bám đỉnh hộp như cũ.
