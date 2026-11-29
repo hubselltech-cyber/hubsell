@@ -708,3 +708,22 @@ trước ngày nối gian). Xử lý = vá SQL một lần khi khách kêu (UPDA
 sao lưu `backend/scripts/out/nguyetky-costprice-backup-2026-11-02.txt`) + web thêm lối "gửi yêu cầu hỗ trợ" ở hộp nhắc giá vốn,
 dải lọc theo kỳ và toast "Áp giá vốn cho đơn cũ" khi còn dòng không khớp. Nếu lặp ở gian khác mới tính nhánh hẹp
 "id mồ côi → cùng SPU + cùng mã".
+
+## 14. Ảnh của lá Shopee = ảnh PHÂN LOẠI, không phải ảnh bìa sản phẩm (29/11/2026)
+
+**Ca thật:** khách báo đơn Shopee có "CAM 250ml" + "XANH 250ml" hiện hai dòng cùng một ảnh trên app, dù trên Shopee người bán
+đã bật "Thêm hình ảnh" cho từng phân loại.
+
+**Gốc:** `transformModel` (`marketplace/adapters/shopee-adapter.ts`) gán ảnh bìa (`image.image_url_list[0]`) cho mọi model;
+`services/item-images.ts` ưu tiên ảnh danh mục (chốt 13/08) hơn ảnh sàn gửi kèm đơn → mọi màn có ảnh dòng hàng đều ra ảnh bìa.
+
+**Luật từ 29/11:** ảnh của lá = `tier_variation[0].option_list[tier_index[0]].image.image_url` (Shopee chỉ cho gắn ảnh ở nhóm
+phân loại đầu); giá trị không gắn ảnh / thiếu `tier_index` → lùi về ảnh bìa. Hàm thuần `shopeeModelImage`, có test.
+`tier_variation` nằm trong cùng phản hồi `get_model_list` mà lượt kéo danh mục vốn đã gọi (`getModelListWithTiers`) — **không
+thêm lệnh nào lên sàn**. TikTok (`sku_img`) và Lazada (ảnh SKU) đã đúng từ trước.
+
+**Dòng cũ tự sửa khi nào:** `product-sync` ghi đè `imageUrl` khi khác → đúng ở lượt kéo TOÀN BỘ kế tiếp (mỗi đêm khi tăng dần
+còn chạy bóng) hoặc khi khách bấm Đồng bộ sản phẩm. Khi bật tăng dần thật (`PRODUCT_SYNC_INCREMENTAL`), sản phẩm sàn không báo
+đổi chỉ được đọc lại ở lượt toàn bộ 7–9 ngày. Không viết lượt điền bù riêng.
+
+**Chưa kiểm:** chưa đọc dữ liệu prod của gian khách; chưa có lượt kéo thật sau sửa.

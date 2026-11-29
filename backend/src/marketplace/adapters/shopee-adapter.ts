@@ -17,12 +17,13 @@ import type { Channel } from "@prisma/client";
 import {
   getItemBaseInfo,
   getItemList,
-  getModelList,
+  getModelListWithTiers,
   shopeeChannelSku,
   shopeeSellerStock,
   shopeeStockLocationId,
   type ShopeeItemBaseInfo,
   type ShopeeModel,
+  type ShopeeTierVariation,
 } from "../../integrations/shopee/client";
 import { getValidShopeeAccessToken } from "../../integrations/shopee/service";
 import { prisma } from "../../lib/prisma";
@@ -65,10 +66,27 @@ function transformItem(info: ShopeeItemBaseInfo): NormalizedChannelProduct {
   };
 }
 
-/** Sản phẩm CÓ phân loại: mỗi model = 1 dòng chuẩn (SKU + giá riêng). */
+/**
+ * Ảnh RIÊNG của một phân loại. Shopee chỉ cho gắn ảnh ở nhóm phân loại ĐẦU (tier 1):
+ * `tier_variation[0].option_list[i].image`, model trỏ tới bằng `tier_index[0]`. Người bán
+ * không bật "Thêm hình ảnh" (hoặc sàn không trả) → null, nơi gọi lùi về ảnh bìa sản phẩm.
+ * Trước 29/11/2026 mọi phân loại nhận chung ảnh bìa → màn đơn / đóng gói không phân biệt
+ * được "CAM 250ml" với "XANH 250ml" (khách báo). Hàm thuần, có test.
+ */
+export function shopeeModelImage(
+  tiers: ShopeeTierVariation[],
+  model: Pick<ShopeeModel, "tier_index">
+): string | null {
+  const first = model.tier_index?.[0];
+  if (typeof first !== "number") return null;
+  return tiers[0]?.option_list?.[first]?.image?.image_url?.trim() || null;
+}
+
+/** Sản phẩm CÓ phân loại: mỗi model = 1 dòng chuẩn (SKU + giá + ảnh riêng). */
 function transformModel(
   info: ShopeeItemBaseInfo,
-  model: ShopeeModel
+  model: ShopeeModel,
+  tiers: ShopeeTierVariation[]
 ): NormalizedChannelProduct {
   const sku = shopeeChannelSku({
     itemId: info.item_id,
@@ -84,7 +102,7 @@ function transformModel(
     productName: info.item_name ?? sku,
     variantName: model.model_name ?? null,
     price,
-    imageUrl: info.image?.image_url_list?.[0] ?? null,
+    imageUrl: shopeeModelImage(tiers, model) ?? info.image?.image_url_list?.[0] ?? null,
     externalId: `${info.item_id}-${model.model_id}`,
     itemSku: info.item_sku?.trim() || null,
     channelStock: shopeeSellerStock(model.stock_info_v2),
@@ -256,11 +274,12 @@ export const shopeeProductAdapter: MarketplaceProductAdapter = {
       for (const info of infos) {
         if (info.has_model) {
           await sleep(PACE_MS);
-          let models: Awaited<ReturnType<typeof getModelList>>;
+          // Cùng MỘT lệnh get_model_list như trước — chỉ đọc thêm tier_variation (ảnh phân loại).
+          let listed: Awaited<ReturnType<typeof getModelListWithTiers>>;
           try {
             apiCalls++;
-            models = await withTransientRetry(
-              () => getModelList(accessToken, shopId, info.item_id),
+            listed = await withTransientRetry(
+              () => getModelListWithTiers(accessToken, shopId, info.item_id),
               `Shopee "${channel.shopName}" get_model_list`
             );
             budget.ok();
@@ -268,8 +287,9 @@ export const shopeeProductAdapter: MarketplaceProductAdapter = {
             budget.skip(err);
             continue;
           }
-          if (models.length > 0) {
-            for (const m of models) normalized.push(stamp(transformModel(info, m), info.item_id));
+          if (listed.models.length > 0) {
+            for (const m of listed.models)
+              normalized.push(stamp(transformModel(info, m, listed.tierVariation), info.item_id));
             continue;
           }
         }

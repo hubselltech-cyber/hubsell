@@ -5,7 +5,17 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
-## Phiên 29/11 (4) — Phí vượt: đếm theo CHU KỲ THÁNG CỦA GÓI (từ ngày mua), hạn trả hết chu kỳ + 1 ngày — ĐÃ CODE local, CHƯA commit / push (anh: "Khách mua từ ngày nào thì tính từ ngày đó chứ… tới hạn 21/11 (sau ngày hết hạn 1 ngày) khóa tính năng và thông báo khách trả tiền vượt rồi mới dùng tiếp")
+## Phiên 29/11 (5) — Shopee: mỗi phân loại mang ẢNH RIÊNG trong danh mục (đơn 2 phân loại hiện cùng một ảnh) — code local, CHƯA commit / push (anh: "khách hàng kêu sản phẩm đăng lên shopee có ảnh phân loại nhưng khi ra đơn thì Hubsell lại không phân biệt được")
+
+- **Ca khách báo:** đơn Shopee có "CAM 250ml" + "XANH 250ml", app mobile hiện hai dòng cùng một ảnh bìa sản phẩm dù trên Shopee từng phân loại đã gắn ảnh riêng.
+- **Gốc (đọc mã):** `marketplace/adapters/shopee-adapter.ts` `transformModel` gán ảnh bìa (`image_url_list[0]`) cho MỌI phân loại; `services/item-images.ts` lại ưu tiên ảnh danh mục hơn ảnh sàn gửi kèm đơn → cả đơn, đóng gói, thống kê đều ra ảnh bìa. TikTok đã lấy `sku_img`, Lazada lấy ảnh SKU — chỉ Shopee dính.
+- **Sửa:** hàm thuần `shopeeModelImage` — ảnh của giá trị nhóm phân loại ĐẦU (`tier_variation[0].option_list[tier_index[0]].image`), không có thì lùi về ảnh bìa. Lượt kéo danh mục đổi `getModelList` → `getModelListWithTiers`: vẫn MỘT lệnh `get_model_list` như trước, không thêm lệnh nào lên sàn. Không đụng màn hình, không đụng mobile (không cần build / OTA).
+- **Kiểm:** `adapters-incremental.test.ts` 16 / 16 (thêm 3 ca: lấy đúng ảnh theo `tier_index[0]`; thiếu ảnh / thiếu chỉ số → null; cả lượt kéo ra ảnh riêng + lùi ảnh bìa, vẫn 3 lệnh); `tsc --noEmit` backend sạch.
+- ❌ **Chưa kiểm prod / chưa nhìn màn:** chưa đọc dữ liệu gian của khách; chưa có lượt kéo thật sau sửa. Local không gọi được Shopee cho gian khách nên không dựng được màn có ý nghĩa.
+- **Sau khi push:** ảnh tự đúng ở lượt làm mới danh mục đêm kế tiếp (03:00–05:00, đang kéo toàn bộ mỗi đêm vì tăng dần còn chạy bóng) hoặc ngay khi khách bấm Đồng bộ sản phẩm. ⚠️ Khi bật tăng dần thật, sản phẩm không đổi phải đợi lượt toàn bộ 7–9 ngày. Ghi ở `docs/MO-HINH-CAY-SAN-PHAM-SAN.md` mục 14.
+
+---
+## Phiên 29/11 (4) — Phí vượt: đếm theo CHU KỲ THÁNG CỦA GÓI (từ ngày mua), hạn trả hết chu kỳ + 1 ngày — ĐÃ PUSH `53601b5e` + landing `ed99abf` 29/11 (anh: "Commit + push luôn") (anh: "Khách mua từ ngày nào thì tính từ ngày đó chứ… tới hạn 21/11 (sau ngày hết hạn 1 ngày) khóa tính năng và thông báo khách trả tiền vượt rồi mới dùng tiếp")
 
 - **Mở đầu:** khách Business 10.000 đơn mua 20/11 thấy "3.072 / 3.528 đơn (87 %)". Đúng thiết kế cũ (trần × phần tháng dương lịch được phủ), không phải lỗi; cả kỳ khách chỉ được ≈ 9.792 đơn vì tháng 12 có 31 ngày (em tính từ ảnh, chưa kiểm prod).
 - **Luật mới:** mỗi chu kỳ tháng tính từ ngày mua được TRỌN trần gói, đếm lại từ 0; kỳ 3 / 6 / 12 tháng chia thành các chu kỳ tháng từ ngày mua; trong chu kỳ vượt vẫn dùng đủ; chốt khi chu kỳ kết thúc; hạn trả = hết chu kỳ + 24 giờ, quá hạn khóa tính năng nâng cao. Bỏ "chốt mùng 2 / hạn mùng 5". Chi tiết + các chỗ em tự chọn: `docs/GOI-VUOT-TRAN-TINH-THEO-DON-GIA-GOI.md` mục 11.

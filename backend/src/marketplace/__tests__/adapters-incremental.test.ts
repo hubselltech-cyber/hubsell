@@ -14,7 +14,7 @@ import type { Channel } from "@prisma/client";
 const m = vi.hoisted(() => ({
   getItemList: vi.fn(),
   getItemBaseInfo: vi.fn(),
-  getModelList: vi.fn(),
+  getModelListWithTiers: vi.fn(),
   searchProducts: vi.fn(),
   getProduct: vi.fn(),
   getProducts: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock("../../integrations/shopee/client", async (orig) => ({
   ...(await orig<typeof import("../../integrations/shopee/client")>()),
   getItemList: m.getItemList,
   getItemBaseInfo: m.getItemBaseInfo,
-  getModelList: m.getModelList,
+  getModelListWithTiers: m.getModelListWithTiers,
 }));
 vi.mock("../../integrations/shopee/service", () => ({
   getValidShopeeAccessToken: async () => ({ accessToken: "tok", shopId: "1" }),
@@ -50,7 +50,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { lazadaProductAdapter, lazadaUpdatedAtSec } from "../adapters/lazada-adapter";
-import { pickShopeeItemsToRefresh, shopeeProductAdapter } from "../adapters/shopee-adapter";
+import { pickShopeeItemsToRefresh, shopeeModelImage, shopeeProductAdapter } from "../adapters/shopee-adapter";
 import { isTiktokSearchTooManyError, tiktokProductAdapter } from "../adapters/tiktok-adapter";
 
 const channel = { id: "ch1", shopName: "TEST", userId: "u1" } as Channel;
@@ -95,6 +95,23 @@ describe("pickShopeeItemsToRefresh (thuần)", () => {
   });
 });
 
+describe("shopeeModelImage (thuần) — ảnh riêng từng phân loại", () => {
+  const tiers = [
+    { name: "Màu", option_list: [{ option: "HỒNG", image: { image_url: "https://img/hong.jpg" } }, { option: "CAM", image: { image_url: " https://img/cam.jpg " } }, { option: "XANH" }] },
+    { name: "Dung tích", option_list: [{ option: "250ml" }, { option: "500ml" }] },
+  ];
+  it("lấy ảnh của giá trị nhóm ĐẦU theo tier_index[0]", () => {
+    expect(shopeeModelImage(tiers, { tier_index: [0, 1] })).toBe("https://img/hong.jpg");
+    expect(shopeeModelImage(tiers, { tier_index: [1, 0] })).toBe("https://img/cam.jpg");
+  });
+  it("giá trị không gắn ảnh / thiếu tier_index / chỉ số ngoài dải → null (nơi gọi lùi về ảnh bìa)", () => {
+    expect(shopeeModelImage(tiers, { tier_index: [2, 0] })).toBeNull();
+    expect(shopeeModelImage(tiers, {})).toBeNull();
+    expect(shopeeModelImage(tiers, { tier_index: [9] })).toBeNull();
+    expect(shopeeModelImage([], { tier_index: [0] })).toBeNull();
+  });
+});
+
 describe("Shopee adapter", () => {
   /** 230 sản phẩm, 3 trang; chỉ id 5 và 150 đổi sau mốc; id 230 chưa có trong DB. */
   function seedList() {
@@ -109,10 +126,13 @@ describe("Shopee adapter", () => {
     m.getItemBaseInfo.mockImplementation(async (_t: string, _s: string, ids: number[]) =>
       ids.map((id) => ({ item_id: id, item_name: `SP ${id}`, item_sku: `SKU-${id}`, item_status: "NORMAL", has_model: id === 150 }))
     );
-    m.getModelList.mockImplementation(async (_t: string, _s: string, id: number) => [
-      { model_id: 1, model_sku: `SKU-${id}-A`, model_name: "A" },
-      { model_id: 2, model_sku: `SKU-${id}-B`, model_name: "B" },
-    ]);
+    m.getModelListWithTiers.mockImplementation(async (_t: string, _s: string, id: number) => ({
+      models: [
+        { model_id: 1, model_sku: `SKU-${id}-A`, model_name: "A" },
+        { model_id: 2, model_sku: `SKU-${id}-B`, model_name: "B" },
+      ],
+      tierVariation: [],
+    }));
     m.queryRaw.mockResolvedValue(all.slice(0, 229).map((it) => ({ item: String(it.item_id), active: true })));
   }
 
@@ -122,12 +142,36 @@ describe("Shopee adapter", () => {
     expect(m.getItemList).toHaveBeenCalledTimes(3);
     expect(m.getItemBaseInfo).toHaveBeenCalledTimes(1);
     expect(m.getItemBaseInfo.mock.calls[0][2]).toEqual([5, 150, 230]);
-    expect(m.getModelList).toHaveBeenCalledTimes(1);
+    expect(m.getModelListWithTiers).toHaveBeenCalledTimes(1);
     expect(r.incremental).toBe(true);
     expect(r.complete).toBe(true);
     expect(r.apiCalls).toBe(5);
     expect(r.products.map((p) => p.externalId)).toEqual(["5", "150-1", "150-2", "230"]);
     expect(r.products[0].sourceUpdatedAt).toBe(SINCE_SEC + 60);
+  });
+
+  it("mỗi phân loại mang ảnh riêng; phân loại không gắn ảnh lùi về ảnh bìa sản phẩm", async () => {
+    m.getItemList.mockResolvedValue({ response: { item: [{ item_id: 9, item_status: "NORMAL", update_time: SINCE_SEC }], has_next_page: false } });
+    m.getItemBaseInfo.mockResolvedValue([
+      { item_id: 9, item_name: "Nước tẩy", item_status: "NORMAL", has_model: true, image: { image_url_list: ["https://img/bia.jpg"] } },
+    ]);
+    m.getModelListWithTiers.mockResolvedValue({
+      models: [
+        { model_id: 1, model_name: "CAM 250ml", tier_index: [0] },
+        { model_id: 2, model_name: "XANH 250ml", tier_index: [1] },
+        { model_id: 3, model_name: "HỒNG 250ml", tier_index: [2] },
+      ],
+      tierVariation: [
+        { name: "Màu", option_list: [{ option: "CAM 250ml", image: { image_url: "https://img/cam.jpg" } }, { option: "XANH 250ml", image: { image_url: "https://img/xanh.jpg" } }, { option: "HỒNG 250ml" }] },
+      ],
+    });
+    const r = await shopeeProductAdapter.fetchProducts(channel);
+    expect(r.apiCalls).toBe(3); // không thêm lệnh nào so với trước: 1 danh sách + 1 chi tiết + 1 model
+    expect(r.products.map((p) => [p.externalId, p.imageUrl])).toEqual([
+      ["9-1", "https://img/cam.jpg"],
+      ["9-2", "https://img/xanh.jpg"],
+      ["9-3", "https://img/bia.jpg"],
+    ]);
   });
 
   it("tăng dần, không sản phẩm nào đổi → 0 lệnh chi tiết, vẫn mang cờ incremental", async () => {
