@@ -21,6 +21,7 @@ import {
   SelectAllTh,
   type PnlSelection,
 } from "./cells";
+import { PinnedGroupHead, pinCell, usePinnedColumns } from "./pinned-columns";
 
 /**
  * BẢNG LÃI/LỖ THỰC HIỆN — TAB LAZADA
@@ -116,6 +117,9 @@ const TAX_COLS: Col[] = [
   ["Thuế TNCN", (d) => d.incomeTaxFee],
 ];
 
+/** Số cột nhóm "Thông tin đơn & Sản phẩm" — GHIM bên trái cùng ô chọn (xem pinned-columns.ts). */
+const INFO_COLS = 5;
+
 export function LazadaProfitTable({
   rows,
   selectedIds,
@@ -124,11 +128,14 @@ export function LazadaProfitTable({
   onToggle,
   onToggleAll,
 }: { rows: PnlDetailRow[] } & PnlSelection) {
+  const { scrollerRef, tableRef, pinned } = usePinnedColumns(INFO_COLS + 1, rows.length);
   const minWidth = 900 + (SHIP_COLS.length + PLATFORM_COLS.length + TAX_COLS.length + 5) * 118;
   return (
     <div>
-    <div className={PNL_TABLE_SCROLLER}>
+    <div ref={scrollerRef} className={PNL_TABLE_SCROLLER}>
       <table
+        ref={tableRef}
+        data-pnl-table
         className="w-full border-separate border-spacing-0 text-sm"
         style={{ minWidth }}
       >
@@ -140,9 +147,9 @@ export function LazadaProfitTable({
               someSelected={someSelected}
               onToggle={onToggleAll}
             />
-            <th className={cn(HEADER_GROUP, "text-center")} colSpan={5}>
+            <PinnedGroupHead total={INFO_COLS} pinned={pinned} className={HEADER_GROUP}>
               Thông tin đơn &amp; Sản phẩm
-            </th>
+            </PinnedGroupHead>
             <th className={cn(HEADER_GROUP, "text-center text-emerald-700")} colSpan={1}>
               Doanh thu
             </th>
@@ -188,6 +195,7 @@ export function LazadaProfitTable({
             ).map(([label, align, hint], i) => (
               <th
                 key={i}
+                {...(i < INFO_COLS ? pinCell(i + 1) : null)}
                 className={cn(
                   HEADER_COL,
                   align === "right" ? "text-right" : "text-left",
@@ -241,6 +249,7 @@ export function LazadaProfitTable({
             return (
               <tr
                 key={b.id}
+                data-selected={selectedIds.has(b.id) || undefined}
                 className={cn(
                   "transition-colors hover:bg-primary/[0.04]",
                   selectedIds.has(b.id) && "bg-primary/[0.07] font-semibold"
@@ -252,7 +261,7 @@ export function LazadaProfitTable({
                   label={`Chọn đơn ${b.orderCode}`}
                 />
                 {/* Thông tin đơn */}
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(1)} className={cn(cell, BLOCK.info)}>
                   <span className="text-slate-900">{b.orderCode}</span>
                   {b.missingCostPrice && (
                     <span className="mt-0.5 block text-[11px] text-amber-600">
@@ -260,7 +269,7 @@ export function LazadaProfitTable({
                     </span>
                   )}
                 </td>
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(2)} className={cn(cell, BLOCK.info)}>
                   <span className="whitespace-nowrap text-slate-700">
                     {PNL_STATUS_LABEL[b.shippingStatus] ?? b.shippingStatus}
                   </span>
@@ -271,7 +280,7 @@ export function LazadaProfitTable({
                   )}
                   <ReturnBadge row={b} />
                 </td>
-                <td className={cn(cell, BLOCK.info, "text-slate-600")}>
+                <td {...pinCell(3)} className={cn(cell, BLOCK.info, "text-slate-600")}>
                   {b.shopName}
                   {b.carrier ? (
                     <span className="block text-[11px] text-slate-400">
@@ -279,10 +288,10 @@ export function LazadaProfitTable({
                     </span>
                   ) : null}
                 </td>
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(4)} className={cn(cell, BLOCK.info)}>
                   <span className="text-slate-700">{formatDateTime(b.createdAt)}</span>
                 </td>
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(5)} className={cn(cell, BLOCK.info)}>
                   <ProductLines items={b.items} />
                 </td>
 

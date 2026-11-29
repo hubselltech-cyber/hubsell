@@ -28,6 +28,7 @@ import {
   SelectAllTh,
   type PnlSelection,
 } from "./cells";
+import { PinnedGroupHead, pinCell, usePinnedColumns } from "./pinned-columns";
 
 /**
  * BẢNG LÃI/LỖ THỰC HIỆN — TAB TIKTOK SHOP (làm lại 16/09/2026)
@@ -90,6 +91,9 @@ export function visibleTiktokColumns(rows: TiktokProfitRow[]): TiktokColumnDef[]
   );
 }
 
+/** Số cột nhóm "Thông tin đơn & Sản phẩm" — GHIM bên trái cùng ô chọn (xem pinned-columns.ts). */
+const INFO_COLS = 8;
+
 export function TiktokProfitTable({
   rows,
   selectedIds,
@@ -104,12 +108,15 @@ export function TiktokProfitTable({
     group: g,
     cols: cols.filter((c) => c.group === g),
   })).filter((g) => g.cols.length > 0);
+  const { scrollerRef, tableRef, pinned } = usePinnedColumns(INFO_COLS + 1, rows.length);
   const minWidth = 1180 + cols.length * 128;
 
   return (
     <div>
-    <div className={PNL_TABLE_SCROLLER}>
+    <div ref={scrollerRef} className={PNL_TABLE_SCROLLER}>
       <table
+        ref={tableRef}
+        data-pnl-table
         className="w-full border-separate border-spacing-0 text-sm"
         style={{ minWidth }}
       >
@@ -121,9 +128,9 @@ export function TiktokProfitTable({
               someSelected={someSelected}
               onToggle={onToggleAll}
             />
-            <th className={cn(HEADER_GROUP, "text-center")} colSpan={8}>
+            <PinnedGroupHead total={INFO_COLS} pinned={pinned} className={HEADER_GROUP}>
               Thông tin đơn &amp; Sản phẩm
-            </th>
+            </PinnedGroupHead>
             {groups.map((g) => (
               <th
                 key={g.group}
@@ -145,8 +152,8 @@ export function TiktokProfitTable({
               "Ngày gửi ĐVVC",
               "Khách hàng",
               "Chi tiết sản phẩm",
-            ].map((label) => (
-              <th key={label} className={cn(HEADER_COL, "text-left")}>
+            ].map((label, i) => (
+              <th key={label} {...pinCell(i + 1)} className={cn(HEADER_COL, "text-left")}>
                 {label}
               </th>
             ))}
@@ -183,6 +190,7 @@ export function TiktokProfitTable({
             return (
               <tr
                 key={b.id}
+                data-selected={selectedIds.has(b.id) || undefined}
                 className={cn(
                   "transition-colors hover:bg-primary/[0.04]",
                   selectedIds.has(b.id) && "bg-primary/[0.07] font-semibold"
@@ -193,7 +201,7 @@ export function TiktokProfitTable({
                   onToggle={() => onToggle(b)}
                   label={`Chọn đơn ${b.orderCode}`}
                 />
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(1)} className={cn(cell, BLOCK.info)}>
                   <span className="text-slate-900">{b.orderCode}</span>
                   {b.missingCostPrice && (
                     <span className="mt-0.5 block text-[11px] text-amber-600">
@@ -201,7 +209,7 @@ export function TiktokProfitTable({
                     </span>
                   )}
                 </td>
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(2)} className={cn(cell, BLOCK.info)}>
                   <span className="whitespace-nowrap text-slate-700">
                     {PNL_STATUS_LABEL[b.shippingStatus] ?? b.shippingStatus}
                   </span>
@@ -217,18 +225,18 @@ export function TiktokProfitTable({
                   ) : null}
                   <ReturnBadge row={b} />
                 </td>
-                <td className={cn(cell, BLOCK.info, "text-slate-600")}>{b.shopName}</td>
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(3)} className={cn(cell, BLOCK.info, "text-slate-600")}>{b.shopName}</td>
+                <td {...pinCell(4)} className={cn(cell, BLOCK.info)}>
                   <span className="text-slate-700">{formatDateTime(b.createdAt)}</span>
                 </td>
-                <td className={cn(cell, BLOCK.info, "text-slate-600")}>
+                <td {...pinCell(5)} className={cn(cell, BLOCK.info, "text-slate-600")}>
                   {b.carrier ? carrierShort(b.carrier) : "—"}
                 </td>
-                <td className={cn(cell, BLOCK.info, "text-slate-600")}>
+                <td {...pinCell(6)} className={cn(cell, BLOCK.info, "text-slate-600")}>
                   {b.shippedAt ? formatDayVN(new Date(b.shippedAt)) : "—"}
                 </td>
-                <td className={cn(cell, BLOCK.info, "text-slate-600")}>{b.customerName}</td>
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(7)} className={cn(cell, BLOCK.info, "text-slate-600")}>{b.customerName}</td>
+                <td {...pinCell(8)} className={cn(cell, BLOCK.info)}>
                   <ProductLines items={b.items} />
                 </td>
 

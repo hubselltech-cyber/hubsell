@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { Money } from "@/components/ui/money";
 import type { PnlDetailRow, PnlItemLine, PnlReturnType } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { pinCell } from "./pinned-columns";
 
 /** Mã yêu cầu hoàn sàn trả → chữ người đọc; CANCELLED_AFTER_SHIP là mã Hubsell tự đặt (sàn hủy sau khi bàn giao, kiện quay đầu — 29/10/2026). */
 function platformReturnLabel(s: string): string {
@@ -167,6 +168,7 @@ export function SelectAllTh({
   }, [someSelected, allSelected]);
   return (
     <th
+      {...pinCell(0)}
       rowSpan={2}
       className="w-10 border-b-2 border-slate-200 bg-slate-50 px-3 py-3 text-center align-middle"
     >
@@ -193,7 +195,7 @@ export function RowCheckTd({
   label: string;
 }) {
   return (
-    <td className="border-t border-slate-100 px-3 py-3 text-center align-middle">
+    <td {...pinCell(0)} className="border-t border-slate-100 px-3 py-3 text-center align-middle">
       <input
         type="checkbox"
         aria-label={label}

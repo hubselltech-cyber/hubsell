@@ -535,6 +535,28 @@ tr[data-selected="true"]:hover > td.dt-pin {
   box-shadow: inset 1px 0 0 0 var(--color-slate-200);
 }
 
+/* ============================================================
+   LÃI/LỖ THỰC HIỆN — CỘT GHIM bên trái (nhóm "Thông tin đơn", 29/11/2026).
+   Vị trí / bật-tắt ghim do components/finance/realized-pnl/pinned-columns.ts ghi
+   bằng biến CSS; ở đây chỉ lo NỀN ĐẶC để cột số trượt bên dưới không xuyên qua.
+   Tỉ lệ pha khớp nền dòng trong 3 bảng: hover bg-primary/4%, đang chọn 7%.
+   ============================================================ */
+[data-pnl-table] td[data-pin] {
+  z-index: 2;
+  background: var(--color-card);
+}
+[data-pnl-table] th[data-pin],
+[data-pnl-table] th[data-pin-group] {
+  /* nền bg-slate-50 đặc đã có sẵn ở HEADER_GROUP / HEADER_COL */
+  z-index: 3;
+}
+[data-pnl-table] tr:hover > td[data-pin] {
+  background: color-mix(in oklab, var(--color-primary) 4%, var(--color-card));
+}
+[data-pnl-table] tr[data-selected] > td[data-pin] {
+  background: color-mix(in oklab, var(--color-primary) 7%, var(--color-card));
+}
+
 /* Danh sách xổ xuống dài (thương hiệu…): macOS/iOS ẩn thanh cuộn overlay cho tới khi cuộn → khách
    tưởng danh sách chỉ có mấy dòng đang thấy. Ép thanh cuộn luôn hiện trong WebKit/Chromium. */
 .scrollbar-always {

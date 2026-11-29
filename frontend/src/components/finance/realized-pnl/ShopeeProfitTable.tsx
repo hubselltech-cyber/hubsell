@@ -24,6 +24,10 @@ import {
   ShipDiff,
   type PnlSelection,
 } from "./cells";
+import { PinnedGroupHead, pinCell, usePinnedColumns } from "./pinned-columns";
+
+/** Số cột nhóm "Thông tin đơn & Sản phẩm" — GHIM bên trái cùng ô chọn (xem pinned-columns.ts). */
+const INFO_COLS = 6;
 
 /**
  * BẢNG LÃI/LỖ THỰC HIỆN — TAB SHOPEE
@@ -42,11 +46,16 @@ export function ShopeeProfitTable({
   onToggleAll,
 }: { rows: PnlDetailRow[] } & PnlSelection) {
   const data = rows.map(toShopeeRow);
+  const { scrollerRef, tableRef, pinned } = usePinnedColumns(INFO_COLS + 1, rows.length);
 
   return (
     <div>
-    <div className={PNL_TABLE_SCROLLER}>
-      <table className="w-full min-w-[1940px] border-separate border-spacing-0 text-sm">
+    <div ref={scrollerRef} className={PNL_TABLE_SCROLLER}>
+      <table
+        ref={tableRef}
+        data-pnl-table
+        className="w-full min-w-[1940px] border-separate border-spacing-0 text-sm"
+      >
         <thead className={PNL_STICKY_HEAD}>
           {/* Tầng nhóm block — tiêu đề nhóm căn giữa trên các cột con */}
           <tr>
@@ -55,9 +64,9 @@ export function ShopeeProfitTable({
               someSelected={someSelected}
               onToggle={onToggleAll}
             />
-            <th className={cn(HEADER_GROUP, "text-center")} colSpan={6}>
+            <PinnedGroupHead total={INFO_COLS} pinned={pinned} className={HEADER_GROUP}>
               Thông tin đơn &amp; Sản phẩm
-            </th>
+            </PinnedGroupHead>
             <th className={cn(HEADER_GROUP, "text-center text-emerald-700")} colSpan={5}>
               Doanh thu &amp; Trợ giá
             </th>
@@ -113,6 +122,7 @@ export function ShopeeProfitTable({
             ].map(([label, align, hint], i) => (
               <th
                 key={i}
+                {...(i < INFO_COLS ? pinCell(i + 1) : null)}
                 className={cn(
                   HEADER_COL,
                   align === "right" ? "text-right" : "text-left",
@@ -138,6 +148,7 @@ export function ShopeeProfitTable({
             return (
               <tr
                 key={b.id}
+                data-selected={selectedIds.has(b.id) || undefined}
                 className={cn(
                   "transition-colors hover:bg-primary/[0.04]",
                   // Đơn đang tích chọn: tô nền + đậm cả dòng cho dễ theo dõi.
@@ -150,7 +161,7 @@ export function ShopeeProfitTable({
                   label={`Chọn đơn ${b.orderCode}`}
                 />
                 {/* Thông tin đơn */}
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(1)} className={cn(cell, BLOCK.info)}>
                   <span className="text-slate-900">{b.orderCode}</span>
                   {b.missingCostPrice && (
                     <span className="mt-0.5 block text-[11px] text-amber-600">
@@ -158,7 +169,7 @@ export function ShopeeProfitTable({
                     </span>
                   )}
                 </td>
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(2)} className={cn(cell, BLOCK.info)}>
                   <span className="whitespace-nowrap text-slate-700">
                     {PNL_STATUS_LABEL[b.shippingStatus] ?? b.shippingStatus}
                   </span>
@@ -167,14 +178,14 @@ export function ShopeeProfitTable({
                   )}
                   <ReturnBadge row={b} />
                 </td>
-                <td className={cn(cell, BLOCK.info, "text-slate-600")}>{b.shopName}</td>
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(3)} className={cn(cell, BLOCK.info, "text-slate-600")}>{b.shopName}</td>
+                <td {...pinCell(4)} className={cn(cell, BLOCK.info)}>
                   <span className="text-slate-700">{formatDateTime(b.createdAt)}</span>
                 </td>
-                <td className={cn(cell, BLOCK.info, "text-slate-600")}>
+                <td {...pinCell(5)} className={cn(cell, BLOCK.info, "text-slate-600")}>
                   {b.carrier ? carrierShort(b.carrier) : "—"}
                 </td>
-                <td className={cn(cell, BLOCK.info)}>
+                <td {...pinCell(6)} className={cn(cell, BLOCK.info)}>
                   <ProductLines items={b.items} />
                 </td>
 

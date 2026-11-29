@@ -5,6 +5,15 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 29/11 (2) — Lãi/Lỗ thực hiện: GHIM nhóm cột trắng bên trái khi kéo thanh ngang — ĐÃ COMMIT, CHƯA PUSH (anh: "cố định các cột khoanh tròn… kéo thanh ngang thì chỉ những cột phía bên phải xuất hiện dần ra" + "Cố định các cột màu trắng bên trái")
+
+- **Phạm vi:** cả 3 tab Shopee / TikTok / Lazada. Cột ghim = ô chọn + nhóm "Thông tin đơn & Sản phẩm" (Shopee 6 cột, TikTok 8, Lazada 5). Tiêu đề 2 tầng vẫn bám đỉnh hộp như cũ.
+- **Mã (cây `components/finance/realized-pnl/`):** tệp MỚI `pinned-columns.tsx` = `usePinnedColumns` (đo bề rộng thật từng cột, ghi biến CSS `--pnl-left-i / --pnl-pos-i / --pnl-edge-i` lên `<table>`) + `pinCell(i)` (thuộc tính cho th / td) + `PinnedGroupHead` (ô tiêu đề nhóm). 3 bảng chỉ gắn vào (hằng `INFO_COLS` mỗi bảng); `cells.tsx` gắn ô chọn = cột 0; nền đặc ô ghim theo hover / đang chọn ở `globals.css` mục "LÃI/LỖ — CỘT GHIM" (dòng thêm `data-selected`). Không ép bề rộng cột, không đụng backend / mobile / Excel.
+- **Màn hẹp:** luôn chừa ≥ 320px cho cột số trượt (≈ 3 cột tiền — mặc định em tự chọn, hằng `MIN_FREE_PX`); không đủ thì chỉ ghim phần đầu nhóm, cột cuối (Chi tiết sản phẩm…) trượt theo, ô tiêu đề nhóm tách đôi cho khớp. Bóng mép vùng ghim chỉ hiện khi đã cuộn ngang.
+- **Kiểm local** (tài khoản thử reviewer, DB localhost, dữ liệu demo tên SP NGẮN): 1640 Shopee cuộn ngang 600 + dọc 300 → 7 ô ghim và tiêu đề nhóm đứng đúng 0 / 40 / 201… px, dòng đang chọn nền đặc khớp màu; 1700: Shopee 7/7, Lazada 6/6, TikTok 8/9; 1440: 7/7 · 5/6 · 7/9; 1280: 6/7 · 4/6 · 5/9, mép ô tiêu đề nhóm trùng mép cột ghim cuối; sáng + tối đã nhìn ảnh; `tsc --noEmit` + eslint sạch.
+- ❌ Chưa kiểm với dữ liệu thật tên sản phẩm dài (cột Chi tiết sản phẩm ~340px): theo ảnh anh gửi (khung ~1.585px) cả 7 cột vẫn ghim đủ, nhưng 1440 mở thanh bên thì cột Chi tiết sản phẩm sẽ trượt. Chưa có test tự động (thư mục này trước giờ không có).
+
+---
 ## Phiên 29/11 (1) — Tổng kho: hàng tiêu đề bảng bám dính khi kéo xuống — ĐÃ PUSH `0af5e84e` 29/11 (anh: "Em push luôn lên") (anh: "Thiết kế lại khu vực này để khi kéo xuống thì tiêu đề ở trên kéo theo")
 
 - **Gốc:** khung bảng `overflow-x-auto` (mặc định của `Table`) + Card `overflow-hidden` đều chặn `position: sticky` theo trang.
