@@ -709,7 +709,7 @@ sao lưu `backend/scripts/out/nguyetky-costprice-backup-2026-11-02.txt`) + web t
 dải lọc theo kỳ và toast "Áp giá vốn cho đơn cũ" khi còn dòng không khớp. Nếu lặp ở gian khác mới tính nhánh hẹp
 "id mồ côi → cùng SPU + cùng mã".
 
-## 14. Ảnh của lá Shopee = ảnh PHÂN LOẠI, không phải ảnh bìa sản phẩm (29/11/2026)
+## 14. Ảnh của lá Shopee = ảnh PHÂN LOẠI, không phải ảnh bìa sản phẩm (29/11/2026, push `b15e053c`)
 
 **Ca thật:** khách báo đơn Shopee có "CAM 250ml" + "XANH 250ml" hiện hai dòng cùng một ảnh trên app, dù trên Shopee người bán
 đã bật "Thêm hình ảnh" cho từng phân loại.

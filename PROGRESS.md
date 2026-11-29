@@ -5,7 +5,7 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
-## Phiên 29/11 (5) — Shopee: mỗi phân loại mang ẢNH RIÊNG trong danh mục (đơn 2 phân loại hiện cùng một ảnh) — code local, CHƯA commit / push (anh: "khách hàng kêu sản phẩm đăng lên shopee có ảnh phân loại nhưng khi ra đơn thì Hubsell lại không phân biệt được")
+## Phiên 29/11 (5) — Shopee: mỗi phân loại mang ẢNH RIÊNG trong danh mục (đơn 2 phân loại hiện cùng một ảnh) — ĐÃ PUSH `b15e053c` 29/11 (anh: "Push lên") (anh: "khách hàng kêu sản phẩm đăng lên shopee có ảnh phân loại nhưng khi ra đơn thì Hubsell lại không phân biệt được")
 
 - **Ca khách báo:** đơn Shopee có "CAM 250ml" + "XANH 250ml", app mobile hiện hai dòng cùng một ảnh bìa sản phẩm dù trên Shopee từng phân loại đã gắn ảnh riêng.
 - **Gốc (đọc mã):** `marketplace/adapters/shopee-adapter.ts` `transformModel` gán ảnh bìa (`image_url_list[0]`) cho MỌI phân loại; `services/item-images.ts` lại ưu tiên ảnh danh mục hơn ảnh sàn gửi kèm đơn → cả đơn, đóng gói, thống kê đều ra ảnh bìa. TikTok đã lấy `sku_img`, Lazada lấy ảnh SKU — chỉ Shopee dính.
