@@ -5,6 +5,18 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 30/11 (1) — Khách kêu chuẩn bị hàng chậm ("BigSeller, Salework rất nhanh"): TÌM RA GỐC + ĐÃ SỬA BƯỚC CHUẨN BỊ HÀNG SHOPEE TRÊN LOCAL — CHƯA COMMIT, CHƯA PUSH (anh: "khách kêu xử lý đơn hàng bị lâu… rất nhiều người khác kêu chậm… Em kiểm tra lại giúp anh xem có kỹ thuật nào để tăng tốc việc chuẩn bị hàng không?")
+
+- **Hai video khách gửi** (Kho Tổng Hoàng Long Diễn Châu, 107 đơn): nút "Sàn đã sắp xếp" nhích từng đơn ~1,75 s / đơn; bước in đứng ở "Đang lấy vận đơn 100/104…" ≥ 7 s.
+- **Prod (Supabase chỉ đọc + log Render):** lượt 07:23 của khách 105 đơn mất **99,6 s**; cùng sáng khách khác 88 đơn TikTok 3,5 s, 51 đơn Shopee 17 s → không chậm chung. Log: `mass ship … nhóm 50 kiện lỗi, lùi về từng đơn: get_mass_shipping_parameter lỗi: error_param – Shipping parameters can only be obtained when package is ready to be shipped` → MỘT kiện chưa sẵn làm Shopee từ chối cả mẻ 50, code rớt cả 50 đơn về đường từng đơn (3 lượt gọi + 0,3 s / đơn).
+- **Không phải ca lẻ:** 7 ngày có hàng chục dòng cùng lỗi ở ≥ 4 gian; 14 ngày 40 / 99 lượt bấm tay ≥ 10 đơn chậm hơn 0,5 s / đơn (6 / 10 khách).
+- **Bước in:** tải gộp bị sàn từ chối `packages_can_not_download_together` 5 lần sáng nay (code gom theo loại phiếu, không theo hãng) → tải lẻ nối tiếp. Thời gian bước in của khách chưa đo được (máy chủ không ghi mốc).
+- **Đề xuất 5 mục + số liệu đầy đủ:** `docs/CHUAN-BI-HANG-THEO-ME.md` mục 8. Chưa kiểm BigSeller / Salework làm cách gì.
+- **Anh nói thêm:** "salework thì anh từng in rồi. nó nhanh thật em ạ" · "khách hàng là đang chậm từ bước ấn chuẩn bị hàng rồi. Mà không chuẩn bị hàng thì lấy đâu ra mã vận đơn" → em bỏ hướng lấy sẵn vận đơn (chỉ giúp bước in), quay lại sửa bước chuẩn bị.
+- **Đã sửa (chỉ `backend/src/services/fulfillment/shopee.ts` + test, docs mục 8.1):** gom nhóm thêm theo trạng thái kiện sàn trả; nhóm bị từ chối kiểu "kiện chưa sẵn" thì chia đôi thay vì rớt cả nhóm về từng đơn; các nhóm hãng của một gian chạy song song 2 (env `FULFILL_SHOPEE_GROUP_CONCURRENCY=1` để về như cũ); đường từng đơn bớt lượt hỏi mã lẻ; log ghi trạng thái kiện của nhóm bị từ chối.
+- **Kiểm:** `tsc --noEmit` backend sạch; 3 tệp test fulfillment 38 / 38 (6 ca mới). ❌ Chưa chạy sàn thật, chưa biết Shopee chịu 2 lượt gọi cùng lúc không. Bước in (gom tải gộp theo hãng, log thời gian) CHƯA làm.
+
+---
 ## Phiên 29/11 (8) — Gắn link "Video hướng dẫn" vào Tổng kho (như Trợ lý quảng cáo) — ĐÃ PUSH `93837afd` 29/11 (anh: "Push đi em") (anh: "đây là link video hướng dẫn sử dụng tính năng Quản lý kho. Em cũng làm tương tự với Trợ lý quảng cáo nhé… Vị trí anh khoanh đỏ")
 
 - **Video:** `https://www.youtube.com/watch?v=o2CglAt7WLo` — "Hướng dẫn quản lý kho Hubsell: đồng bộ tồn kho Shopee, TikTok Shop từ 1 kho tổng" (kênh Hubsell). Hằng `WAREHOUSE_VIDEO_ID` trong `frontend/src/components/tour/guide-video-dialog.tsx`, cạnh 2 hằng video quảng cáo.

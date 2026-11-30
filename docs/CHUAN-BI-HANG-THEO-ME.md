@@ -180,3 +180,64 @@ Lưu ý phụ thấy trong log 25/10: `download_shipping_document` gộp bị s�
 - `tsc --noEmit` backend + frontend sạch; eslint 5 tệp web sạch; 3 tệp test fulfillment 32/32.
 
 **CHƯA kiểm:** sàn thật / prod (đã push 27/11 nhưng chưa có lượt 300 đơn thật nào); hộp in THẬT của Chrome với tệp ghép cỡ thật ~57 MB (khi thử, hộp in được thay bằng bản giả; vận đơn giả lập chỉ ~20 KB / tờ); ca một phần 100 đơn trả 409 lẫn với phần có phiếu (mới đọc mã); Firefox; RAM máy chủ đang còn bao nhiêu; 300 đơn Lazada thật mất bao lâu; app mobile không đổi (vẫn 200).
+
+## 8. 30/11/2026 — Khách kêu chậm ("BigSeller, Salework rất nhanh"): một kiện chưa sẵn làm CẢ MẺ 50 rớt về từng đơn — ĐÃ SỬA BƯỚC CHUẨN BỊ HÀNG TRÊN LOCAL 30/11 (mục 8.1), CHƯA COMMIT / CHƯA PUSH; bước in chưa đụng
+
+**Ca khách quay video (Kho Tổng Hoàng Long Diễn Châu, 30/11 07:23):** chọn 107 đơn (77 Shopee + 28 TikTok + 2 chưa thanh toán bị loại). Video 1: nút "Sàn đã sắp xếp 55/105 → 66/105" trong 19 giây, nhích TỪNG đơn, ~1,75 giây / đơn. Video 2: "Đang lấy vận đơn 100/104…" đứng ≥ 7 giây rồi mới ra hộp in "Loading preview".
+
+**Số thật prod (Supabase chỉ đọc + log Render `hubsell-backend-sg`, 30/11 ~09:30):**
+
+| Lượt sáng 30/11 | Đơn | Thời gian | Ghi chú |
+|---|---|---|---|
+| 07:23:33 (khách quay video) | 105 | **99,6 s** | 104 nhận, 1 từ chối (`261130M7MM6NFF`) |
+| 07:43:08 (khách khác) | 51 Shopee, 5 hãng | 17,0 s | không rớt |
+| 07:47:05 (khách khác) | 88 TikTok | 3,5 s | Batch Ship |
+
+- Log 07:23:38: `[fulfillment.shopee] mass ship gian "Kho Tổng Hoàng Long Diễn Châu" nhóm 50 kiện lỗi, lùi về từng đơn: Shopee get_mass_shipping_parameter lỗi: error_param – Shipping parameters can only be obtained when package is ready to be shipped`.
+- Tức là: trong nhóm 50 kiện SPX có MỘT kiện sàn chưa cho sắp xếp → `get_mass_shipping_parameter` trả lỗi cho cả lượt gọi (không trả `fail_list` theo kiện như code giả định) → khối `catch` ở `arrangeShipmentBatch` (`services/fulfillment/shopee.ts`) đưa cả 50 đơn sang `arrangeSequential`: 3 lượt gọi sàn + nghỉ 0,3 s mỗi đơn ≈ 1,75 s / đơn ≈ 87 s. Phần còn lại của lượt (~12 s) là các nhóm đi đúng mẻ.
+- Đơn làm hỏng mẻ: tạo 06:50 (33 phút trước lượt), trong DB `PAID` + `PENDING`, CHƯA có tên hãng vận chuyển, chưa có mã. Chưa biết trạng thái phía Shopee lúc đó (`order_status` / `logistics_status` của kiện) — code hiện không ghi lại.
+- **Không phải ca lẻ:** log 7 ngày (từ khóa `mass ship`) có hàng chục dòng cùng lỗi này ở ít nhất 4 gian (Giày Dép GB, Zimora Store, một gian kho giấy, Kho Tổng Hoàng Long) — nhóm 2 đến 50 kiện, ngày nào cũng có; Zimora dính cả đêm (nhiều khả năng làn tự chuẩn bị hàng gặp lại cùng một đơn chưa sẵn ở mỗi lượt).
+- 14 ngày, lượt bấm tay ≥ 10 đơn: 99 lượt / 10 khách; trung vị 6,9 s, p90 27 s, lâu nhất 99,6 s; trung vị 0,35 s / đơn; **40 lượt (6 khách) chậm hơn 0,5 s / đơn**. Chưa tách được bao nhiêu trong 40 lượt là do rớt mẻ, bao nhiêu do nhiều nhóm hãng nhỏ.
+- **Bước in:** sáng 30/11 có 5 dòng `tải gộp N vận đơn lỗi, tải từng đơn: logistics.packages_can_not_download_together` (N = 2, 3, 7, 50) — code gom tải gộp theo LOẠI PHIẾU chứ không theo hãng nên mẻ lẫn hãng bị sàn từ chối, rồi tải lẻ NỐI TIẾP từng tờ. Thời gian bước in của khách CHƯA đo được: máy chủ không ghi mốc thời gian cho `/bulk/labels` và `label-readiness`.
+
+**Salework:** anh Trung 30/11 xác nhận đã tự in bằng Salework — "nó nhanh thật". Chưa biết họ làm cách gì (in tem của sàn hay mẫu riêng, có lấy sẵn vận đơn trước khi bấm In không).
+
+**Chưa kiểm:** BigSeller nhanh cỡ nào (mới là lời khách); cách Salework / BigSeller làm; trạng thái thật phía sàn của kiện làm hỏng mẻ; trần gọi song song của Shopee cho bộ mass API.
+
+**Đề xuất (chờ anh chốt, chưa viết dòng mã nào):**
+
+1. **Sửa gốc — mẻ bị từ chối thì CHIA ĐÔI, không rớt hết về từng đơn.** Nhóm lỗi `error_param` → cắt hai nửa gọi lại; nửa sạch đi mẻ, nửa bẩn cắt tiếp tới khi còn đúng kiện hỏng (kiện đó mới đi đường từng đơn để lấy lý do). Mẻ 50 có 1 kiện hỏng: ~19 lượt gọi thay vì ~150. Kèm một dòng log ghi `order_status` + `logistics_status` của các kiện trong nhóm bị từ chối (dữ liệu `get_order_detail` ĐÃ lấy sẵn, không thêm lượt gọi) để biết dấu hiệu thật, rồi mới làm bước lọc trước (kiện chưa sẵn không cho vào mẻ ngay từ đầu → mẻ 50 còn ~3 lượt gọi).
+2. **Các nhóm (kho, hãng) của một gian chạy song song 2–3 nhóm** thay vì vòng `for` nối tiếp. Ước lượt 51 đơn 5 hãng 17 s → ~6–7 s. Trần song song của sàn chưa biết → bắt đầu 2, xem 429.
+3. **Đường từng đơn (lưới đỡ) bớt nặng:** bỏ `get_tracking_number` từng đơn (hỏi theo mẻ 50 ở cuối lượt như đường mẻ), 3 lượt gọi còn 2.
+4. **Bước in:** gom tải gộp theo (loại phiếu, hãng); tải lẻ chạy song song 4 tờ; hai mẻ 50 chạy song song; thêm log thời gian từng bước (đợi mã / dựng phiếu / tải / ghép) để lần sau có số.
+5. **Cảm nhận (cần anh quyết, đụng luật "không gọi thêm sàn"):** bấm Chuẩn bị xong đóng hộp thoại ngay, tiến độ chạy ở góc màn hình (máy chủ vốn đã chạy nền); lấy sẵn vận đơn ngay sau khi sàn nhận để bấm In là ra liền.
+
+Thứ tự em đề nghị: 1 → 4 → 2 → 3; mục 5 xem lại sau khi có số của 1–4.
+
+### 8.1 Đã sửa trên local 30/11 — bước Chuẩn bị hàng Shopee (anh: "khách hàng là đang chậm từ bước ấn chuẩn bị hàng rồi") — CHƯA COMMIT, CHƯA PUSH, chưa chạy sàn thật
+
+Chỉ đụng `backend/src/services/fulfillment/shopee.ts` + test. Không đổi route, không đổi web / mobile, không migration. Làm các mục 1, 2, 3 ở trên (mục 4 bước in và mục 5 CHƯA làm).
+
+| Việc | Trước | Sau |
+|---|---|---|
+| Gom nhóm kiện (`groupPackagesForMassShip`) | (kho, hãng) | (kho, hãng, **trạng thái kiện** = `order_status/logistics_status` sàn trả sẵn ở `get_order_detail`) — kiện lạc trạng thái tự tách nhóm nhỏ, không làm bẩn mẻ sạch. Mã KHÔNG dựa vào tên trạng thái nào, chỉ cần khác nhau là tách |
+| Nhóm bị sàn từ chối cả mẻ kiểu "kiện chưa sẵn" (`isPackageRejectError`: `ready to be shipped` / `not eligible`) | cả nhóm về từng đơn | **chia đôi** gọi lại; chỉ phần còn ≤ `BISECT_MIN_ORDERS` (3) đơn mới đi từng đơn |
+| Nhóm bị từ chối cả mẻ kiểu KHÁC (mass API chưa mở, mạng…) | cả nhóm về từng đơn | y như cũ |
+| Các nhóm của một gian | vòng `for` nối tiếp | song song `GROUP_CONCURRENCY` = 2 nhóm (tự chọn, sàn không công bố trần; env `FULFILL_SHOPEE_GROUP_CONCURRENCY=1` để về nối tiếp) |
+| Đường từng đơn sau lỗi "kiện chưa sẵn" | 3 lượt gọi / đơn | 2 lượt / đơn — mã vận đơn hỏi chung 1 lượt / 50 kiện ở cuối |
+| Log khi nhóm bị từ chối | `nhóm N kiện lỗi, lùi về từng đơn` | thêm `[order_status/logistics_status]` của nhóm + dòng mới `bị sàn từ chối cả mẻ, chia đôi` — để biết kiện "chưa sẵn" mang trạng thái gì |
+
+**Ước tính cho đúng lượt của khách (77 đơn Shopee, 1 kiện hỏng trong nhóm 50; CHƯA chạy thật):** trước ≈ 160 lượt gọi sàn; sau ≈ 16 lượt nếu kiện hỏng khác trạng thái (tách được ngay), ≈ 33 lượt nếu cùng trạng thái (phải chia đôi). Thời gian thật phụ thuộc mỗi lượt gọi sàn mất bao lâu (lượt 51 đơn sáng 30/11 cho ≈ 1,2 s / lượt gọi) — đo lại bằng `fulfillment_batches` sau khi lên prod.
+
+**Đã kiểm:** `tsc --noEmit` backend sạch; `fulfillment-mass-ship.test.ts` + `fulfillment-label-readiness.test.ts` + `fulfillment-confirm-skip.test.ts` 38 / 38 (thêm 6 ca: mẻ 50 có 1 kiện hỏng → 49 nhận, chỉ 2 lượt `ship_order` lẻ thay vì 50, không hỏi mã lẻ; kiện khác trạng thái tách nhóm → mẻ sạch đi một lượt; cả nhóm đều hỏng → đủ lý do, không ship đơn nào; 3 nhóm hãng → tối đa 2 nhóm cùng lúc; nhận dạng câu lỗi; gom nhóm theo trạng thái). Sàn MOCK hoàn toàn.
+
+**CHƯA kiểm:** sàn thật (không tự chạy được — `ship_order` không hoàn tác); Shopee có chịu 2 lượt gọi mass cùng lúc cho một gian không; kiện hỏng có thật sự khác trạng thái không (xem log sau khi lên prod).
+
+**Sau khi lên prod cần xem:** log Render `hubsell-backend-sg` từ khóa `mass ship` — dòng `chia đôi` và phần trong ngoặc vuông; `fulfillment_batches` so giây / đơn trước – sau; có dòng `[Shopee] … bị rate limit` nào ở `get_mass_shipping_parameter` / `mass_ship_order` không (có thì đặt `FULFILL_SHOPEE_GROUP_CONCURRENCY=1`).
+
+**Ràng buộc cho "lấy sẵn vận đơn" (anh hỏi 30/11: "Lấy sẵn như thế thì các đơn hủy có trong mẻ đó không"):**
+
+- Lấy sẵn theo TỪNG đơn, KHÔNG ghép sẵn một tệp cho cả mẻ. Tệp in chỉ được ghép lúc người dùng bấm In, từ các đơn lúc đó còn `PROCESSED` / `SHIPPING` — đúng phép lọc `/bulk/labels` đang có (`routes/orders.ts`, đơn `CANCELLED` rơi vào danh sách "không in được").
+- Đơn chuyển `CANCELLED` (webhook / đồng bộ) thì xóa luôn bản vận đơn đã lấy sẵn của đơn đó.
+- Cái mất so với hôm nay: hôm nay bấm In mới hỏi sàn, nên đơn đã hủy trên sàn mà Hubsell chưa nhận webhook thì còn cửa bị sàn từ chối dựng phiếu (CHƯA kiểm sàn có từ chối thật không). Lấy sẵn thì chỉ còn dựa vào trạng thái trong DB → hở đúng bằng độ trễ webhook. Chưa đo độ trễ này; đo trên `webhook_events` trước khi quyết có cần một lượt `get_order_detail` 50 đơn / lượt lúc bấm In hay không.
+- Đơn khách mới XIN hủy (`cancelRequestedAt`, sàn chưa chốt): `/bulk/labels` hôm nay KHÔNG chặn và không cảnh báo — chuyện riêng, có từ trước, không do lấy sẵn gây ra.

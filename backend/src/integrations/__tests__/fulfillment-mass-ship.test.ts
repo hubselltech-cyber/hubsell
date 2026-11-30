@@ -66,11 +66,14 @@ import {
   getTrackingNumber,
   massShipOrder,
   shipOrder,
+  type ShopeeOrderPackage,
 } from "../shopee/client";
 import { batchShipPackages, getHandoverTimeSlots, getOrderDetail, shipPackage } from "../tiktok/client";
 import {
+  BISECT_MIN_ORDERS,
   MASS_BATCH,
   groupPackagesForMassShip,
+  isPackageRejectError,
   shopeeFulfillment,
   type ShopeePackageRef,
 } from "../../services/fulfillment/shopee";
@@ -158,6 +161,12 @@ describe("groupPackagesForMassShip — gom theo (kho, kênh vận chuyển) ≤5
     const groups = groupPackagesForMassShip(refs);
     expect(groups.map((g) => g.length)).toEqual([MASS_BATCH, MASS_BATCH, 20]);
   });
+
+  it("cùng kho + hãng nhưng khác trạng thái kiện → tách nhóm (30/11/2026)", () => {
+    const refs = [mk(1, 50), { ...mk(2, 50), status: "A/x" }, { ...mk(3, 50), status: "A/y" }, { ...mk(4, 50), status: "A/x" }];
+    const groups = groupPackagesForMassShip(refs);
+    expect(groups.map((g) => g.map((r) => r.packageNumber))).toEqual([["P1"], ["P2", "P4"], ["P3"]]);
+  });
 });
 
 describe("shopeeFulfillment.arrangeShipmentBatch", () => {
@@ -237,6 +246,135 @@ describe("shopeeFulfillment.arrangeShipmentBatch", () => {
 
     const r = await shopeeFulfillment.arrangeShipmentBatch!(channel, [ref("a")], { method: "PICKUP" });
     expect(r.get("a")).toMatchObject({ ok: true, trackingCode: null });
+  });
+});
+
+// 30/11/2026 — khách quay video lượt 105 đơn mất 99,6 s: nhóm 50 kiện có MỘT kiện
+// sàn chưa cho sắp xếp → get_mass_shipping_parameter trả lỗi cho CẢ lượt gọi →
+// cả 50 đơn rớt về ship_order từng đơn (docs/CHUAN-BI-HANG-THEO-ME.md mục 8).
+describe("shopeeFulfillment.arrangeShipmentBatch — một kiện chưa sẵn không kéo cả mẻ về từng đơn", () => {
+  /** Nguyên văn lỗi prod 30/11 07:23:38. */
+  const POISON =
+    "Shopee get_mass_shipping_parameter lỗi: error_param — Shipping parameters can only be obtained when package is ready to be shipped";
+
+  /** Sàn từ chối CẢ lượt gọi mass nếu nhóm chứa kiện hỏng; nhóm sạch thì nhận hết. */
+  function massRejectsWhenContains(bad: Set<string>) {
+    sp.massParam.mockImplementation(async (_t, _s, p) => {
+      if (p.packageNumbers.some((n) => bad.has(n))) throw new Error(POISON);
+      return PARAM_PICKUP;
+    });
+    sp.massShip.mockImplementation(async (_t, _s, body) => ({
+      success: body.package_list.map((p) => p.package_number),
+      failed: [],
+    }));
+    // Đường từng đơn: đơn hỏng bị sàn từ chối ngay ở bước hỏi tham số.
+    sp.param.mockImplementation(async (_t, _s, sn) => {
+      if (bad.has(`PKG-${sn}`)) throw new Error(POISON);
+      return PARAM_PICKUP;
+    });
+    sp.ship.mockResolvedValue(undefined);
+  }
+
+  it("isPackageRejectError: nhận đúng hai câu đã gặp trên prod, không nhận lỗi quyền / mạng", () => {
+    expect(isPackageRejectError(POISON)).toBe(true);
+    expect(isPackageRejectError("Package 123 not eligible for rescheduling")).toBe(true);
+    expect(isPackageRejectError("error_permission — no permission")).toBe(false);
+    expect(isPackageRejectError("fetch failed")).toBe(false);
+  });
+
+  it("mẻ 50 có 1 kiện chưa sẵn → chia đôi: 49 đơn sàn nhận, chỉ 2 đơn phải ship_order lẻ (trước đây 50)", async () => {
+    const orders = Array.from({ length: 50 }, (_, i) => ref(`o${i}`));
+    packagesOf(() => 50);
+    massRejectsWhenContains(new Set(["PKG-SN-o17"]));
+
+    const p = shopeeFulfillment.arrangeShipmentBatch!(channel, orders, { method: "PICKUP" });
+    await vi.runAllTimersAsync();
+    const r = await p;
+
+    expect([...r.values()].filter((x) => x.ok)).toHaveLength(49);
+    expect(r.get("o17")).toMatchObject({ ok: false, error: expect.stringMatching(/chưa sẵn sàng giao/) });
+    // Chỉ phần còn ≤ BISECT_MIN_ORDERS đơn quanh kiện hỏng mới đi đường từng đơn.
+    expect(sp.ship.mock.calls.length).toBe(BISECT_MIN_ORDERS - 1);
+    expect(sp.massParam.mock.calls.length).toBeLessThanOrEqual(12);
+    // Đơn đi đường từng đơn không hỏi mã lẻ — mã lấy chung một lượt cho cả 49 kiện.
+    expect(sp.tracking).not.toHaveBeenCalled();
+    expect(sp.massTracking).toHaveBeenCalledTimes(1);
+    for (const [id, x] of r) if (x.ok) expect(x.trackingCode).toBe(`TRK-PKG-SN-${id}`);
+  });
+
+  it("kiện khác trạng thái sàn tự tách nhóm riêng → mẻ sạch đi MỘT lượt, không phải chia đôi", async () => {
+    const orders = Array.from({ length: 20 }, (_, i) => ref(`o${i}`));
+    // Tên trạng thái ở đây chỉ để minh họa: mã không dựa vào tên nào, chỉ cần KHÁC nhau là tách.
+    sp.packages.mockImplementation(async (_t, _s, sns) => {
+      const m = new Map<string, { orderStatus?: string; packages: ShopeeOrderPackage[] }>();
+      for (const sn of sns) {
+        m.set(sn, {
+          orderStatus: "READY_TO_SHIP",
+          packages: [
+            {
+              package_number: `PKG-${sn}`,
+              logistics_channel_id: 50,
+              logistics_status: sn === "SN-o7" ? "LOGISTICS_NOT_START" : "LOGISTICS_READY",
+              item_list: [{ product_location_id: "VN0001" }],
+            },
+          ],
+        });
+      }
+      return m;
+    });
+    massRejectsWhenContains(new Set(["PKG-SN-o7"]));
+
+    const p = shopeeFulfillment.arrangeShipmentBatch!(channel, orders, { method: "PICKUP" });
+    await vi.runAllTimersAsync();
+    const r = await p;
+
+    expect(sp.massParam).toHaveBeenCalledTimes(2); // nhóm 19 kiện sạch + nhóm 1 kiện lạc trạng thái
+    expect(sp.massShip).toHaveBeenCalledTimes(1);
+    expect(sp.massShip.mock.calls[0][2].package_list).toHaveLength(19);
+    expect(sp.ship).not.toHaveBeenCalled();
+    expect([...r.values()].filter((x) => x.ok)).toHaveLength(19);
+    expect(r.get("o7")).toMatchObject({ ok: false, error: expect.stringMatching(/chưa sẵn sàng giao/) });
+  });
+
+  it("cả nhóm đều chưa sẵn → mọi đơn nhận đúng lý do, không đơn nào bị ship", async () => {
+    const orders = Array.from({ length: 8 }, (_, i) => ref(`o${i}`));
+    packagesOf(() => 50);
+    massRejectsWhenContains(new Set(orders.map((o) => `PKG-${o.orderCode}`)));
+
+    const p = shopeeFulfillment.arrangeShipmentBatch!(channel, orders, { method: "PICKUP" });
+    await vi.runAllTimersAsync();
+    const r = await p;
+
+    expect(r.size).toBe(8);
+    expect([...r.values()].every((x) => !x.ok && /chưa sẵn sàng giao/.test(x.error ?? ""))).toBe(true);
+    expect(sp.massShip).not.toHaveBeenCalled();
+    expect(sp.ship).not.toHaveBeenCalled();
+  });
+
+  it("3 nhóm hãng của một gian → chạy song song tối đa 2 nhóm một lúc", async () => {
+    const orders = Array.from({ length: 9 }, (_, i) => ref(`o${i}`));
+    packagesOf((sn) => 50 + (Number(sn.slice(4)) % 3));
+    let inFlight = 0;
+    let peak = 0;
+    sp.massParam.mockImplementation(async () => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((res) => setTimeout(res, 100));
+      inFlight--;
+      return PARAM_PICKUP;
+    });
+    sp.massShip.mockImplementation(async (_t, _s, body) => ({
+      success: body.package_list.map((p) => p.package_number),
+      failed: [],
+    }));
+
+    const p = shopeeFulfillment.arrangeShipmentBatch!(channel, orders, { method: "PICKUP" });
+    await vi.runAllTimersAsync();
+    const r = await p;
+
+    expect(peak).toBe(2);
+    expect(sp.massShip).toHaveBeenCalledTimes(3);
+    expect([...r.values()].filter((x) => x.ok)).toHaveLength(9);
   });
 });
 

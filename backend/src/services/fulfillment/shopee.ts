@@ -16,6 +16,21 @@
 //
 // Mỗi bước lỗi đều trả lý do tiếng người cho từng đơn; không ném cả mẻ vì 1
 // đơn hỏng.
+//
+// 30/11/2026 — MỘT KIỆN CHƯA SẴN KHÔNG ĐƯỢC KÉO CẢ MẺ VỀ TỪNG ĐƠN (docs/
+// CHUAN-BI-HANG-THEO-ME.md mục 8). Prod: get_mass_shipping_parameter trả lỗi
+// cho CẢ lượt gọi ("Shipping parameters can only be obtained when package is
+// ready to be shipped") khi nhóm có một kiện sàn chưa cho sắp xếp — không trả
+// fail_list theo kiện. Trước đó cả nhóm (tới 50 đơn) rớt về ship_order từng
+// đơn ~1,75 s / đơn: lượt 105 đơn của khách mất 99,6 s. Nay:
+//   (a) nhóm thêm theo TRẠNG THÁI kiện sàn trả (order_status / logistics_status)
+//       → kiện khác trạng thái tự tách thành nhóm riêng, không làm bẩn mẻ sạch;
+//   (b) nhóm vẫn bị từ chối kiểu "kiện chưa sẵn" thì CHIA ĐÔI gọi lại, chỉ phần
+//       còn ≤ BISECT_MIN_ORDERS đơn mới đi đường từng đơn;
+//   (c) các nhóm của một gian chạy song song GROUP_CONCURRENCY nhóm;
+//   (d) đường từng đơn sau lỗi "kiện chưa sẵn" không hỏi mã vận đơn từng đơn
+//       nữa — hỏi chung một lượt / 50 kiện ở cuối như đường mẻ.
+// Lỗi cả nhóm kiểu KHÁC (mass API chưa mở cho gian, mạng…) giữ nguyên đường cũ.
 // ============================================================
 
 import type { Channel } from "@prisma/client";
@@ -54,6 +69,7 @@ import {
   type ShippingOptionAddress,
   humanizeArrangeError,
   isNotReadyError,
+  mapWithLimit,
 } from "./types";
 
 const PREFERRED_DOC = "THERMAL_AIR_WAYBILL"; // khổ A6 máy in nhiệt
@@ -71,6 +87,19 @@ const TRACKING_DELAY_MS = 2000;
 const CREATE_RETRY_DELAY_MS = 2500;
 /** Nhịp giữa hai ship_order cùng gian khi phải lùi về từng đơn. */
 const ARRANGE_GAP_MS = 300;
+/**
+ * Số nhóm (kho, hãng) của MỘT gian gọi sàn cùng lúc. 2 là mặc định TỰ CHỌN —
+ * Shopee không công bố trần gọi song song; mọi lượt gọi vẫn qua lớp tự thử lại
+ * khi sàn báo rate limit. Đặt FULFILL_SHOPEE_GROUP_CONCURRENCY=1 để về nối tiếp
+ * như trước 30/11/2026.
+ */
+const GROUP_CONCURRENCY = Math.min(4, Math.max(1, Math.trunc(Number(process.env.FULFILL_SHOPEE_GROUP_CONCURRENCY)) || 2));
+/**
+ * Nhóm bị sàn từ chối cả mẻ mà còn nhiều hơn ngần này đơn thì chia đôi gọi lại;
+ * từ ngần này trở xuống đi thẳng đường từng đơn (chia tiếp tốn lượt gọi hơn là
+ * gọi lẻ). Tự chọn: mẻ 50 có 1 kiện hỏng ≈ 19 lượt gọi thay vì ≈ 150.
+ */
+export const BISECT_MIN_ORDERS = 3;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -200,17 +229,30 @@ export interface ShopeePackageRef {
   packageNumber: string;
   logisticsChannelId?: number;
   productLocationId?: string;
+  /** "order_status/logistics_status" sàn trả ở get_order_detail — chỉ để tách nhóm + ghi log. */
+  status?: string;
+}
+
+/**
+ * Lỗi CẢ LƯỢT GỌI mass API mà nguyên nhân nằm ở một vài kiện trong nhóm (kiện
+ * chưa sẵn giao, kiện đã sắp xếp rồi) — hai câu đã gặp trên prod 15/10 và
+ * 30/11/2026. Gặp lỗi này thì chia đôi nhóm thay vì rớt cả nhóm về từng đơn.
+ */
+export function isPackageRejectError(message: string): boolean {
+  return /ready to be shipped|not eligible/i.test(message);
 }
 
 /**
  * Gom kiện thành các mẻ hợp lệ cho mass API: cùng kho + cùng kênh vận chuyển,
  * tối đa MASS_BATCH kiện. Giữ thứ tự xuất hiện để tiến độ chạy theo thứ tự
- * seller chọn.
+ * seller chọn. Kiện khác TRẠNG THÁI sàn (30/11/2026) cũng tách nhóm: không cần
+ * biết trạng thái nào là "chưa sẵn" — kiện lạc loài tự rơi vào nhóm nhỏ riêng,
+ * có bị sàn từ chối cũng không kéo theo mẻ sạch.
  */
 export function groupPackagesForMassShip(refs: ShopeePackageRef[]): ShopeePackageRef[][] {
   const groups = new Map<string, ShopeePackageRef[]>();
   for (const r of refs) {
-    const key = `${r.productLocationId ?? ""}|${r.logisticsChannelId ?? ""}`;
+    const key = `${r.productLocationId ?? ""}|${r.logisticsChannelId ?? ""}|${r.status ?? ""}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   return [...groups.values()].flatMap((g) => chunk(g, MASS_BATCH));
@@ -231,7 +273,8 @@ async function loadPackages(
   for (const part of chunk(orders, BATCH)) {
     const map = await getOrderPackages(accessToken, shopId, part.map((o) => o.orderCode));
     for (const o of part) {
-      const pkgs = (map.get(o.orderCode)?.packages ?? []).filter((p) => p.package_number);
+      const detail = map.get(o.orderCode);
+      const pkgs = (detail?.packages ?? []).filter((p) => p.package_number);
       if (pkgs.length === 0) {
         missing.push(o);
         continue;
@@ -242,11 +285,47 @@ async function loadPackages(
           packageNumber: p.package_number!,
           logisticsChannelId: p.logistics_channel_id,
           productLocationId: p.item_list?.find((i) => i.product_location_id)?.product_location_id,
+          status:
+            detail?.orderStatus || p.logistics_status
+              ? `${detail?.orderStatus ?? "?"}/${p.logistics_status ?? "?"}`
+              : undefined,
         });
       }
     }
   }
   return { refs, missing };
+}
+
+/**
+ * Sắp xếp MỘT đơn: get_shipping_parameter → ship_order (→ get_tracking_number).
+ * `withTracking = false`: bỏ lượt hỏi mã vận đơn — nơi gọi sẽ hỏi chung theo mẻ.
+ */
+async function arrangeOne(
+  channel: Channel,
+  order: FulfillOrderRef,
+  choice: FulfillChoice,
+  withTracking: boolean
+): Promise<ArrangeResult> {
+  try {
+    const { accessToken, shopId } = await getValidShopeeAccessToken(channel);
+    const param = await getShippingParameter(accessToken, shopId, order.orderCode);
+    const built = buildShipBody(order, param, choice, channel.shopName);
+    if (!built.body) return { ok: false, error: built.error };
+    await shipOrder(accessToken, shopId, built.body);
+    // Sàn cấp mã vận đơn ngay sau ship_order với đa số kênh; chưa có thì để
+    // null — lúc in phiếu sẽ hỏi lại.
+    let trackingCode: string | null = null;
+    if (withTracking) {
+      try {
+        trackingCode = await getTrackingNumber(accessToken, shopId, order.orderCode);
+      } catch {
+        trackingCode = null;
+      }
+    }
+    return { ok: true, trackingCode, note: built.note };
+  } catch (err) {
+    return { ok: false, error: humanizeArrangeError(errMessage(err)) };
+  }
 }
 
 /** Sắp xếp từng đơn tuần tự (đường cũ) — dùng làm đường lùi của mass API. */
@@ -255,11 +334,12 @@ async function arrangeSequential(
   orders: FulfillOrderRef[],
   choice: FulfillChoice,
   results: Map<string, ArrangeResult>,
-  onProgress?: (done: number) => void
+  onProgress?: (done: number) => void,
+  withTracking = true
 ): Promise<void> {
   for (const [idx, o] of orders.entries()) {
     if (idx > 0) await sleep(ARRANGE_GAP_MS);
-    results.set(o.id, await shopeeFulfillment.arrangeShipment(channel, o, choice));
+    results.set(o.id, await arrangeOne(channel, o, choice, withTracking));
     onProgress?.(results.size);
   }
 }
@@ -290,30 +370,15 @@ export const shopeeFulfillment: FulfillmentAdapter = {
   },
 
   async arrangeShipment(channel, order, choice): Promise<ArrangeResult> {
-    try {
-      const { accessToken, shopId } = await getValidShopeeAccessToken(channel);
-      const param = await getShippingParameter(accessToken, shopId, order.orderCode);
-      const built = buildShipBody(order, param, choice, channel.shopName);
-      if (!built.body) return { ok: false, error: built.error };
-      await shipOrder(accessToken, shopId, built.body);
-      // Sàn cấp mã vận đơn ngay sau ship_order với đa số kênh; chưa có thì để
-      // null — lúc in phiếu sẽ hỏi lại.
-      let trackingCode: string | null = null;
-      try {
-        trackingCode = await getTrackingNumber(accessToken, shopId, order.orderCode);
-      } catch {
-        trackingCode = null;
-      }
-      return { ok: true, trackingCode, note: built.note };
-    } catch (err) {
-      return { ok: false, error: humanizeArrangeError(errMessage(err)) };
-    }
+    return arrangeOne(channel, order, choice, true);
   },
 
   /**
-   * Sắp xếp vận chuyển theo mẻ bằng mass API. Mỗi nhóm (kho, kênh vận chuyển)
-   * ≤50 kiện: 1 lượt hỏi tham số + 1 lượt ship; mã vận đơn hỏi 1 lượt/50 kiện
-   * cuối cùng. Nhóm nào sàn từ chối cả mẻ → lùi về từng đơn cho riêng nhóm đó.
+   * Sắp xếp vận chuyển theo mẻ bằng mass API. Mỗi nhóm (kho, kênh vận chuyển,
+   * trạng thái kiện) ≤50 kiện: 1 lượt hỏi tham số + 1 lượt ship; mã vận đơn hỏi
+   * 1 lượt/50 kiện cuối cùng. Các nhóm chạy song song GROUP_CONCURRENCY nhóm.
+   * Nhóm sàn từ chối cả mẻ vì "kiện chưa sẵn" → chia đôi gọi lại (xem đầu tệp);
+   * lỗi cả mẻ kiểu khác → lùi về từng đơn cho riêng nhóm đó như trước.
    */
   async arrangeShipmentBatch(channel, orders, choice, onProgress): Promise<Map<string, ArrangeResult>> {
     const results = new Map<string, ArrangeResult>();
@@ -345,9 +410,11 @@ export const shopeeFulfillment: FulfillmentAdapter = {
       perOrder.set(r.order.id, cur);
     }
     const okPackages: string[] = [];
+    /** Đơn đi đường từng đơn KHÔNG hỏi mã lẻ → kiện để hỏi mã chung ở cuối lượt. */
+    const fallbackPackage = new Map<string, string>();
     const reportProgress = () => onProgress?.(results.size + [...perOrder.values()].filter((p) => p.ok.length + p.errors.length >= p.total).length);
 
-    for (const group of groupPackagesForMassShip(refs)) {
+    const shipGroup = async (group: ShopeePackageRef[]): Promise<void> => {
       const byPackage = new Map(group.map((r) => [r.packageNumber, r]));
       const fail = (packageNumber: string | undefined, reason: string) => {
         const r = packageNumber ? byPackage.get(packageNumber) : undefined;
@@ -365,13 +432,13 @@ export const shopeeFulfillment: FulfillmentAdapter = {
         const shippable = group.filter((r) => !failedParam.has(r.packageNumber));
         if (shippable.length === 0) {
           reportProgress();
-          continue;
+          return;
         }
         const built = buildShipChoice(param, choice, channel.shopName);
         if (built.error) {
           for (const r of shippable) fail(r.packageNumber, built.error);
           reportProgress();
-          continue;
+          return;
         }
         const body: ShopeeMassShipBody = {
           package_list: shippable.map((r) => ({ package_number: r.packageNumber })),
@@ -397,25 +464,53 @@ export const shopeeFulfillment: FulfillmentAdapter = {
           }
         }
       } catch (err) {
-        // Lỗi CẢ NHÓM (mass API chưa mở cho gian, tham số lạ, mạng…) → từng đơn
-        // như cũ cho riêng nhóm này; đơn đã ok ở nhóm khác không bị gọi lại.
-        console.warn(`[fulfillment.shopee] mass ship gian "${channel.shopName}" nhóm ${group.length} kiện lỗi, lùi về từng đơn:`, errMessage(err));
+        const msg = errMessage(err);
         const orderIds = [...new Set(group.map((r) => r.order.id))];
+        const packageReject = isPackageRejectError(msg);
+        // Trạng thái kiện sàn trả (đã lấy sẵn ở get_order_detail) — ghi ra để
+        // biết kiện "chưa sẵn" mang trạng thái gì, làm căn cứ lọc trước về sau.
+        const tag = `nhóm ${group.length} kiện [${group[0].status ?? "không rõ trạng thái"}]`;
+        if (packageReject && orderIds.length > BISECT_MIN_ORDERS) {
+          // Một vài kiện trong nhóm chưa sẵn → chia đôi: nửa sạch đi mẻ ngay,
+          // nửa còn kiện hỏng chia tiếp. Hai nửa chạy nối tiếp để tổng số lượt
+          // gọi cùng lúc của gian không vượt GROUP_CONCURRENCY.
+          console.warn(`[fulfillment.shopee] mass ship gian "${channel.shopName}" ${tag} bị sàn từ chối cả mẻ, chia đôi:`, msg);
+          const firstHalf = new Set(orderIds.slice(0, Math.ceil(orderIds.length / 2)));
+          await shipGroup(group.filter((r) => firstHalf.has(r.order.id)));
+          await shipGroup(group.filter((r) => !firstHalf.has(r.order.id)));
+          return;
+        }
+        // Còn ít đơn, hoặc lỗi CẢ NHÓM kiểu khác (mass API chưa mở cho gian,
+        // tham số lạ, mạng…) → từng đơn như cũ cho riêng nhóm này; đơn đã ok ở
+        // nhóm khác không bị gọi lại.
+        console.warn(`[fulfillment.shopee] mass ship gian "${channel.shopName}" ${tag} lỗi, lùi về từng đơn:`, msg);
         for (const id of orderIds) perOrder.delete(id);
         const fallbackOrders = orderIds.map((id) => group.find((r) => r.order.id === id)!.order);
-        await arrangeSequential(channel, fallbackOrders, choice, results, () => reportProgress());
+        // Lỗi "kiện chưa sẵn" nghĩa là mass API của gian vẫn chạy → mã vận đơn
+        // hỏi chung ở cuối lượt, khỏi tốn một lượt gọi mỗi đơn.
+        if (packageReject) {
+          for (const id of orderIds) fallbackPackage.set(id, group.find((r) => r.order.id === id)!.packageNumber);
+        }
+        await arrangeSequential(channel, fallbackOrders, choice, results, () => reportProgress(), !packageReject);
       }
       reportProgress();
-    }
+    };
+    await mapWithLimit(groupPackagesForMassShip(refs), GROUP_CONCURRENCY, shipGroup);
 
     // Mã vận đơn: 1 lượt / 50 kiện; sàn chưa cấp thì để null — probe sẽ hỏi lại.
     let tracking = new Map<string, string | null>();
-    if (okPackages.length > 0) {
+    const fallbackOk = [...fallbackPackage].filter(([id]) => results.get(id)?.ok);
+    const trackable = [...okPackages, ...fallbackOk.map(([, pkg]) => pkg)];
+    if (trackable.length > 0) {
       try {
-        tracking = await massTracking(accessToken, shopId, okPackages);
+        tracking = await massTracking(accessToken, shopId, trackable);
       } catch (err) {
         console.warn(`[fulfillment.shopee] get_mass_tracking_number gian "${channel.shopName}":`, errMessage(err));
       }
+    }
+    for (const [orderId, pkg] of fallbackOk) {
+      const r = results.get(orderId)!;
+      if (!r.trackingCode) r.trackingCode = tracking.get(pkg) ?? null;
     }
     for (const [orderId, p] of perOrder) {
       if (results.has(orderId)) continue;
