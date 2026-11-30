@@ -181,7 +181,7 @@ Lưu ý phụ thấy trong log 25/10: `download_shipping_document` gộp bị s�
 
 **CHƯA kiểm:** sàn thật / prod (đã push 27/11 nhưng chưa có lượt 300 đơn thật nào); hộp in THẬT của Chrome với tệp ghép cỡ thật ~57 MB (khi thử, hộp in được thay bằng bản giả; vận đơn giả lập chỉ ~20 KB / tờ); ca một phần 100 đơn trả 409 lẫn với phần có phiếu (mới đọc mã); Firefox; RAM máy chủ đang còn bao nhiêu; 300 đơn Lazada thật mất bao lâu; app mobile không đổi (vẫn 200).
 
-## 8. 30/11/2026 — Khách kêu chậm ("BigSeller, Salework rất nhanh"): một kiện chưa sẵn làm CẢ MẺ 50 rớt về từng đơn — ĐÃ SỬA BƯỚC CHUẨN BỊ HÀNG TRÊN LOCAL 30/11 (mục 8.1), CHƯA COMMIT / CHƯA PUSH; bước in chưa đụng
+## 8. 30/11/2026 — Khách kêu chậm ("BigSeller, Salework rất nhanh"): một kiện chưa sẵn làm CẢ MẺ 50 rớt về từng đơn — ĐÃ SỬA BƯỚC CHUẨN BỊ HÀNG (mục 8.1), ĐÃ PUSH `357e51de` 30/11 (anh: "Em cứ push lên đi chiều anh test lại"), backend `/health` = `357e51de` lúc 09:59, worker `hubsell-worker-sg` live 09:58; chưa có lượt sàn thật trên bản mới; bước in chưa đụng
 
 **Ca khách quay video (Kho Tổng Hoàng Long Diễn Châu, 30/11 07:23):** chọn 107 đơn (77 Shopee + 28 TikTok + 2 chưa thanh toán bị loại). Video 1: nút "Sàn đã sắp xếp 55/105 → 66/105" trong 19 giây, nhích TỪNG đơn, ~1,75 giây / đơn. Video 2: "Đang lấy vận đơn 100/104…" đứng ≥ 7 giây rồi mới ra hộp in "Loading preview".
 
@@ -214,7 +214,7 @@ Lưu ý phụ thấy trong log 25/10: `download_shipping_document` gộp bị s�
 
 Thứ tự em đề nghị: 1 → 4 → 2 → 3; mục 5 xem lại sau khi có số của 1–4.
 
-### 8.1 Đã sửa trên local 30/11 — bước Chuẩn bị hàng Shopee (anh: "khách hàng là đang chậm từ bước ấn chuẩn bị hàng rồi") — CHƯA COMMIT, CHƯA PUSH, chưa chạy sàn thật
+### 8.1 Đã sửa 30/11 — bước Chuẩn bị hàng Shopee (anh: "khách hàng là đang chậm từ bước ấn chuẩn bị hàng rồi") — ĐÃ PUSH `357e51de`, prod chạy từ 09:59 30/11, chưa có lượt sàn thật trên bản mới
 
 Chỉ đụng `backend/src/services/fulfillment/shopee.ts` + test. Không đổi route, không đổi web / mobile, không migration. Làm các mục 1, 2, 3 ở trên (mục 4 bước in và mục 5 CHƯA làm).
 

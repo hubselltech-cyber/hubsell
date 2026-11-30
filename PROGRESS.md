@@ -5,7 +5,7 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
-## Phiên 30/11 (1) — Khách kêu chuẩn bị hàng chậm ("BigSeller, Salework rất nhanh"): TÌM RA GỐC + ĐÃ SỬA BƯỚC CHUẨN BỊ HÀNG SHOPEE TRÊN LOCAL — CHƯA COMMIT, CHƯA PUSH (anh: "khách kêu xử lý đơn hàng bị lâu… rất nhiều người khác kêu chậm… Em kiểm tra lại giúp anh xem có kỹ thuật nào để tăng tốc việc chuẩn bị hàng không?")
+## Phiên 30/11 (1) — Khách kêu chuẩn bị hàng chậm ("BigSeller, Salework rất nhanh"): TÌM RA GỐC + SỬA BƯỚC CHUẨN BỊ HÀNG SHOPEE — ĐÃ PUSH `357e51de` 30/11 (anh: "Em cứ push lên đi chiều anh test lại"), backend `/health` = `357e51de` lúc 09:59, worker `hubsell-worker-sg` live 09:58; ⏳ chiều 30/11 anh test, chưa có lượt sàn thật nào trên bản mới (anh: "khách kêu xử lý đơn hàng bị lâu… rất nhiều người khác kêu chậm… Em kiểm tra lại giúp anh xem có kỹ thuật nào để tăng tốc việc chuẩn bị hàng không?")
 
 - **Hai video khách gửi** (Kho Tổng Hoàng Long Diễn Châu, 107 đơn): nút "Sàn đã sắp xếp" nhích từng đơn ~1,75 s / đơn; bước in đứng ở "Đang lấy vận đơn 100/104…" ≥ 7 s.
 - **Prod (Supabase chỉ đọc + log Render):** lượt 07:23 của khách 105 đơn mất **99,6 s**; cùng sáng khách khác 88 đơn TikTok 3,5 s, 51 đơn Shopee 17 s → không chậm chung. Log: `mass ship … nhóm 50 kiện lỗi, lùi về từng đơn: get_mass_shipping_parameter lỗi: error_param – Shipping parameters can only be obtained when package is ready to be shipped` → MỘT kiện chưa sẵn làm Shopee từ chối cả mẻ 50, code rớt cả 50 đơn về đường từng đơn (3 lượt gọi + 0,3 s / đơn).
