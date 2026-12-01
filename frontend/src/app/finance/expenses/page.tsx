@@ -4,18 +4,24 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Receipt, Repeat, Scale, Trash2, TrendingDown, TrendingUp } from "lucide-react";
+import { Receipt, Repeat, Scale, Search, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 
 import { AccessDenied } from "@/components/shared/access-denied";
 import { can } from "@/lib/permissions";
 import { AppShell } from "@/components/shell/app-shell";
 import { DashboardCard } from "@/components/dashboard/dashboard-card";
+import {
+  ALL_CHANNELS,
+  ChannelFilter,
+  type ChannelFilterValue,
+} from "@/components/shared/channel-filter";
 import { DateRangePicker } from "@/components/shared/date-range-picker";
 import { Refreshing } from "@/components/shared/refreshing";
 import { defaultRange, type DateRange } from "@/lib/date-range";
 import { Button } from "@/components/ui/button";
 import { Money } from "@/components/ui/money";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   Table,
@@ -45,6 +51,8 @@ import { useApiQuery, useInvalidate } from "@/lib/use-api-query";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import { cn } from "@/lib/utils";
 import { formatVND, formatDateTime } from "@/lib/format";
+import { matchesKeyword } from "@/lib/text";
+import { PRODUCT_NAME_CLAMP } from "@/lib/typography";
 
 const TYPE_META: Record<ExpenseType, { label: string; className: string }> = {
   FIXED: { label: "Cố định", className: "bg-blue-50 text-blue-700 border-blue-200" },
@@ -63,7 +71,22 @@ function fundLabel(e: OperatingExpense): string | null {
   return `${e.fundShopName} — ${SOURCE_LABEL[e.fundSource]}`;
 }
 
-type TxnFilter = "ALL" | "INCOME" | "EXPENSE";
+/** Lọc theo cột "Loại": thu / chi, và chi tách tiếp Cố định · Biến đổi. */
+type TxnFilter = "ALL" | "INCOME" | "EXPENSE" | "FIXED" | "VARIABLE";
+
+function matchesKind(e: OperatingExpense, kind: TxnFilter): boolean {
+  if (kind === "ALL") return true;
+  if (kind === "INCOME" || kind === "EXPENSE") return e.direction === kind;
+  return e.direction === "EXPENSE" && e.type === kind;
+}
+
+/** Lọc sàn / gian theo ĐÚNG luật của báo cáo: chọn sàn = các gian của sàn đó + khoản chung
+ *  cấp sàn; chọn gian = chỉ khoản gắn gian đó. Khoản chung toàn shop chỉ hiện ở "Tất cả sàn". */
+function matchesChannel(e: OperatingExpense, f: ChannelFilterValue): boolean {
+  if (f.channelId) return e.fundChannelId === f.channelId;
+  if (f.channelName) return (e.fundChannelName ?? e.fundPlatform) === f.channelName;
+  return true;
+}
 /** "entries" = các khoản thu chi đã ghi · "recurring" = luật chi phí định kỳ (máy tự ghi). */
 type PageTab = "entries" | "recurring";
 
@@ -71,6 +94,8 @@ export default function FinanceExpensesPage() {
   const router = useRouter();
   const [range, setRange] = useState<DateRange>(defaultRange);
   const [filter, setFilter] = useState<TxnFilter>("ALL");
+  const [search, setSearch] = useState("");
+  const [channel, setChannel] = useState<ChannelFilterValue>(ALL_CHANNELS);
   const [tab, setTab] = useState<PageTab>("entries");
   const allowed = can(getStoredUser(), "finance.expenses");
 
@@ -144,8 +169,33 @@ export default function FinanceExpensesPage() {
     );
   }
 
-  // Lọc theo loại giao dịch — bảng VÀ 3 card đều tính trên tập đã lọc.
-  const shown = filter === "ALL" ? rows : rows.filter((e) => e.direction === filter);
+  // Tìm + lọc sàn / gian / loại — bảng VÀ 3 card đều tính trên tập đã lọc. Lọc ngay trên
+  // web: máy chủ vốn trả trọn các khoản trong kỳ, nên gõ tới đâu ra tới đó, không gọi thêm.
+  const channelOn = Boolean(channel.channelName);
+  const filtering = Boolean(search.trim()) || channelOn || filter !== "ALL";
+  const shown = filtering
+    ? rows.filter(
+        (e) =>
+          matchesKind(e, filter) &&
+          matchesChannel(e, channel) &&
+          matchesKeyword(search, e.name, e.note, e.appliedSku)
+      )
+    : rows;
+  // Khoản chung (không gắn sàn / gian đang chọn) bị bộ lọc sàn giấu đi — nói rõ số lượng,
+  // kẻo khách chọn "Shopee" thấy bảng vơi mà không hiểu vì sao.
+  const hiddenGeneral = channelOn
+    ? rows.filter(
+        (e) =>
+          !e.fundChannelId &&
+          !matchesChannel(e, channel) &&
+          (!e.fundPlatform || e.fundPlatform === channel.channelName)
+      ).length
+    : 0;
+  const clearFilters = () => {
+    setSearch("");
+    setChannel(ALL_CHANNELS);
+    setFilter("ALL");
+  };
   const totalIncome = shown
     .filter((e) => e.direction === "INCOME")
     .reduce((s, e) => s + Number(e.amount), 0);
@@ -165,21 +215,9 @@ export default function FinanceExpensesPage() {
                 : "Khoản chi lặp theo lịch — máy tự ghi mỗi ngày, mỗi tháng hoặc mỗi năm."}
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              {/* Lọc ngày / loại chỉ có nghĩa với bảng khoản đã ghi. */}
+              {/* Kỳ xem chỉ có nghĩa với bảng khoản đã ghi (tìm + lọc nằm ngay trên bảng). */}
               {tab === "entries" && (
-                <>
-                  <DateRangePicker value={range} onChange={setRange} disabled={loading} />
-                  <NativeSelect
-                    className="w-40"
-                    aria-label="Lọc loại giao dịch"
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value as TxnFilter)}
-                  >
-                    <option value="ALL">Tất cả</option>
-                    <option value="INCOME">Chỉ khoản thu</option>
-                    <option value="EXPENSE">Chỉ khoản chi</option>
-                  </NativeSelect>
-                </>
+                <DateRangePicker value={range} onChange={setRange} disabled={loading} />
               )}
               <AddTxnDialog direction="EXPENSE" channels={channels} onAdded={load} visibleRange={range} />
               <AddTxnDialog direction="INCOME" channels={channels} onAdded={load} visibleRange={range} />
@@ -225,7 +263,8 @@ export default function FinanceExpensesPage() {
           />
           <DashboardCard
             title="Tổng khoản chi"
-            value={<Money value={totalExpense} negative />}
+            // Lọc ra 0 khoản chi thì hiện "0 ₫", không phải "− 0 ₫".
+            value={<Money value={totalExpense} negative={totalExpense > 0} />}
             icon={TrendingDown}
             tone="negative"
             colorValue
@@ -243,9 +282,65 @@ export default function FinanceExpensesPage() {
 
         <Card>
           <CardContent className="p-0">
+            {/* Thanh tìm + lọc — nằm ngay trên bảng (khách xin 01/12/2026). */}
+            <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  className="w-64 pl-8 pr-8"
+                  aria-label="Tìm khoản thu chi"
+                  placeholder="Tìm nội dung, ghi chú, SKU…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    aria-label="Xóa từ khóa"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    onClick={() => setSearch("")}
+                  >
+                    <X className="size-4" />
+                  </button>
+                )}
+              </div>
+              <ChannelFilter value={channel} onChange={setChannel} />
+              <NativeSelect
+                className="w-44"
+                aria-label="Lọc loại thu chi"
+                value={filter}
+                onChange={(e) => setFilter(e.target.value as TxnFilter)}
+              >
+                <option value="ALL">Tất cả loại</option>
+                <option value="INCOME">Khoản thu</option>
+                <option value="EXPENSE">Khoản chi</option>
+                <option value="FIXED">Chi cố định</option>
+                <option value="VARIABLE">Chi biến đổi</option>
+              </NativeSelect>
+              {filtering && (
+                <Button variant="ghost" size="sm" onClick={clearFilters}>
+                  Xóa lọc
+                </Button>
+              )}
+              {hiddenGeneral > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Đang ẩn {hiddenGeneral} khoản chung — chọn “Tất cả sàn” để xem.
+                </p>
+              )}
+            </div>
             {/* Lần đầu mới hiện "Đang tải…"; đổi kỳ thì giữ bảng cũ và làm mờ */}
             {expensesQ.loading ? (
               <p className="py-10 text-center text-sm text-muted-foreground">Đang tải…</p>
+            ) : shown.length === 0 && filtering && rows.length > 0 ? (
+              <div className="py-10 text-center text-sm text-muted-foreground">
+                <Search className="mx-auto mb-2 size-8" />
+                Không có khoản nào khớp bộ lọc trong kỳ này.
+                <div className="mt-3">
+                  <Button variant="outline" size="sm" onClick={clearFilters}>
+                    Xóa lọc
+                  </Button>
+                </div>
+              </div>
             ) : shown.length === 0 ? (
               <div className="py-10 text-center text-sm text-muted-foreground">
                 <Receipt className="mx-auto mb-2 size-8" />
@@ -271,10 +366,20 @@ export default function FinanceExpensesPage() {
                     const src = fundLabel(e);
                     return (
                       <TableRow key={e.id}>
-                        <TableCell>
-                          <p>{e.name}</p>
+                        {/* Cột Nội dung nhận phần bề ngang còn lại và tự co (w-full + max-w-0, sàn 12rem):
+                            tên dài không đẩy bảng cuộn ngang ở màn 1280. */}
+                        <TableCell className="w-full min-w-48 max-w-0">
+                          {/* Nội dung / ghi chú dài: cắt theo chuẩn 26rem + tooltip. */}
+                          <p className={PRODUCT_NAME_CLAMP} title={e.name}>
+                            {e.name}
+                          </p>
                           {e.note && (
-                            <p className="text-xs text-muted-foreground">{e.note}</p>
+                            <p
+                              className={cn("text-xs text-muted-foreground", PRODUCT_NAME_CLAMP)}
+                              title={e.note}
+                            >
+                              {e.note}
+                            </p>
                           )}
                         </TableCell>
                         <TableCell>
@@ -299,13 +404,20 @@ export default function FinanceExpensesPage() {
                             </span>
                           )}
                           {!income && e.appliedSku && (
-                            <span className="mt-0.5 block font-mono text-xs text-primary">
+                            <span
+                              className="mt-0.5 block max-w-40 truncate font-mono text-xs text-primary"
+                              title={e.appliedSku}
+                            >
                               → {e.appliedSku}
                             </span>
                           )}
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          {src ?? (
+                          {src ? (
+                            <span className="block max-w-56 truncate" title={src}>
+                              {src}
+                            </span>
+                          ) : (
                             <span
                               className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-600"
                               title={

@@ -165,3 +165,39 @@ Tên API phía web có chữ `Shop` (`fetchShopRecurringExpenses`…) vì `lib/a
 - Chưa nhìn màn prod bằng tài khoản thật; chưa thấy worker prod chạy lượt đầu qua một lần sang ngày.
 - Hằng tuần, "nhập tổng tháng rồi máy chia đều", tạo luật từ app mobile, sửa luật tại chỗ: chưa có.
 - Dòng prod năm 0026 (mục 1.4): vẫn chờ anh chạy câu sửa.
+
+## 10. Tìm kiếm + lọc sàn / shop / loại ở bảng Thu chi — 01/12/2026 (anh: "Khách mong muốn có thêm thanh tìm kiếm và bộ lọc Sàn, shop, loại chi phí")
+
+Chỉ sửa web, một tệp `frontend/src/app/finance/expenses/page.tsx`. Backend, app mobile không đổi.
+
+### 10.1 Thanh công cụ (nằm ngay trên bảng, trong cùng thẻ)
+
+| Ô | Hành vi |
+|---|---|
+| Tìm | khớp Nội dung, Ghi chú, SKU gắn; bỏ dấu + không phân biệt hoa thường (`lib/text.ts` `matchesKeyword`) |
+| Sàn + Gian | `ChannelFilter` dùng chung; ô Gian chỉ hiện khi sàn đang chọn có > 1 gian |
+| Loại | Tất cả loại · Khoản thu · Khoản chi · Chi cố định · Chi biến đổi (thay ô "Tất cả / Chỉ khoản thu / Chỉ khoản chi" cũ ở đầu trang) |
+| Xóa lọc | hiện khi có bất kỳ ô nào đang lọc; trả cả ba ô về mặc định |
+
+Ô chọn kỳ (30 ngày qua…) vẫn ở đầu trang. Ba thẻ tổng và số "(N khoản)" tính trên tập đã lọc.
+
+### 10.2 Luật lọc sàn / gian — theo đúng luật của báo cáo
+
+- Chọn **sàn**: khoản gắn các gian của sàn đó + khoản chung cấp sàn ("Shopee — Tất cả shop").
+- Chọn **gian**: chỉ khoản gắn đúng gian đó.
+- Khoản chung toàn shop ("Tất cả sàn / shop") chỉ hiện khi để "Tất cả sàn". Khi bị giấu, thanh công cụ ghi "Đang ẩn N khoản chung — chọn Tất cả sàn để xem".
+
+### 10.3 Vì sao lọc trên web, không thêm tham số API
+
+`GET /api/expenses` vốn trả trọn các khoản trong kỳ (không phân trang) và ba thẻ tổng đã tính trên web. Lọc tại chỗ thì gõ tới đâu ra tới đó, không thêm lượt gọi. Khi nào bảng này phải phân trang (shop có hàng chục nghìn khoản trong một kỳ) thì tìm + lọc + ba tổng phải chuyển về máy chủ cùng lúc.
+
+### 10.4 Sửa kèm
+
+- Nội dung / ghi chú cắt theo `PRODUCT_NAME_CLAMP` (26rem + tooltip), cột Nội dung tự co (`w-full max-w-0`, sàn 12rem); SKU gắn cắt 10rem, nguồn tiền cắt 14rem, đều có tooltip. Trước đó tên dài đẩy bảng cuộn ngang (đo 2.145 px trên khung 1.103 px).
+- Thẻ Tổng khoản chi bằng 0 hiện "0 ₫", không còn "− 0 ₫".
+
+### 10.5 Đã kiểm / chưa
+
+- Local, tài khoản reviewer, 13 khoản (đủ ba mức nguồn tiền, 2 gian Shopee, tên 120 ký tự, 1,2 tỷ, SKU 45 ký tự): từng ô lọc và tổ hợp ra đúng số dòng + đúng tổng; màn trống khi không khớp; 1366 / 1440 / 1700 bảng vừa khung, 1280 với dữ liệu rộng nhất cuộn trong khung 75 px, 375 không tràn trang; sáng + tối; tsc + eslint sạch.
+- Chưa: prod, tài khoản SALES (danh sách gian đã lọc theo quyền từ `/api/channels`), app mobile.
+- Không làm: lọc theo Nhóm chi phí (Thuê mặt bằng, Lương, Bao bì, Ads, Khác) — bảng không có cột này.

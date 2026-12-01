@@ -5,6 +5,16 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 01/12 tối — Thu chi vận hành: ô tìm kiếm + lọc sàn / shop / loại ngay trên bảng — XONG TRÊN LOCAL, CHƯA COMMIT (anh: "Khách mong muốn có thêm thanh tìm kiếm và bộ lọc Sàn, shop, loại chi phí")
+
+- **Làm (chỉ web, một tệp `frontend/src/app/finance/expenses/page.tsx`, backend không đổi):** thanh công cụ nằm ngay trên bảng (chỗ anh khoanh): ô tìm (nội dung, ghi chú, SKU; gõ không dấu vẫn ra) · ô Sàn + ô Gian (`ChannelFilter` dùng chung, ô Gian chỉ hiện khi sàn có > 1 gian) · ô Loại (Tất cả loại / Khoản thu / Khoản chi / Chi cố định / Chi biến đổi) · nút "Xóa lọc". Ô "Tất cả / Chỉ khoản thu / Chỉ khoản chi" cũ ở đầu trang gộp vào ô Loại này. Lọc ngay trên web vì máy chủ vốn trả trọn các khoản trong kỳ — không thêm lượt gọi nào.
+- **Luật lọc sàn = luật của báo cáo:** chọn sàn → khoản của các gian sàn đó + khoản chung cấp sàn; chọn gian → chỉ khoản gắn gian đó. Khoản "Tất cả sàn / shop" bị giấu thì có dòng "Đang ẩn N khoản chung — chọn Tất cả sàn để xem". Ba thẻ tổng + số "(N khoản)" tính theo tập đã lọc (như trước).
+- **Sửa kèm, thấy khi seed dữ liệu rộng:** tên / ghi chú dài, SKU dài, tên gian dài làm bảng cuộn ngang 2.145 px trên khung 1.103 px (lỗi có sẵn) → cắt theo `PRODUCT_NAME_CLAMP` + tooltip, cột Nội dung tự co; thẻ Tổng khoản chi bằng 0 hiện "0 ₫" thay vì "− 0 ₫".
+- **Kiểm local (reviewer, 13 khoản mẫu, 2 gian Shopee):** Shopee → 5 khoản, ẩn 6 khoản chung, tổng chi 1.238.206.890 đúng tay; + Chi biến đổi → 3; gõ "luong" → "lương"; "hoa toc" → khớp ghi chú; từ không có → màn trống + nút Xóa lọc trả về 13. Bảng vừa khung ở 1366 / 1440 / 1700; ở 1280 với dữ liệu cố tình rộng nhất bảng cuộn trong khung 75 px (không đè ô); 375 không tràn trang; sáng + tối. tsc + eslint sạch.
+- **CHƯA:** prod; tài khoản nhân viên SALES; app mobile (không đổi, chưa có tìm / lọc). **Không làm:** lọc theo "Nhóm chi phí" (Thuê, Lương, Bao bì, Ads, Khác) — bảng không có cột này, chờ anh hỏi lại khách.
+- **Còn trên local:** 12 khoản mẫu + gian "Shop Thử Thu Chi…" của reviewer, tệp tạm `backend/scripts/_tmp-seed-thuchi.ts` (xóa: chạy kèm `--clean`).
+- **Ghi ở:** `docs/THU-CHI-VAN-HANH-CHI-PHI-DINH-KY.md` mục 10; memory `hubsell-thu-chi-chi-phi-dinh-ky-2026-11-26.md`.
+
 ## Phiên 01/12 chiều — Ô "Sắp xếp" ở bảng Đơn hàng (mới nhất / cũ nhất / theo SKU) — MÃ ĐÃ PUSH, CHỈ MỤC MỚI CHƯA LÊN PROD (anh: "Liệu có thể thêm các bộ lọc sắp xếp để khách thuận tiện in đơn…" · "Làm trên local" · "Em cứ commit và push lên nhé")
 
 - **Khách dùng ShipXanh xin:** xếp theo SKU (đơn giống nhau liền nhau, kể cả đơn nhiều sản phẩm giống hệt SKU + số lượng) và theo thời gian cũ nhất / mới nhất, để in phiếu theo thứ tự nhặt hàng; không được làm chậm chuẩn bị hàng.
