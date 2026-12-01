@@ -5,6 +5,18 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 01/12 chiều — Ô "Sắp xếp" ở bảng Đơn hàng (mới nhất / cũ nhất / theo SKU) — MÃ ĐÃ PUSH, CHỈ MỤC MỚI CHƯA LÊN PROD (anh: "Liệu có thể thêm các bộ lọc sắp xếp để khách thuận tiện in đơn…" · "Làm trên local" · "Em cứ commit và push lên nhé")
+
+- **Khách dùng ShipXanh xin:** xếp theo SKU (đơn giống nhau liền nhau, kể cả đơn nhiều sản phẩm giống hệt SKU + số lượng) và theo thời gian cũ nhất / mới nhất, để in phiếu theo thứ tự nhặt hàng; không được làm chậm chuẩn bị hàng.
+- **Làm:** `?sort=oldest|sku` ở GET /api/orders, chỉ tab Chờ xử lý / Đã xử lý (`services/order-list.ts`); khối ghim hỏa tốc / xin hủy đi theo kiểu đang chọn; ô chọn trên web nhớ theo trình duyệt; in sau Chuẩn bị hàng giữ thứ tự bảng. Phiếu in ra theo thứ tự bảng (có sẵn). Bước chuẩn bị hàng không đụng.
+- **Chỉ mục mới** `Order_processed_created_idx` (migration `20261201100000`) — ⚠️ **tệp migration + chú thích `schema.prisma` CỐ Ý CHƯA COMMIT**: push khi prod chưa có chỉ mục là Render dựng chỉ mục kiểu khóa ghi bảng đơn giữa ban ngày. Phải dựng tay CONCURRENTLY ở Supabase 03:00–05:00, kiểm `indisvalid`, rồi mới commit + push tệp đó. ⛔ Đừng `git add` thư mục migration này trước khi dựng xong. Chưa có chỉ mục thì tab Đã xử lý vẫn chạy, tốc độ ngang hiện trạng (đo local 279–419 ms).
+- **Thêm ngoài yêu cầu, anh xem rồi quyết:** câu mặc định (mới nhất) ở hai tab này nay viết thẳng hằng trạng thái để dùng được chỉ mục một phần — đo local trang 1 từ 309 ms / 11.722 trang đệm xuống 14,5 ms / 64 trang đệm.
+- **Số đo local** (gian 300.000 đơn + 12.000 đơn mỗi tab): cũ nhất 14–16 ms; theo SKU 310–428 ms (phải đọc dòng hàng của mọi đơn trong tab).
+- **Kiểm:** tsc backend + frontend sạch; `order-list-db.test.ts` 8 / 8; nhìn web local ba kiểu × hai tab, 1280–1700, sáng / tối.
+- **CHƯA kiểm:** sàn thật; Shopee tải gộp có giữ thứ tự mình gửi không (nhiều gian Shopee thì phiếu ra theo khối từng gian); bấm In thật; planner prod; điện thoại. App mobile không đổi.
+- **Còn trên local:** 23 đơn mẫu `SAPXEP-*` của reviewer + tệp tạm `backend/scripts/_tmp-seed-sapxep.ts` (xóa đơn: chạy kèm `--clean`). Chỉ mục mới đã có trên database local.
+- **Ghi ở:** `docs/CHUAN-BI-HANG-THEO-ME.md` mục 9; memory `hubsell-order-fulfillment.md`.
+
 ## Phiên 01/12 sáng — App 1.6.0 NỘP CẢ HAI KHO (anh: "kiểm tra xem việc nộp app mobile tới đâu rồi? Bây giờ nộp luôn androi và ios" · "Vậy thì gửi duyệt luôn bản 1.6.0 đi em")
 
 - **Trước khi nộp (09:07):** App Store + Google Play đều đang bán 1.5.0 (iOS 38 / vc 15). Lịch hẹn `hubsell-ios-1-6-0-testflight-01-12` tự chạy 09:04 → iOS **1.6.0 (46)** EAS `27cc8e3a`, profile production, dựng từ master `6c7bc6d3`, tự đẩy TestFlight. Android **vc 16** EAS `3091323a` dựng từ 26/11 (`c6076499`) — khác bản iOS đúng phần mã thừa đã xóa 29/11 (`8f8cc6bc`), không đổi tính năng nên KHÔNG dựng lại.

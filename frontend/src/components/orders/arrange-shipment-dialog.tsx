@@ -207,7 +207,11 @@ export function ArrangeShipmentDialog({
       // NGAY ở nền: đơn sàn nhận rời Chờ xử lý, hiện "Chưa in phiếu" — người
       // dùng có đóng tab giữa chừng thì danh sách phía sau vẫn đúng. Lựa chọn
       // trên bảng bị bỏ theo; màn kết quả giữ id đơn riêng (res.confirmedIds).
-      setResult(res);
+      // Giữ thứ tự bảng lúc bấm cho lượt in sau đó (01/12/2026): máy chủ trả confirmedIds theo từng
+      // gian, còn người dùng đã xếp bảng (cũ nhất trước / theo SKU) để phiếu ra đúng thứ tự nhặt hàng.
+      const position = new Map(ids.map((id, i) => [id, i]));
+      const at = (id: string) => position.get(id) ?? Number.MAX_SAFE_INTEGER;
+      setResult({ ...res, confirmedIds: [...res.confirmedIds].sort((a, b) => at(a) - at(b)) });
       onDone();
     } catch (err) {
       // Không còn đơn nào ở Chờ xử lý (thường là bấm lần 2 sau khi sàn đã nhận ở

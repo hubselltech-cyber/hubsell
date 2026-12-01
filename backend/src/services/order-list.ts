@@ -41,8 +41,32 @@ export interface OrderListFilters {
   search: string;
 }
 
+/**
+ * Thứ tự của nhóm "đơn thường" trên bảng (01/12/2026, docs/CHUAN-BI-HANG-THEO-ME.md mục 9) — phiếu in
+ * ra theo đúng thứ tự bảng nên đây cũng là thứ tự in.
+ *   newest = mới nhất trước (mặc định, như trước giờ)
+ *   oldest = cũ nhất trước
+ *   sku    = đơn 1 dòng hàng trước, cùng SKU + cùng số lượng liền nhau; rồi đơn nhiều dòng, giống hệt
+ *            nhau (mọi SKU + số lượng) liền nhau; trong một nhóm thì đơn cũ trước
+ */
+export type OrderListSort = "newest" | "oldest" | "sku";
+
+/**
+ * Chỉ hai tab còn trong tay shop mới được đổi thứ tự. Tập đơn của hai tab này nhỏ và có chỉ mục một
+ * phần riêng ("Order_auto_arrange_pending_idx", "Order_processed_created_idx"); ở các tab khác "cũ
+ * nhất trước" phải lội hết lịch sử của gian, "theo SKU" phải đọc dòng hàng của mọi đơn.
+ */
+export const SORTABLE_STATUSES: ShippingStatus[] = [ShippingStatus.PENDING, ShippingStatus.PROCESSED];
+
 function str(v: unknown): string {
   return typeof v === "string" ? v : "";
+}
+
+/** Đọc ?sort= của màn Đơn hàng; giá trị lạ hoặc tab không cho sắp xếp thì về mặc định. */
+export function parseOrderListSort(query: Record<string, unknown>, f: OrderListFilters): OrderListSort {
+  const sort = str(query.sort);
+  if (sort !== "oldest" && sort !== "sku") return "newest";
+  return f.shippingStatus && SORTABLE_STATUSES.includes(f.shippingStatus) ? sort : "newest";
 }
 
 /** Đọc bộ lọc của màn Đơn hàng từ query; giá trị lạ thì coi như không lọc. */
@@ -146,10 +170,24 @@ function notExpressSql(o: Prisma.Sql): Prisma.Sql {
 }
 
 /** Bản SQL của orderListWhere() — KHÔNG gồm phạm vi gian (câu gọi tự nối theo "channelId"). */
-export function orderListFilterSql(f: OrderListFilters, alias = "o"): Prisma.Sql {
+export function orderListFilterSql(
+  f: OrderListFilters,
+  alias = "o",
+  opts: { inlineStatus?: boolean } = {}
+): Prisma.Sql {
   const o = Prisma.raw(alias);
   const conds: Prisma.Sql[] = [Prisma.sql`TRUE`];
-  if (f.shippingStatus) conds.push(Prisma.sql`${o}."shippingStatus" = ${f.shippingStatus}::"ShippingStatus"`);
+  if (f.shippingStatus && opts.inlineStatus) {
+    // Viết thẳng hằng trạng thái vào câu lệnh (không qua tham số) để Postgres luôn chứng minh được câu
+    // khớp vị từ của chỉ mục một phần theo trạng thái. Chỉ nhận giá trị có trong enum — không phải chuỗi
+    // người dùng gõ.
+    if (!(Object.values(ShippingStatus) as string[]).includes(f.shippingStatus)) {
+      throw new Error(`Trạng thái vận chuyển lạ: ${f.shippingStatus}`);
+    }
+    conds.push(Prisma.sql`${o}."shippingStatus" = ${Prisma.raw(`'${f.shippingStatus}'`)}`);
+  } else if (f.shippingStatus) {
+    conds.push(Prisma.sql`${o}."shippingStatus" = ${f.shippingStatus}::"ShippingStatus"`);
+  }
   if (f.cancelRequested) conds.push(Prisma.sql`${o}."cancelRequestedAt" IS NOT NULL`);
   if (f.carrier === "EXPRESS") conds.push(expressSql(o));
   else if (f.carrier) conds.push(Prisma.sql`${o}."carrier" = ${f.carrier}::"Carrier"`);
@@ -233,11 +271,21 @@ export async function restOrderIdsPage(
   scope: ChannelScope,
   f: OrderListFilters,
   skip: number,
-  take: number
+  take: number,
+  sort: OrderListSort = "newest"
 ): Promise<string[]> {
   const s = Math.max(0, Math.floor(skip));
   const t = Math.max(0, Math.floor(take));
   if (t === 0) return [];
+  // Rào thứ hai (route đã lọc qua parseOrderListSort): tab không cho sắp xếp thì luôn về mặc định.
+  const effective: OrderListSort =
+    f.shippingStatus && SORTABLE_STATUSES.includes(f.shippingStatus) ? sort : "newest";
+  if (effective === "oldest") return restOrderIdsOldest(scope, f, s, t);
+  if (effective === "sku") return restOrderIdsBySku(scope, f, s, t);
+  // Hai tab có chỉ mục một phần theo trạng thái: viết thẳng hằng trạng thái để câu mặc định cũng dùng
+  // được chỉ mục đó. Qua tham số ($n::"ShippingStatus") Postgres không chứng minh được câu khớp vị từ
+  // chỉ mục — đo local 01/12/2026 (gian 326.000 đơn, 13.000 đơn / tab): 11.722 trang đệm, ~300 ms / lượt.
+  const inlineStatus = Boolean(f.shippingStatus && SORTABLE_STATUSES.includes(f.shippingStatus));
   const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT t."id"
     FROM (${scopeChannelsSql(scope)}) ch
@@ -245,12 +293,128 @@ export async function restOrderIdsPage(
       SELECT o."id", o."createdAt"
       FROM "Order" o
       WHERE o."channelId" = ch."id"
-        AND ${orderListFilterSql(f, "o")}
+        AND ${orderListFilterSql(f, "o", { inlineStatus })}
         AND ${restOrderSql("o")}
       ORDER BY o."createdAt" DESC, o."id" DESC
       LIMIT ${s + t}::int
     ) t
     ORDER BY t."createdAt" DESC, t."id" DESC
+    OFFSET ${s}::int
+    LIMIT ${t}::int
+  `);
+  return rows.map((r) => r.id);
+}
+
+/**
+ * "Cũ nhất trước" — cùng khuôn theo từng gian như câu mặc định, đảo chiều. Chỉ chạy ở hai tab trong
+ * SORTABLE_STATUSES: đơn cũ nhất của gian gần như luôn đã giao xong, nên không có chỉ mục một phần theo
+ * trạng thái thì câu này phải đi hết lịch sử của gian mới gặp đơn đầu tiên khớp.
+ */
+async function restOrderIdsOldest(scope: ChannelScope, f: OrderListFilters, s: number, t: number): Promise<string[]> {
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT t."id"
+    FROM (${scopeChannelsSql(scope)}) ch
+    CROSS JOIN LATERAL (
+      SELECT o."id", o."createdAt"
+      FROM "Order" o
+      WHERE o."channelId" = ch."id"
+        AND ${orderListFilterSql(f, "o", { inlineStatus: true })}
+        AND ${restOrderSql("o")}
+      ORDER BY o."createdAt" ASC, o."id" ASC
+      LIMIT ${s + t}::int
+    ) t
+    ORDER BY t."createdAt" ASC, t."id" ASC
+    OFFSET ${s}::int
+    LIMIT ${t}::int
+  `);
+  return rows.map((r) => r.id);
+}
+
+/**
+ * "Theo SKU" — xếp để kho nhặt một lượt cho nhiều đơn giống nhau.
+ *
+ * Mỗi đơn có một "chữ ký" = mọi dòng hàng (SKU sàn + số lượng) đã xếp theo SKU rồi nối lại; hai đơn cùng
+ * chữ ký là hai đơn giống hệt nhau, không phụ thuộc sàn ghi dòng nào trước. Thứ tự:
+ *   1) đơn 1 dòng hàng, theo SKU rồi số lượng  2) đơn nhiều dòng, theo chữ ký (SKU nhỏ nhất trước)
+ *   3) đơn chưa có dòng hàng nào; trong cùng một chữ ký thì đơn cũ trước.
+ * So chuỗi theo byte (COLLATE "C") để thứ tự không đổi theo cấu hình ngôn ngữ của máy chủ database.
+ *
+ * Phải đọc dòng hàng của MỌI đơn khớp bộ lọc mới xếp được (không cắt sớm theo trang như hai kiểu theo
+ * thời gian) → chi phí = số đơn đang ở tab × một lượt tra "OrderItem_orderId_idx". Vì vậy chỉ mở ở hai
+ * tab trong SORTABLE_STATUSES, nơi tập đơn là hàng còn trong tay shop.
+ * Ký tự ngăn dùng chr() — Prisma raw làm mất gạch chéo ngược trong chuỗi E'…'.
+ */
+async function restOrderIdsBySku(scope: ChannelScope, f: OrderListFilters, s: number, t: number): Promise<string[]> {
+  return orderIdsBySku(scope, f, s, t, "rest");
+}
+
+/** Bản SQL của điều kiện riêng nhóm GHIM trong pinnedOrderWhere(). */
+function pinnedOrderSql(alias = "o"): Prisma.Sql {
+  const o = Prisma.raw(alias);
+  return Prisma.sql`(
+    ${o}."cancelRequestedAt" IS NOT NULL
+    OR (
+      ${o}."shippingStatus" IN (${Prisma.join(PINNED_STATUSES.map((s) => Prisma.sql`${s}::"ShippingStatus"`))})
+      AND ${expressSql(o)}
+    )
+  )`;
+}
+
+/**
+ * Id một trang của nhóm GHIM khi bảng đang xếp "theo SKU": đơn khách xin hủy vẫn đứng trên cùng (hạn gần
+ * nhất trước, như mặc định), rồi tới đơn hỏa tốc xếp theo đúng luật SKU của nhóm đơn thường — shop bán
+ * nhiều hỏa tốc chọn "Theo SKU" thì cả khối hỏa tốc cũng phải gom theo SKU. Chỉ gọi ở tab cho sắp xếp.
+ */
+export async function pinnedOrderIdsBySku(
+  scope: ChannelScope,
+  f: OrderListFilters,
+  skip: number,
+  take: number
+): Promise<string[]> {
+  const s = Math.max(0, Math.floor(skip));
+  const t = Math.max(0, Math.floor(take));
+  if (t === 0) return [];
+  return orderIdsBySku(scope, f, s, t, "pinned");
+}
+
+async function orderIdsBySku(
+  scope: ChannelScope,
+  f: OrderListFilters,
+  s: number,
+  t: number,
+  group: "rest" | "pinned"
+): Promise<string[]> {
+  const inlineStatus = Boolean(f.shippingStatus && SORTABLE_STATUSES.includes(f.shippingStatus));
+  const groupSql = group === "pinned" ? pinnedOrderSql("o") : restOrderSql("o");
+  // Nhóm ghim: đơn xin hủy trước, theo hạn trả lời. Nhóm thường không có đơn xin hủy nên ba khóa này
+  // bằng nhau ở mọi dòng.
+  const cancelFirst =
+    group === "pinned"
+      ? Prisma.sql`(o."cancelRequestedAt" IS NULL), o."cancelRequestDueAt" ASC NULLS LAST, o."cancelRequestedAt" ASC NULLS LAST,`
+      : Prisma.empty;
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT o."id"
+    FROM (${scopeChannelsSql(scope)}) ch
+    JOIN "Order" o ON o."channelId" = ch."id"
+    CROSS JOIN LATERAL (
+      SELECT
+        count(*) AS n,
+        string_agg(
+          i."channelSku" || chr(31) || lpad(i."quantity"::text, 9, '0'),
+          chr(30)
+          ORDER BY i."channelSku" COLLATE "C", i."quantity", i."id"
+        ) AS sig
+      FROM "OrderItem" i
+      WHERE i."orderId" = o."id"
+    ) k
+    WHERE ${orderListFilterSql(f, "o", { inlineStatus })}
+      AND ${groupSql}
+    ORDER BY
+      ${cancelFirst}
+      CASE WHEN k.n = 1 THEN 0 WHEN k.n > 1 THEN 1 ELSE 2 END,
+      k.sig COLLATE "C",
+      o."createdAt" ASC,
+      o."id" ASC
     OFFSET ${s}::int
     LIMIT ${t}::int
   `);

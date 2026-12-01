@@ -2080,9 +2080,12 @@ export function fetchOrders(params: {
   returnStatus?: ReturnStatus;
   /** Chỉ đơn khách đang xin hủy chờ shop quyết */
   cancelRequested?: boolean;
+  /** Thứ tự bảng (= thứ tự in) — máy chủ chỉ nhận ở tab Chờ xử lý / Đã xử lý; bỏ trống = mới nhất trước */
+  sort?: "oldest" | "sku";
 }) {
   const qs = new URLSearchParams(channelFilterToQuery(params.channel));
   if (params.cancelRequested) qs.set("cancelRequested", "1");
+  if (params.sort) qs.set("sort", params.sort);
   if (params.page) qs.set("page", String(params.page));
   if (params.pageSize) qs.set("pageSize", String(params.pageSize));
   if (params.shippingStatus) qs.set("shippingStatus", params.shippingStatus);

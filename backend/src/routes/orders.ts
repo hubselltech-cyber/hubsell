@@ -22,6 +22,8 @@ import { channelScope } from "../lib/channel-filter";
 import {
   orderListWhere,
   parseOrderListFilters,
+  parseOrderListSort,
+  pinnedOrderIdsBySku,
   pinnedOrderWhere,
   restOrderIdsPage,
   restOrderWhere,
@@ -131,6 +133,9 @@ router.get("/", async (req: AuthRequest, res, next) => {
     const scope = channelScope(req);
     const filters = parseOrderListFilters(req.query);
     const where = orderListWhere(scope, filters);
+    // ?sort=oldest|sku (01/12/2026) — chỉ có tác dụng ở tab Chờ xử lý / Đã xử lý và chỉ đổi thứ tự
+    // nhóm "đơn thường"; nhóm ghim bên dưới giữ nguyên. Phiếu in ra theo thứ tự bảng.
+    const sort = parseOrderListSort(req.query, filters);
 
     // GHIM ĐƠN HỎA TỐC CHƯA BÀN GIAO LÊN ĐẦU (anh Trung 19/08, nới 22/08):
     // đơn hỏa tốc phải đứng trên mọi đơn khác dù ra đơn sớm hơn, để seller
@@ -169,23 +174,35 @@ router.get("/", async (req: AuthRequest, res, next) => {
       },
     } satisfies Prisma.OrderInclude;
     const offset = (page - 1) * pageSize;
+    /** Nạp chi tiết theo danh sách id, giữ đúng thứ tự database đã xếp; đơn vừa bị xóa giữa hai câu thì bỏ qua. */
+    const loadInOrder = async (ids: string[]) => {
+      if (ids.length === 0) return [];
+      const rows = await prisma.order.findMany({ where: { id: { in: ids } }, include: listInclude });
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      return ids.flatMap((id) => byId.get(id) ?? []);
+    };
     const fetchPage = async () => {
       const pinnedTotal = await prisma.order.count({ where: pinnedWhere });
       const pinned =
-        offset < pinnedTotal
-          ? await prisma.order.findMany({
-              where: pinnedWhere,
-              // Đơn xin hủy lên trước (hạn gần nhất trước), rồi hỏa tốc theo thời gian.
-              orderBy: [
-                { cancelRequestDueAt: { sort: "asc", nulls: "last" } },
-                { cancelRequestedAt: { sort: "asc", nulls: "last" } },
-                { createdAt: "desc" },
-              ],
-              skip: offset,
-              take: pageSize,
-              include: listInclude,
-            })
-          : [];
+        offset >= pinnedTotal
+          ? []
+          : sort === "sku"
+            ? // Theo SKU: khối ghim cũng gom theo SKU (đơn xin hủy vẫn trên cùng) — services/order-list.ts.
+              await loadInOrder(await pinnedOrderIdsBySku(scope, filters, offset, pageSize))
+            : await prisma.order.findMany({
+                where: pinnedWhere,
+                // Đơn xin hủy lên trước (hạn gần nhất trước), rồi hỏa tốc theo thời gian — chiều thời
+                // gian đi theo ô Sắp xếp để khối ghim không ngược với phần còn lại của bảng.
+                orderBy: [
+                  { cancelRequestDueAt: { sort: "asc", nulls: "last" } },
+                  { cancelRequestedAt: { sort: "asc", nulls: "last" } },
+                  { createdAt: sort === "oldest" ? "asc" : "desc" },
+                  { id: sort === "oldest" ? "asc" : "desc" },
+                ],
+                skip: offset,
+                take: pageSize,
+                include: listInclude,
+              });
       const remain = pageSize - pinned.length;
       const restSkip = Math.max(0, offset - pinnedTotal);
       // ĐƠN THƯỜNG — lấy id theo TỪNG GIAN rồi mới nạp chi tiết (25/11/2026, services/order-list.ts):
@@ -201,13 +218,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
           include: listInclude,
         });
       } else if (remain > 0) {
-        const ids = await restOrderIdsPage(scope, filters, restSkip, remain);
-        if (ids.length > 0) {
-          const rows = await prisma.order.findMany({ where: { id: { in: ids } }, include: listInclude });
-          const byId = new Map(rows.map((r) => [r.id, r]));
-          // Giữ đúng thứ tự database đã xếp; đơn vừa bị xóa giữa hai câu thì bỏ qua.
-          rest = ids.flatMap((id) => byId.get(id) ?? []);
-        }
+        rest = await loadInOrder(await restOrderIdsPage(scope, filters, restSkip, remain, sort));
       }
       return [...pinned, ...rest];
     };

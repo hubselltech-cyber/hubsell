@@ -490,6 +490,25 @@ const PRINTED_FILTERS = [
   { key: "packed", label: "Đã đóng gói", countKey: "PROCESSED_PACKED" },
 ] as const;
 
+/**
+ * Ô "Sắp xếp" (01/12/2026, docs/CHUAN-BI-HANG-THEO-ME.md mục 9): thứ tự bảng cũng là thứ tự phiếu in ra.
+ * Chỉ có ở hai tab còn trong tay shop — máy chủ bỏ qua ?sort= ở các tab khác (SORTABLE_STATUSES).
+ */
+type OrderSort = "newest" | "oldest" | "sku";
+const SORT_OPTIONS: { value: OrderSort; label: string }[] = [
+  { value: "newest", label: "Mới nhất trước" },
+  { value: "oldest", label: "Cũ nhất trước" },
+  // Nhãn ngắn để ô chọn không đẩy thanh lọc xuống dòng ở màn 1440; lời giải thích nằm ở title của ô.
+  { value: "sku", label: "Theo SKU" },
+];
+const SORTABLE_TABS = ["pending", "processed"];
+/** Nhớ kiểu sắp xếp theo trình duyệt: kho chọn một lần, hôm sau mở lại vẫn vậy. */
+const SORT_STORAGE_KEY = "hubsell.orders.sort";
+
+function isOrderSort(v: unknown): v is OrderSort {
+  return SORT_OPTIONS.some((o) => o.value === v);
+}
+
 const PRINTED_FILTER_LABEL = Object.fromEntries(
   PRINTED_FILTERS.map((f) => [f.key, f.label])
 ) as Record<(typeof PRINTED_FILTERS)[number]["key"], string>;
@@ -517,6 +536,26 @@ export default function OrdersPage() {
   const [carrierFilter, setCarrierFilter] = useState("");
   // Lọc theo độ khó đóng gói: kho ưu tiên gói đơn 1 sản phẩm trước cho nhanh
   const [orderTypeFilter, setOrderTypeFilter] = useState<"" | "single" | "multi">("");
+  // Thứ tự bảng ở tab Chờ xử lý / Đã xử lý. Đọc localStorage trong effect (không phải initializer)
+  // để HTML server và client khớp nhau.
+  const [sort, setSort] = useState<OrderSort>("newest");
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SORT_STORAGE_KEY);
+      if (isOrderSort(saved)) setSort(saved);
+    } catch {
+      // Trình duyệt chặn localStorage (ẩn danh) — dùng mặc định.
+    }
+  }, []);
+  const changeSort = (next: OrderSort) => {
+    setSort(next);
+    setPage(1);
+    try {
+      window.localStorage.setItem(SORT_STORAGE_KEY, next);
+    } catch {
+      // Không lưu được thì thôi, lượt này vẫn xếp đúng.
+    }
+  };
   // Bộ lọc con của tab "Hủy / Hoàn" + đơn vừa quét ra để xử lý
   const [returnFilter, setReturnFilter] = useState<ReturnStatus | "">("");
   // Chỉ đơn KHÁCH ĐANG XIN HỦY chờ shop quyết — áp trên mọi tab; deep-link
@@ -605,6 +644,8 @@ export default function OrdersPage() {
     returnStatus:
       tab === "cancelled" && returnFilter ? returnFilter : undefined,
     cancelRequested: cancelReqFilter || undefined,
+    // Chỉ gửi ở tab cho sắp xếp và khi khác mặc định — các tab khác giữ nguyên khóa cache cũ.
+    sort: SORTABLE_TABS.includes(tab) && sort !== "newest" ? sort : undefined,
   };
   const ordersQ = useApiQuery({
     queryKey: qk.orders({
@@ -950,6 +991,7 @@ export default function OrdersPage() {
       orderTypeFilter,
       search,
       pageSize,
+      sort,
     }),
     apply: (ex: Record<string, unknown>) => {
       if (typeof ex.tab === "string") setTab(ex.tab);
@@ -966,6 +1008,7 @@ export default function OrdersPage() {
         setOrderTypeFilter(ex.orderTypeFilter as "" | "single" | "multi");
       if (typeof ex.search === "string") setSearch(ex.search);
       if (typeof ex.pageSize === "number") setPageSize(ex.pageSize);
+      if (isOrderSort(ex.sort)) setSort(ex.sort);
       setPage(1);
     },
   };
@@ -1220,7 +1263,7 @@ export default function OrdersPage() {
         {/* ===== TÌM KIẾM + BỘ LỌC (khối riêng, tách lớp với bảng) ===== */}
         <Card className="shadow-sm">
           <CardContent className="flex flex-wrap items-center gap-3 py-1">
-          <div className="relative min-w-72 flex-1">
+          <div className="relative min-w-56 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="pl-9 pr-9"
@@ -1269,7 +1312,8 @@ export default function OrdersPage() {
           </NativeSelect>
 
           <NativeSelect
-            className="w-48"
+            // w-auto như ô hãng vận chuyển: tự đo option dài nhất, nhường chỗ cho ô Sắp xếp ở màn 1440.
+            className="w-auto shrink-0"
             aria-label="Lọc theo loại đơn hàng"
             value={orderTypeFilter}
             onChange={(e) => {
@@ -1289,9 +1333,29 @@ export default function OrdersPage() {
             </Button>
           )}
 
+          {/* Ô sắp xếp đi liền số đơn thành MỘT cụm: màn hẹp thì cả cụm xuống dòng, không để riêng chữ
+              "N đơn" rơi xuống một mình. Đứng sau "Xoá bộ lọc" vì sắp xếp không phải bộ lọc (nút đó không
+              đặt lại nó). Sắp xếp = thứ tự phiếu in ra; chỉ hiện ở hai tab chuẩn bị hàng / in phiếu. */}
+          <div className="flex shrink-0 items-center gap-3">
+            {SORTABLE_TABS.includes(tab) && (
+              <NativeSelect
+                className="w-auto shrink-0"
+                aria-label="Sắp xếp đơn hàng"
+                title="Phiếu in ra theo đúng thứ tự này. Theo SKU: đơn giống nhau (cùng SKU, cùng số lượng) đứng liền nhau."
+                value={sort}
+                onChange={(e) => changeSort(e.target.value as OrderSort)}
+              >
+                {SORT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            )}
             <p className="text-sm text-muted-foreground">
               {formatNumber(total)} đơn
             </p>
+          </div>
           </CardContent>
         </Card>
 

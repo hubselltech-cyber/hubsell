@@ -15,6 +15,9 @@ import {
   type OrderListFilters,
   orderListWhere,
   parseOrderListFilters,
+  parseOrderListSort,
+  pinnedOrderIdsBySku,
+  pinnedOrderWhere,
   restOrderIdsPage,
   restOrderWhere,
 } from "../order-list";
@@ -95,6 +98,32 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
       });
     }
     await prisma.order.createMany({ data });
+
+    // DÒNG HÀNG cho kiểu xếp "theo SKU" (01/12/2026). Ít mã SKU để nhiều đơn trùng nhau; có mã chỉ khác
+    // hoa / thường và mã là tiền tố của mã khác để bắt lỗi so chuỗi; đơn 3 dòng ghi dòng theo thứ tự xoay
+    // vòng để kiểm "giống nhau không phụ thuộc sàn ghi dòng nào trước". Đơn itemCount = 0 không có dòng.
+    const created = await prisma.order.findMany({
+      where: { channelId: { in: [...ch, chNoise] } },
+      select: { id: true, orderCode: true, itemCount: true },
+    });
+    const skus = ["A", "A-1", "a-1", "A1", "B_2"];
+    const lines = [];
+    for (const o of created) {
+      const i = Number(o.orderCode.slice(TAG.length + 1, TAG.length + 5));
+      const mk = (channelSku: string, quantity: number) => ({
+        orderId: o.id,
+        channelSku,
+        productName: `SP ${channelSku}`,
+        quantity,
+        price: 1000,
+      });
+      if (o.itemCount === 1) lines.push(mk(skus[i % skus.length], 1 + (i % 3)));
+      else if (o.itemCount > 1) {
+        const combo = [mk("A", 1), mk(skus[1 + (i % 2)], 1 + (i % 2)), mk("B_2", 10 + (i % 2))];
+        for (let k = 0; k < combo.length; k++) lines.push(combo[(k + i) % combo.length]);
+      }
+    }
+    await prisma.orderItem.createMany({ data: lines });
   });
 
   afterAll(async () => {
@@ -102,6 +131,16 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
     if (channelIds.length) {
       await prisma.order.deleteMany({ where: { channelId: { in: channelIds } } });
       await prisma.channel.deleteMany({ where: { id: { in: channelIds } } });
+      // Sổ cái đơn không gắn khóa ngoại tới "Order": xóa đơn thử xong phải tự quét dòng mồ côi theo tiền
+      // tố mã đơn, không thì các test "sổ cái = kéo đơn" đỏ ở lượt sau.
+      const like = `${TAG}-%`;
+      await prisma.$executeRaw`
+        DELETE FROM "order_line_ledger" l WHERE l."orderId" IN (
+          SELECT o."orderId" FROM "order_ledger" o
+          WHERE o."orderCode" LIKE ${like} AND NOT EXISTS (SELECT 1 FROM "Order" x WHERE x."id" = o."orderId"))`;
+      await prisma.$executeRaw`
+        DELETE FROM "order_ledger" o
+        WHERE o."orderCode" LIKE ${like} AND NOT EXISTS (SELECT 1 FROM "Order" x WHERE x."id" = o."orderId")`;
     }
     const users = [owner, noise].filter(Boolean);
     if (users.length) await prisma.user.deleteMany({ where: { id: { in: users } } });
@@ -183,5 +222,184 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
   it("take = 0 không chạm database; trang vượt cuối trả rỗng", async () => {
     expect(await restOrderIdsPage({ userId: owner }, parseOrderListFilters({}), 0, 0)).toEqual([]);
     expect(await restOrderIdsPage({ userId: owner }, parseOrderListFilters({}), 10_000, 20)).toEqual([]);
+  });
+  // ===== SẮP XẾP (01/12/2026) — chỉ tab Chờ xử lý / Đã xử lý =====
+
+  const sortScopes = (): Record<string, ChannelScope> => ({
+    "cả shop": { userId: owner },
+    "một gian": { userId: owner, id: ch[1] },
+    "nhân viên 2 gian": { userId: owner, id: { in: [ch[0], ch[2]] } },
+    "lọc theo sàn": { userId: owner, channelName: ChannelName.SHOPEE },
+    "gian của shop khác (phải rỗng)": { userId: owner, id: chNoise },
+  });
+  const sortFilterCases: Record<string, Record<string, unknown>> = {
+    "tab Chờ xử lý": { shippingStatus: "PENDING" },
+    "tab Đã xử lý": { shippingStatus: "PROCESSED" },
+    "Đã xử lý · chưa in": { shippingStatus: "PROCESSED", printed: "no" },
+    "Chờ xử lý · đơn 1 dòng": { shippingStatus: "PENDING", orderType: "single" },
+    "Chờ xử lý · đơn nhiều dòng": { shippingStatus: "PENDING", orderType: "multi" },
+    "Đã xử lý · hãng SPX": { shippingStatus: "PROCESSED", carrier: "SPX" },
+    "Chờ xử lý · tìm tên": { shippingStatus: "PENDING", search: "nguyễn" },
+  };
+  const sortPages: [number, number][] = [
+    [0, 300],
+    [0, 4],
+    [4, 4],
+    [8, 4],
+    [2, 9],
+    [500, 20],
+  ];
+
+  it("cũ nhất trước: cùng id, cùng thứ tự với đường Prisma xếp ngược", async () => {
+    let nonEmpty = 0;
+    for (const [fname, query] of Object.entries(sortFilterCases)) {
+      const f = parseOrderListFilters(query);
+      for (const [sname, scope] of Object.entries(sortScopes())) {
+        for (const [skip, take] of sortPages) {
+          const want = (
+            await prisma.order.findMany({
+              where: restOrderWhere(orderListWhere(scope, f)),
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              skip,
+              take,
+              select: { id: true },
+            })
+          ).map((r) => r.id);
+          const got = await restOrderIdsPage(scope, f, skip, take, "oldest");
+          expect(got, `${fname} · ${sname} · skip ${skip} take ${take}`).toEqual(want);
+          if (want.length) nonEmpty++;
+        }
+      }
+    }
+    expect(nonEmpty).toBeGreaterThan(20);
+  }, 180_000);
+
+  /** Bản JavaScript của luật xếp theo SKU — viết độc lập với câu SQL để hai bên soát nhau. */
+  async function skuSortedIds(scope: ChannelScope, f: OrderListFilters) {
+    const rows = await prisma.order.findMany({
+      where: restOrderWhere(orderListWhere(scope, f)),
+      select: { id: true, createdAt: true, items: { select: { id: true, channelSku: true, quantity: true } } },
+    });
+    const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    const keyed = rows.map((o) => {
+      const its = [...o.items].sort(
+        (a, b) => cmp(a.channelSku, b.channelSku) || a.quantity - b.quantity || cmp(a.id, b.id)
+      );
+      return {
+        id: o.id,
+        at: o.createdAt.getTime(),
+        group: its.length === 1 ? 0 : its.length > 1 ? 1 : 2,
+        sig: its.map((i) => `${i.channelSku}\u001f${String(i.quantity).padStart(9, "0")}`).join("\u001e"),
+      };
+    });
+    keyed.sort((a, b) => a.group - b.group || cmp(a.sig, b.sig) || a.at - b.at || cmp(a.id, b.id));
+    return keyed;
+  }
+
+  it("theo SKU: khớp luật xếp viết bằng JavaScript trên mọi bộ lọc × phạm vi × trang", async () => {
+    let nonEmpty = 0;
+    for (const [fname, query] of Object.entries(sortFilterCases)) {
+      const f = parseOrderListFilters(query);
+      for (const [sname, scope] of Object.entries(sortScopes())) {
+        const all = (await skuSortedIds(scope, f)).map((k) => k.id);
+        for (const [skip, take] of sortPages) {
+          const got = await restOrderIdsPage(scope, f, skip, take, "sku");
+          expect(got, `${fname} · ${sname} · skip ${skip} take ${take}`).toEqual(all.slice(skip, skip + take));
+          if (got.length) nonEmpty++;
+        }
+      }
+    }
+    expect(nonEmpty).toBeGreaterThan(20);
+  }, 180_000);
+
+  it("theo SKU: đơn giống hệt nhau đứng liền nhau, đơn 1 dòng trước đơn nhiều dòng, đơn không dòng cuối", async () => {
+    // Tab Đã xử lý: bộ dữ liệu thử có đủ đơn 1 dòng, 3 dòng và không dòng ở trạng thái này.
+    const f = parseOrderListFilters({ shippingStatus: "PROCESSED" });
+    const scope: ChannelScope = { userId: owner };
+    const keyed = await skuSortedIds(scope, f);
+    const got = await restOrderIdsPage(scope, f, 0, 300, "sku");
+    expect(got).toEqual(keyed.map((k) => k.id));
+    const byId = new Map(keyed.map((k) => [k.id, k]));
+    const seq = got.map((id) => byId.get(id)!);
+    // Nhóm không bao giờ lùi: 0 (một dòng) → 1 (nhiều dòng) → 2 (không dòng).
+    expect(seq.map((k) => k.group)).toEqual([...seq.map((k) => k.group)].sort((a, b) => a - b));
+    // Mỗi chữ ký chỉ xuất hiện thành MỘT dải liền — không bị đơn khác chen giữa.
+    const runs = seq.filter((k, i) => i === 0 || k.sig !== seq[i - 1].sig || k.group !== seq[i - 1].group).length;
+    expect(runs).toBe(new Set(seq.map((k) => `${k.group}|${k.sig}`)).size);
+    // Dữ liệu thử phải thật sự có đơn trùng nhau ở cả hai nhóm, không thì ca này xanh vì rỗng.
+    const dup = (g: number) => {
+      const sigs = seq.filter((k) => k.group === g).map((k) => k.sig);
+      return sigs.length - new Set(sigs).size;
+    };
+    expect(dup(0)).toBeGreaterThan(0);
+    expect(dup(1)).toBeGreaterThan(0);
+  });
+
+  it("theo SKU ở khối GHIM: đơn xin hủy trên cùng, rồi hỏa tốc gom theo SKU", async () => {
+    const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+    let nonEmpty = 0;
+    for (const query of [{ shippingStatus: "PENDING" }, { shippingStatus: "PROCESSED" }, { shippingStatus: "PROCESSED", printed: "no" }]) {
+      const f = parseOrderListFilters(query);
+      for (const [sname, scope] of Object.entries(sortScopes())) {
+        const rows = await prisma.order.findMany({
+          where: pinnedOrderWhere(orderListWhere(scope, f)),
+          select: {
+            id: true,
+            createdAt: true,
+            cancelRequestedAt: true,
+            cancelRequestDueAt: true,
+            items: { select: { id: true, channelSku: true, quantity: true } },
+          },
+        });
+        const keyed = rows.map((o) => {
+          const its = [...o.items].sort(
+            (a, b) => cmp(a.channelSku, b.channelSku) || a.quantity - b.quantity || cmp(a.id, b.id)
+          );
+          return {
+            id: o.id,
+            at: o.createdAt.getTime(),
+            notCancel: o.cancelRequestedAt ? 0 : 1,
+            due: o.cancelRequestDueAt?.getTime() ?? Infinity,
+            asked: o.cancelRequestedAt?.getTime() ?? Infinity,
+            group: its.length === 1 ? 0 : its.length > 1 ? 1 : 2,
+            sig: its.map((i) => `${i.channelSku}${String(i.quantity).padStart(9, "0")}`).join(""),
+          };
+        });
+        const num = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1);
+        keyed.sort(
+          (a, b) =>
+            a.notCancel - b.notCancel ||
+            num(a.due, b.due) ||
+            num(a.asked, b.asked) ||
+            a.group - b.group ||
+            cmp(a.sig, b.sig) ||
+            a.at - b.at ||
+            cmp(a.id, b.id)
+        );
+        const all = keyed.map((k) => k.id);
+        for (const [skip, take] of sortPages) {
+          const got = await pinnedOrderIdsBySku(scope, f, skip, take);
+          expect(got, `${JSON.stringify(query)} · ${sname} · skip ${skip} take ${take}`).toEqual(all.slice(skip, skip + take));
+          if (got.length) nonEmpty++;
+        }
+      }
+    }
+    expect(nonEmpty).toBeGreaterThan(8);
+  }, 180_000);
+
+  it("tab không cho sắp xếp: ?sort= bị bỏ qua, thứ tự y như mặc định", async () => {
+    const scope: ChannelScope = { userId: owner };
+    for (const query of [{}, { shippingStatus: "DELIVERED" }, { shippingStatus: "SHIPPING" }, { printed: "packed" }]) {
+      const f = parseOrderListFilters(query);
+      const base = await restOrderIdsPage(scope, f, 0, 50);
+      expect(await restOrderIdsPage(scope, f, 0, 50, "oldest")).toEqual(base);
+      expect(await restOrderIdsPage(scope, f, 0, 50, "sku")).toEqual(base);
+      expect(parseOrderListSort({ ...query, sort: "sku" }, f)).toBe("newest");
+    }
+    const pending = parseOrderListFilters({ shippingStatus: "PENDING" });
+    expect(parseOrderListSort({ sort: "sku" }, pending)).toBe("sku");
+    expect(parseOrderListSort({ sort: "oldest" }, pending)).toBe("oldest");
+    expect(parseOrderListSort({ sort: "x; DROP TABLE" }, pending)).toBe("newest");
+    expect(parseOrderListSort({}, pending)).toBe("newest");
   });
 });

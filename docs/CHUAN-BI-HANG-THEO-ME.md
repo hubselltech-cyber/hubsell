@@ -241,3 +241,46 @@ Chỉ đụng `backend/src/services/fulfillment/shopee.ts` + test. Không đổi
 - Đơn chuyển `CANCELLED` (webhook / đồng bộ) thì xóa luôn bản vận đơn đã lấy sẵn của đơn đó.
 - Cái mất so với hôm nay: hôm nay bấm In mới hỏi sàn, nên đơn đã hủy trên sàn mà Hubsell chưa nhận webhook thì còn cửa bị sàn từ chối dựng phiếu (CHƯA kiểm sàn có từ chối thật không). Lấy sẵn thì chỉ còn dựa vào trạng thái trong DB → hở đúng bằng độ trễ webhook. Chưa đo độ trễ này; đo trên `webhook_events` trước khi quyết có cần một lượt `get_order_detail` 50 đơn / lượt lúc bấm In hay không.
 - Đơn khách mới XIN hủy (`cancelRequestedAt`, sàn chưa chốt): `/bulk/labels` hôm nay KHÔNG chặn và không cảnh báo — chuyện riêng, có từ trước, không do lấy sẵn gây ra.
+
+## 9. 01/12/2026 — Ô "Sắp xếp" ở bảng Đơn hàng: mới nhất / cũ nhất / theo SKU (web) — MÃ ĐÃ PUSH 01/12 (anh: "Em cứ commit và push lên nhé"); CHỈ MỤC MỚI CHƯA LÊN PROD (tệp migration giữ lại trên máy, chờ dựng tay lúc vắng); chưa thử sàn thật
+
+**Yêu cầu (anh Trung chuyển lời khách đang dùng ShipXanh, kèm ảnh ô sắp xếp của họ):** "thêm các bộ lọc sắp xếp để khách thuận tiện in đơn và các đơn được sắp xếp theo thứ tự bộ lọc: 1. Sắp xếp theo SKU (các đơn 1 sản phẩm có SKU giống nhau thì xếp liền kề nhau) 2. Sắp xếp theo thời gian cũ nhất, mới nhất… đặc biệt không ảnh hưởng tới quá trình chuẩn bị hàng bị chậm". Anh hỏi thêm: "Đơn nhiều sản phẩm mà giống nhau (về SKU và số lượng) thì có cho liền nhau luôn không" → có. Anh chốt: "Làm trên local".
+
+**Nền có sẵn (đọc mã):** web in theo ĐÚNG thứ tự bảng — `selectedOrders` lấy theo thứ tự dòng, `/bulk/labels` ghép theo thứ tự `orderIds`. Nên chỉ cần xếp bảng là phiếu ra theo. Bước chuẩn bị hàng tự gom theo gian / kho / hãng trước khi gọi sàn → thứ tự bảng không đổi số lần gọi sàn.
+
+**Đã làm:**
+
+- `services/order-list.ts`: `?sort=oldest|sku` (`parseOrderListSort`), chỉ nhận ở tab Chờ xử lý / Đã xử lý (`SORTABLE_STATUSES`); tab khác bỏ qua, về mặc định. Ba đường: mặc định (mới nhất), `restOrderIdsOldest`, `restOrderIdsBySku`.
+- **Luật "theo SKU":** mỗi đơn có một chữ ký = mọi dòng hàng (`channelSku` + số lượng) xếp theo SKU rồi nối lại. Thứ tự: đơn 1 dòng (theo SKU, rồi số lượng) → đơn nhiều dòng (theo chữ ký, giống hệt nhau thì liền nhau, không phụ thuộc sàn ghi dòng nào trước) → đơn chưa có dòng hàng; cùng chữ ký thì đơn cũ trước. So chuỗi theo byte (`COLLATE "C"`).
+- **Khối ghim đầu bảng** (khách xin hủy + hỏa tốc) vẫn đứng trên cùng ở cả ba kiểu, và đi theo kiểu đang chọn: cũ nhất → hỏa tốc cũ trước; theo SKU → `pinnedOrderIdsBySku` (đơn xin hủy trên cùng theo hạn, rồi hỏa tốc gom theo SKU).
+- **Chỉ mục mới** `Order_processed_created_idx` (`channelId`, `createdAt`) WHERE `shippingStatus = 'PROCESSED'` — migration `20261201100000_order_processed_created_idx`. ⚠️ **CHƯA COMMIT, CHƯA LÊN PROD (cố ý):** tệp migration + 3 dòng chú thích ở `schema.prisma` còn nằm trên máy, KHÔNG nằm trong commit mã 01/12. Lý do: push tệp này khi prod chưa có chỉ mục thì Render chạy `CREATE INDEX` thường, giữ khóa chặn GHI trên "Order" suốt lúc đọc hết bảng; còn dựng tay `CONCURRENTLY` thì luật của mình là chỉ làm 03:00–05:00 (bài học 25/11). Thứ tự phải làm: (1) lúc vắng dựng tay ở Supabase SQL Editor (lệnh ghi trong tệp migration), kiểm `indisvalid = true`; (2) rồi mới commit + push tệp migration. ⛔ Đừng `git add` thư mục migration này trước bước (1).
+- **Trong lúc chưa có chỉ mục** tab Đã xử lý vẫn chạy đủ ba kiểu, chỉ chưa nhanh: đo local không có chỉ mục = 279 ms (mới nhất, cũ nhất), 419 ms (theo SKU) — ngang kiểu mặc định trước khi sửa (309 ms). Tab Chờ xử lý dùng chỉ mục có sẵn từ 04/11 nên nhanh ngay.
+- **Viết thẳng hằng trạng thái vào câu lệnh** (`orderListFilterSql(…, { inlineStatus: true })`) ở hai tab này, kể cả câu MẶC ĐỊNH mới nhất trước: qua tham số `$n::"ShippingStatus"` Postgres không chứng minh được câu khớp vị từ chỉ mục một phần nên không dùng chỉ mục. Đây là thay đổi trên đường đang chạy prod (tab Chờ xử lý / Đã xử lý, kiểu mặc định) — em thêm vì số đo dưới đây, anh xem rồi quyết giữ hay bỏ.
+- Web `app/orders/page.tsx`: ô chọn "Mới nhất trước / Cũ nhất trước / Theo SKU" chỉ hiện ở hai tab trên, đi liền chữ "N đơn" thành một cụm (màn hẹp thì cả cụm xuống dòng), nhớ theo trình duyệt (`localStorage hubsell.orders.sort`), có trong Chế độ xem đã lưu; nút "Xoá bộ lọc" không đặt lại nó. Ô tìm `min-w-72 → min-w-56`, ô loại đơn `w-48 → w-auto` để thanh lọc còn một dòng ở màn 1440.
+- `arrange-shipment-dialog.tsx`: in ngay sau Chuẩn bị hàng nay giữ thứ tự bảng lúc bấm (trước đó in theo `confirmedIds` máy chủ trả, gom theo gian).
+
+**Số đo local 01/12** (một shop giả 3 gian, gian lớn 300.000 đơn đã giao + 12.000 Chờ xử lý + 12.000 Đã xử lý, 3.000 mã SKU; trang 300 dòng; bộ đệm ấm; script tạm đã xóa):
+
+| Tab | Kiểu | Trang 1 | Trang sâu (bỏ 9.000) | Chỉ mục |
+|---|---|---|---|---|
+| Chờ xử lý | mới nhất — trước khi sửa | 309 ms · 11.722 trang đệm | 306 ms | `Order_channelId_idx` |
+| Chờ xử lý | mới nhất — sau khi viết thẳng hằng | 14,5 ms · 64 trang đệm | 196 ms | `Order_auto_arrange_pending_idx` |
+| Chờ xử lý | cũ nhất | 16 ms · 50 trang đệm | 162 ms | `Order_auto_arrange_pending_idx` |
+| Chờ xử lý | theo SKU | 428 ms · 96.118 trang đệm | 414 ms | + `OrderItem_orderId_idx` |
+| Đã xử lý | mới nhất — sau | 13 ms · 64 trang đệm | 140 ms | `Order_processed_created_idx` |
+| Đã xử lý | cũ nhất | 14 ms · 50 trang đệm | 150 ms | `Order_processed_created_idx` |
+| Đã xử lý | theo SKU | 310 ms · 53.060 trang đệm | 315 ms | + `OrderItem_orderId_idx` |
+| Đã xử lý, KHÔNG có chỉ mục mới | mới nhất / cũ nhất / theo SKU | 279 / 279 / 419 ms | — | `Order_channelId_idx` |
+
+Đọc số: hai kiểu theo thời gian nhẹ hơn hiện trạng; "theo SKU" phải đọc dòng hàng của MỌI đơn trong tab mới xếp được nên tốn theo số đơn đang ở tab (13.000 đơn ≈ 0,3–0,4 giây mỗi lần tải / lật trang; shop vài trăm đơn thì không đáng kể). Chưa có cột chữ ký lưu sẵn trên `Order` — chỉ cân nhắc khi có shop thật chậm.
+
+**Đã kiểm:** `tsc --noEmit` backend + frontend sạch; `order-list-db.test.ts` 8 / 8 trên Postgres local (thêm 5 ca: cũ nhất khớp đường Prisma xếp ngược; theo SKU khớp luật viết lại bằng JavaScript trên 7 bộ lọc × 5 phạm vi gian × 6 vị trí trang; đơn giống nhau thành một dải liền; khối ghim theo SKU; tab không cho sắp xếp thì `?sort=` bị bỏ qua). Nhìn trên web local (tài khoản reviewer + 23 đơn mẫu `SAPXEP-*`): ba kiểu ở tab Chờ xử lý và Đã xử lý, tab Tất cả không hiện ô, tải lại trang vẫn nhớ; thanh lọc một dòng ở 1440 / 1536 / 1700, cụm sắp xếp xuống dòng hai ở 1280 / 1366, không tràn ngang; giao diện tối.
+
+**CHƯA kiểm:**
+
+- Sàn thật. Riêng **Shopee tải gộp** (không in kèm phiếu xuất hàng): sàn trả một tệp cho cả nhóm đơn của một gian, đặt ở vị trí đơn đầu tiên của gian → tích đơn của nhiều gian Shopee thì phiếu ra theo KHỐI từng gian; trong một tệp gộp, sàn có giữ đúng thứ tự `order_list` mình gửi không thì chưa biết — phải in thử đơn thật. TikTok / Lazada tải từng đơn nên đúng thứ tự.
+- Bấm In thật ở trình duyệt với bảng đã xếp (bước in gọi sàn, local chỉ có sàn giả lập).
+- Planner prod có chọn đúng chỉ mục như local không (thống kê bảng khác) — sau khi lên prod chạy `EXPLAIN` một lượt ở Supabase.
+- Cỡ màn điện thoại; app mobile KHÔNG đổi (hàng chờ riêng `/process-queue`: hỏa tốc trước, rồi cũ trước).
+
+**Dọn local:** đơn mẫu còn trong database local để anh xem — xóa bằng `npx tsx scripts/_tmp-seed-sapxep.ts --clean` (trong `backend/`), rồi xóa tệp tạm đó. Không commit tệp `_tmp-*`.
