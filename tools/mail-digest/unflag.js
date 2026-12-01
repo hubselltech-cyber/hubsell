@@ -1,6 +1,7 @@
 // Bo co (\Flagged) cac thu dang treo trong Hop thu den Zoho theo nguoi gui.
 // Chay:  node unflag.js --from render.com            -> chi liet ke (khong doi gi)
 //        node unflag.js --from render.com --apply    -> bo co that
+//        --subject "deploy failed"                  -> chi thu co tieu de chua chuoi nay
 // Chi go co, khong xoa, khong chuyen thu muc, khong danh dau da doc.
 
 import 'dotenv/config';
@@ -10,6 +11,7 @@ const args = process.argv.slice(2);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const FROM = (opt('--from') || '').toLowerCase();
 const SKIP = (opt('--skip-subject') || '').toLowerCase(); // giu co cho thu co tieu de chua chuoi nay
+const ONLY = (opt('--subject') || '').toLowerCase(); // chi bo co thu co tieu de chua chuoi nay
 const APPLY = args.includes('--apply');
 if (!FROM) { console.error('Thieu --from <ten mien hoac dia chi nguoi gui>'); process.exit(1); }
 
@@ -28,7 +30,7 @@ try {
     for await (const msg of client.fetch(uids, { uid: true, envelope: true }, { uid: true })) {
       const from = (msg.envelope?.from || []).map((a) => a.address || '').join(',').toLowerCase();
       const subj = (msg.envelope?.subject || '').toLowerCase();
-      const match = from.includes(FROM) && !(SKIP && subj.includes(SKIP));
+      const match = from.includes(FROM) && !(SKIP && subj.includes(SKIP)) && (!ONLY || subj.includes(ONLY));
       console.log(`${match ? '[x]' : '[ ]'} uid ${msg.uid} · ${new Date(msg.envelope?.date).toISOString().slice(0, 16)} · ${from} · ${msg.envelope?.subject}`);
       if (match) hit.push(msg.uid);
     }

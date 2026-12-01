@@ -146,6 +146,7 @@ finishTransaction(purchase, isConsumable)
 
 - Chỉ một cách mua: App Store. Không chữ/link/nút dẫn tới web, payOS, chuyển khoản.
 - Không nhắc giá web, không "+15%", không "rẻ hơn ở…".
+  (⚠️ 30/11/2026 anh chốt đổi: sẽ có dòng "Phí dịch vụ App Store" bằng số tiền — xem mục 7; luật này còn hiệu lực tới khi bản đó được duyệt.)
 - Khách mua trên web vào app thấy gói đang chạy, không bị đòi mua lại (3.1.3(b)).
 
 ## 6. ★ Bẫy openiap: Non-Renewing là `type "subs"`, phải fetch `"all"` (Apple từ chối lần 6, 14/10/2026)
@@ -162,6 +163,42 @@ Sửa: `PlanStoreScreen` gọi `type:"all"` + đọc gộp `[...products, ...sub
 `requestPurchase` giữ `type:"in-app"` (native iOS chỉ nhìn `request.apple`). Backend không đổi.
 Chi tiết + thư trả lời: `docs/store/APPLE-REVIEW-REPLY-6.md`. Bài học: luồng StoreKit PHẢI thử
 trên iPhone thật qua TestFlight + Sandbox Tester trước khi nộp; web không có StoreKit nên không lộ.
+
+## 7. Tách dòng "Phí dịch vụ App Store" ở bước thanh toán (anh Trung chốt 30/11/2026 — làm tối 02/12, CHƯA code)
+
+**Anh nói 30/11:** "giá trên app nhìn đang cao hơn giá trên web… Có phương án nào để khách nhìn đúng
+giá trị thực còn việc thanh toán thêm 15% hỏi sau không" · "Anh nạp tiền quảng cáo trên tiktok, tới
+bước thanh toán mới bị kê thêm" · "Đặt lịch tối mùng 2 thì làm. Bản 1.6.0 vẫn sẽ nộp theo kế hoạch".
+
+**Căn cứ (tra web 30/11, chưa mở từng app để chụp):** Meta từ 02/2024 hiện ngân sách boost rồi cộng
+dòng phí dịch vụ Apple 30 % khi thanh toán trong app iOS (Engadget, TechCrunch, MacRumors 15/02/2024);
+Pinterest có trang trợ giúp "Apple fees"; TikTok Promote ghi "additional mobile fees may apply". Apple
+không chặn cách này. TikTok bị báo chí nêu có thể vi phạm vì câu "nạp trên tiktok.com để tránh phí
+trong app" (TechCrunch 30/04/2024) → mình KHÔNG viết câu kiểu đó.
+
+**Thiết kế:**
+- **App Store Connect: KHÔNG đổi gì.** 20 mức giá ở mục 2 chính là "Tổng thanh toán".
+- **Backend:** `GET /api/subscription/apple-iap/catalog` trả thêm giá web của từng (gói, kỳ) —
+  cùng nguồn với bảng giá web. Không qua Apple duyệt.
+- **App (`hubsell-mobile/src/components/PlanStoreScreen.tsx`):**
+  1. Thẻ gói hiện **giá web** (vd 199.000 ₫), dưới có dòng nhỏ "Chưa gồm phí dịch vụ App Store"
+     (để khách không bất ngờ ở bước sau; anh xem ảnh rồi chốt giữ / bỏ dòng này).
+  2. Bấm Mua → màn xác nhận trong app: `Gói Growth · 1 tháng 199.000` / `Phí dịch vụ App Store
+     40.000` / **`Tổng thanh toán 239.000`** → nút mở bảng Apple.
+  3. Bảng Apple hiện đúng 239.000 (= `displayPrice` StoreKit) — hai màn khớp nhau.
+- **Phí = giá StoreKit − giá web, ghi bằng SỐ TIỀN.** ⛔ Không ghi "15 %": chênh thực tế 17,6–20 %
+  (÷ 0,85 rồi làm tròn lên mức Apple). Tổng luôn lấy từ StoreKit, không tự tính.
+- **Ca phải rào:** StoreKit không trả giá dạng số / tiền khác VND / phí ≤ 0 / backend chưa trả giá web
+  (app mới + backend cũ hoặc ngược lại) → về đúng cách hiện cũ (chỉ `displayPrice`, không dòng phí).
+- **Luật chữ (thay hai câu "không +15 %" ở mục 2 và mục 5 KHI bản này được duyệt):** được ghi dòng
+  phí dịch vụ App Store bằng số tiền; vẫn ⛔ nhắc web / payOS / chuyển khoản, ⛔ "rẻ hơn ở…",
+  ⛔ "mua nơi khác để khỏi mất phí".
+- **Nộp:** bản iOS RIÊNG sau 1.6.0 (dự kiến 1.6.1) — không gộp để nếu Apple trả vì dòng phí thì
+  Quay video đóng hàng không kẹt theo. Kèm Review Notes giải thích: giá sản phẩm IAP không đổi, app
+  chỉ tách tổng thành giá gói + phí dịch vụ, không dẫn tới cách mua khác. Không OTA phần này.
+- **Không đổi:** hóa đơn vẫn xuất đủ giá App Store, cách ghi sổ quỹ, hoa hồng giới thiệu; Android.
+- **Rủi ro đã nói với anh:** người duyệt có thể trả bản build; bản đang chạy không ảnh hưởng, mất
+  một vòng duyệt. Phương án lùi: gỡ dòng phí, về cách hiện cũ.
 
 ## Phụ lục hợp đồng Apple nói gì về Việt Nam (đọc 12/11/2026)
 

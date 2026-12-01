@@ -67,7 +67,7 @@ hubsell/
 ├── start-backend.bat · start-frontend.bat · start-https.bat   # Bấm đúp chạy local
 ├── .easignore                           # EAS Build đóng gói từ GỐC kho git: chỉ cho hubsell-mobile/ lên máy build Expo
 ├── scripts/                             # gen-certs.sh, dev-https.sh (HTTPS local)
-├── tools/                               # Công cụ ngoài app: mail-digest/ (tóm tắt thư 07:30), phap-ly/ (sinh hồ sơ PDF), do-hoa/ (ảnh store + bìa Facebook)
+├── tools/                               # Công cụ ngoài app: mail-digest/ (tóm tắt thư 07:30), phap-ly/ (sinh hồ sơ PDF), do-hoa/ (ảnh store + bìa Facebook), dung-video/ (dựng video hướng dẫn từ bản quay màn hình)
 ├── docs/                                # 110+ tài liệu — chỉ mục theo chủ đề: docs/README.md
 │   ├── marketing/ · store/ · archive/   # Định vị, video, bài FB · hồ sơ App Store / Google Play, thư trả Apple · nhật ký phiên cũ
 │   ├── landing-persona/ · bang-thong-worker-do-2026-10-12/   # Tư liệu đo đạc

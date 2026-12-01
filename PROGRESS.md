@@ -5,6 +5,40 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 01/12 sáng — App 1.6.0 NỘP CẢ HAI KHO (anh: "kiểm tra xem việc nộp app mobile tới đâu rồi? Bây giờ nộp luôn androi và ios" · "Vậy thì gửi duyệt luôn bản 1.6.0 đi em")
+
+- **Trước khi nộp (09:07):** App Store + Google Play đều đang bán 1.5.0 (iOS 38 / vc 15). Lịch hẹn `hubsell-ios-1-6-0-testflight-01-12` tự chạy 09:04 → iOS **1.6.0 (46)** EAS `27cc8e3a`, profile production, dựng từ master `6c7bc6d3`, tự đẩy TestFlight. Android **vc 16** EAS `3091323a` dựng từ 26/11 (`c6076499`) — khác bản iOS đúng phần mã thừa đã xóa 29/11 (`8f8cc6bc`), không đổi tính năng nên KHÔNG dựng lại.
+- **Tệp mới:** `docs/store/whats-new-1.6.0.txt` (463 ký tự, không nêu giá) · `docs/store/review-notes-1.6.0.txt` (3.955 / 4.000) — thêm đoạn PACKING VIDEO, sửa dòng quyền Camera (bản cũ ghi "nothing is saved or uploaded" — sai với bản có quay video), ghi rõ 2 giờ tặng + app không bán giờ + giờ mua thêm là phần mở rộng trên web.
+- **Kiểm trước khi nộp:** `tsc --noEmit` app sạch ở `6c7bc6d3`; phần Tài chính đổi trong 1.6.0 (`lib/finance-breakdown.ts`, lát / bậc Thất thu) đã đọc lại từng nhánh, bốn thẻ có dấu không đổi. **CHƯA chạy checklist DUA-APP mục 9 dòng 1–3, 5, 8–10; bản 1.6.0 CHƯA cài trên điện thoại thật nào** (Android: màn quay + màn quét đơn hoàn mới mở trên máy ảo; các màn quét cũ chạy trên CameraX 1.7.0-alpha03 chưa thử với tem thật) — đã nói rõ với anh, anh chốt nộp.
+- ✅ **Android 09:15:** `eas submit` lượt `c2f57620` xong → `play-status.mjs` đọc lại: **production 1.6.0 [vc 16] → completed**; "Có gì mới" đã ghi (`play-release-notes.mjs 16`). Chưa mở Play Console xem Google có giữ duyệt không.
+- ✅ **iOS 09:19:** build 46 VALID trên App Store Connect 09:18 → tạo phiên bản 1.6.0 (`b3e77769`) + "Có gì mới" + ghi chú người duyệt + gắn build 46 + gửi duyệt → **WAITING_FOR_REVIEW, reviewSubmission `b6a6113c-03ca-435c-8875-e424cf94f277`**. Phát hành tự động sau duyệt (như các bản trước).
+- **Khai thêm Videos ở khai báo quyền riêng tư hai kho (anh: "Khai luôn"), làm qua Chrome:**
+  - ✅ **Apple App Privacy ĐÃ XUẤT BẢN** (~09:30): thêm Photos or Videos · App Functionality · gắn với danh tính · không theo dõi. Nhãn nay 6 loại (Purchase History, Other User Content, Name, Email Address, User ID, Photos or Videos).
+  - ✅ **Anh đã bấm gửi (~09:45, "Anh bấm rồi")** — em đọc lại Tổng quan về việc xuất bản: mục "Các thay đổi đang được xem xét" có hai dòng **1.6.0 · Bắt đầu phát hành đầy đủ** và **An toàn dữ liệu · Hoàn thành bảng câu hỏi**; kiểm tra nhanh của Google đang chạy (còn tối đa 12 phút); xuất bản có quản lý đang TẮT = duyệt xong là tự lên. Dòng dưới là tình trạng trước lúc anh bấm.
+  - (trước đó) **Google Data safety ĐÃ LƯU, CHƯA GỬI XEM XÉT:** tích Videos · có thu thập · không chia sẻ · không tạm thời · người dùng tự chọn · Chức năng của ứng dụng. Ở Tổng quan về việc xuất bản còn "Gửi 1 nội dung thay đổi để được xem xét"; bấm thì Google hỏi **bắt đầu lại lượt xem xét** (bản 1.6.0 "Bắt đầu phát hành đầy đủ" đang được Google xem xét từ 01/12 — tức Android CHƯA tới tay khách). Nút này công cụ của em bị chặn → **anh bấm** (tab Play Console em để mở sẵn ở hộp hỏi đó). Chi tiết hai tờ khai: `docs/store/LISTING.md` mục 5.1 + 6.1.
+  - Thấy thêm trong chuông Play Console (chưa xử lý): "Ứng dụng có thể gặp sự cố trên thiết bị 16 KB" (18/11, một số thư viện gốc dựng bằng NDK cũ) · "Khai báo trạng thái người bán chậm nhất 01/02/2027".
+- ⚠️ **Rủi ro Apple trả bản (3.1.1):** giờ quay mua thêm chỉ bán trên web, app không có IAP cho giờ quay. Ghi chú người duyệt nói thật điều này + 2 giờ tặng. Bị trả thì hai đường: bán giờ quay bằng IAP, hoặc gỡ số giờ khỏi app iOS.
+- Sau khi 1.6.0 lên kho: `ota-update.mjs` từ master tới thẳng khách 1.6.0; khách còn ở 1.5.0 nhận OTA phải đặt tạm version (như ca 1.4.3).
+ nhìn cao hơn web: anh chốt TÁCH DÒNG "Phí dịch vụ App Store" ở bước thanh toán — CHƯA code, đặt lịch 20:00 02/12; bản 1.6.0 vẫn nộp theo kế hoạch (anh: "Đặt lịch tối mùng 2 thì làm. Bản 1.6.0 vẫn sẽ nộp theo kế hoạch")
+
+- **Anh hỏi:** "giá trên app nhìn đang cao hơn giá trên web… Có phương án nào để khách nhìn đúng giá trị thực còn việc thanh toán thêm 15% hỏi sau không" · "Anh nạp tiền quảng cáo trên tiktok, tới bước thanh toán mới bị kê thêm".
+- **Em nói sai lúc đầu rồi sửa:** ban đầu em bảo không ghi được dòng phí; tra web lại thì Meta (02/2024), Pinterest, TikTok Promote đều hiện giá gốc rồi kê dòng phí Apple lúc thanh toán, Apple không chặn. Chưa mở từng app để chụp.
+- **Thiết kế chốt:** thẻ gói hiện giá web → bấm Mua ra màn xác nhận "Gói … 199.000 / Phí dịch vụ App Store 40.000 / Tổng thanh toán 239.000" → bảng Apple 239.000. 20 mức giá trên App Store Connect KHÔNG đổi. Phí ghi bằng số tiền, ⛔ không ghi "15 %" (chênh thật 17,6–20 %), ⛔ không nhắc web / "mua nơi khác khỏi mất phí".
+- **Nộp:** bản iOS riêng sau 1.6.0 (dự kiến 1.6.1), không gộp, không OTA. Rủi ro: Apple có thể trả bản build.
+- **Lịch:** tác vụ `hubsell-ios-dong-phi-app-store-02-12-20h` chạy 20:00 02/12 — code trên local, gửi ảnh, không push / build / nộp khi anh chưa bảo.
+- **Ghi ở:** `docs/APPLE-IAP-MUA-GOI-TRONG-APP.md` mục 7 (chưa commit); memory Apple IAP.
+
+---
+## Phiên 30/11 (2) — 4 ngày không ai mua gói: ĐO PROD, KHÔNG thấy đường mua hỏng, chưa tìm ra một nguyên nhân duy nhất — không sửa mã, không commit (anh: "4 ngày rồi không ai mua gói em ạ. Tự nhiên đang đều lại đứt chuỗi")
+
+- **Số (Supabase chỉ đọc, 10:17 30/11):** khoản thu cuối 15:00 ngày 26/11; 27–30/11 = 0 khoản. Lượt bấm "Thanh toán": 27/11 0 · 28/11 0 · 29/11 1 (21:01, Starter 99.000 ₫, có mã QR, chưa có tiền về) · 30/11 0 — trước đó 1–3 lượt / ngày. Tức khách không bấm mua, không phải bấm mà hỏng.
+- **Đã loại:** mã đường mua gói không đổi từ khoản cuối tới hết 28/11, và không đổi từ `53601b5e` (29/11 15:56) tới HEAD; payOS 200; thư nhắc hạn + chuông `plan_expiry` vẫn phát đều; đăng ký mới và số người vào app không sụt; chuông "đơn lỗ" tắt 27/11 quá nhỏ (32 → 15 / 4 ngày).
+- **Có thật trong số:** khách MỚI trả lần đầu thưa từ 22/11 (3 khoản / 9 ngày, trước đó ≈ 20 / 13 ngày); 15 gian-có-nối vừa hết thử 5 ngày qua thì 13 có đơn về nhưng chỉ 4 mở app trong 3 ngày.
+- **Sắp tới:** 82 tài khoản hết dùng thử trong 10 ngày (63 có nối gian, 37 đang mở app), dồn vào 03/12, 07/12, 09–10/12.
+- **❌ Chưa kiểm:** lượt 21:01 ngày 29/11 khách có chuyển tiền mà máy không ghi không (cần sao kê / my.payos.vn); em chưa tự bấm mua trên prod bằng tài khoản khách; thư nhắc vào hộp chính hay thư rác.
+- **Ghi ở:** `hubsell-marketing/so-lieu/KET-QUA-2026-11-30-DUT-CHUOI-MUA-GOI.md` (đủ bảng số).
+
+---
 ## Phiên 30/11 (1) — Khách kêu chuẩn bị hàng chậm ("BigSeller, Salework rất nhanh"): TÌM RA GỐC + SỬA BƯỚC CHUẨN BỊ HÀNG SHOPEE — ĐÃ PUSH `357e51de` 30/11 (anh: "Em cứ push lên đi chiều anh test lại"), backend `/health` = `357e51de` lúc 09:59, worker `hubsell-worker-sg` live 09:58; ⏳ chiều 30/11 anh test, chưa có lượt sàn thật nào trên bản mới (anh: "khách kêu xử lý đơn hàng bị lâu… rất nhiều người khác kêu chậm… Em kiểm tra lại giúp anh xem có kỹ thuật nào để tăng tốc việc chuẩn bị hàng không?")
 
 - **Hai video khách gửi** (Kho Tổng Hoàng Long Diễn Châu, 107 đơn): nút "Sàn đã sắp xếp" nhích từng đơn ~1,75 s / đơn; bước in đứng ở "Đang lấy vận đơn 100/104…" ≥ 7 s.
@@ -366,6 +400,8 @@ Anh 27/11 ~10:15 (kèm ảnh sidebar khoanh mục): "ẩn phần này trên side
 ## Phiên 26/11 tối muộn — Mobile nâng cấp đợt 3: Kho › Đơn hoàn — CODE LOCAL (chưa commit / chưa OTA)
 
 Anh: "buổi hôm nay sẽ nâng cấp rất nhiều". Chi tiết: `docs/MOBILE-NANG-CAP-DOT-3.md`.
+
+- ✅ **01/12 09:05–09:14 iOS 1.6.0 (46) ĐÃ DỰNG XONG trên EAS** (lịch tự chạy `hubsell-ios-1-6-0-testflight-01-12`): build `27cc8e3a-4b34-4d89-bd18-3dbbf78eaaee`, profile production, FINISHED 09:14. Lượt nộp TestFlight đã hẹn tự chạy (`--auto-submit`), submission `f8c587cb-d79e-4b09-8988-f3c72caa939e` — ❌ CHƯA kiểm được kết quả nộp (eas-cli không có lệnh xem lượt nộp, trang expo.dev đòi đăng nhập) → anh xem TestFlight / trang submission. Chỉ TestFlight, không gửi duyệt, không nộp Android. Số bản nhảy 45 → 46 (45 đã bị dùng ở lượt dựng hụt 26/11).
 
 - **Ý 1 — "Ship báo đã hoàn" + bộ lọc** (anh: "trạng thái chỉ có 'Chờ hàng về' chứ chưa có 'Ship báo đã hoàn' — cần cập nhật vào trạng thái và cả bộ lọc"): viên nhãn đổi khi sàn / hãng báo kiện đã về mà kho chưa quét, thêm dòng chặng hoàn dưới mã vận đơn, sheet Bộ lọc có nhóm Trạng thái vận chuyển (5 nhóm + số đơn). **Chỉ sửa app** — dùng lại `returnShipping`, `shippingCounts`, `ship=`, `POST /warehouse/returns/carrier-status` của web. Lệnh gọi sàn: nhiều nhất 20 / lượt mở tab (kiện giao thất bại, đệm 10 phút).
 - **Ý 2 — bốn khối số bấm được** (anh: "khối này click vào chưa ra đơn cụ thể. khách hàng đang khá khó chịu"): bấm khối → lọc đúng đơn + viền khối + tự cuộn tới danh sách; bấm lại = bỏ. Nhãn khối xuống 2 dòng (hết cắt chữ).

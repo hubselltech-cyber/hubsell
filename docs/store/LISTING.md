@@ -300,6 +300,14 @@ Ba câu đầu: **Có** thu thập dữ liệu · **Có** mã hóa khi truyền 
 | Photos and videos → **Photos** | Có | Không | Tùy chọn | App functionality | ảnh chọn gửi trong chat `/send-image` |
 | App activity → **Other user-generated content** | Có | Không | Tùy chọn | App functionality, Analytics | câu hỏi gửi Trợ lý, máy chủ ghi `assistant_query_log` |
 
+**★ 01/12/2026 — bản 1.6.0 (Quay video đóng hàng) khai thêm Videos, anh Trung: "Khai luôn".** Tờ khai thật trên Play Console lúc mở ra: nhóm Ảnh và video KHÔNG tích ô nào (dòng Photos + Messages ở bảng trên đã gỡ từ khi app bỏ Tin nhắn). Đã tích và lưu:
+
+| Loại dữ liệu | Thu thập | Chia sẻ | Tạm thời | Bắt buộc | Mục đích | Căn cứ trong code |
+|---|---|---|---|---|---|---|
+| Photos and videos → **Videos** | Có | Không | Không | Tùy chọn (người dùng tự chọn) | App functionality | clip đóng hàng / khui hàng tải lên máy chủ, `src/lib/pack-video-upload.ts`; không thu tiếng (`enableAudio: false`) |
+
+Lưu tờ khai xong còn phải bấm "Gửi … để được xem xét" ở Tổng quan về việc xuất bản. Nếu đang có bản phát hành chờ duyệt, Google hỏi "bắt đầu lại quá trình xem xét" — lượt duyệt đang chạy bị hủy và tính lại từ đầu; nút này công cụ của Claude không được bấm, anh bấm.
+
 Các loại **không khai**, kèm lý do để lần sau khỏi phân vân:
 
 | Loại | Vì sao không khai |
@@ -351,6 +359,8 @@ Trả lời "Yes, we collect data from this app", rồi chọn:
 | User Content | Emails or Text Messages | App Functionality | Có | Không |
 | User Content | Photos or Videos | App Functionality | Có | Không |
 | User Content | Other User Content (câu hỏi gửi Trợ lý) | App Functionality, Analytics | Có | Không |
+
+**★ 01/12/2026 — nhãn thật trên App Store Connect sau khi khai thêm cho bản 1.6.0 (đã Publish 01/12, anh Trung: "Khai luôn"):** Purchase History · Other User Content · Name · Email Address · User ID · **Photos or Videos** (App Functionality · gắn với danh tính · không dùng để theo dõi — video đóng hàng tải lên máy chủ). Không còn dòng Emails or Text Messages (app đã bỏ Tin nhắn). Nhãn xuất bản ngay, không qua duyệt.
 
 Không chọn Audio Data (Hubsell không nhận âm thanh), không chọn Financial Info, Location, Diagnostics, Usage Data. App không theo dõi người dùng, không cần hộp xin phép theo dõi (ATT).
 

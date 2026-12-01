@@ -1,0 +1,7 @@
+Bản 1.6.0:
+• Quay video đóng hàng ngay trên điện thoại: đưa tem vào là tự quay, sang tem kế tự tách video; video có ngày giờ, tự lên hệ thống để xem lại trên web khi cần khiếu nại.
+• Quay video khui kiện hoàn ở Kho › Đơn hoàn.
+• Nhân viên quay theo quyền chủ shop cấp.
+• Kho › Đơn hoàn: thêm trạng thái "Ship báo đã hoàn", lọc theo đơn vị vận chuyển, bấm ô số ra đúng nhóm đơn.
+• Tài chính: thêm khoản Thất thu hàng mất/hỏng.
+• Sửa bàn phím che ô nhập của Trợ lý.
