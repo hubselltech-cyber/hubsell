@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Input } from "@/components/ui/input";
 import {
   createAdsCampaignFromRecommendation,
@@ -637,10 +638,9 @@ function RecommendDialog({
                 <div className="flex flex-wrap items-end gap-3">
                   <label className="space-y-1 text-sm">
                     <span className="text-muted-foreground">Ngân sách mỗi ngày (₫)</span>
-                    <Input
-                      inputMode="numeric"
-                      value={budgetNum ? formatNumber(budgetNum) : ""}
-                      onChange={(e) => setBudget(e.target.value)}
+                    <CurrencyInput
+                      value={budgetNum ? String(budgetNum) : ""}
+                      onValueChange={setBudget}
                       className="w-44 tabular-nums"
                     />
                   </label>

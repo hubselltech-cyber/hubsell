@@ -18,6 +18,7 @@ import { AlertCircle, Info, Pause, Play, Rocket } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
@@ -245,10 +246,9 @@ export function ShopeeGmsPanel({
               <div className="flex flex-wrap items-end gap-3">
                 <label className="space-y-1 text-sm">
                   <span className="text-muted-foreground">Ngân sách mỗi ngày (₫)</span>
-                  <Input
-                    inputMode="numeric"
-                    value={budgetNum ? formatNumber(budgetNum) : ""}
-                    onChange={(e) => setBudget(e.target.value)}
+                  <CurrencyInput
+                    value={budgetNum ? String(budgetNum) : ""}
+                    onValueChange={setBudget}
                     className="w-44 tabular-nums"
                     placeholder="100.000"
                   />
@@ -366,10 +366,9 @@ export function ShopeeGmsPanel({
           <div className="mt-3 flex flex-wrap items-end gap-3 border-t pt-3">
             <label className="space-y-1 text-sm">
               <span className="text-muted-foreground">Ngân sách mỗi ngày (₫)</span>
-              <Input
-                inputMode="numeric"
-                value={digitsToNumber(editBudget) ? formatNumber(digitsToNumber(editBudget)) : ""}
-                onChange={(e) => setEditBudget(e.target.value)}
+              <CurrencyInput
+                value={digitsToNumber(editBudget) ? String(digitsToNumber(editBudget)) : ""}
+                onValueChange={setEditBudget}
                 className="w-40 tabular-nums"
               />
             </label>

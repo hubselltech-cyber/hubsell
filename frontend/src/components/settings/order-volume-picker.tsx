@@ -13,6 +13,7 @@
 import type { ReactNode } from "react";
 import { Minus, Plus } from "lucide-react";
 
+import { useThousandsInput } from "@/components/ui/currency-input";
 import { cn } from "@/lib/utils";
 
 const nf = new Intl.NumberFormat("vi-VN");
@@ -126,6 +127,11 @@ export function OrderVolumePicker({
 }) {
   const bad = value === null || value < min;
   const current = value ?? min;
+  // Ô gõ thẳng dùng chung lõi chấm nghìn (an toàn với bộ gõ đang soạn, xem currency-input.tsx).
+  const field = useThousandsInput(value === null ? "" : String(value), (typed) => {
+    const digits = typed.slice(0, String(max).length);
+    onChange(digits ? Math.min(max, Number(digits)) : null);
+  });
   const dec = () => {
     const s = stepOf(current - 1);
     onChange(Math.max(min, Math.ceil(current / s) * s - s));
@@ -178,14 +184,8 @@ export function OrderVolumePicker({
           </button>
           <input
             id={id}
-            inputMode="numeric"
-            autoComplete="off"
+            {...field}
             className="w-28 border-x bg-transparent text-center text-lg font-bold tabular-nums outline-none focus:bg-muted/40 sm:w-32"
-            value={value === null ? "" : nf.format(value)}
-            onChange={(e) => {
-              const digits = e.target.value.replace(/\D/g, "").slice(0, String(max).length);
-              onChange(digits ? Math.min(max, Number(digits)) : null);
-            }}
             aria-invalid={bad}
           />
           <button

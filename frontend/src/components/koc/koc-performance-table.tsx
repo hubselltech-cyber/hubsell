@@ -38,6 +38,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Money } from "@/components/ui/money";
@@ -196,12 +197,11 @@ function AddKocDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="koc-followers">Followers</Label>
-              <Input
+              <CurrencyInput
                 id="koc-followers"
-                inputMode="numeric"
                 placeholder="VD: 48.000"
-                value={followersRaw ? formatNumber(Number(followersRaw.replace(/\D/g, ""))) : ""}
-                onChange={(e) => setFollowersRaw(e.target.value)}
+                value={followersRaw ? String(Number(followersRaw.replace(/\D/g, ""))) : ""}
+                onValueChange={setFollowersRaw}
               />
             </div>
             <div className="space-y-1.5">

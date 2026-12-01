@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -24,7 +25,6 @@ import {
   type KocExpenseState,
   type KocPartnerRow,
 } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
 
 /**
  * MODAL GHI CHI PHÍ BOOKING/HỢP ĐỒNG (số thật) — POST /api/koc/expenses.
@@ -182,12 +182,11 @@ export function BookingExpenseModal({
           <div className="space-y-1.5">
             <Label htmlFor="booking-amount">Số tiền</Label>
             <div className="relative">
-              <Input
+              <CurrencyInput
                 id="booking-amount"
-                inputMode="numeric"
                 placeholder="VD: 3.000.000"
-                value={amountRaw ? formatNumber(amount) : ""}
-                onChange={(e) => setAmountRaw(e.target.value)}
+                value={amountRaw ? String(amount) : ""}
+                onValueChange={setAmountRaw}
                 className="pr-8 text-right tabular-nums"
               />
               <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-400">

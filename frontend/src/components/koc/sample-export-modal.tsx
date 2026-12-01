@@ -15,6 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Money } from "@/components/ui/money";
@@ -211,12 +212,11 @@ export function SampleExportModal({
               <div className="space-y-1.5">
                 <Label htmlFor="sample-ext-cost">Giá trị / đơn vị</Label>
                 <div className="relative">
-                  <Input
+                  <CurrencyInput
                     id="sample-ext-cost"
-                    inputMode="numeric"
                     placeholder="VD: 62.000"
-                    value={externalCostRaw ? formatNumber(externalCost) : ""}
-                    onChange={(e) => setExternalCostRaw(e.target.value)}
+                    value={externalCostRaw ? String(externalCost) : ""}
+                    onValueChange={setExternalCostRaw}
                     className="pr-8 text-right tabular-nums"
                   />
                   <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-slate-400">
