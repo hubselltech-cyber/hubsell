@@ -5,7 +5,7 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
-## Phiên 02/12 đêm — Sao chép sản phẩm: tự điền thuộc tính từ nguồn (cùng sàn theo mã, khác sàn theo khái niệm) + cùng sàn dùng thẳng danh mục nguồn — ĐÃ CODE, kiểm local, CHƯA commit / push, CHƯA chạy gian thật (anh: "bên shipxanh làm được, còn bên mình đang phải sửa chữa khá mất thời gian" · "Làm lát 1" · "Khác sàn")
+## Phiên 02/12 đêm — Sao chép sản phẩm: tự điền thuộc tính từ nguồn (cùng sàn theo mã, khác sàn theo khái niệm) + cùng sàn dùng thẳng danh mục nguồn — ĐÃ PUSH `99f7ce84` ~22:45 02/12, CHƯA chạy gian thật (anh: "bên shipxanh làm được, còn bên mình đang phải sửa chữa khá mất thời gian" · "Làm lát 1" · "Khác sàn")
 
 Chi tiết + số prod: [docs/SAO-CHEP-SAN-PHAM.md](docs/SAO-CHEP-SAN-PHAM.md) mục 37 (37.5 là phần đã làm).
 
@@ -14,7 +14,9 @@ Chi tiết + số prod: [docs/SAO-CHEP-SAN-PHAM.md](docs/SAO-CHEP-SAN-PHAM.md) m
 - **Kiểm:** vitest listing + listing-copy 95 / 95, tsc hai phía + eslint sạch; local Shopee giả lập → Lazada giả lập tự điền Chất liệu + Xuất xứ, đổi danh mục rồi lưu cũng tự điền. Lối cùng sàn chỉ có test.
 - **CHƯA:** gian thật; điền bù THUỘC TÍNH cho bài đang chờ trên prod; nhiều giá trị cho một thuộc tính; giấy phép; video.
 - **Thiếu SKU (anh: "Cứ cho họ đăng đi. Thiếu thì họ tự chịu"; docs 37.6):** Shopee / TikTok hết chặn, chỉ cảnh báo `sku_missing`; Lazada giữ chặn. Bài đang chờ trên prod đọc theo luật mới (`effectiveMissing`) nên hết kẹt ngay sau deploy. Nguồn Shopee lấy thêm mã tổng `item_sku` khi phân loại trống mã (prod: 2 / 152 bài sót vì vậy; 150 bài nguồn thật không có mã). Tên phân loại: 0 phân loại thiếu tên ở bài nhiều phân loại. Bước ghi nhận sau đăng bỏ qua phân loại trống / trùng mã (`linkableVariants`). Test 97 / 97; local: Lazada viên vàng chặn, Shopee viên xám không chặn. CHƯA có lượt đăng nào đi hết đường với phân loại trống mã.
-- **⏳ Chờ anh:** commit + push; có viết script điền bù thuộc tính cho bài đang chờ không.
+- **Commit:** `99f7ce84` (chỉ phần Sao chép; phần App iOS + migration chỉ mục 01/12 vẫn để ngoài). Vitest backend toàn bộ trước khi push: 3.300 qua, 7 đỏ ở đúng 5 tệp đỏ sẵn (`channel-delete-db`, `order-ledger-db`, `realized-pnl-ledger-db`, `ads-rows-ledger-db`, `reviewer-demo-topup`).
+- **Prod:** backend Render đã chạy `99f7ce84` (`/health` trả đúng mã, kiểm ~23:00 02/12). CHƯA kiểm: bản web trên Vercel, màn khách với bài thật.
+- **⏳ Chờ anh:** có viết script điền bù thuộc tính cho bài đang chờ không; nhìn một bài Shopee → TikTok thật sau deploy.
 - Thẻ Chrome của anh còn mở trang Supabase SQL với câu truy vấn chưa lưu (em không đóng được vì trang hỏi xác nhận) — anh đóng giúp, không cần lưu.
 
 ---

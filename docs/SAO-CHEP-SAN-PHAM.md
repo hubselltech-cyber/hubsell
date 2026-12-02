@@ -1209,7 +1209,7 @@ còn bên mình đang phải sửa chữa khá mất thời gian".
 - Cách biết chắc: chép CÙNG một sản phẩm, CÙNG chiều bằng cả hai bên rồi so từng ô. Cần anh / khách cho biết chiều chép + ô nào
   đang phải sửa ở Hubsell.
 
-### 37.5 ĐÃ CODE lát 1 + 2 (02/12/2026 đêm; anh: "Làm lát 1" · "Khác sàn") — kiểm local, CHƯA commit, CHƯA chạy trên gian thật
+### 37.5 ĐÃ CODE lát 1 + 2 (02/12/2026 đêm; anh: "Làm lát 1" · "Khác sàn") — kiểm local, PUSH `99f7ce84` 02/12, CHƯA chạy trên gian thật
 
 **Số prod 35 ngày tới 02/12 (Supabase SQL chỉ đọc, bảng `listing_copy_targets` × `listing_copy_jobs`):**
 
@@ -1256,7 +1256,7 @@ mục → chọn Thời trang nam › Áo › Áo thun → Lưu → hai ô tự 
 - 19 lượt TikTok từ chối "thuộc tính bắt buộc / sai kiểu": chưa biết gốc (cột `error` chỉ giữ câu đã dịch).
 - Giấy phép (lát 3), video (lát 4): chưa.
 
-### 37.6 Thiếu SKU: Shopee / TikTok cho đăng, chỉ cảnh báo (02/12/2026 đêm; anh: "Cứ cho họ đăng đi. Thiếu thì họ tự chịu. Nhưng… khi lấy sản phẩm nguồn mình đã lấy đủ SKU chưa? Nếu không cũng phải là có tên phân loại") — ĐÃ CODE, kiểm local, CHƯA commit, CHƯA có lượt đăng thật không SKU
+### 37.6 Thiếu SKU: Shopee / TikTok cho đăng, chỉ cảnh báo (02/12/2026 đêm; anh: "Cứ cho họ đăng đi. Thiếu thì họ tự chịu. Nhưng… khi lấy sản phẩm nguồn mình đã lấy đủ SKU chưa? Nếu không cũng phải là có tên phân loại") — ĐÃ CODE, kiểm local, PUSH `99f7ce84` 02/12, CHƯA có lượt đăng thật không SKU
 
 **Đo prod trả lời câu anh hỏi (35 ngày, chỉ đọc):**
 - Nguồn Shopee: 412 bài, 152 bài còn phân loại trống mã (380 / 2.459 phân loại). Đối chiếu bảng sản phẩm của gian nguồn: 150 / 152 bài là
