@@ -389,4 +389,83 @@ describe.skipIf(!columnsReady)("TikTok — sao kê của đơn không bị lư�
     expect(after.order).not.toBe(before.order);
     expect(Number((await rowOf(o.id)).actualPayout)).toBe(560_000);
   });
+
+  // ---- Tên phụ phí vận chuyển (02/12/2026): cột JSON shipOtherDetail đi qua ĐÚNG đường ghi thật ----
+
+  /** Dòng bán có phí dịch vụ kho vận (số của đơn prod 587008029908371452). */
+  const surchargeLine = (code: string): TikTokTxBreakdown => ({
+    ...saleLine(code),
+    settlement_amount: "473800",
+    shipping_cost_amount: "-86200",
+    shipping_cost_breakdown: {
+      actual_shipping_fee_amount: "-121800",
+      logistics_service_fee: "-12000",
+      shipping_fee_discount_amount: "47600",
+      supplementary_component: { platform_shipping_fee_discount_amount: "47600" },
+    },
+  });
+  /** Bản kê sau: sàn trả lại 3.000 đ phí dịch vụ kho vận. */
+  const surchargeReturnLine = (code: string): TikTokTxBreakdown => ({
+    type: "ORDER",
+    order_id: code,
+    settlement_amount: "3000",
+    shipping_cost_amount: "3000",
+    shipping_cost_breakdown: { logistics_service_fee: "3000" },
+  });
+
+  it("phụ phí: lưu { charged, returned } theo khóa; lượt sau số không đổi → KHÔNG ghi lại", async () => {
+    const o = await createOrder(6);
+    statement("ST-K1", 3, [surchargeLine(o.code)]);
+
+    const first = await syncTiktokSettlements(await channel(), { daysBack: 7 });
+    expect(first.ordersUpdated).toBe(1);
+    let row = await rowOf(o.id);
+    expect(row.tiktokSettlement?.shipOtherDetail).toEqual({ logistics_service_fee: { charged: -12000, returned: 0 } });
+    expect(Number(row.tiktokSettlement?.shipOther)).toBe(-12_000);
+    expect(Number(row.shippingFeeDiff)).toBe(86_200);
+
+    // JSONB không giữ thứ tự khóa: phép so trước khi ghi phải coi hai JSON cùng nội dung là bằng nhau.
+    const before = await stampsOf(o.id);
+    const second = await syncTiktokSettlements(await channel(), { daysBack: 7 });
+    expect(second.ordersUpdated).toBe(0);
+    expect(second.ordersUnchanged).toBe(1);
+    expect(await stampsOf(o.id)).toEqual(before);
+
+    // Bản kê sau trả lại một phần: cộng theo chiều, số ròng 9.000 đ.
+    statement("ST-K2", 1, [surchargeReturnLine(o.code)]);
+    await syncTiktokSettlements(await channel(), { daysBack: 7 });
+    row = await rowOf(o.id);
+    expect(row.tiktokSettlement?.shipOtherDetail).toEqual({ logistics_service_fee: { charged: -12000, returned: 3000 } });
+    expect(Number(row.tiktokSettlement?.shipOther)).toBe(-9_000);
+    expect(Number(row.shippingFeeDiff)).toBe(83_200);
+  });
+
+  it("đơn không có phụ phí: cột chi tiết là NULL trong DB và không làm đơn bị ghi lại", async () => {
+    const o = await createOrder(6);
+    statement("ST-L1", 3, [saleLine(o.code)]);
+    await syncTiktokSettlements(await channel(), { daysBack: 7 });
+    const nulls = await prisma.$queryRaw<{ n: bigint }[]>`
+      SELECT count(*) AS n FROM tiktok_order_settlements WHERE "orderId" = ${o.id} AND "shipOtherDetail" IS NULL`;
+    expect(Number(nulls[0].n)).toBe(1); // NULL của SQL, không phải JSON null
+
+    const again = await syncTiktokSettlements(await channel(), { daysBack: 7 });
+    expect(again.ordersUnchanged).toBe(1);
+    expect(again.ordersUpdated).toBe(0);
+  });
+
+  it("bản kê ghi TRƯỚC khi có cột (chi tiết NULL, có phụ phí): lượt đọc lại kế tiếp điền tên đúng MỘT lần", async () => {
+    const o = await createOrder(6);
+    statement("ST-M1", 3, [surchargeLine(o.code)]);
+    await syncTiktokSettlements(await channel(), { daysBack: 7 });
+    await prisma.$executeRaw`UPDATE tiktok_order_settlements SET "shipOtherDetail" = NULL WHERE "orderId" = ${o.id}`;
+
+    const fill = await syncTiktokSettlements(await channel(), { daysBack: 7 });
+    expect(fill.ordersUpdated).toBe(1);
+    expect((await rowOf(o.id)).tiktokSettlement?.shipOtherDetail).toEqual({
+      logistics_service_fee: { charged: -12000, returned: 0 },
+    });
+    const settled = await syncTiktokSettlements(await channel(), { daysBack: 7 });
+    expect(settled.ordersUpdated).toBe(0);
+    expect(settled.ordersUnchanged).toBe(1);
+  });
 });

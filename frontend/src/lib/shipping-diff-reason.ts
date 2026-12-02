@@ -153,3 +153,35 @@ export const SHIP_GUARANTEE_GAP_META: Record<ShipGuaranteeGap, { label: string; 
     hint: "Đơn này đã trả phí Bảo đảm phí vận chuyển và được sàn bù lại một phần, shop vẫn chịu phần còn lại. Khoản bù có thể là trợ cấp giao hàng không thành công chứ chưa chắc là tiền bồi của gói — nên kiểm tra chi tiết thanh toán của đơn trên sàn.",
   },
 };
+
+// ------------------------------------------------------------
+// CƯỚC CHIỀU ĐI bóc thành từng số + TỪNG KHOẢN PHỤ PHÍ có tên (02/12/2026) — khớp backend
+// `lib/shipping-diff-parts.ts` (shipOutboundDetail) và `lib/tiktok-ship-surcharge.ts`. Hai kiểu này là dữ
+// liệu API trả; phần ghép thành câu giải thích nằm ở `lib/shipping-diff-explain.ts`.
+// ------------------------------------------------------------
+
+/** Tiền DƯƠNG. freight − customerPaid − platformSupport + shopVoucher = ShipDiffParts.outbound. */
+export interface ShipOutboundDetail {
+  /** Cước giao đi sàn tính theo cân nặng / kích thước đơn vị vận chuyển đo được. */
+  freight: number;
+  customerPaid: number;
+  /** Chiết khấu phí vận chuyển của nền tảng + trợ cấp phí vận chuyển. */
+  platformSupport: number;
+  /** Voucher / chiết khấu phí vận chuyển do shop tự phát. */
+  shopVoucher: number;
+}
+
+/** Một khoản phụ phí đã gọi được tên. Mọi số theo góc shop. */
+export interface ShipSurchargeItem {
+  key: string;
+  label: string;
+  /** true = tên Hubsell tạm dịch, chưa thấy chữ trên Seller Center. */
+  provisional: boolean;
+  hint: string;
+  /** Số RÒNG shop chịu = charged − returned (dương = shop chịu). */
+  amount: number;
+  /** Sàn đã thu — số khách thấy ở bản kê đầu trên Seller Center. */
+  charged: number;
+  /** Sàn đã trả lại ở bản kê sau (0 = không trả lại). */
+  returned: number;
+}

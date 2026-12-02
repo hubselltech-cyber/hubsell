@@ -8,7 +8,7 @@
 // ============================================================
 
 import { costAtSaleForLine } from "../../lib/cost-price";
-import type { Channel, Prisma } from "@prisma/client";
+import { Prisma, type Channel } from "@prisma/client";
 import { ChannelName, ShippingDisputeStatus, ShippingStatus } from "@prisma/client";
 import { DISCONNECT_REASON } from "../channel-disconnect";
 import { prisma } from "../../lib/prisma";
@@ -1250,11 +1250,14 @@ async function writeTiktokSettlement(
   }
 
   if (writeDetail) {
+    // Cột JSON nullable: Prisma không nhận null trần → DbNull. Việc SO với dòng đang lưu ở trên dùng null
+    // trần (rowDiffers coi null = null); đừng đưa DbNull vào detailData kẻo mọi dòng bị coi là khác và ghi lại.
+    const detailWrite = { ...detailData, shipOtherDetail: detailData.shipOtherDetail ?? Prisma.DbNull };
     await prisma.tiktokOrderSettlement.upsert({
       where: { orderId: order.id },
       select: { orderId: true },
-      create: { orderId: order.id, ...detailData },
-      update: detailData,
+      create: { orderId: order.id, ...detailWrite },
+      update: detailWrite,
     });
   }
   if (writeOrder) {

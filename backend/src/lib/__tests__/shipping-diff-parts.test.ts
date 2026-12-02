@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { shipGuaranteeGap, splitShippingDiff, type ShipDiffParts, type TiktokShipPartCols } from "../shipping-diff-parts";
+import {
+  shipGuaranteeGap,
+  shipOutboundDetail,
+  splitShippingDiff,
+  type ShipDiffParts,
+  type TiktokShipPartCols,
+} from "../shipping-diff-parts";
 
 const tk = (over: Partial<TiktokShipPartCols> = {}): TiktokShipPartCols => ({
   estimated: false,
@@ -90,5 +96,39 @@ describe("shipGuaranteeGap — đã trả phí Bảo đảm phí vận chuyển 
     for (const reason of ["LOGISTICS_SURCHARGE", "OVER_PLATFORM_SUBSIDY", "SHOP_BEARS_SHIPPING", "SHOP_FREESHIP", "AWAITING_STATEMENT", "FEE_MISMATCH", "OTHER"] as const) {
       expect(shipGuaranteeGap(reason, { ...paid, shipReimbursement: 0 }), reason).toBeNull();
     }
+  });
+});
+
+describe("shipOutboundDetail — cước chiều đi bóc thành từng số (câu giải thích bằng số, 02/12/2026)", () => {
+  const net = (t: TiktokShipPartCols) => {
+    const d = shipOutboundDetail(t)!;
+    return d.freight - d.customerPaid - d.platformSupport + d.shopVoucher;
+  };
+
+  it("đơn khách chụp 02/12: cước 121.800, sàn trợ 47.600 → shop chịu cước 74.200 + phụ phí 9.000", () => {
+    const t = tk({ shipActual: -121800, shipPlatformDiscount: 47600, shipOther: -9000 });
+    expect(shipOutboundDetail(t)).toEqual({ freight: 121800, customerPaid: 0, platformSupport: 47600, shopVoucher: 0 });
+    const p = splitShippingDiff(83200, t)!;
+    expect(p).toMatchObject({ outbound: 74200, surcharge: 9000, other: 0 });
+    expect(net(t)).toBe(p.outbound);
+  });
+
+  it("cước 242.800 sàn trợ hết, shop chỉ chịu phụ phí 30.000", () => {
+    const t = tk({ shipActual: -242800, shipPlatformDiscount: 200000, shipSubsidy: 42800, shipOther: -30000 });
+    expect(shipOutboundDetail(t)).toEqual({ freight: 242800, customerPaid: 0, platformSupport: 242800, shopVoucher: 0 });
+    expect(splitShippingDiff(30000, t)).toMatchObject({ outbound: 0, surcharge: 30000 });
+  });
+
+  it("khách trả một phần + voucher ship của shop: bất biến khớp phần chiều đi từng xu", () => {
+    const t = tk({ shipActual: -40000.5, shipCustomerPaid: 5000, shipPlatformDiscount: 20000, shipSubsidy: 10000.25, shipSellerDiscount: -3000 });
+    const d = shipOutboundDetail(t)!;
+    expect(d).toEqual({ freight: 40000.5, customerPaid: 5000, platformSupport: 30000.25, shopVoucher: 3000 });
+    expect(Math.round(net(t) * 100)).toBe(Math.round(splitShippingDiff(8000.25, t)!.outbound * 100));
+  });
+
+  it("không có bản kê hoặc không có cước chiều đi nào → null", () => {
+    expect(shipOutboundDetail(null)).toBeNull();
+    expect(shipOutboundDetail(undefined)).toBeNull();
+    expect(shipOutboundDetail(tk({ shipReturn: -15000, shipOther: -9000 }))).toBeNull();
   });
 });

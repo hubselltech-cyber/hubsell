@@ -4,6 +4,8 @@ import { rangeToQuery, type DateRange } from "./date-range";
 import type {
   ShipDiffParts,
   ShipGuaranteeGap,
+  ShipOutboundDetail,
+  ShipSurchargeItem,
   ShippingDiffReason,
   ShippingDiffReasonFilter,
 } from "./shipping-diff-reason";
@@ -2975,6 +2977,12 @@ export interface ShippingDiscrepancy {
   claimable: boolean;
   /** Tiền lệch tách theo chiều đi / chiều về / phụ phí / sàn bồi; null = chưa tách được (Shopee, Lazada). Thiếu = backend cũ. */
   parts?: ShipDiffParts | null;
+  /** Cước chiều đi bóc thành cước · khách trả · sàn trợ · voucher shop (đơn TikTok có bản kê). Thiếu = backend cũ. */
+  outbound?: ShipOutboundDetail | null;
+  /** Từng khoản phụ phí ĐÃ GỌI ĐƯỢC TÊN, khoản lớn trước; [] = không có / bản kê cũ chưa lưu tên. Thiếu = backend cũ. */
+  surcharges?: ShipSurchargeItem[];
+  /** Nhãn chip của đơn có phụ phí gọi được tên ("Phí dịch vụ kho vận", tiền = tổng các khoản). */
+  surchargeChip?: { label: string; amount: number } | null;
   /** Đơn hủy / trả hàng đã trả phí Bảo đảm phí vận chuyển mà vẫn lệch. Thiếu = backend cũ. */
   guaranteeGap?: ShipGuaranteeGap | null;
   /** Thiếu = backend cũ. */

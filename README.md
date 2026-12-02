@@ -50,7 +50,7 @@ Phần dưới đây là lịch sử kỹ thuật của hệ thống, giữ nguy
 | Tiến trình chạy theo nhịp | `backend/src/workers/<tên>.ts` + đăng ký trong `workers/index.ts`; KHÔNG giữ trạng thái nghiệp vụ ở biến cấp module (test `no-module-state` chặn) | setInterval rải trong route/service |
 | Gọi API sàn / nhà cung cấp | `backend/src/integrations/<sàn>/` | trong services |
 | Hằng số cấu hình tĩnh, registry | `backend/src/config/` | rải trong mã |
-| Test | `__tests__/` cạnh thư mục của mã được test (`*.test.ts`; test DB đặt tên `*-db.test.ts`). Backend chạy vitest; mobile (`hubsell-mobile/src/lib/__tests__/`) và bộ quay web (`frontend/src/lib/pack-video-recorder/__tests__/`) chạy `node:test` từ `backend/`: `npx tsx --test <đường dẫn>` | cạnh tệp nguồn |
+| Test | `__tests__/` cạnh thư mục của mã được test (`*.test.ts`; test DB đặt tên `*-db.test.ts`). Backend chạy vitest; mobile (`hubsell-mobile/src/lib/__tests__/`), bộ quay web (`frontend/src/lib/pack-video-recorder/__tests__/`) và phần thuần của web (`frontend/src/lib/__tests__/`) chạy `node:test` từ `backend/`: `npx tsx --test <đường dẫn>` | cạnh tệp nguồn |
 | Script chạy một lần (backfill, probe, bench) | `backend/scripts/` | `backend/prisma/` (chỉ schema + migrations + seed) |
 | Đổi schema | `backend/prisma/migrations/<YYYYMMDDHHMMSS>_<tên>/migration.sql` + `schema.prisma`; SQL áp tay cũ giữ ở `prisma/manual-migrations/` | ALTER tay không có migration |
 | Trang web mới | `frontend/src/app/<nhóm>/<trang>/page.tsx` | tệp lẻ ngoài `app/`; component/helper của trang đặt ở `components/<nhóm>/`, KHÔNG cạnh `page.tsx` (21/10/2026 đã dời 12 tệp HQ) |

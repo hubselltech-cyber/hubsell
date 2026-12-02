@@ -15,6 +15,11 @@
 // ============================================================
 
 import type { TikTokAmountMap, TikTokTxBreakdown } from "./client";
+import {
+  buildShipOtherDetail,
+  TIKTOK_SHIP_SURCHARGE_KEYS,
+  type ShipOtherDetail,
+} from "../../lib/tiktok-ship-surcharge";
 
 const n = (v: unknown): number => (typeof v === "object" ? 0 : Number(v ?? 0) || 0);
 /** Khối con lồng trong breakdown (supplementary_component) — chỉ nhận object. */
@@ -43,6 +48,8 @@ export interface TiktokSettlementDetailCols {
   shipSellerDiscount: number; // supplementary.seller_shipping_fee_discount_amount — CK PVC của nhà bán hàng
   shipReturn: number; // return_shipping_fee_amount — Phí vận chuyển trả hàng thực tế (âm)
   shipOther: number; // ký nhận/bảo hiểm/logistics_service_fee/shipping_app… (âm)
+  /** Từng khóa có số ròng KHÁC 0 của shipOther: { charged, returned } có dấu như sàn ghi (02/12/2026) — để gọi đúng tên phụ phí. null = không có phụ phí. */
+  shipOtherDetail: ShipOtherDetail | null;
   shipReimbursement: number; // sfr/guarantee/failed_delivery/free_return subsidy (dương)
   shipRest: number; // CHỐT CHẶN nhóm ship = shippingCost − Σ 8 cột trên (khoá chưa đặt tên / phần trợ ship ngoài supplementary)
   shippingCost: number; // shipping_cost_amount — Phí vận chuyển của nhà bán hàng (ròng, âm = shop chịu)
@@ -133,23 +140,11 @@ export function describeTiktokFeeTax(line: TikTokTxBreakdown): string {
     show("revenue", line.revenue_breakdown),
   ].join(" ");
 }
-/** Phụ phí logistics sàn trừ (ngoài cước chính/ship hoàn) — gom cột shipOther. */
-const SHIP_OTHER = [
-  "signature_confirmation_fee_amount",
-  "shipping_insurance_fee_amount",
-  "logistics_service_fee",
-  "shipping_app_service_fee_amount",
-  "international_leg_logistics_amount",
-  "seller_self_shipping_service_fee_amount",
-  "distant_shipping_fee_amount",
-  "replacement_shipping_fee_amount",
-  "exchange_shipping_fee_amount",
-  // Docs 31/10/2026: kiện hàng nguy hiểm / quá cân / quá khổ — sàn thu thêm của shop
-  "hazmat_noncompliance_fee",
-  "hazmat_handling_fee",
-  "non_standard_weight_fee",
-  "non_standard_dimension_fee",
-];
+/**
+ * Phụ phí logistics sàn trừ (ngoài cước chính/ship hoàn) — gom cột shipOther. Danh sách 13 khóa và bảng
+ * tên tiếng Việt nằm ở MỘT chỗ: lib/tiktok-ship-surcharge.ts (02/12/2026).
+ */
+const SHIP_OTHER: readonly string[] = TIKTOK_SHIP_SURCHARGE_KEYS;
 /** Sàn bù ship giao thất bại/hoàn (dương) — gom cột shipReimbursement. */
 const SHIP_REIMBURSE = [
   "sfr_reimbursement",
@@ -236,6 +231,8 @@ export function mapTiktokBreakdownToSettlement(lines: TikTokTxBreakdown[]): {
   const shipSellerDiscount = sumKey(sc, "seller_shipping_fee_discount_amount");
   const shipReturn = sumKey(sb, "return_shipping_fee_amount");
   const shipOther = SHIP_OTHER.reduce((s, k) => s + sumKey(sb, k), 0);
+  // Từng khóa tách sàn THU / sàn TRẢ LẠI theo từng dòng (bản kê sau có thể trả lại một phần khoản đã thu).
+  const shipOtherDetail = buildShipOtherDetail((k) => sb.map((m) => n(m?.[k])));
   const shipReimbursement = SHIP_REIMBURSE.reduce((s, k) => s + sumKey(sb, k), 0);
   const shippingCost = total(lines, "shipping_cost_amount");
   // CHỐT CHẶN nhóm ship (31/10/2026, như feeOther): phần của shipping_cost_amount
@@ -307,7 +304,7 @@ export function mapTiktokBreakdownToSettlement(lines: TikTokTxBreakdown[]): {
     grossSales, sellerDiscount, refundGross, sellerDiscountRefund, revenueAmount,
     platformDiscount, customerRefund,
     shipActual, shipCustomerPaid, shipPlatformDiscount, shipSubsidy, shipSellerDiscount,
-    shipReturn, shipOther, shipReimbursement, shipRest, shippingCost,
+    shipReturn, shipOther, shipOtherDetail, shipReimbursement, shipRest, shippingCost,
     feeCommission, feeTransaction, feeOrderProcessing, feeSfp, feeVoucherXtra, feeFlashSale,
     feeAffiliate, feeAffiliateAds, feeAffiliatePartner, feeAffiliatePartnerAds,
     feeGmvMax, feeGmvMaxVoucher, feeBonusCashback, feeShipGuarantee,

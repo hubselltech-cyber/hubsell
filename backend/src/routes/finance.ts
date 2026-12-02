@@ -60,7 +60,9 @@ import {
   SHIP_REASON_SELECT,
   shipGuaranteeGapOf,
   shipGuaranteeGapWhere,
+  shipOutboundOf,
   shipPartsOf,
+  shipSurchargeViewOf,
   shipDiffWhere,
   shipReasonOf,
 } from "../services/shipping-diff";
@@ -2025,6 +2027,10 @@ router.get("/shipping-discrepancies", async (req: AuthRequest, res, next) => {
           claimable: r.claimable,
           // Tiền lệch tách theo thành phần (DƯƠNG = shop chịu; reimbursed = sàn bồi lại). null = chưa tách được.
           parts: shipPartsOf(r.o),
+          // Cước chiều đi bóc thành từng số (02/12/2026) — câu giải thích bằng số của chính đơn.
+          outbound: shipOutboundOf(r.o),
+          // Tên từng khoản phụ phí + nhãn chip: `surcharges`, `surchargeChip`.
+          ...shipSurchargeViewOf(r.o),
           guaranteeGap: r.guaranteeGap,
           items: itemsOf(o),
         };

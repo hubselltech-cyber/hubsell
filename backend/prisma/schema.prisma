@@ -2736,6 +2736,10 @@ model TiktokOrderSettlement {
   shipSellerDiscount   Decimal @default(0) @db.Decimal(12, 2) /// Chiết khấu phí vận chuyển của nhà bán hàng
   shipReturn           Decimal @default(0) @db.Decimal(12, 2) /// Phí vận chuyển trả hàng thực tế (âm)
   shipOther            Decimal @default(0) @db.Decimal(12, 2) /// Phụ phí logistics khác (ký nhận, bảo hiểm…)
+  /// Từng khóa có số ròng KHÁC 0 của shipOther: { khóa API: { charged, returned } }, số có dấu như sàn ghi
+  /// (charged = sàn thu ≤ 0, returned = sàn trả lại ≥ 0; ròng = charged + returned) — 02/12/2026, để gọi đúng
+  /// TÊN phụ phí (bảng tên: lib/tiktok-ship-surcharge.ts). null = không có phụ phí, hoặc bản kê ghi trước ngày có cột (không bù).
+  shipOtherDetail      Json?
   shipReimbursement    Decimal @default(0) @db.Decimal(12, 2) /// Sàn bồi hoàn ship (giao thất bại, trả hàng…)
   /// Khoản vận chuyển khác = shippingCost − Σ 8 cột ship đã đặt tên (chốt chặn nhóm ship, 31/10/2026) — phần sàn trợ/thu thêm chưa đặt tên.
   shipRest             Decimal @default(0) @db.Decimal(12, 2)

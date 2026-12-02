@@ -342,6 +342,151 @@ select case when ss='CANCELLED' and rs='NONE' then '1_huy_sau_gui'
 from l group by 1 order by 1;
 ```
 
+## 9. Gọi đúng tên phụ phí + câu giải thích bằng số của chính đơn (02/12/2026 — ĐÃ COMMIT + PUSH 02/12 khuya; anh: "làm cho xong luôn… test kỹ rồi commit và push")
+
+> Khách có 3 gian TikTok bán khăn giấy hỏi anh Trung "phụ phí gì" (01/12). 02/12 khách chụp màn Chi tiết quyết toán trên app Seller Center của một đơn: khoản phụ phí tên là **"Phí dịch vụ kho vận"**, và khoản mất chính của đơn là CƯỚC (sàn tính phí theo 11.090 g, cân ước tính 2.500 g: cước 121.800 đ, sàn trợ 47.600 đ). Anh Trung: "Hẹn giờ tối mai làm".
+
+### 9.1 Khảo sát: sàn có trả cân nặng tính phí qua API không (đọc tài liệu Partner Center 02/12, JSON `api/v1/document/api_meta`)
+
+| API | Hubsell đã gọi chưa | Có trường cân nặng không |
+|---|---|---|
+| Finance — Get Transactions by Statement 202501 | có (đồng bộ bản kê) | **Không.** 183 tham số, không có trường cân nặng / kích thước nào |
+| Finance — Get Transactions by Order 202501 | chỉ ở script tra | **Không** (cấp đơn: `order_id`, `order_create_time`, `currency`, 4 tổng; cấp SKU: `sku_id`, `sku_name`, `statement_id`, `product_name`, `quantity` + 3 khối tiền) |
+| Finance — Get Unsettled Transactions 202507 | có | **Không** |
+| Finance — Get Statements, Get Seller Financial Transactions, Get Payments | có / có / không | Không |
+| Order — Get Order Detail (bản mới nhất), Get Order List, Get Order Price Details | có | Không |
+| Fulfillment — Search Package | không | Không |
+| Fulfillment — **Get Package Detail 202309** | có, nhưng chỉ lúc chuẩn bị hàng (hỏi mã vận đơn) | **Có `weight { value, unit }` + `dimension`**, mô tả "The weight of the scheduled package" = cân của kiện lúc xếp vận chuyển |
+
+Kết luận:
+- **"Trọng lượng kiện hàng được tính phí" (số đơn vị vận chuyển đo, 11.090 g trong ảnh khách) KHÔNG có ở API nào đã đọc.** Tài liệu chỉ nói bằng chữ: `actual_shipping_fee_amount` = "calculated based on the weight/dimensions measured by the carrier"; `customer_paid_shipping_fee_amount` = "calculated based on the product weight uploaded by the seller".
+- `weight` của Get Package Detail nhiều khả năng ứng với "Trọng lượng kiện hàng ước tính" (2.500 g) — CHƯA kiểm bằng số thật. Hubsell đang gọi API này trong lúc chuẩn bị hàng (`services/fulfillment/tiktok.ts`, vòng hỏi mã vận đơn) nhưng không đọc trường `weight`; đơn không chuẩn bị qua Hubsell thì không có lượt gọi nào.
+- Số call nếu muốn có cân ước tính: **0 call thêm** cho đơn chuẩn bị qua Hubsell (đọc thêm một trường ở lượt gọi sẵn có, cần 1 cột mới ở Order); **+1 call / đơn** cho đơn khác → không làm (luật không gọi thêm sàn). Chỉ có cân ước tính thì cũng chưa nói được "cân tính phí cao hơn bao nhiêu".
+- Vì vậy lượt này KHÔNG lưu cân nặng. Lời giải thích trên màn chỉ dẫn khách tới dòng cân nặng trên Seller Center.
+
+Tài liệu cũng cho mô tả khóa `logistics_service_fee`: "an amount per order, which is based on the parcel's weight tier and shipping route" — khớp nghĩa chữ "Phí dịch vụ kho vận" và khớp số quan sát (bội của 3.000 đ, kiện nặng). **Đây vẫn là khớp theo tài liệu, CHƯA đối chiếu bản kê thô** (xem 9.2).
+
+### 9.2 Script tra bản kê theo mã đơn (`backend/scripts/tiktok-fee-shape-probe.ts`)
+
+Thêm tham số `orders=ma1,ma2` (đặt ở vị trí nào cũng được). Có tham số này thì bỏ điều kiện "feeOther ≠ 0 hoặc ship cộng không khớp", chỉ tra đúng các đơn đó và in:
+- số Hubsell đang lưu (9 cột ship, điều chỉnh, quyết toán, danh sách bản kê đã cộng, giờ ghi);
+- bản kê theo đơn: MỌI trường cấp 1 không phải khối con + tên các khối con (lộ trường lạ như cân nặng nếu sàn có trả), từng dòng SKU kèm `statement_id`;
+- từng dòng giao dịch của đơn trong TỪNG bản kê (ORDER / REFUND / điều chỉnh) — để giải thích khoản lệch 3.000 đ của đơn mẫu (Hubsell lưu phụ phí −9.000 / ship −83.200 / quyết toán −38.392, ảnh sàn ghi −12.000 / −86.200 / −41.392).
+
+Vẫn CHỈ ĐỌC, in không dấu. Số call: mỗi đơn 1 call bản kê theo đơn + mỗi bản kê của đơn (số dòng bản kê ÷ 100) call, trần 60 trang một bản kê. Chưa chạy được ở máy local (cần token prod); đã qua `tsc`. Lệnh chạy ở Render Shell worker:
+
+```
+npx tsx scripts/tiktok-fee-shape-probe.ts - 15 2026-10-29 orders=587008029908371452,587163623822623798,587372025269945969
+```
+
+Cần đọc ở kết quả: (a) khóa nào mang số −12.000 / −9.000 / −30.000 / −24.000 → xác nhận khóa của "Phí dịch vụ kho vận"; (b) bản kê thứ hai của đơn đầu có dòng +3.000 không; (c) có trường nào về cân nặng không.
+
+### 9.3 ĐÃ LÀM — câu giải thích bằng số (không migration)
+
+- Backend: `lib/shipping-diff-parts.ts` thêm `shipOutboundDetail()` (cước giao đi · khách trả · sàn trợ · voucher ship của shop; bất biến: cước − khách trả − sàn trợ + voucher = phần chiều đi của `splitShippingDiff`, có test). `GET /api/finance/shipping-discrepancies` mỗi dòng thêm `outbound`.
+- Web: phần ghép chữ thuần ở `frontend/src/lib/shipping-diff-explain.ts` (dữ kiện · kết luận · ghi chú; 12 ca test `node:test` ở `frontend/src/lib/__tests__/`); ô Nguyên nhân dùng chung `components/finance/ship-diff-reason-cell.tsx` cho trang Đối soát phí ship (kho) và bảng Theo đơn của Kiểm toán phí.
+  - Trỏ chuột vào viên nhãn của đơn TikTok: dữ kiện mỗi ý một dòng (Cước giao đi · Khách trả · Sàn trợ · từng khoản phụ phí · Cước chiều về · Sàn bù lại · Khoản khác · **Shop chịu**), rồi một câu kết luận bằng số của đơn, rồi việc nên kiểm tra. Ví dụ: "Cước 121.800 đ, sàn trợ 47.600 đ, shop chịu 74.200 đ + Phí dịch vụ kho vận 9.000 đ." / "Cước 242.800 đ sàn trợ hết. Shop chỉ chịu Phí dịch vụ kho vận 30.000 đ."
+  - Trang kho: dưới viên nhãn của đơn nhãn phụ phí có một dòng rất ngắn — "Cước shop chịu 74.200" / "Cước sàn trợ hết" / "Cước đã được trả đủ". Không thêm cột.
+  - Câu kết luận chỉ viết cho đơn giao đi bình thường; đơn có chiều về / sàn bù / khoản khác chỉ có các dòng dữ kiện.
+  - Lời khuyên chỉ ghi "nên kiểm tra … ở Chi tiết quyết toán của đơn trên Seller Center", không ghi "đòi được".
+- Đơn Shopee / Lazada / backend cũ: hiện đúng như trước.
+
+### 9.4 ĐÃ LÀM — lưu và hiện tên phụ phí (có migration, MỚI áp trên DB dev)
+
+- Cột mới `tiktok_order_settlements."shipOtherDetail" JSONB NULL` (migration `20261202213000_tiktok_settlement_ship_other_detail`, cùng kiểu lấy khóa có thử lại như các migration bảng này). Nội dung: `{ khóa API: { "charged": sàn thu (≤ 0), "returned": sàn trả lại (≥ 0) } }`, số có dấu như sàn ghi, cộng theo CHIỀU qua mọi dòng / mọi bản kê của đơn; số ròng của khóa = charged + returned; khóa có số ròng 0 (thu rồi trả lại hết) không lưu; không có phụ phí → null. Lưu tách hai chiều vì kết quả 9.8: Seller Center chỉ hiện số của bản kê đầu.
+- Một chỗ cho danh sách 13 khóa + bảng tên: `backend/src/lib/tiktok-ship-surcharge.ts` (mapper `tiktok/settlements.ts` lấy danh sách khóa từ đây).
+  - Tên đã thấy trên Seller Center: `logistics_service_fee` → **"Phí dịch vụ kho vận"** (chữ lấy từ ảnh khách; việc khóa này ứng với dòng chữ đó chờ script 9.2 xác nhận).
+  - 12 khóa còn lại là **TÊN TẠM** dịch từ mô tả tài liệu API (`confirmed: false`): Phí xác nhận chữ ký · Phí bảo hiểm vận chuyển · Phí dịch vụ ứng dụng vận chuyển · Phí vận chuyển chặng quốc tế · Phí dịch vụ người bán tự vận chuyển · Phí vận chuyển vùng xa · Phí vận chuyển hàng thay thế · Phí vận chuyển đổi hàng · Phí vi phạm quy định hàng nguy hiểm · Phí xử lý hàng nguy hiểm · Phí kiện quá cân · Phí kiện quá khổ. Lời giải thích trên màn ghi một dòng "Tên … do Hubsell tạm dịch, trên Seller Center có thể ghi khác".
+- Luật chọn nhãn (backend, có test): một khoản → tên khoản đó; nhiều khoản → tên khoản lớn nhất + "+N khoản", tiền là tổng; chi tiết không khớp cột tổng từng xu, hoặc bản kê cũ chưa có chi tiết → không gọi tên, giữ "Phụ phí vận chuyển"; khóa lạ → tên chung.
+- API: mỗi dòng thêm `surcharges[]` (key, label, provisional, hint, amount = số ròng, charged, returned) + `surchargeChip { label, amount }` — dựng ở `services/shipping-diff.ts` `shipSurchargeViewOf`.
+- Đơn có khoản sàn trả lại: lời giải thích thêm một dòng "<tên>: sàn thu 12.000 đ, sau đó trả lại 3.000 đ ở bản kê sau. Chi tiết quyết toán của đơn trên Seller Center có thể chỉ hiện 12.000 đ." Viên nhãn và Excel in số RÒNG.
+- Web: viên nhãn in "<tên> · <tiền>" (không kèm ký hiệu ₫, xem 9.6); Excel (tệp khiếu nại + trang "Theo don" của Kiểm toán phí) thêm cột **"Tên phụ phí"** ("Phí dịch vụ kho vận 12.000; Phí kiện quá cân 21.000").
+- Bản kê cũ: để null, KHÔNG gọi lại sàn để bù. Sau khi lên prod, lượt đối soát giờ vốn đọc lại bản kê 7 ngày gần nhất nên đơn có phụ phí trong 7 ngày đó tự có tên ở lượt đầu (0 call thêm). ⚠️ Mỗi đơn như vậy bị ghi lại MỘT lần (cột mới khác null) → trigger sổ cái tính lại đơn đó một lần. Ước lượng theo số đo 9.5: khoảng 1.900 đơn / 30 ngày ≈ vài trăm đơn trong cửa sổ 7 ngày + các đơn ước tính có phụ phí — nhỏ, nhưng nên push buổi tối như mọi thay đổi đụng sổ.
+- Chỗ dễ sai đã chặn: cột JSON nullable của Prisma cần `Prisma.DbNull` khi ghi; nếu đưa `DbNull` vào bản ghi dùng để SO với dòng đang lưu thì mọi đơn bị coi là khác và ghi lại hết → việc so dùng null trần, chỉ đổi sang `DbNull` ngay lúc upsert (`tiktok/service.ts`).
+- KHÔNG đổi: nhóm "khiếu nại được" (`LOGISTICS_SURCHARGE` vẫn nằm trong nhóm đó, viên nhãn vẫn màu teal), luật phân loại, số trên thẻ, bảng Theo sản phẩm, app mobile.
+
+### 9.5 ĐỀ XUẤT (chưa code) — nhãn cho đơn vừa có phụ phí vừa có cước vượt mức sàn trợ
+
+Số prod 02/12 (Supabase, chỉ đọc; đơn TikTok đặt 30 ngày, đã quyết toán bằng bản kê thật, giao bình thường, có phụ phí, còn lệch):
+
+| | Đơn | Tiền |
+|---|---:|---:|
+| Đơn có phụ phí | 1.876 (21 gian) | phụ phí 63,02 tr |
+| Trong đó shop còn chịu cả cước | 85 | cước 3,45 tr |
+| Trong đó cước shop chịu LỚN HƠN phụ phí | 67 | cước 3,20 tr |
+
+→ Ca "nhãn phụ phí che mất khoản chính" có thật nhưng hiếm: 67 / 1.876 đơn (3,6 %). 96 % đơn có phụ phí là cước được trả đủ, shop chỉ chịu phụ phí — nhãn hiện tại đúng với số đông.
+
+**✅ Anh Trung chốt 02/12/2026 khuya: "Giữ luật" → phương án A. Không đổi `classifyShippingDiff`; đừng đề xuất lại phương án B trừ khi số đo đổi nhiều.**
+
+- **Phương án A (ĐÃ CHỐT):** giữ nguyên luật gắn nhãn; phần 9.3 đã cho đơn loại này một dòng "Cước shop chịu …" ngay dưới viên nhãn và câu kết luận khi trỏ chuột. Không đổi số trên chip / thẻ / Excel.
+- **Phương án B:** gắn nhãn theo phần tiền lớn nhất — 67 đơn trên chuyển sang "Cước vượt mức sàn trợ" (hoặc "Shop chịu cước"), tức rời nhóm khiếu nại được sang nhóm chính sách sàn; thẻ "Tổng số tiền cần đòi lại" giảm tương ứng. Đổi luật anh chốt 31/10, phải sửa cả test.
+- **Phương án C (chưa làm được):** nhãn riêng "Cước tính theo cân nặng cao hơn ước tính" — cần số cân tính phí, API không trả (9.1).
+
+SQL đã chạy:
+
+```sql
+select count(*) n_phu_phi,
+  count(*) filter (where ob > 0) n_con_chiu_cuoc,
+  count(*) filter (where ob > pp) n_cuoc_lon_hon_phu_phi,
+  sum(pp) tong_phu_phi, sum(ob) filter (where ob > 0) tong_cuoc_shop_chiu,
+  sum(ob) filter (where ob > pp) cuoc_nhom_lon_hon, count(distinct cid) so_gian
+from (
+  select o."channelId" cid,
+    -(t."shipActual"+t."shipCustomerPaid"+t."shipPlatformDiscount"+t."shipSubsidy"+t."shipSellerDiscount") ob,
+    -t."shipOther" pp
+  from "Order" o join "Channel" c on c.id=o."channelId"
+  join tiktok_order_settlements t on t."orderId"=o.id
+  where c."channelName"='TIKTOK' and o."createdAt" > now() - interval '30 days'
+    and o."shippingFeeDiff" > 0 and o."isSettled" and t.estimated=false
+    and o."shippingStatus"<>'CANCELLED' and o."returnStatus"='NONE'
+    and t."shipReturn"=0 and t."shipOther"<0
+) x;
+```
+
+### 9.6 Kiểm local (tài khoản thử tạo riêng, 35 đơn seed qua đúng mapper thật; đã xóa tài khoản + đơn + 53 dòng sổ cái sau khi chụp)
+
+Ca đã seed: một khoản phụ phí · ba khoản · bản kê cũ không tên (cước trợ hết và cước vượt trợ) · phụ phí 7 chữ số với tên dài nhất · khách trả một phần + voucher ship của shop · không ai trả cước · khóa lạ · chi tiết lệch tổng · chờ sao kê · 5 ca chính sách (vượt trợ, shop chịu cước, shop tự trợ giá, trả hàng có chiều về + sàn bù, hủy sau gửi) · 3 đơn Shopee · tên gian 47 ký tự · tên sản phẩm 150 ký tự.
+
+- API: 20 / 20 đơn nhãn phụ phí có `outbound` cộng đúng phần chiều đi; tiền trên chip = phần phụ phí của `parts`.
+- Trang kho, 20 dòng, đo bằng JS ở 1280 / 1366 / 1440 / 1700 / 1920: **0 ô tràn**, trang không cuộn ngang. Bảng cuộn ngang TRONG thẻ tới 1700 với bộ seed này (bề rộng tối thiểu 1.474 px) — do cột Mã đơn (mã seed dài hơn mã thật 7 ký tự) và cột Sàn (tên gian 47 ký tự không xuống dòng), có từ trước: mô phỏng lại ô cũ trên cùng dữ liệu ra 1.468 px. Phần của thay đổi này: cột Nguyên nhân 108 → 115 px, chỉ khi phụ phí 7 chữ số (bản đầu in kèm "₫" là 126 px nên đã bỏ ký hiệu). ⚠️ Trang kho đã cuộn ngang ở 1440 từ 31/10 (bảng 9 cột ≥ 1.152 px, khung 1.103 px) — không phải mới, lượt này không sửa.
+- Bảng Theo đơn của Kiểm toán phí: 0 ô tràn ở 1280 / 1366 / 1440 / 1700; bề rộng bảng không đổi so với ô cũ (đo mô phỏng ở 1280: 989 px cả hai; 46 px cuộn ngang ở 1280 là do mã đơn + tiền 7 chữ số của bộ seed).
+- Giao diện tối: đã soi; tương phản viên nhãn 11,5 · dòng phụ 9,0.
+- Hàng cao hơn: viên nhãn có tên dài + dòng phụ làm dòng cao thêm trung bình 25 px ở màn 1440 (cột bị ép hẹp); ở 1920 viên nhãn còn hai dòng.
+- tsc sạch (backend, script, frontend), eslint web sạch các tệp đã đụng. vitest 7 tệp liên quan 101 ca qua (ca mới: `tiktok-ship-surcharge` 23, `shipping-diff-parts` +4, `tiktok-settlements` +5, và 3 ca DB trong `tiktok-settlement-merge-db` đi qua ĐÚNG đường ghi bản kê thật: thu rồi trả lại · số không đổi thì không ghi lại · bản kê cũ được điền tên đúng một lần). Web: 12 ca `node:test` ở `frontend/src/lib/__tests__/shipping-diff-explain.test.ts`. Toàn bộ vitest backend: 3.281 ca qua, 7 ca đỏ ở 5 tệp không thuộc phần này (4 tệp đỏ sẵn do dữ liệu DB dev + `reviewer-demo-topup`, tệp này không import mã nào của lượt này).
+- Lượt soi thứ hai (02/12 khuya, sau khi đổi cột sang `{ charged, returned }`, 31 đơn seed): số đo bề rộng không đổi; tooltip của đơn mẫu có dòng "sàn thu 12.000 đ, sau đó trả lại 3.000 đ ở bản kê sau"; bấm "Xuất file khiếu nại sàn" rồi đọc nội dung BÊN TRONG tệp .xlsx trang dựng (chặn lượt tải): tiêu đề có cột "Tên phụ phí" đứng sau "Nguyên nhân", 21 dòng, giá trị đúng từng đơn.
+- CHƯA làm: mở tệp bằng ứng dụng Excel; nhìn màn với dữ liệu thật của khách.
+
+### 9.7 Chờ anh chốt
+
+1. ~~Chạy lệnh ở 9.2 trên Render Shell rồi gửi em kết quả — xác nhận khóa của "Phí dịch vụ kho vận" TRƯỚC khi đưa bản này lên prod, và giải thích khoản lệch 3.000 đ.~~ ✅ Đã chạy 02/12 ~22:00, kết quả ở 9.8: khóa đúng, lệch 3.000 đ là sàn trả lại ở bản kê sau.
+2. Cân nặng: có đọc thêm `weight` của Get Package Detail (cân lúc xếp vận chuyển, 0 call thêm, chỉ có ở đơn chuẩn bị qua Hubsell, cần 1 cột Order) không? Cân TÍNH PHÍ thì API không có.
+3. ~~Luật gắn nhãn 9.5: A (giữ), B (theo phần tiền lớn nhất) hay để sau.~~ ✅ Anh chốt 02/12 khuya: giữ luật (A).
+4. Có bù tên cho bản kê cũ hơn 7 ngày không (phải gọi lại sàn theo từng bản kê) — em đề xuất KHÔNG.
+5. Có chuyển nhóm phụ phí khỏi diện "khiếu nại được" không: "Phí dịch vụ kho vận" theo tài liệu là phí sàn thu theo nấc cân nặng + tuyến, tức phí chính sách. Lượt này em chỉ đổi lời giải thích của đơn ĐÃ gọi được tên (bỏ câu "Khiếu nại được nếu shop không đăng ký dịch vụ đó", thay bằng mô tả khoản phí + "nên kiểm tra"); viên nhãn, thẻ tiền và tệp khiếu nại giữ nguyên.
+6. 12 tên tạm: anh / khách thấy chữ thật trên Seller Center thì báo để sửa bảng tên.
+
+### 9.8 KẾT QUẢ chạy script trên prod (02/12/2026 ~22:00, Render Shell worker, chỉ đọc — 3 / 3 đơn, 7 call sang sàn)
+
+Riêng tệp script đã commit `0430b7e0` + push master (anh: "Em commit và push luôn nhé") để Shell có bản nhận `orders=`; worker live 21:54. Phần còn lại của mục 9 vẫn local.
+
+| Đơn | Bản kê | Dòng | `logistics_service_fee` | `actual_shipping_fee_amount` | Sàn trợ | `shipping_cost_amount` | `settlement_amount` |
+|---|---|---|---:|---:|---:|---:|---:|
+| 587008029908371452 | 7705983845484562228 | ORDER | −12.000 | −121.800 | 47.600 | −86.200 | −41.392 |
+| | 7707486648426448648 | ORDER (dòng thứ hai) | **+3.000** | — | — | +3.000 | +3.000 |
+| 587163623822623798 | 7709405889413121810 | ORDER | −30.000 | −242.800 | 242.800 | −30.000 | 305.220 |
+| 587372025269945969 | 7713052920820107028 | ORDER | −24.000 | −131.500 | 131.500 | −24.000 | 202.152 |
+
+Đọc kết quả:
+1. **Khóa của "Phí dịch vụ kho vận" = `logistics_service_fee` — ĐÃ XÁC NHẬN** (−12.000 khớp ảnh khách; hai đơn kia −30.000 / −24.000 khớp `shipOther` đang lưu). Bảng tên ở `lib/tiktok-ship-surcharge.ts` đúng, không phải sửa.
+2. **Khoản lệch 3.000 đ đã giải thích:** bản kê thứ hai của đơn đầu có một dòng ORDER nữa trả lại 3.000 đ phí dịch vụ kho vận (quyết toán +3.000). Hubsell cộng cả hai bản kê nên lưu số RÒNG −9.000 / −83.200 / −38.392 — đúng; màn Chi tiết quyết toán trên app Seller Center khách chụp chỉ là bản kê đầu (−12.000 / −86.200 / −41.392). Không phải lỗi đồng bộ. Hệ quả cho giao diện: khách so với Seller Center có thể thấy Hubsell ghi 9.000 trong khi sàn ghi 12.000 — CHƯA xử lý (xem điểm chờ 7).
+3. **Bản kê thật không có trường cân nặng nào:** cấp đơn chỉ có `currency`, `fee_and_tax_amount`, `order_create_time`, `order_id`, `revenue_amount`, `settlement_amount`, `shipping_cost_amount`, `total_count`; cấp SKU có `product_name`, `quantity`, `sku_id`, `sku_name`, `statement_id` + các tổng; khối con chỉ gồm `fee_tax_breakdown`, `revenue_breakdown`, `shipping_cost_breakdown`, `supplementary_component`. Khớp kết luận 9.1.
+4. Sản phẩm của ba đơn (để anh trả lời khách): đơn đầu 1 × combo 10 gói khăn ướt lau bếp (phân loại "Mua 5 gói…"); đơn hai 5 × combo 5 cuộn giấy công nghiệp 400 g (25 cuộn); đơn ba 4 × combo 10 gói khăn. Đơn đầu bị tính 11.090 g cho một combo khăn ướt — em vẫn CHƯA biết đó là cân thật, cân quy đổi thể tích hay hãng cân sai; API không cho số này.
+
+Điểm chờ thêm sau khi có kết quả:
+
+7. ~~Khi sàn trả lại một phần phụ phí ở bản kê sau, Hubsell hiện số ròng (9.000) khác số khách thấy trên Seller Center (12.000).~~ ✅ ĐÃ LÀM 02/12 khuya trước khi push lần đầu: cột lưu `{ charged, returned }` theo khóa, lời giải thích có dòng "sàn thu … sau đó trả lại … ở bản kê sau" (mục 9.4).
+
 ## 5. SQL đã chạy (chỉ đọc, chạy lại được)
 
 ```sql

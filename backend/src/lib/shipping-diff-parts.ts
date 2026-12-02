@@ -37,6 +37,38 @@ export interface ShipDiffParts {
 const cents = (n: number) => Math.round(n * 100);
 
 /**
+ * CƯỚC CHIỀU ĐI của một đơn bóc thành từng số để viết câu giải thích bằng số của chính đơn (02/12/2026,
+ * docs mục 9): "Cước 121.800 đ, sàn trợ 47.600 đ, shop chịu 74.200 đ". Mọi số là tiền DƯƠNG.
+ * Bất biến: freight − customerPaid − platformSupport + shopVoucher = ShipDiffParts.outbound (từng xu).
+ */
+export interface ShipOutboundDetail {
+  /** Phí vận chuyển thực tế chiều đi — sàn tính theo cân nặng / kích thước đơn vị vận chuyển đo được. */
+  freight: number;
+  /** Phần khách trả (sàn tính theo cân nặng shop khai cho sản phẩm). */
+  customerPaid: number;
+  /** Sàn trợ: chiết khấu phí vận chuyển của nền tảng + trợ cấp phí vận chuyển. */
+  platformSupport: number;
+  /** Voucher / chiết khấu phí vận chuyển do shop tự phát (shop chịu thêm). */
+  shopVoucher: number;
+}
+
+/** null = không có bản kê TikTok hoặc bản kê không có cước chiều đi nào để nói. */
+export function shipOutboundDetail(t: TiktokShipPartCols | null | undefined): ShipOutboundDetail | null {
+  if (!t) return null;
+  const freight = 0 - cents(t.shipActual);
+  const customerPaid = cents(t.shipCustomerPaid);
+  const platformSupport = cents(t.shipPlatformDiscount + t.shipSubsidy);
+  const shopVoucher = 0 - cents(t.shipSellerDiscount);
+  if (freight === 0 && customerPaid === 0 && platformSupport === 0 && shopVoucher === 0) return null;
+  return {
+    freight: freight / 100,
+    customerPaid: customerPaid / 100,
+    platformSupport: platformSupport / 100,
+    shopVoucher: shopVoucher / 100,
+  };
+}
+
+/**
  * Bất biến: outbound + returnLeg + surcharge − reimbursed + other = diff (đúng từng xu).
  * null = không có bản kê TikTok hoặc bản kê không có cột ship nào khác 0 (không có gì để tách).
  */

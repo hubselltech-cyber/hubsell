@@ -58,7 +58,7 @@ import { exportShippingDisputes } from "@/lib/excel";
 import { formatNumber } from "@/lib/format";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import { HintIcon, HintText } from "@/components/finance/hint-icon";
-import { ShipDiffReasonChip } from "@/components/finance/ship-diff-reason-chip";
+import { ShipDiffReasonCell } from "@/components/finance/ship-diff-reason-cell";
 import {
   SHIPPING_DIFF_REASON_META,
   SHIPPING_DIFF_REASON_ORDER,
@@ -416,9 +416,8 @@ export default function ShippingAlertsPage() {
                         </TableCell>
                         <TableCell className="max-w-44">
                           {rm ? (
-                            <HintText hint={rm.hint}>
-                              <ShipDiffReasonChip reason={o.reason} />
-                            </HintText>
+                            // Viên nhãn (gọi tên phụ phí nếu biết) + dòng ngắn "cước shop chịu…" + trỏ chuột ra số của chính đơn.
+                            <ShipDiffReasonCell row={o} showSummary />
                           ) : (
                             <span className="text-muted-foreground">—</span>
                           )}

@@ -412,8 +412,91 @@ describe("groupTiktokLinesByOrder", () => {
     const { detail, order } = mapTiktokBreakdownToSettlement([{ type: "ORDER", order_id: "X" }]);
     for (const v of Object.values(order)) expect(v).toBe(0);
     for (const [k, v] of Object.entries(detail)) {
-      if (k === "adjustmentTypes") expect(v).toBeNull();
+      if (k === "adjustmentTypes" || k === "shipOtherDetail") expect(v).toBeNull();
       else expect(v).toBe(0);
     }
+  });
+});
+
+describe("shipOtherDetail — từng khoản phụ phí vận chuyển để gọi đúng tên (02/12/2026)", () => {
+  const line = (ship: Record<string, string>, total: string): TikTokTxBreakdown => ({
+    type: "ORDER",
+    order_id: "587000000000000001",
+    shipping_cost_amount: total,
+    settlement_amount: total,
+    shipping_cost_breakdown: { ...ship, supplementary_component: { platform_shipping_fee_discount_amount: "0" } },
+  });
+
+  it("đơn không có phụ phí → null, shipOther = 0", () => {
+    const { detail } = mapTiktokBreakdownToSettlement([ORDER_LINE]);
+    expect(detail.shipOther).toBe(0);
+    expect(detail.shipOtherDetail).toBeNull();
+  });
+
+  it("một khoản: lưu đúng khóa + số có dấu, tổng chi tiết = shipOther", () => {
+    const { detail } = mapTiktokBreakdownToSettlement([
+      line({ actual_shipping_fee_amount: "-121800", logistics_service_fee: "-12000" }, "-133800"),
+    ]);
+    expect(detail.shipOtherDetail).toEqual({ logistics_service_fee: { charged: -12000, returned: 0 } });
+    expect(detail.shipOther).toBe(-12000);
+  });
+
+  it("đơn prod 587008029908371452: bản kê đầu thu 12.000, bản kê sau trả lại 3.000 → ròng 9.000, ship 83.200", () => {
+    const { detail, order } = mapTiktokBreakdownToSettlement([
+      {
+        type: "ORDER",
+        order_id: "587008029908371452",
+        shipping_cost_amount: "-86200",
+        settlement_amount: "-41392",
+        shipping_cost_breakdown: {
+          actual_shipping_fee_amount: "-121800",
+          logistics_service_fee: "-12000",
+          shipping_fee_discount_amount: "47600",
+          supplementary_component: { platform_shipping_fee_discount_amount: "47600" },
+        },
+      },
+      {
+        type: "ORDER",
+        order_id: "587008029908371452",
+        shipping_cost_amount: "3000",
+        settlement_amount: "3000",
+        shipping_cost_breakdown: { logistics_service_fee: "3000" },
+      },
+    ]);
+    expect(detail.shipOtherDetail).toEqual({ logistics_service_fee: { charged: -12000, returned: 3000 } });
+    expect(detail.shipOther).toBe(-9000);
+    expect(detail.shippingCost).toBe(-83200);
+    expect(detail.shipRest).toBe(0);
+    expect(detail.settlementAmount).toBe(-38392);
+    expect(order.shippingFeeDiff).toBe(83200);
+  });
+
+  it("nhiều khoản qua HAI bản kê: cộng theo khóa; khoản bị trả lại hết thì không lưu", () => {
+    const { detail } = mapTiktokBreakdownToSettlement([
+      line(
+        {
+          actual_shipping_fee_amount: "-242800",
+          logistics_service_fee: "-12000",
+          non_standard_weight_fee: "-21000",
+          shipping_insurance_fee_amount: "-1500",
+        },
+        "-277300"
+      ),
+      line({ logistics_service_fee: "3000", shipping_insurance_fee_amount: "1500" }, "4500"),
+    ]);
+    expect(detail.shipOtherDetail).toEqual({
+      logistics_service_fee: { charged: -12000, returned: 3000 },
+      non_standard_weight_fee: { charged: -21000, returned: 0 },
+    });
+    const sum = Object.values(detail.shipOtherDetail ?? {}).reduce((a, b) => a + (b ? b.charged + b.returned : 0), 0);
+    expect(sum).toBe(detail.shipOther);
+    expect(detail.shipOther).toBe(-30000);
+  });
+
+  it("khóa ship không thuộc nhóm phụ phí (cước chính, sàn bù) không lọt vào chi tiết", () => {
+    const { detail } = mapTiktokBreakdownToSettlement([
+      line({ actual_shipping_fee_amount: "-40000", return_shipping_fee_amount: "-15000", failed_delivery_subsidy_amount: "5000" }, "-50000"),
+    ]);
+    expect(detail.shipOtherDetail).toBeNull();
   });
 });

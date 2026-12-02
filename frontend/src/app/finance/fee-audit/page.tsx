@@ -51,7 +51,7 @@ import { HintIcon, HintText } from "@/components/finance/hint-icon";
 import { ShipDiffByProduct } from "@/components/finance/ship-diff-by-product";
 import { ShipDiffFilterChips, type ShipDiffFilterChip } from "@/components/finance/ship-diff-filter-chips";
 import { ShipDiffPartsLine, ShipGuaranteeGapNote } from "@/components/finance/ship-diff-parts";
-import { ShipDiffReasonChip } from "@/components/finance/ship-diff-reason-chip";
+import { ShipDiffReasonCell } from "@/components/finance/ship-diff-reason-cell";
 import { Money } from "@/components/ui/money";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -527,9 +527,7 @@ Nên kiểm tra các đơn này trên sàn.`,
         cell: ({ row }) => (
           // min-w: màn hẹp cột này co lại nhưng viên nhãn không gãy quá hai dòng.
           <div className="min-w-24">
-            <HintText className="block" hint={SHIPPING_DIFF_REASON_META[row.original.reason].hint}>
-              <ShipDiffReasonChip reason={row.original.reason} />
-            </HintText>
+            <ShipDiffReasonCell row={row.original} />
             <ShipGuaranteeGapNote gap={row.original.guaranteeGap} />
           </div>
         ),

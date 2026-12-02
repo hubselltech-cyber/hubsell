@@ -20,11 +20,14 @@ import {
 } from "../lib/shipping-diff-reason";
 import {
   shipGuaranteeGap,
+  shipOutboundDetail,
   splitShippingDiff,
   type ShipDiffParts,
   type ShipGuaranteeGap,
+  type ShipOutboundDetail,
   type TiktokShipPartCols,
 } from "../lib/shipping-diff-parts";
+import { shipSurchargeChip, shipSurchargeItemsMatching, type ShipSurchargeItem } from "../lib/tiktok-ship-surcharge";
 import {
   createShipDiffProductFold,
   shipDiffAvgPerOrder,
@@ -90,6 +93,7 @@ export const SHIP_REASON_SELECT = {
       shipSellerDiscount: true,
       shipReturn: true,
       shipOther: true,
+      shipOtherDetail: true,
       shipReimbursement: true,
       feeShipGuarantee: true,
     },
@@ -136,6 +140,25 @@ export function shipGuaranteeGapOf(o: ShipReasonInput, reason: ShippingDiffReaso
 /** Tiền lệch của một đơn tách theo chiều đi / chiều về / phụ phí / sàn bù; null = chưa tách được. */
 export function shipPartsOf(o: Pick<ShipReasonRow, "shippingFeeDiff" | "tiktokSettlement">): ShipDiffParts | null {
   return splitShippingDiff(Number(o.shippingFeeDiff), tiktokShipCols(o.tiktokSettlement));
+}
+
+/** Cước chiều đi bóc thành cước · khách trả · sàn trợ · voucher shop (câu giải thích bằng số); null = chưa bóc được. */
+export function shipOutboundOf(o: Pick<ShipReasonRow, "tiktokSettlement">): ShipOutboundDetail | null {
+  return shipOutboundDetail(tiktokShipCols(o.tiktokSettlement));
+}
+
+/** Phụ phí của một đơn để hiện: từng khoản đã gọi được tên + nhãn chip "<tên> · <tiền>". */
+export interface ShipSurchargeView {
+  /** Khoản lớn trước. [] = đơn không có phụ phí, bản kê ghi trước ngày có cột shipOtherDetail (không gọi lại sàn để bù), hoặc chi tiết không khớp tổng. */
+  surcharges: ShipSurchargeItem[];
+  /** null = không gọi được tên → nơi hiện giữ nhãn chung "Phụ phí vận chuyển". */
+  surchargeChip: { label: string; amount: number } | null;
+}
+
+export function shipSurchargeViewOf(o: Pick<ShipReasonRow, "tiktokSettlement">): ShipSurchargeView {
+  const t = o.tiktokSettlement;
+  const surcharges = t ? shipSurchargeItemsMatching(t.shipOtherDetail, Number(t.shipOther)) : [];
+  return { surcharges, surchargeChip: shipSurchargeChip(surcharges) };
 }
 
 export function shipReasonOf(o: ShipReasonInput): ShippingDiffReason {

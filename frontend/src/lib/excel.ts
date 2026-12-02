@@ -28,6 +28,7 @@ import {
 import { TIKTOK_COLUMNS, toShopeeRow, toTiktokRow } from "@/lib/pnl-mappers";
 import { heldShown, isOnHand, stockShown } from "@/lib/stock-model";
 import { rangeToQuery, type DateRange } from "@/lib/date-range";
+import { shipSurchargeNamesText } from "@/lib/shipping-diff-explain";
 import {
   SHIP_DIFF_PART_COLUMNS,
   SHIP_GUARANTEE_GAP_META,
@@ -224,6 +225,7 @@ export function exportShippingDisputesToExcel(items: ShippingDiscrepancy[]) {
       Sàn: CHANNEL_LABEL[o.channelName] ?? o.channelName,
       "Gian hàng": o.shopName,
       "Nguyên nhân": meta?.label ?? "",
+      "Tên phụ phí": shipSurchargeNamesText(o.surcharges),
       "Khiếu nại được": meta ? (meta.claimable ? "Có" : "Không — chính sách sàn") : "",
       "Phí ship đã được phủ (khách trả + sàn trợ)": o.coveredFee,
       "Phí ship thực tế bị trừ": o.shippingFeeActual,
@@ -232,7 +234,7 @@ export function exportShippingDisputesToExcel(items: ShippingDiscrepancy[]) {
   });
   downloadSheet(
     rows,
-    [24, 20, 12, 22, 30, 24, 34, 22, 20],
+    [24, 20, 12, 22, 30, 36, 24, 34, 22, 20],
     "Khieu nai phi ship",
     `hubsell_khieu_nai_phi_ship_${fileStamp()}.xlsx`
   );
@@ -320,6 +322,7 @@ export async function exportShipDiffAudit(filter: {
         .map((it) => `${it.name || it.sku}${it.variation ? ` (${it.variation})` : ""} x${it.quantity}`)
         .join("; "),
       "Nguyên nhân": meta.label,
+      "Tên phụ phí": shipSurchargeNamesText(o.surcharges),
       "Khiếu nại được": meta.claimable ? "Có" : "Không — chính sách sàn",
       "Phí ship đã được phủ (khách trả + sàn trợ)": o.coveredFee,
       "Phí ship thực tế": o.shippingFeeActual,
@@ -358,7 +361,7 @@ export async function exportShipDiffAudit(filter: {
     [
       {
         rows: orderRows,
-        colWidths: [22, 18, 10, 26, 18, 18, 60, 30, 24, 22, 18, 16, ...SHIP_DIFF_PART_COLUMNS.map(() => 18), 26, 18],
+        colWidths: [22, 18, 10, 26, 18, 18, 60, 30, 36, 24, 22, 18, 16, ...SHIP_DIFF_PART_COLUMNS.map(() => 18), 26, 18],
         sheetName: "Theo don",
       },
       {
