@@ -342,7 +342,7 @@ select case when ss='CANCELLED' and rs='NONE' then '1_huy_sau_gui'
 from l group by 1 order by 1;
 ```
 
-## 9. Gọi đúng tên phụ phí + câu giải thích bằng số của chính đơn (02/12/2026 — ĐÃ COMMIT + PUSH 02/12 khuya; anh: "làm cho xong luôn… test kỹ rồi commit và push")
+## 9. Gọi đúng tên phụ phí + câu giải thích bằng số của chính đơn (02/12/2026 — ĐÃ PUSH `f5a99b79` 21:17 02/12; anh: "làm cho xong luôn… test kỹ rồi commit và push")
 
 > Khách có 3 gian TikTok bán khăn giấy hỏi anh Trung "phụ phí gì" (01/12). 02/12 khách chụp màn Chi tiết quyết toán trên app Seller Center của một đơn: khoản phụ phí tên là **"Phí dịch vụ kho vận"**, và khoản mất chính của đơn là CƯỚC (sàn tính phí theo 11.090 g, cân ước tính 2.500 g: cước 121.800 đ, sàn trợ 47.600 đ). Anh Trung: "Hẹn giờ tối mai làm".
 
@@ -417,7 +417,7 @@ Số prod 02/12 (Supabase, chỉ đọc; đơn TikTok đặt 30 ngày, đã quy�
 
 → Ca "nhãn phụ phí che mất khoản chính" có thật nhưng hiếm: 67 / 1.876 đơn (3,6 %). 96 % đơn có phụ phí là cước được trả đủ, shop chỉ chịu phụ phí — nhãn hiện tại đúng với số đông.
 
-**✅ Anh Trung chốt 02/12/2026 khuya: "Giữ luật" → phương án A. Không đổi `classifyShippingDiff`; đừng đề xuất lại phương án B trừ khi số đo đổi nhiều.**
+**✅ Anh Trung chốt tối 02/12/2026: "Giữ luật" → phương án A. Không đổi `classifyShippingDiff`; đừng đề xuất lại phương án B trừ khi số đo đổi nhiều.**
 
 - **Phương án A (ĐÃ CHỐT):** giữ nguyên luật gắn nhãn; phần 9.3 đã cho đơn loại này một dòng "Cước shop chịu …" ngay dưới viên nhãn và câu kết luận khi trỏ chuột. Không đổi số trên chip / thẻ / Excel.
 - **Phương án B:** gắn nhãn theo phần tiền lớn nhất — 67 đơn trên chuyển sang "Cước vượt mức sàn trợ" (hoặc "Shop chịu cước"), tức rời nhóm khiếu nại được sang nhóm chính sách sàn; thẻ "Tổng số tiền cần đòi lại" giảm tương ứng. Đổi luật anh chốt 31/10, phải sửa cả test.
@@ -454,21 +454,21 @@ Ca đã seed: một khoản phụ phí · ba khoản · bản kê cũ không tê
 - Giao diện tối: đã soi; tương phản viên nhãn 11,5 · dòng phụ 9,0.
 - Hàng cao hơn: viên nhãn có tên dài + dòng phụ làm dòng cao thêm trung bình 25 px ở màn 1440 (cột bị ép hẹp); ở 1920 viên nhãn còn hai dòng.
 - tsc sạch (backend, script, frontend), eslint web sạch các tệp đã đụng. vitest 7 tệp liên quan 101 ca qua (ca mới: `tiktok-ship-surcharge` 23, `shipping-diff-parts` +4, `tiktok-settlements` +5, và 3 ca DB trong `tiktok-settlement-merge-db` đi qua ĐÚNG đường ghi bản kê thật: thu rồi trả lại · số không đổi thì không ghi lại · bản kê cũ được điền tên đúng một lần). Web: 12 ca `node:test` ở `frontend/src/lib/__tests__/shipping-diff-explain.test.ts`. Toàn bộ vitest backend: 3.281 ca qua, 7 ca đỏ ở 5 tệp không thuộc phần này (4 tệp đỏ sẵn do dữ liệu DB dev + `reviewer-demo-topup`, tệp này không import mã nào của lượt này).
-- Lượt soi thứ hai (02/12 khuya, sau khi đổi cột sang `{ charged, returned }`, 31 đơn seed): số đo bề rộng không đổi; tooltip của đơn mẫu có dòng "sàn thu 12.000 đ, sau đó trả lại 3.000 đ ở bản kê sau"; bấm "Xuất file khiếu nại sàn" rồi đọc nội dung BÊN TRONG tệp .xlsx trang dựng (chặn lượt tải): tiêu đề có cột "Tên phụ phí" đứng sau "Nguyên nhân", 21 dòng, giá trị đúng từng đơn.
+- Lượt soi thứ hai (tối 02/12, sau khi đổi cột sang `{ charged, returned }`, 31 đơn seed): số đo bề rộng không đổi; tooltip của đơn mẫu có dòng "sàn thu 12.000 đ, sau đó trả lại 3.000 đ ở bản kê sau"; bấm "Xuất file khiếu nại sàn" rồi đọc nội dung BÊN TRONG tệp .xlsx trang dựng (chặn lượt tải): tiêu đề có cột "Tên phụ phí" đứng sau "Nguyên nhân", 21 dòng, giá trị đúng từng đơn.
 - CHƯA làm: mở tệp bằng ứng dụng Excel; nhìn màn với dữ liệu thật của khách.
 
 ### 9.7 Chờ anh chốt
 
-1. ~~Chạy lệnh ở 9.2 trên Render Shell rồi gửi em kết quả — xác nhận khóa của "Phí dịch vụ kho vận" TRƯỚC khi đưa bản này lên prod, và giải thích khoản lệch 3.000 đ.~~ ✅ Đã chạy 02/12 ~22:00, kết quả ở 9.8: khóa đúng, lệch 3.000 đ là sàn trả lại ở bản kê sau.
+1. ~~Chạy lệnh ở 9.2 trên Render Shell rồi gửi em kết quả — xác nhận khóa của "Phí dịch vụ kho vận" TRƯỚC khi đưa bản này lên prod, và giải thích khoản lệch 3.000 đ.~~ ✅ Đã chạy 02/12 ~20:56, kết quả ở 9.8: khóa đúng, lệch 3.000 đ là sàn trả lại ở bản kê sau.
 2. Cân nặng: có đọc thêm `weight` của Get Package Detail (cân lúc xếp vận chuyển, 0 call thêm, chỉ có ở đơn chuẩn bị qua Hubsell, cần 1 cột Order) không? Cân TÍNH PHÍ thì API không có.
-3. ~~Luật gắn nhãn 9.5: A (giữ), B (theo phần tiền lớn nhất) hay để sau.~~ ✅ Anh chốt 02/12 khuya: giữ luật (A).
-4. Có bù tên cho bản kê cũ hơn 7 ngày không (phải gọi lại sàn theo từng bản kê) — em đề xuất KHÔNG.
+3. ~~Luật gắn nhãn 9.5: A (giữ), B (theo phần tiền lớn nhất) hay để sau.~~ ✅ Anh chốt tối 02/12: giữ luật (A).
+4. ~~Có bù tên cho bản kê cũ hơn 7 ngày không (phải gọi lại sàn theo từng bản kê).~~ ✅ Anh chốt tối 02/12: "Không cần" — kể cả bù riêng cho các gian của khách đã hỏi (mục 9.9). Đơn ở bản kê cũ giữ chữ chung "Phụ phí vận chuyển"; đừng đề xuất lại.
 5. Có chuyển nhóm phụ phí khỏi diện "khiếu nại được" không: "Phí dịch vụ kho vận" theo tài liệu là phí sàn thu theo nấc cân nặng + tuyến, tức phí chính sách. Lượt này em chỉ đổi lời giải thích của đơn ĐÃ gọi được tên (bỏ câu "Khiếu nại được nếu shop không đăng ký dịch vụ đó", thay bằng mô tả khoản phí + "nên kiểm tra"); viên nhãn, thẻ tiền và tệp khiếu nại giữ nguyên.
 6. 12 tên tạm: anh / khách thấy chữ thật trên Seller Center thì báo để sửa bảng tên.
 
-### 9.8 KẾT QUẢ chạy script trên prod (02/12/2026 ~22:00, Render Shell worker, chỉ đọc — 3 / 3 đơn, 7 call sang sàn)
+### 9.8 KẾT QUẢ chạy script trên prod (02/12/2026 ~20:56, Render Shell worker, chỉ đọc — 3 / 3 đơn, 7 call sang sàn)
 
-Riêng tệp script đã commit `0430b7e0` + push master (anh: "Em commit và push luôn nhé") để Shell có bản nhận `orders=`; worker live 21:54. Phần còn lại của mục 9 vẫn local.
+Riêng tệp script đã commit `0430b7e0` + push master (anh: "Em commit và push luôn nhé") để Shell có bản nhận `orders=`; worker live 20:54. Phần còn lại của mục 9 push sau đó ở `f5a99b79` (21:17).
 
 | Đơn | Bản kê | Dòng | `logistics_service_fee` | `actual_shipping_fee_amount` | Sàn trợ | `shipping_cost_amount` | `settlement_amount` |
 |---|---|---|---:|---:|---:|---:|---:|
@@ -485,7 +485,15 @@ Riêng tệp script đã commit `0430b7e0` + push master (anh: "Em commit và pu
 
 Điểm chờ thêm sau khi có kết quả:
 
-7. ~~Khi sàn trả lại một phần phụ phí ở bản kê sau, Hubsell hiện số ròng (9.000) khác số khách thấy trên Seller Center (12.000).~~ ✅ ĐÃ LÀM 02/12 khuya trước khi push lần đầu: cột lưu `{ charged, returned }` theo khóa, lời giải thích có dòng "sàn thu … sau đó trả lại … ở bản kê sau" (mục 9.4).
+7. ~~Khi sàn trả lại một phần phụ phí ở bản kê sau, Hubsell hiện số ròng (9.000) khác số khách thấy trên Seller Center (12.000).~~ ✅ ĐÃ LÀM tối 02/12 trước khi push lần đầu: cột lưu `{ charged, returned }` theo khóa, lời giải thích có dòng "sàn thu … sau đó trả lại … ở bản kê sau" (mục 9.4).
+
+### 9.9 Kiểm prod sau khi push `f5a99b79` (02/12/2026 21:20 → 21:53, Supabase chỉ đọc)
+
+- Backend `/health` = `f5a99b79`; migration `20261202213000_tiktok_settlement_ship_other_detail` ghi nhận 21:19; cột `shipOtherDetail` có trên prod.
+- Worker điền tên ĐÚNG DẠNG ở lượt đối soát giờ đầu tiên sau deploy: đơn 587372025269945969 (bản kê 29/11) có `{"logistics_service_fee": {"charged": -24000, "returned": 0}}`, ghi lúc 21:34.
+- **Hai đơn mẫu còn lại KHÔNG có tên dù gian đã qua lượt đối soát** (587163623822623798; 587008029908371452 là đơn khách chụp màn hình): bản kê của chúng cũ hơn cửa sổ 7 ngày nên không được đọc lại. Hai gian của khách: 6 đơn có phụ phí trong 45 ngày, 1 đơn có tên. → Với khách đã hỏi, phần lớn đơn cũ vẫn hiện chữ chung "Phụ phí vận chuyển" (câu giải thích bằng số vẫn có); tên chỉ hiện cho bản kê từ khoảng 26/11 trở đi và mọi bản kê mới.
+- Em đề xuất bù tên riêng cho hai gian này (script đọc lại đúng các bản kê đã lưu, ước khoảng 10 call) — anh: **"Không cần"**. Không làm.
+- CHƯA làm: nhìn màn hình prod bằng tài khoản có đơn phụ phí (tài khoản công ty không có đơn loại này); mở tệp bằng ứng dụng Excel.
 
 ## 5. SQL đã chạy (chỉ đọc, chạy lại được)
 
