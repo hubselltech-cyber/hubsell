@@ -88,7 +88,8 @@ export const lazadaListingAdapter: ListingAdapter = {
       variants,
       attributes: Object.entries(a)
         .filter(([k, v]) => !known.has(k) && typeof v === "string" && v)
-        .map(([k, v]) => ({ name: k, value: String(v) })),
+        // Khóa của Lazada vừa là tên vừa là MÃ thuộc tính trong luật danh mục (attrDef.id = a.name) → chép cùng sàn ghép theo mã.
+        .map(([k, v]) => ({ name: k, value: String(v), id: k })),
     };
   },
 

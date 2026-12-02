@@ -129,6 +129,22 @@ export async function processTarget(targetId: string): Promise<void> {
   await rollupJob(t.jobId);
 }
 
+/**
+ * Phân loại ghi ngay được vào ChannelProduct sau khi đăng: có mã SKU và mã đó KHÔNG trùng phân loại
+ * khác trong bài. Khóa của bảng là (gian, channelSku) nên phân loại trống mã / trùng mã sẽ đè lên nhau
+ * thành một dòng với id sàn sai → bỏ qua, để lượt kéo danh mục đưa về đúng khóa như mọi sản phẩm khách
+ * tạo thẳng trên sàn (Shopee `SPE-…` / mã tổng + tên phân loại, TikTok sku_id, mã trùng thêm đuôi tên —
+ * marketplace/sku-key.ts). Không có mã thì cũng không nối kho được (nối chỉ khớp trùng mã).
+ */
+export function linkableVariants<T extends { sku: string }>(variants: T[]): T[] {
+  const count = new Map<string, number>();
+  for (const v of variants) {
+    const k = v.sku.trim().toLowerCase();
+    if (k) count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  return variants.filter((v) => count.get(v.sku.trim().toLowerCase()) === 1);
+}
+
 async function linkNewListing(
   job: { userId: string; sourceType: "CHANNEL" | "PRODUCT" | "MANUAL"; sourceChannelId: string | null },
   channel: Channel,
@@ -145,7 +161,7 @@ async function linkNewListing(
         ? await sourceSkuToProductId(job.sourceChannelId, skus)
         : await productIdsBySku(job.userId, skus);
   const remoteBySku = new Map(result.variants.map((v) => [v.sku, v.remoteId]));
-  for (const v of draft.variants) {
+  for (const v of linkableVariants(draft.variants)) {
     await prisma.channelProduct.upsert({
       where: { channelId_channelSku: { channelId: channel.id, channelSku: v.sku } },
       create: {

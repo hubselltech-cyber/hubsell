@@ -190,7 +190,10 @@ export function computeMissing(
   if (rules.maxOptionValues && options.some((o) => o.values.length > rules.maxOptionValues!)) out.push("too_many_option_values");
   if (variants.length === 0) out.push("no_variants");
   if (variants.length > rules.maxVariants) out.push("too_many_variants");
-  if (variants.some((v) => !v.sku.trim())) out.push("sku");
+  // Thiếu mã SKU: Shopee / TikTok KHÔNG bắt buộc (anh chốt 02/12/2026: "Cứ cho họ đăng đi. Thiếu thì họ tự
+  // chịu" — prod 35 ngày: 244 / 272 bài Shopee → TikTok kẹt vì ô này) → chỉ cảnh báo (computeWarnings),
+  // bài lên sàn không mang mã và không tự nối kho. Lazada SellerSku bắt buộc (tài liệu API) → vẫn chặn.
+  if (platform === "LAZADA" && hasMissingSkus(variants)) out.push("sku");
   // Mã SKU trùng giữa các phân loại: Shopee/TikTok CHẤP NHẬN (khách Hi.Bé bấm "Áp dụng cho tất cả
   // phân loại", 30/10/2026 — docs mục 23) → chỉ cảnh báo (computeWarnings). Lazada SellerSku phải
   // duy nhất trong gian (tài liệu API; CHƯA kiểm gian thật) → vẫn chặn.
@@ -211,13 +214,26 @@ export function computeMissing(
   return out;
 }
 
+function hasMissingSkus(variants: ListingVariant[]): boolean {
+  return variants.some((v) => !v.sku.trim());
+}
+
 function hasDuplicateSkus(variants: ListingVariant[]): boolean {
   const skus = variants.map((v) => v.sku.trim().toLowerCase()).filter(Boolean);
   return new Set(skus).size !== skus.length;
 }
 
+/**
+ * Danh sách "còn thiếu" ĐÃ LƯU của một gian đích, đọc theo luật hiện hành: mã `sku` ghi trước 02/12/2026
+ * cho gian Shopee / TikTok không còn là rào (xem computeMissing) → bỏ khi trả ra màn hình, để bài đang
+ * chờ từ trước hết kẹt ngay mà không phải ghi lại cả bảng. Lần sửa / lần bấm Đăng kế tiếp tính lại và ghi đè.
+ */
+export function effectiveMissing(platform: ChannelName, stored: string[]): string[] {
+  return platform === "LAZADA" ? stored : stored.filter((m) => m !== "sku");
+}
+
 /** Mã CẢNH BÁO — không chặn đăng, FE vẽ chip riêng + tooltip hệ quả (nhãn ở FE shared.ts). */
-type WarningCode = "sku_duplicate";
+type WarningCode = "sku_missing" | "sku_duplicate";
 
 /**
  * Cảnh báo (không chặn) cho một gian đích — thuần theo sàn + nguồn, không cần API nên
@@ -225,7 +241,10 @@ type WarningCode = "sku_duplicate";
  */
 export function computeWarnings(platform: ChannelName, listing: NormalizedListing): WarningCode[] {
   const out: WarningCode[] = [];
-  if ((platform === "SHOPEE" || platform === "TIKTOK") && hasDuplicateSkus(activeVariants(listing))) out.push("sku_duplicate");
+  if (platform !== "SHOPEE" && platform !== "TIKTOK") return out;
+  const variants = activeVariants(listing);
+  if (hasMissingSkus(variants)) out.push("sku_missing");
+  if (hasDuplicateSkus(variants)) out.push("sku_duplicate");
   return out;
 }
 

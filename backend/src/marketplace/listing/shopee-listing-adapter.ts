@@ -28,6 +28,7 @@ import type {
   CategoryTreeNode,
   CreateListingResult,
   ListingAdapter,
+  ListingAttribute,
   ListingDraft,
   ListingOption,
   ListingVariant,
@@ -169,10 +170,29 @@ function attrValueName(v: api.ShopeeAttributeValue): string {
 }
 
 function attrDef(a: api.ShopeeAttribute): AttributeDef {
-  const options = (a.attribute_value_list ?? []).map(attrValueName).filter(Boolean);
+  const named = (a.attribute_value_list ?? []).map((v) => ({ id: v.value_id ? String(v.value_id) : "", name: attrValueName(v) })).filter((v) => v.name);
+  const options = named.map((v) => v.name);
   const validation = a.attribute_info?.input_validation_type ?? a.input_validation_type;
   const type: AttributeDef["type"] = options.length > 0 ? "select" : validation === "INT_TYPE" || validation === "FLOAT_TYPE" ? "number" : "text";
-  return { id: String(a.attribute_id), name: viAttributeName(a.display_name ?? a.name ?? String(a.attribute_id)), required: Boolean(a.mandatory), type, options: options.length ? options : undefined };
+  return { id: String(a.attribute_id), name: viAttributeName(a.display_name ?? a.name ?? String(a.attribute_id)), required: Boolean(a.mandatory), type, options: options.length ? options : undefined, optionIds: options.length ? named.map((v) => v.id) : undefined };
+}
+
+/** Thuộc tính của item nguồn: giữ mã thuộc tính + MỌI giá trị kèm mã (thuần, có test). */
+export function shopeeSourceAttributes(list: ShopeeItemBaseInfo["attribute_list"]): ListingAttribute[] {
+  const out: ListingAttribute[] = [];
+  for (const a of list ?? []) {
+    const vals = (a.attribute_value_list ?? []).map((v) => ({ id: v.value_id ? String(v.value_id) : "", name: v.original_value_name?.trim() ?? "" })).filter((v) => v.name);
+    const name = a.original_attribute_name?.trim() ?? "";
+    if (!name || vals.length === 0) continue;
+    out.push({
+      name,
+      value: vals[0].name,
+      ...(a.attribute_id ? { id: String(a.attribute_id) } : {}),
+      values: vals.map((v) => v.name),
+      valueIds: vals.map((v) => v.id),
+    });
+  }
+  return out;
 }
 
 /** Toàn bộ thương hiệu của danh mục (đệm 6 giờ ở listing-api), đã đổi về dạng chung. */
@@ -259,7 +279,9 @@ export const shopeeListingAdapter: ListingAdapter = {
         ? models.map((m, i) => {
             const exact = tiered.perModel[i]?.values ?? null;
             return {
-              sku: m.model_sku?.trim() || "",
+              // Phân loại trống mã → lấy MÃ TỔNG của sản phẩm (người bán chỉ đặt "SKU sản phẩm"; trước 02/12 bỏ sót,
+              // prod 2 / 152 bài thiếu SKU là ca này). Các phân loại sẽ cùng mã — Shopee / TikTok nhận, có cảnh báo trùng mã.
+              sku: m.model_sku?.trim() || item.item_sku?.trim() || "",
               name: m.model_name?.trim() || (exact ? Object.values(exact).join(", ") : null),
               price: price(m.price_info),
               stock: stockOf(m.stock_info_v2 as { summary_info?: { total_available_stock?: number } }),
@@ -287,9 +309,7 @@ export const shopeeListingAdapter: ListingAdapter = {
       }),
       options,
       variants,
-      attributes: (item.attribute_list ?? [])
-        .map((a) => ({ name: a.original_attribute_name ?? "", value: a.attribute_value_list?.[0]?.original_value_name ?? "" }))
-        .filter((a) => a.name && a.value),
+      attributes: shopeeSourceAttributes(item.attribute_list),
       sizeChartImageUrl: item.size_chart?.trim() || null,
     };
   },

@@ -5,6 +5,19 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 02/12 đêm — Sao chép sản phẩm: tự điền thuộc tính từ nguồn (cùng sàn theo mã, khác sàn theo khái niệm) + cùng sàn dùng thẳng danh mục nguồn — ĐÃ CODE, kiểm local, CHƯA commit / push, CHƯA chạy gian thật (anh: "bên shipxanh làm được, còn bên mình đang phải sửa chữa khá mất thời gian" · "Làm lát 1" · "Khác sàn")
+
+Chi tiết + số prod: [docs/SAO-CHEP-SAN-PHAM.md](docs/SAO-CHEP-SAN-PHAM.md) mục 37 (37.5 là phần đã làm).
+
+- **Số prod 35 ngày (chỉ đọc):** Shopee → TikTok 318 lượt, 272 còn chờ, 18 đã đăng. Bài chờ thiếu: SKU 244, thuộc tính bắt buộc 159 (3 ô Quốc gia xuất xứ / Tên / Địa chỉ tổ chức chịu trách nhiệm — nguồn Shopee có đủ dưới tên tiếng Anh, mã cũ khớp theo tên nên trượt).
+- **Sửa:** `attribute-autofill.ts` mới (thuần); `types.ts` thêm `ListingAttribute` + `optionIds`; 3 adapter nguồn giữ mã + mọi giá trị; `job-edit.ts` thêm `sameSiteCategory` + điền lại khi đổi danh mục; FE chữ "Theo danh mục sản phẩm nguồn". Không thêm call sàn.
+- **Kiểm:** vitest listing + listing-copy 95 / 95, tsc hai phía + eslint sạch; local Shopee giả lập → Lazada giả lập tự điền Chất liệu + Xuất xứ, đổi danh mục rồi lưu cũng tự điền. Lối cùng sàn chỉ có test.
+- **CHƯA:** gian thật; điền bù THUỘC TÍNH cho bài đang chờ trên prod; nhiều giá trị cho một thuộc tính; giấy phép; video.
+- **Thiếu SKU (anh: "Cứ cho họ đăng đi. Thiếu thì họ tự chịu"; docs 37.6):** Shopee / TikTok hết chặn, chỉ cảnh báo `sku_missing`; Lazada giữ chặn. Bài đang chờ trên prod đọc theo luật mới (`effectiveMissing`) nên hết kẹt ngay sau deploy. Nguồn Shopee lấy thêm mã tổng `item_sku` khi phân loại trống mã (prod: 2 / 152 bài sót vì vậy; 150 bài nguồn thật không có mã). Tên phân loại: 0 phân loại thiếu tên ở bài nhiều phân loại. Bước ghi nhận sau đăng bỏ qua phân loại trống / trùng mã (`linkableVariants`). Test 97 / 97; local: Lazada viên vàng chặn, Shopee viên xám không chặn. CHƯA có lượt đăng nào đi hết đường với phân loại trống mã.
+- **⏳ Chờ anh:** commit + push; có viết script điền bù thuộc tính cho bài đang chờ không.
+- Thẻ Chrome của anh còn mở trang Supabase SQL với câu truy vấn chưa lưu (em không đóng được vì trang hỏi xác nhận) — anh đóng giúp, không cần lưu.
+
+---
 ## Phiên 02/12 tối (lượt hẹn giờ tên `…-21h30`, chạy thực tế ~20:05 → 21:45) — Đối soát phí ship: gọi đúng TÊN phụ phí TikTok + câu giải thích bằng số của chính đơn — ĐÃ PUSH `f5a99b79` 21:17 02/12, BACKEND PROD CÓ BẢN MỚI + migration áp 21:19 (anh 01/12: "Hẹn giờ tối mai làm" · 02/12: "Giữ luật" · "Em commit và push luôn nhé" · "làm cho xong luôn. chú ý phần code sạch sẽ, chuyên nghiệp, đảm bảo mô hình tree và phải test kỹ rồi commit và push nhé")
 
 Chi tiết: [docs/DOI-SOAT-PHI-SHIP-NGUYEN-NHAN-KHAO-SAT-31-10.md](docs/DOI-SOAT-PHI-SHIP-NGUYEN-NHAN-KHAO-SAT-31-10.md) mục 9.

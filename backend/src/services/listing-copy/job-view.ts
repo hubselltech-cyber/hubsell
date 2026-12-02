@@ -6,7 +6,7 @@
 
 import { prisma } from "../../lib/prisma";
 import { getListingAdapter } from "../../marketplace/listing/registry";
-import { computeWarnings } from "../../marketplace/listing/rules";
+import { computeWarnings, effectiveMissing } from "../../marketplace/listing/rules";
 import type { CategoryRequirements, ListingDimensions, NormalizedListing } from "../../marketplace/listing/types";
 import { ListingCopyError } from "./errors";
 import { asListing, asStringArray, targetState } from "./json-fields";
@@ -94,7 +94,7 @@ export async function getJob(ownerId: string, jobId: string): Promise<JobView> {
         dimensionsCm: state.dimensionsCm,
         priceAdjustPercent: t.priceAdjustPercent,
         stock: t.stock,
-        missing: asStringArray(t.missing),
+        missing: channel ? effectiveMissing(channel.channelName, asStringArray(t.missing)) : asStringArray(t.missing),
         warnings: channel ? computeWarnings(channel.channelName, sourceListing) : [],
         status: t.status,
         error: t.error,

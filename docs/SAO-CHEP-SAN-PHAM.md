@@ -1158,3 +1158,130 @@ luật chiều cao) → không tự đặt thêm ngưỡng nào khác.
 - **CHƯA:** lượt đăng thật lên Shopee (local không có token sàn) — phép thử là anh / khách bấm **Đăng lại** dòng DarkMan Store
   sau deploy. Nếu Shopee còn chê điều khác ở ảnh mô tả (chiều cao, tỉ lệ) thì đọc nguyên văn rồi sửa theo đúng chữ đó.
 - Ảnh rất hẹp (vd 300 px) phóng lên 700 sẽ mờ — đã báo bằng nhãn "Nhỏ", khách tự quyết bỏ hay giữ.
+
+## 37. KHẢO SÁT: "chép hết API nguồn để khách đỡ sửa" — bảng size, thuộc tính bắt buộc, giấy phép (02/12/2026 tối, anh hỏi, so với Ship Xanh) — CHƯA CODE, chờ anh chốt
+
+Anh: "sao chép sản phẩm có gọi hết được các API của sản phẩm nguồn để khách hàng đỡ phải sửa nhiều không? … bên shipxanh làm được,
+còn bên mình đang phải sửa chữa khá mất thời gian".
+
+### 37.1 Hiện trạng (đọc mã 02/12, không đoán)
+
+- **Đọc từ nguồn (`fetchListing` 3 adapter):** tên, mô tả + ảnh trong mô tả, ảnh chính, nhóm phân loại + ảnh phân loại, giá/tồn/SKU từng
+  phân loại, cân nặng, kích thước, tên thương hiệu, danh mục nguồn (id + đường dẫn), thuộc tính, ảnh bảng size (Shopee `size_chart`,
+  TikTok `size_chart.image`; Lazada không).
+- **Gửi sang đích:** ảnh bảng size Shopee + TikTok (mục 31/32, + lối mẫu bảng size của gian ở Shopee); Lazada đích chưa gửi bảng size.
+- **Phần làm khách phải sửa — 4 lỗ:**
+  1. **Thuộc tính tự điền gần như không ăn** (`job-edit.ts` ~dòng 166): khớp theo TÊN, nhưng tên phía đích đã qua `viAttributeName`
+     ("Material" → "Chất liệu") còn tên nguồn giữ nguyên (Shopee `original_attribute_name`, TikTok `name`) → lệch ngôn ngữ là không khớp.
+     Nguồn chỉ lấy GIÁ TRỊ ĐẦU (`attribute_value_list[0]` / `values[0]`) → thuộc tính nhiều lựa chọn mất giá trị. Nguồn KHÔNG giữ
+     `attribute_id`. Đổi danh mục ở Sửa bài đăng (`job-edit.ts` ~dòng 320) không điền lại từ nguồn.
+  2. **Cùng sàn vẫn đoán lại danh mục** (Shopee → Shopee, TikTok → TikTok): `recommendCategory` theo tên SP, không dùng `listing.categoryId`
+     dù id danh mục + id thuộc tính dùng chung trong một sàn → chép cùng sàn lẽ ra gần như không phải sửa.
+  3. **Giấy phép / chứng nhận:** không đọc, không gửi. TikTok CÓ đường API: luật danh mục trả `product_certifications[] {id, name,
+     is_required}` (kiểu đã khai ở `integrations/tiktok/listing-api.ts`, mã đang bỏ qua), ảnh tải bằng upload ảnh; SEA có hạn giấy phép.
+     Shopee: CHƯA xác nhận API gian VN có trường giấy phép (tìm web 02/12 không ra tài liệu chính thức) — phải đọc open.shopee.com trước.
+  4. **Video:** không chép (khảo sát 29/10 mục 7 cố ý bỏ ở lát đầu).
+- Khác sàn (TikTok ↔ Shopee ↔ Lazada) bộ thuộc tính khác nhau → ghép theo tên + danh sách giá trị, không bao giờ 100 %.
+
+### 37.2 Chưa kiểm
+
+- Chưa đo trên prod mỗi bài khách phải điền tay bao nhiêu ô (`missing` bị ghi đè mỗi lần sửa → cần đọc từ log hoặc thêm cột đếm ban đầu).
+- Chưa kiểm Ship Xanh thật sự chép tới đâu (là tiện ích Chrome thao tác Seller Center, không đi Open API → có thể làm được thứ API không cho).
+
+### 37.3 Đề xuất (chờ anh chốt)
+
+- Lát 1 — cùng sàn: giữ `attribute_id` + đủ giá trị ở nguồn; đích cùng sàn dùng thẳng danh mục nguồn (kiểm lá còn hợp lệ ở gian đích)
+  + điền thuộc tính theo id. 0 call thêm (dữ liệu đã có trong lượt đọc nguồn).
+- Lát 2 — khác sàn: khớp tên trên cả tên gốc lẫn tên đã dịch (chuẩn hóa dấu/hoa thường), khớp giá trị vào danh sách lựa chọn của đích.
+  Điền lại từ nguồn khi khách đổi danh mục.
+- Lát 3 — giấy phép TikTok (đọc từ nguồn TikTok + luật danh mục); Shopee sau khi xác nhận API.
+- Lát 4 — video (sau cùng, tốn băng thông + nhiều bước tải lên).
+
+### 37.4 Anh hỏi lại: "sao Ship Xanh chép nhanh, khách hầu như không phải sửa?" (02/12 tối muộn) — CHƯA có câu trả lời chắc
+
+- Đọc lại hướng dẫn chính thức của Ship Xanh (shipxanh.com, bài Shopee → TikTok; docs.shipxanh.com không có trang về đăng bán):
+  họ KHÔNG nói tự chọn danh mục hay tự điền thuộc tính; chính bài đó nêu lỗi hay gặp "Thiếu danh mục, thiếu cân nặng", sửa bằng
+  bút chì từng dòng hoặc "Sửa Hàng Loạt". Không nói gì về bảng size, giấy phép, video. Không nói đăng qua API ủy quyền hay qua phiên
+  Seller Center. Bài không ghi ngày (ảnh 2022) → có thể đã cũ so với sản phẩm hiện tại.
+- Giả thuyết CHƯA KIỂM vì sao khách thấy ít sửa: (a) khách chép cùng sàn / lưu từ Kênh người bán nên đủ dữ liệu; (b) tiện ích đọc
+  được mọi thứ trang Seller Center hiện, không bị giới hạn như Open API; (c) "Sửa Hàng Loạt" sửa một lần cho cả lô; (d) họ có bảng
+  ghép danh mục chéo sàn tích lũy.
+- Cách biết chắc: chép CÙNG một sản phẩm, CÙNG chiều bằng cả hai bên rồi so từng ô. Cần anh / khách cho biết chiều chép + ô nào
+  đang phải sửa ở Hubsell.
+
+### 37.5 ĐÃ CODE lát 1 + 2 (02/12/2026 đêm; anh: "Làm lát 1" · "Khác sàn") — kiểm local, CHƯA commit, CHƯA chạy trên gian thật
+
+**Số prod 35 ngày tới 02/12 (Supabase SQL chỉ đọc, bảng `listing_copy_targets` × `listing_copy_jobs`):**
+
+| Chiều | Lượt | Shop | Đã đăng | Còn chờ | Lỗi | Thuộc tính đã điền / nguồn có (bài chờ) |
+|---|---|---|---|---|---|---|
+| Shopee → TikTok | 318 | 11 | 18 | 272 | 28 | 1,28 / 4,29 |
+| TikTok → TikTok | 208 | 6 | 108 | 87 | 13 | 3,09 / 3,07 |
+| TikTok → Shopee | 140 | 8 | 29 | 77 | 34 | 0,57 / 5,91 |
+| Shopee → Shopee | 44 | 5 | 14 | 29 | 1 | 2,86 / 6,59 |
+
+- **Bài còn chờ đang thiếu gì** (mã `missing`): Shopee → TikTok 272 bài: **SKU 244**, thuộc tính bắt buộc 159 (trung bình 1,83 ô), SKU đã có
+  trên gian 15, mô tả 6, danh mục 1. TikTok → Shopee 77 bài: SKU 58, thương hiệu 29, quá số phân loại 15, thuộc tính 7. TikTok → TikTok 87
+  bài: SKU 67, thuộc tính 37.
+- **Ô thuộc tính thiếu nhiều nhất ở đích TikTok:** `100149` Quốc gia xuất xứ (217 bài, 6 shop), `101489` Tên tổ chức chịu trách nhiệm hàng
+  hóa (216), `101490` Địa chỉ tổ chức chịu trách nhiệm hàng hóa (216). Nguồn Shopee CÓ đủ ba thứ này dưới tên tiếng Anh: "Region of Origin"
+  (190 bài nguồn), "Manufacturer/Trader Name" (171), "Manufacturer/Trader Address" (162) — khách đang gõ lại bằng tay đúng giá trị đó.
+- Tên thuộc tính nguồn thật: Shopee trả tiếng Anh (region of origin, material, gender, pattern, pack type…), giá trị lẫn Anh / Việt
+  ("Vietnam", "Female", "Cotton"); TikTok trả tiếng Việt (quốc gia xuất xứ, chất liệu, phong cách, mùa, dịp, giới, chiều cao gót…).
+- Lỗi sàn trả nhiều nhất: Shopee → TikTok "còn thuộc tính bắt buộc chưa điền hoặc điền sai kiểu" 19 (4 shop); TikTok → Shopee ảnh 15,
+  danh mục 8; bảng size TikTok 7 + 3.
+
+**Đã sửa:**
+- `marketplace/listing/attribute-autofill.ts` (mới, thuần): cùng sàn ghép theo MÃ thuộc tính + MÃ giá trị; khác sàn ghép theo KHÁI NIỆM
+  (tên chuẩn hóa sau khi dịch bằng `viAttributeName` + bảng tên tương đương 11 nhóm lấy từ tên thật trên prod). Ô kiểu chọn chỉ điền khi
+  giá trị khớp một lựa chọn của đích (đúng chữ hoặc qua bảng giá trị tương đương: nước, giới tính, có / không, vài chất liệu) — không khớp thì
+  để trống, không điền chữ lạ. Ô số chỉ nhận số. Không ghi đè ô đã có.
+- `types.ts`: `ListingAttribute { name, value, id?, values?, valueIds? }`; `AttributeDef.optionIds?`. Ba adapter nguồn giữ mã + mọi giá trị
+  (`shopeeSourceAttributes`, `tiktokSourceAttributes`, Lazada lấy khóa làm mã). Bản chụp cũ (chỉ name + value) vẫn ghép được theo tên.
+- `job-edit.ts`: `sameSiteCategory` — gian đích cùng sàn dùng thẳng danh mục nguồn nếu là LÁ trong cây của gian đích (độ tin 1, màn hình ghi
+  "Theo danh mục sản phẩm nguồn"), không thì gợi ý theo tên như cũ. Đổi danh mục ở Bổ sung → các ô còn trống được điền lại từ nguồn.
+- Số call sàn: không thêm. Cùng sàn bớt 1 lượt gợi ý danh mục (cây danh mục đã đệm 6 giờ).
+- Gian giả lập: nguồn có danh mục + 2 thuộc tính viết đúng kiểu từng sàn để soi được trên local.
+
+**Kiểm:** vitest `src/marketplace/listing` + `src/services/listing-copy` 95 / 95 (thêm 3 tệp: `attribute-autofill`, `source-attributes`,
+`same-site-category`); tsc backend + frontend sạch, eslint `copy-listing` sạch. Local (demo@hubsell.tech, Shopee giả lập → Lazada giả lập,
+1440): tạo đợt 2 sản phẩm → ô Chất liệu = Cotton, Xuất xứ = Việt Nam tự điền, chip "còn thiếu" không còn thuộc tính; sản phẩm chưa có danh
+mục → chọn Thời trang nam › Áo › Áo thun → Lưu → hai ô tự điền. Local không có hai gian cùng sàn → lối cùng sàn chỉ có test, chưa nhìn màn.
+
+**CHƯA làm / CHƯA kiểm:**
+- Chưa chạy trên gian thật. Mã thuộc tính / mã giá trị của Shopee (`attribute_id`, `value_id` trong get_item_base_info) đọc theo tài liệu,
+  chưa thấy bản trả thật; thiếu mã thì vẫn rơi về ghép theo tên.
+- Bài ĐANG chờ trên prod không tự được điền (chỉ điền lúc tạo lượt hoặc lúc đổi danh mục). Muốn cứu 272 bài cũ cần script điền bù — chưa viết.
+- Thuộc tính nhiều lựa chọn: nguồn đã giữ đủ, nhưng đích vẫn điền MỘT giá trị (ô hiện tại là ô chọn đơn).
+- 19 lượt TikTok từ chối "thuộc tính bắt buộc / sai kiểu": chưa biết gốc (cột `error` chỉ giữ câu đã dịch).
+- Giấy phép (lát 3), video (lát 4): chưa.
+
+### 37.6 Thiếu SKU: Shopee / TikTok cho đăng, chỉ cảnh báo (02/12/2026 đêm; anh: "Cứ cho họ đăng đi. Thiếu thì họ tự chịu. Nhưng… khi lấy sản phẩm nguồn mình đã lấy đủ SKU chưa? Nếu không cũng phải là có tên phân loại") — ĐÃ CODE, kiểm local, CHƯA commit, CHƯA có lượt đăng thật không SKU
+
+**Đo prod trả lời câu anh hỏi (35 ngày, chỉ đọc):**
+- Nguồn Shopee: 412 bài, 152 bài còn phân loại trống mã (380 / 2.459 phân loại). Đối chiếu bảng sản phẩm của gian nguồn: 150 / 152 bài là
+  nguồn THẬT không có mã (khóa `SPE-…`); **2 bài** nguồn có "SKU sản phẩm" (mã tổng, `item_sku`) mà mã sao chép bỏ sót vì chỉ đọc
+  `model_sku` của từng phân loại → đã sửa.
+- Nguồn TikTok: 343 bài, 123 bài còn phân loại trống mã (2.112 / 6.338) — TikTok không có mã tổng, trống là trống thật.
+- Tên phân loại: bài nhiều phân loại (Shopee 315, TikTok 284) có **0** phân loại thiếu tên. Phân loại vừa trống mã vừa không tên (Shopee 37,
+  TikTok 20) đều là sản phẩm ĐƠN, vốn không có phân loại. Nhóm phân loại: từ 22/11 (sau bản sửa mục 35) 0 bài thiếu nhóm; 49 bài thiếu nhóm
+  đều tạo 16–19/11.
+
+**Đã sửa:**
+- `rules.ts`: mã chặn `sku` chỉ còn áp cho Lazada (sàn bắt buộc SellerSku). Shopee / TikTok → cảnh báo `sku_missing` (viên xám nét đứt
+  "Phân loại chưa có mã SKU", trỏ chuột nói rõ: bài lên không có mã, không tự nối Tổng kho).
+- `effectiveMissing` + `job-view.ts`: bài ĐANG chờ đã lưu mã `sku` từ trước, đọc ra màn hình theo luật mới → hết kẹt ngay sau deploy, không
+  phải ghi lại bảng; lần sửa / lần Đăng kế tiếp tính lại và ghi đè.
+- `shopee-listing-adapter.fetchListing`: phân loại trống `model_sku` → lấy `item_sku` (các phân loại cùng mã; Shopee / TikTok nhận, hiện cảnh
+  báo trùng mã như ca Hi.Bé mục 23).
+- `job-worker.linkableVariants`: sau khi đăng chỉ ghi ngay vào `ChannelProduct` phân loại CÓ mã và mã KHÔNG trùng trong bài. Trước đây phân
+  loại trùng mã đè nhau thành một dòng (lỗi có sẵn từ khi cho trùng mã 30/10); trống mã cũng sẽ đè như vậy. Dòng bị bỏ qua về Hubsell ở
+  lượt kéo danh mục, đúng khóa chuẩn (`SPE-…`, sku_id TikTok, mã trùng + đuôi tên phân loại).
+- FE: nhãn `sku_missing`; dòng nhắc ở Sửa bài đăng ghi rõ "Shopee / TikTok vẫn đăng được nhưng không tự nối kho, Lazada bắt buộc có mã".
+
+**Kiểm:** vitest listing + listing-copy 97 / 97 (thêm ca luật SKU theo sàn, `effectiveMissing`, `linkableVariants`); tsc hai phía + eslint
+sạch. Local (kho → Shopee + Lazada giả lập, xóa mã ở Sửa bài đăng rồi Lưu): dòng Lazada viên vàng "1 phân loại thiếu mã SKU" (chặn), dòng
+Shopee viên xám "Phân loại chưa có mã SKU" (không chặn).
+
+**CHƯA:** lượt đăng thật / giả lập đi hết đường với phân loại trống mã (bước ghi nhận sau đăng mới có test thuần); chưa nhìn trên prod bài
+đang chờ hết kẹt; adapter Shopee / TikTok bỏ trường mã khi trống là mã có sẵn từ lát 1b, chưa từng chạy thật vì luật chặn đứng trước.

@@ -997,8 +997,10 @@ export interface ShopeeItemBaseInfo {
   };
   /** Thuộc tính seller khai trên sàn (Chất liệu, Xuất xứ…) — ngữ cảnh AI Copilot. */
   attribute_list?: {
+    /** Mã thuộc tính / mã giá trị — sao chép cùng sàn ghép theo mã (02/12/2026). value_id 0 = giá trị gõ tay. */
+    attribute_id?: number;
     original_attribute_name?: string;
-    attribute_value_list?: { original_value_name?: string }[];
+    attribute_value_list?: { value_id?: number; original_value_name?: string }[];
   }[];
   /** URL ảnh bảng size (docs get_item_base_info) — chép sang gian khác (sao chép SP, 02/11). */
   size_chart?: string;

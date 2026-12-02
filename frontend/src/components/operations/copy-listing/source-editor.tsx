@@ -241,7 +241,7 @@ export function SourceEditor({ job, batchId, editable }: { job: CopyListingJob; 
             </span>
             {skuMissingCount > 0 && (
               <span className="inline-flex items-center gap-2 text-sm text-amber-700">
-                {skuMissingCount} phân loại chưa có mã SKU
+                {skuMissingCount} phân loại chưa có mã SKU — Shopee / TikTok vẫn đăng được nhưng không tự nối kho, Lazada bắt buộc có mã
                 <Button size="xs" variant="outline" onClick={autoFillSkus}>
                   Tự đặt mã cho phân loại thiếu
                 </Button>

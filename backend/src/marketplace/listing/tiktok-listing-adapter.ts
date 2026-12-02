@@ -24,6 +24,7 @@ import type {
   CategoryTreeNode,
   CreateListingResult,
   ListingAdapter,
+  ListingAttribute,
   ListingDraft,
   ListingOption,
   ListingVariant,
@@ -46,14 +47,28 @@ function pickUrl(img?: { url?: string; urls?: string[] }): string | null {
 }
 
 function attrDef(a: api.TikTokAttribute): AttributeDef {
-  const options = (a.values ?? []).map((v) => v.name ?? "").filter(Boolean);
+  const named = (a.values ?? []).map((v) => ({ id: v.id ?? "", name: v.name ?? "" })).filter((v) => v.name);
+  const options = named.map((v) => v.name);
   return {
     id: a.id,
     name: viAttributeName(a.name ?? a.id),
     required: Boolean(a.is_requried ?? a.is_required),
     type: options.length > 0 && !a.is_customizable ? "select" : "text",
     options: options.length ? options : undefined,
+    optionIds: options.length ? named.map((v) => v.id) : undefined,
   };
+}
+
+/** Thuộc tính của sản phẩm nguồn: giữ mã thuộc tính + MỌI giá trị kèm mã (thuần, có test). */
+export function tiktokSourceAttributes(list: { id?: string; name?: string; values?: { id?: string; name?: string }[] }[] | undefined): ListingAttribute[] {
+  const out: ListingAttribute[] = [];
+  for (const a of list ?? []) {
+    const vals = (a.values ?? []).map((v) => ({ id: v.id ?? "", name: v.name?.trim() ?? "" })).filter((v) => v.name);
+    const name = a.name?.trim() ?? "";
+    if (!name || vals.length === 0) continue;
+    out.push({ name, value: vals[0].name, ...(a.id ? { id: a.id } : {}), values: vals.map((v) => v.name), valueIds: vals.map((v) => v.id) });
+  }
+  return out;
 }
 
 /**
@@ -120,7 +135,7 @@ export const tiktokListingAdapter: ListingAdapter = {
       brand?: { id?: string; name?: string };
       package_weight?: { value?: string; unit?: string };
       package_dimensions?: { length?: string; width?: string; height?: string; unit?: string };
-      product_attributes?: { id?: string; name?: string; values?: { name?: string }[] }[];
+      product_attributes?: { id?: string; name?: string; values?: { id?: string; name?: string }[] }[];
       /** Docs 202309 Get Product (đọc 02/11/2026): image {uri, urls[], thumb_urls[], width, height} + template {id}. */
       size_chart?: { image?: { url?: string; urls?: string[] }; template?: { id?: string } };
     };
@@ -143,9 +158,7 @@ export const tiktokListingAdapter: ListingAdapter = {
       dimensionsCm: normalizeDims(d),
       options,
       variants,
-      attributes: (extra.product_attributes ?? [])
-        .map((a) => ({ name: a.name ?? "", value: a.values?.[0]?.name ?? "" }))
-        .filter((a) => a.name && a.value),
+      attributes: tiktokSourceAttributes(extra.product_attributes),
       sizeChartImageUrl: pickUrl(extra.size_chart?.image),
     };
   },

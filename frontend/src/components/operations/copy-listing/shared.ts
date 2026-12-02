@@ -71,6 +71,11 @@ const MISSING_LABELS: Record<string, string> = {
 
 /** Cảnh báo không chặn đăng (backend computeWarnings). */
 export const WARNING_LABELS: Record<string, { label: string; detail: string }> = {
+  sku_missing: {
+    label: "Phân loại chưa có mã SKU",
+    detail:
+      "Sàn này không bắt buộc mã SKU, vẫn đăng được. Bài đăng lên sẽ không có mã và không tự nối với Tổng kho; muốn trừ tồn chung thì đặt mã SKU ở Sửa bài đăng trước khi đăng, hoặc đặt trên sàn rồi nối sau.",
+  },
   sku_duplicate: {
     label: "Mã SKU trùng giữa các phân loại",
     detail:
@@ -144,3 +149,11 @@ export const JOB_STATUS: Record<CopyListingJobStatus, { label: string; className
   PARTIAL: { label: "Xong một phần", className: "bg-amber-50 text-amber-700 border-amber-200" },
   FAILED: { label: "Thất bại", className: "bg-rose-50 text-red-500 border-rose-200" },
 };
+
+/**
+ * Dòng phụ dưới danh mục của gian đích. Độ tin 1 chỉ có khi gian đích CÙNG SÀN với nguồn và
+ * Hubsell dùng thẳng danh mục của sản phẩm nguồn (02/12/2026) — gợi ý theo tên tối đa 0,95.
+ */
+export function categoryHintText(confidence: number, suggestLabel = "Gợi ý"): string {
+  return confidence >= 1 ? "Theo danh mục sản phẩm nguồn" : `${suggestLabel} · độ khớp ${Math.round(confidence * 100)}%`;
+}

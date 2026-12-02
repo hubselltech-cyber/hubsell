@@ -1,6 +1,6 @@
 // Luật đăng sản phẩm theo sàn — phần thuần (docs/SAO-CHEP-SAN-PHAM.md).
 import { describe, expect, it } from "vitest";
-import { activeVariants, adjustPrice, computeMissing, computeWarnings, dimsComplete, effectiveOptions, normalizeDims, PLATFORM_LISTING_RULES } from "../rules";
+import { activeVariants, adjustPrice, computeMissing, computeWarnings, dimsComplete, effectiveMissing, effectiveOptions, normalizeDims, PLATFORM_LISTING_RULES } from "../rules";
 import type { CategoryRequirements, NormalizedListing } from "../types";
 
 const base: NormalizedListing = {
@@ -95,8 +95,25 @@ describe("phân loại bỏ đăng + mã SKU (30/10/2026)", () => {
     variants: colors.flatMap((c) => qty.map((q) => ({ sku: "", name: `${c}, ${q}`, price: 90000, stock: 10, imageUrl: null }))),
   };
 
-  it("17 màu × 3 = 51 phân loại không mã → Shopee báo quá số + thiếu SKU", () => {
-    expect(computeMissing("SHOPEE", big, state, null)).toEqual(["too_many_variants", "sku"]);
+  it("17 màu × 3 = 51 phân loại không mã → Shopee báo quá số; thiếu SKU chỉ còn là cảnh báo", () => {
+    expect(computeMissing("SHOPEE", big, state, null)).toEqual(["too_many_variants"]);
+    expect(computeWarnings("SHOPEE", big)).toEqual(["sku_missing"]);
+  });
+
+  it("thiếu mã SKU: Shopee / TikTok không chặn, chỉ cảnh báo; Lazada vẫn chặn (sàn bắt buộc SellerSku)", () => {
+    // Anh chốt 02/12/2026 — prod 35 ngày: 244 / 272 bài Shopee → TikTok kẹt vì luật này.
+    const noSku: NormalizedListing = { ...base, variants: [{ ...base.variants[0], sku: "" }, { ...base.variants[1], sku: "  " }] };
+    expect(computeMissing("SHOPEE", noSku, state, null)).not.toContain("sku");
+    expect(computeMissing("TIKTOK", noSku, state, null)).not.toContain("sku");
+    expect(computeWarnings("TIKTOK", noSku)).toEqual(["sku_missing"]);
+    expect(computeMissing("LAZADA", noSku, state, null)).toContain("sku");
+    expect(computeWarnings("LAZADA", noSku)).toEqual([]);
+    // Bài đã lưu mã "sku" từ trước: Shopee / TikTok đọc ra không còn mã này, Lazada giữ.
+    expect(effectiveMissing("TIKTOK", ["sku", "attr:100149"])).toEqual(["attr:100149"]);
+    expect(effectiveMissing("LAZADA", ["sku", "brand"])).toEqual(["sku", "brand"]);
+    // Phân loại khách bỏ khỏi bài đăng không tính.
+    const excluded: NormalizedListing = { ...base, variants: [base.variants[0], { ...base.variants[1], sku: "", excluded: true }] };
+    expect(computeWarnings("SHOPEE", excluded)).toEqual([]);
   });
 
   it("bỏ 3 phân loại của một màu + điền mã → đủ; nhóm Màu rút còn 16 giá trị", () => {

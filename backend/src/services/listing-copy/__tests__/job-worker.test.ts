@@ -1,6 +1,17 @@
 // Luật gom trạng thái job / đợt từ trạng thái các gian đích (thuần). Phần worker chạm DB + sàn không test ở đây.
 import { describe, expect, it } from "vitest";
-import { rollupStatus } from "../job-worker";
+import { linkableVariants, rollupStatus } from "../job-worker";
+
+describe("linkableVariants", () => {
+  it("chỉ ghi ngay phân loại có mã và mã không trùng trong bài; trống / trùng để lượt kéo danh mục đưa về", () => {
+    const v = (sku: string) => ({ sku });
+    expect(linkableVariants([v("A"), v("B")]).map((x) => x.sku)).toEqual(["A", "B"]);
+    expect(linkableVariants([v(""), v("  "), v("A")]).map((x) => x.sku)).toEqual(["A"]);
+    // Trùng mã (kể cả khác hoa thường / khoảng trắng) → bỏ cả nhóm, không để dòng sau đè dòng trước.
+    expect(linkableVariants([v("JS051"), v("js051 "), v("X")]).map((x) => x.sku)).toEqual(["X"]);
+    expect(linkableVariants([v(""), v("")])).toEqual([]);
+  });
+});
 
 describe("rollupStatus", () => {
   it("còn gian đang xếp hàng / đang đăng → SUBMITTED, kể cả khi gian khác đã xong", () => {

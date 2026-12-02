@@ -11,9 +11,10 @@
 import { Prisma, type Channel, type ListingCopyTarget } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { pathToRoot } from "../../lib/tree";
+import { autofillAttributes } from "../../marketplace/listing/attribute-autofill";
 import { getListingAdapter } from "../../marketplace/listing/registry";
 import { activeVariants, computeMissing, type MissingCode, type TargetDraftState } from "../../marketplace/listing/rules";
-import type { CategoryRequirements, ListingDimensions, NormalizedListing } from "../../marketplace/listing/types";
+import type { CategoryRequirements, CategoryTreeNode, ListingAdapter, ListingDimensions, NormalizedListing } from "../../marketplace/listing/types";
 import { ListingCopyError } from "./errors";
 import { getJob, type JobView } from "./job-view";
 import { asListing, asRecord, json, targetState } from "./json-fields";
@@ -111,6 +112,40 @@ export async function evaluateTarget(
   return { missing, requirements };
 }
 
+/**
+ * Danh mục của sản phẩm nguồn dùng THẲNG cho gian đích cùng sàn (02/12/2026, docs mục 37): mã danh
+ * mục chung trong một sàn nên không phải đoán lại theo tên. Chỉ nhận khi mã đó là LÁ trong cây của
+ * chính gian đích (gian chưa được phép bán ngành hàng đó thì cây không có → trả null, quay về gợi ý).
+ * Thuần — có test.
+ */
+export function sameSiteCategory(tree: CategoryTreeNode[], sourceCategoryId: string | null): { id: string; path: string[] } | null {
+  if (!sourceCategoryId) return null;
+  const byId = new Map(tree.map((n) => [n.id, n]));
+  const node = byId.get(sourceCategoryId);
+  if (!node || !node.leaf) return null;
+  return { id: node.id, path: pathToRoot(byId, node.id, (n) => n.parentId, (n) => n.name) };
+}
+
+/** Danh mục ban đầu của một gian đích: cùng sàn → danh mục nguồn; còn lại → gợi ý của sàn theo tên. */
+async function initialCategory(
+  adapter: ListingAdapter,
+  channel: Channel,
+  listing: NormalizedListing,
+  samePlatform: boolean
+): Promise<{ categoryId: string | null; categoryName: string | null; categoryConfidence: number | null }> {
+  try {
+    if (samePlatform && listing.categoryId) {
+      const same = sameSiteCategory(await adapter.getCategoryTree(channel), listing.categoryId);
+      if (same) return { categoryId: same.id, categoryName: same.path.join(" > "), categoryConfidence: 1 };
+    }
+    const top = (await adapter.recommendCategory(channel, listing))[0];
+    if (top) return { categoryId: top.id, categoryName: top.path.join(" > "), categoryConfidence: top.confidence };
+  } catch (err) {
+    console.warn(`[listing-copy] gợi ý danh mục ${channel.shopName} lỗi: ${(err as Error).message}`);
+  }
+  return { categoryId: null, categoryName: null, categoryConfidence: null };
+}
+
 export async function createJob(input: CreateJobInput): Promise<JobView> {
   const targetIds = [...new Set(input.targetChannelIds)].filter(Boolean);
   if (targetIds.length === 0) throw new ListingCopyError("Chọn ít nhất một gian đích.");
@@ -148,26 +183,11 @@ export async function createJob(input: CreateJobInput): Promise<JobView> {
   const prepared = await Promise.all(
     channels.map(async (channel) => {
       const adapter = getListingAdapter(channel);
-      let categoryId: string | null = null;
-      let categoryName: string | null = null;
-      let categoryConfidence: number | null = null;
-      try {
-        const suggestions = await adapter.recommendCategory(channel, listing);
-        if (suggestions[0]) {
-          categoryId = suggestions[0].id;
-          categoryName = suggestions[0].path.join(" > ");
-          categoryConfidence = suggestions[0].confidence;
-        }
-      } catch (err) {
-        console.warn(`[listing-copy] gợi ý danh mục ${channel.shopName} lỗi: ${(err as Error).message}`);
-      }
+      const samePlatform = sourceChannel?.channelName === channel.channelName;
+      const { categoryId, categoryName, categoryConfidence } = await initialCategory(adapter, channel, listing, samePlatform);
       const requirements = categoryId ? await adapter.getCategoryRequirements(channel, categoryId) : null;
-      // Điền sẵn thuộc tính trùng tên từ nguồn (vd Chất liệu).
-      const attributes: Record<string, string> = {};
-      for (const def of requirements?.attributes ?? []) {
-        const src = listing.attributes.find((a) => a.name.toLowerCase() === def.name.toLowerCase());
-        if (src) attributes[def.id] = src.value;
-      }
+      // Điền sẵn thuộc tính từ nguồn: cùng sàn theo mã, khác sàn theo khái niệm (attribute-autofill.ts).
+      const attributes = autofillAttributes(listing.attributes ?? [], requirements?.attributes ?? [], { samePlatform });
       let logisticIds: string[] = [];
       if ((requirements ?? { logisticsRequired: channel.channelName === "SHOPEE" }).logisticsRequired) {
         const options = await adapter.getLogistics(channel);
@@ -316,11 +336,15 @@ export async function updateTarget(ownerId: string, jobId: string, targetId: str
       if (!node) throw new ListingCopyError("Danh mục không hợp lệ với sàn này.");
       if (!node.leaf) throw new ListingCopyError("Phải chọn tới danh mục cấp cuối (lá).");
       categoryName = pathToRoot(byId, categoryId, (n) => n.parentId, (n) => n.name).join(" > ");
-      // Đổi danh mục = bộ thuộc tính khác → giữ lại giá trị trùng id, bỏ phần còn lại.
+      // Đổi danh mục = bộ thuộc tính khác → giữ lại giá trị trùng id, bỏ phần còn lại, rồi điền
+      // các ô CÒN TRỐNG từ sản phẩm nguồn (trước 02/12 đổi danh mục là khách điền lại từ đầu).
       const req = await adapter.getCategoryRequirements(channel, categoryId);
       const keep: Record<string, string> = {};
       for (const def of req?.attributes ?? []) if (attributes[def.id]) keep[def.id] = attributes[def.id];
-      attributes = keep;
+      const sourcePlatform = job.sourceChannelId
+        ? (await prisma.channel.findUnique({ where: { id: job.sourceChannelId }, select: { channelName: true } }))?.channelName
+        : undefined;
+      attributes = autofillAttributes(listing.attributes ?? [], req?.attributes ?? [], { samePlatform: sourcePlatform === channel.channelName, keep });
     } else {
       attributes = {};
     }

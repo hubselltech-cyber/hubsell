@@ -30,7 +30,7 @@ import { cn } from "@/lib/utils";
 import { BrandCombobox } from "./brand-combobox";
 import { CategoryCascade } from "./category-cascade";
 import { RequiredPill, WARN_INPUT } from "./primitives";
-import { isOpen } from "./shared";
+import { categoryHintText, isOpen } from "./shared";
 
 /**
  * Ô nhập: nhãn + viên "Bắt buộc" (sàn không cho đăng nếu trống) + ghi chú ngắn nói điền gì.
@@ -142,7 +142,7 @@ export function TargetEditor({
           <RequiredPill />
           {missing.has("category") && <span className="font-normal normal-case">· còn thiếu</span>}
           {t.categoryConfidence != null && draft.categoryId === undefined && (
-            <span className="ml-2 font-normal normal-case text-slate-500">Hubsell gợi ý · độ khớp {Math.round(t.categoryConfidence * 100)}%</span>
+            <span className="ml-2 font-normal normal-case text-slate-500">{categoryHintText(t.categoryConfidence, "Hubsell gợi ý")}</span>
           )}
         </div>
         <CategoryCascade

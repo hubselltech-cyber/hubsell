@@ -42,6 +42,23 @@ export interface ListingDimensions {
   height: number;
 }
 
+/**
+ * Một thuộc tính sản phẩm ở sàn NGUỒN. `name` + `value` có từ lát 1; `id` / `values` / `valueIds`
+ * thêm 02/12/2026 (docs mục 37) để gian đích CÙNG SÀN ghép theo mã, khỏi phụ thuộc tên hiển thị.
+ * Tùy chọn vì bản chụp cũ, nguồn kho và "Tạo mới" không có.
+ */
+export interface ListingAttribute {
+  name: string;
+  /** Giá trị đầu tiên (giữ cho bản chụp cũ + màn hình nguồn). */
+  value: string;
+  /** Mã thuộc tính phía sàn nguồn. */
+  id?: string;
+  /** MỌI giá trị (thuộc tính nhiều lựa chọn), theo thứ tự sàn trả. */
+  values?: string[];
+  /** Mã giá trị phía sàn nguồn, song song `values`; "" khi là giá trị gõ tay. */
+  valueIds?: string[];
+}
+
 /** Sản phẩm ở dạng trung lập — cả nguồn gian sàn lẫn nguồn kho Hubsell đều quy về đây. */
 export interface NormalizedListing {
   title: string;
@@ -61,7 +78,7 @@ export interface NormalizedListing {
   dimensionsCm: ListingDimensions | null;
   options: ListingOption[];
   variants: ListingVariant[];
-  attributes: { name: string; value: string }[];
+  attributes: ListingAttribute[];
   /**
    * Ảnh Bảng size của nguồn (TikTok `size_chart.image`, Shopee `size_chart` URL) — 02/11/2026:
    * Shopee bắt buộc bảng size ở nhiều danh mục thời trang/giày, adapter tải lên gửi kèm add_item.
@@ -93,6 +110,8 @@ export interface AttributeDef {
   required: boolean;
   type: "select" | "text" | "number";
   options?: string[];
+  /** Mã giá trị phía sàn, song song `options` ("" khi sàn không có mã) — để ghép giá trị nguồn cùng sàn theo mã. */
+  optionIds?: string[];
 }
 
 /** Luật của MỘT danh mục lá trên MỘT sàn — nguồn để tính "còn thiếu gì". */

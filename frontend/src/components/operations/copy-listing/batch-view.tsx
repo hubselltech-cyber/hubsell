@@ -24,7 +24,7 @@ import { useApiQuery, useInvalidate } from "@/lib/use-api-query";
 import { cn } from "@/lib/utils";
 
 import { ChannelChip, EDIT_BTN_RED, PANEL, PANEL_CELL, ROW_ACTIVE, StatusChip, Thumb } from "./primitives";
-import { activeVariantsOf, anyRunning, isOpen, missingLabel, splitListingError, TARGET_STATUS, WARNING_LABELS, type MissingContext } from "./shared";
+import { activeVariantsOf, anyRunning, categoryHintText, isOpen, missingLabel, splitListingError, TARGET_STATUS, WARNING_LABELS, type MissingContext } from "./shared";
 import { SourceEditor } from "./source-editor";
 import { TargetEditor } from "./target-editor";
 
@@ -253,7 +253,7 @@ function BatchTargetRows({
           {t.categoryName ? (
             <div className="min-w-0">
               <div className="truncate text-sm text-slate-900">{t.categoryName}</div>
-              {t.categoryConfidence != null && <div className={TEXT_SUB}>Gợi ý · độ khớp {Math.round(t.categoryConfidence * 100)}%</div>}
+              {t.categoryConfidence != null && <div className={TEXT_SUB}>{categoryHintText(t.categoryConfidence)}</div>}
             </div>
           ) : (
             <span className="text-sm text-amber-700">Chưa chọn</span>

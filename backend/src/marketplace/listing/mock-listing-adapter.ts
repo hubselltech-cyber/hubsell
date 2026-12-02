@@ -159,6 +159,24 @@ const BRANDS: Brand[] = [
   { id: "b-nike", name: "Nike" },
 ];
 
+/**
+ * Thuộc tính của sản phẩm NGUỒN giả lập, viết đúng kiểu từng sàn trả trên prod (đọc 02/12/2026):
+ * Shopee tên + giá trị tiếng Anh, TikTok / Lazada tiếng Việt — để màn xem trước thấy được phần
+ * tự điền khác sàn (attribute-autofill.ts). `id` trùng mã ở attributesFor nên cùng sàn ghép theo mã.
+ */
+function sourceAttributesFor(platform: ChannelName): NormalizedListing["attributes"] {
+  if (platform === ChannelName.SHOPEE) {
+    return [
+      { id: "origin", name: "Region of Origin", value: "Vietnam", values: ["Vietnam"], valueIds: [""] },
+      { id: "material", name: "Material", value: "Cotton", values: ["Cotton"], valueIds: [""] },
+    ];
+  }
+  return [
+    { id: "origin", name: "Quốc gia xuất xứ", value: "Việt Nam", values: ["Việt Nam"], valueIds: [""] },
+    { id: "material", name: "Chất liệu", value: "Bông", values: ["Bông"], valueIds: [""] },
+  ];
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -174,6 +192,15 @@ export const mockListingAdapter: ListingAdapter = {
     // Giả lập "ảnh chèn trong mô tả" (2 ảnh) để màn hình có gì mà soi; gian thật đọc từ API.
     if (listing && listing.descriptionImages.length === 0) {
       listing.descriptionImages = [mockImageFor(channel.channelName, `${listing.title} 1`), mockImageFor(channel.channelName, `${listing.title} 2`)];
+    }
+    if (listing) {
+      // Danh mục + thuộc tính nguồn giả lập (gian thật đọc từ API) — cho gian đích cùng sàn dùng thẳng, khác sàn tự ghép.
+      const top = (await this.recommendCategory(channel, listing))[0];
+      if (top) {
+        listing.categoryId = top.id;
+        listing.categoryPath = top.path;
+      }
+      listing.attributes = sourceAttributesFor(channel.channelName);
     }
     return listing;
   },
