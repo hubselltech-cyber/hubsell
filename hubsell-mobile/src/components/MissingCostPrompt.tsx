@@ -17,7 +17,9 @@ import { RAISED_SHADOW, TABULAR } from "@/theme/tokens";
  * Chạm ra ngoài hộp không đóng. Chỉ bật khi tab Trang chủ đang được nhìn —
  * Modal của màn nằm nền vẫn phủ lên tab khác (đã thấy đè lên Cấu hình 28/10).
  */
-const DISMISSED_KEY = (uid: string) => `hubsell_missing_cost_prompt_dismissed:${uid}`;
+// Khóa SecureStore chỉ nhận chữ, số, ".", "-", "_". Trước 02/12/2026 khóa này dùng dấu ":" →
+// trên máy thật lần đọc nào cũng báo lỗi, bị nuốt, và hộp nhắc KHÔNG BAO GIỜ hiện (chỉ hiện ở giả lập web).
+const DISMISSED_KEY = (uid: string) => `hubsell_missing_cost_prompt_dismissed_${uid}`;
 /** Đã hỏi trong phiên chạy này (mọi tài khoản) — reset khi app khởi động lại. */
 const askedThisRun = new Set<string>();
 
