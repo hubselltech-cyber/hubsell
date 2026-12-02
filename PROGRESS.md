@@ -5,7 +5,7 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
-## Phiên 02/12 — Khách hỏi dòng "Lệch quyết toán khác" +26,8 tr (−10 %) ở Tài chính mobile — ĐÃ KIỂM PROD → ĐÃ CODE lát S1 (sổ v5; anh: "Ok em làm đi" · "Dọn dẹp sạch sẽ, code chuẩn, mô hình tree chuyên nghiệp, commit và push")
+## Phiên 02/12 — Khách hỏi dòng "Lệch quyết toán khác" +26,8 tr (−10 %) ở Tài chính mobile — ĐÃ KIỂM PROD → ĐÃ PUSH `f4e22f5b` lát S1 (sổ v5), BACKEND PROD CÓ BẢN MỚI 14:06 02/12 (anh: "Ok em làm đi" · "Dọn dẹp sạch sẽ, code chuẩn, mô hình tree chuyên nghiệp, commit và push")
 
 - **Gốc (SQL prod chỉ đọc qua Chrome, `order_ledger` 30 ngày):** 1.238 đơn Shopee khớp 0 đồng; 77 đơn combo / mua kèm Shopee có dòng hàng giá 0 (54 đơn cả đơn = 0, 23 đơn một phần) → Tổng giá trị SP thiếu ~24 tr, dòng "Lệch quyết toán khác" bù lại. Đúng lỗi đã ghi ở docs khảo sát mục 15 điểm 1 / đề xuất S1 mục 16.
 - **Ảnh hưởng:** Doanh thu (payout thật) và Lợi nhuận ròng KHÔNG sai; thẻ Tổng giá trị SP thấp hơn thật, các tỷ lệ "% trên giá trị SP" (phí nền tảng 29,5 %) bị đẩy lên; đơn combo vô hình với hòa vốn ads.
@@ -16,6 +16,7 @@
 - **Quảng cáo (đo prod, mô phỏng v5):** 358 chiến dịch Shopee đang chạy, 19 có dòng đổi, 7 lệch ≥ 2 điểm, **0 đổi dấu**; hầu hết lệch XUỐNG ở chiến dịch có đơn "vừa combo vừa thường" (doanh thu món combo dồn về dòng có giá, giá vốn món combo vẫn đứng ngoài) — sửa gốc = lát S2, chờ anh. Bảng 12 dòng ở docs 19.3. Chưa chạy bóng từng quyết định của trợ lý.
 - **⚠️ Thuế:** tờ khai trước đây ghi đơn combo cả đơn = 0 doanh thu; v5 ghi giá sau combo → số tờ khai shop bán combo TĂNG (khách này ≈ +23 tr / 30 ngày). Sửa cho đúng, nhưng phải báo anh trước khi push.
 - **Dọn trước khi commit:** xóa 4 đơn mẫu + 3 tệp seed tạm (`_tmp-seed-combo / sapxep / thuchi`, đã chạy `--clean` từng tệp), tắt hai máy chủ local. Bảng Lãi/Lỗ đổi sang trừ đúng `comboDiscount` máy chủ đã tách (đơn máy chủ không áp luật thì giữ số sao kê). CỐ Ý KHÔNG commit: migration chỉ mục `20261201100000` + 3 dòng chú thích `schema.prisma` (chờ dựng tay CONCURRENTLY, xem phiên 01/12), nháp `hubsell-marketing/`, `tools/dung-video/`.
+- **PROD 14:06 02/12 (push `f4e22f5b` + `3e4a55ac` lúc 14:04):** backend `/health` = `3e4a55ac` từ 14:06:22; migration `20261202100000` áp xong 14:06:11 (cột `comboDiscount` có); worker tính lại sổ ~650 dòng / giây — 14:07:38 đã 25.416 dòng v5 / 1.253.990 dòng (ước hơn 30 phút). Toàn hệ thống lúc 14:11: 255 đơn combo Shopee đã lên v5, giá trị 65,75 tr, tiền combo 1,06 tr, thác nước đóng 0 đồng ở 255 / 255 đơn. Tài khoản khách hỏi 02/12 lúc 14:11 còn v4 (worker chưa tới lượt; khách mở Báo cáo dòng tiền thì kỳ đang xem tự tính ngay) — CHƯA thấy số sau sửa của riêng khách. CHƯA nhìn màn web / app bằng tài khoản thật; chưa xem Disk IO Supabase trong lúc tính lại.
 - **Ghi ở:** `docs/DONG-TIEN-TONG-GIA-TRI-SAN-PHAM-KHAO-SAT-29-10.md` mục 17–19; memory `hubsell-dong-tien-tong-gia-tri-san-pham-khao-sat-2026-10-29.md`.
 
 ## Phiên 01/12 đêm — Ô nhập số "tự nhảy số" (khách gõ 85000 ra 885.000 ở Giá vốn) — ĐÃ PUSH `373ab8fc`, WEB PROD CÓ BẢN MỚI 23:13 01/12 (anh gửi video khách: "lỗi tự nhảy số khi nhập dữ liệu vào ô xảy ra ở khắp mọi nơi từ kho cho tới giá vốn… rà soát lại xem vấn đề là gì và sửa luôn" · "commit và push")

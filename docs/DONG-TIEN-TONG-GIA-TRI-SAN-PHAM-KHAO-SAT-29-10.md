@@ -722,7 +722,7 @@ Doanh thu / lợi nhuận đơn đã có tiền về KHÔNG đổi (lấy payout
 
 Tờ khai / báo cáo thuế đọc `revenueGross − giảm giá người bán − hoàn`. Trước v5 đơn combo cả đơn vào tờ khai với doanh thu **0**; sau v5 = giá sau combo (khách hỏi 02/12: ≈ +23 tr doanh thu tính thuế / 30 ngày; toàn hệ thống ≈ +220 tr / 30 ngày ở các shop bán combo). Đây là sửa cho ĐÚNG (trước đang khai thiếu), nhưng số trên tờ khai của shop bán combo sẽ tăng kể từ lúc sổ lên v5, kể cả các kỳ cũ khi mở lại. Thuế sàn đã khấu trừ (`platformTax`) không đổi.
 
-### 19.5 Khi push
+### 19.5 Khi push (đã push 14:04 02/12 — kết quả ở 19.7)
 
 1. Render chạy migration lúc khởi động: thêm cột có DEFAULT hằng (không viết lại bảng) + thay trigger; cần khóa `Order` + `order_ledger` trong tích tắc, tự thử lại khi bận.
 2. Worker tính lại sổ sang v5 chạy nền (~600 nghìn dòng, lần trước ~25–40 phút); báo cáo đang xem tự tính kỳ của mình ngay (`ensureLedgerFresh`).
@@ -732,3 +732,12 @@ Tờ khai / báo cáo thuế đọc `revenueGross − giảm giá người bán 
 ### 19.6 Còn lại sau lát này
 
 Đơn combo có hoàn tiền (~116 đơn / 30 ngày, lệch ~−10,2 tr); đơn chưa có cột sao kê / đơn hủy; cấp dòng hàng S2 (Lãi/Lỗ theo SKU, hòa vốn ads cho combo) — chờ anh chốt. Hộp "Chi tiết thanh toán" của từng đơn ở trang Đơn hàng (`lib/order-payment-detail.ts`) đọc thẳng dòng hàng, không qua sổ — đơn combo một phần ở hộp đó vẫn hiện tổng tiền hàng thiếu, chưa sửa.
+
+### 19.7 Kết quả trên prod (02/12)
+
+- Push `f4e22f5b` (mã) + `3e4a55ac` (dọn cây) lúc 14:04. Backend `/health` = `3e4a55ac` từ 14:06:22, deploy không vướng P1002.
+- Migration `20261202100000_order_ledger_combo_discount` áp xong 14:06:11; cột `order_ledger.comboDiscount` đã có.
+- Worker tính lại sổ: 14:07:02 có 1.722 dòng v5, 14:07:38 có 25.416 / 1.253.990 dòng (~650 dòng / giây, ước hơn 30 phút).
+- Toàn hệ thống lúc 14:11: 255 đơn combo Shopee đã lên v5, giá trị 65,75 tr, tiền combo 1,06 tr, thác nước đóng 0 đồng ở 255 / 255 đơn. Tài khoản khách hỏi 02/12 lúc 14:11 còn v4 (worker chưa tới lượt; khách mở Báo cáo dòng tiền thì kỳ đang xem tự tính ngay) — CHƯA thấy số sau sửa của riêng khách.
+- CHƯA: nhìn màn web / app mobile bằng tài khoản thật; xem biểu đồ Disk IO Supabase trong lúc tính lại.
+- ⚠️ Đừng lặp: câu đếm `comboDiscount > 0` trên cả sổ không có chỉ mục, chạy ~40 giây — lần sau giới hạn `createdDate`.
