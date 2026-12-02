@@ -10,10 +10,25 @@
 // CHI DOC. Chay tren Render Shell worker (in KHONG DAU vi shell mat dau):
 //   npx tsx scripts/tiktok-fee-shape-probe.ts [shopName|-] [limit=15] [since=2026-10-29]
 //   shopName "-" = moi gian; since = chi lay ban ke ghi (updatedAt) sau moc nay (gio VN).
+//
+// TRA THEO MA DON (02/12/2026, docs DOI-SOAT-PHI-SHIP-NGUYEN-NHAN-KHAO-SAT-31-10.md muc 9): them tham so
+// orders=ma1,ma2 (dat o vi tri nao cung duoc) thi BO dieu kien "feeOther != 0 hoac ship cong khong khop",
+// chi goi dung cac don do va in them:
+//   - so Hubsell dang luu (shipOther, shippingCost, settlement, cac ban ke da cong);
+//   - MOI truong cap 1 khong phai khoi con cua ban ke theo don va cua tung dong SKU (de lo truong can nang neu co);
+//   - tung dong SKU kem statement_id, va tung dong giao dich cua don trong TUNG ban ke
+//     (GET /finance/202501/statements/{id}/statement_transactions, doc het trang, toi da 60 trang / ban ke)
+//     de biet khoan nao nam o ban ke nao.
+//   npx tsx scripts/tiktok-fee-shape-probe.ts - 15 2026-10-29 orders=ma1,ma2
+// So call: moi don 1 call ban ke theo don + moi ban ke cua don (so dong ban ke / 100) call.
 // ============================================================
 import "dotenv/config";
 import { prisma } from "../src/lib/prisma";
-import { getOrderStatementTransactionsV2 } from "../src/integrations/tiktok/client";
+import {
+  fetchStatementTransactionsV2,
+  getOrderStatementTransactionsV2,
+  type TikTokTxBreakdown,
+} from "../src/integrations/tiktok/client";
 import { getValidAccessToken } from "../src/integrations/tiktok/service";
 
 type AmountMap = { [k: string]: unknown };
@@ -54,10 +69,162 @@ function nonZero(m: unknown, prefix = ""): string[] {
   return out;
 }
 
+/** "khoa=gia_tri" cua MOI truong cap 1 khong phai khoi con (ke ca bang 0 / rong) — de lo truong la nhu can nang. */
+function scalars(m: unknown): string {
+  if (!m || typeof m !== "object") return "";
+  return Object.entries(m as AmountMap)
+    .filter(([, v]) => v === null || typeof v !== "object")
+    .map(([k, v]) => `${k}=${String(v)}`)
+    .join(" | ");
+}
+/** Ten cac khoi con cap 1 (object / mang) — de biet con khoi nao chua in. */
+function blocks(m: unknown): string {
+  if (!m || typeof m !== "object") return "";
+  return Object.entries(m as AmountMap)
+    .filter(([, v]) => v !== null && typeof v === "object")
+    .map(([k, v]) => (Array.isArray(v) ? `${k}[${v.length}]` : k))
+    .join(", ");
+}
+
+const STATEMENT_MAX_PAGES = 60;
+
+/** Tra dung cac ma don: so dang luu, ban ke theo don (moi truong cap 1), tung dong trong tung ban ke. CHI DOC. */
+async function probeOrders(
+  channels: Awaited<ReturnType<typeof prisma.channel.findMany>>,
+  codes: string[]
+): Promise<void> {
+  const byChannel = new Map(channels.map((c) => [c.id, c]));
+  // Loc theo channelId + orderCode: di dung chi muc duy nhat (channelId, orderCode).
+  const orders = await prisma.order.findMany({
+    where: { channelId: { in: channels.map((c) => c.id) }, orderCode: { in: codes } },
+    select: {
+      id: true,
+      orderCode: true,
+      channelId: true,
+      shippingFeeDiff: true,
+      tiktokSettlement: {
+        select: {
+          estimated: true, statementId: true, statementIds: true, updatedAt: true,
+          shipActual: true, shipCustomerPaid: true, shipPlatformDiscount: true, shipSubsidy: true,
+          shipSellerDiscount: true, shipReturn: true, shipOther: true, shipReimbursement: true,
+          shipRest: true, shippingCost: true, adjustmentAmount: true, adjustmentTypes: true, settlementAmount: true,
+        },
+      },
+    },
+  });
+  const found = new Set(orders.map((o) => o.orderCode));
+  for (const c of codes) {
+    if (!found.has(c)) console.log(`KHONG TIM THAY don ${c} trong ${channels.length} gian TikTok dang xet`);
+  }
+
+  let calls = 0;
+  const authByChannel = new Map<string, { accessToken: string; shopCipher: string }>();
+  for (const o of orders) {
+    const channel = byChannel.get(o.channelId)!;
+    console.log(`\n===== DON ${o.orderCode} — gian ${channel.shopName} =====`);
+    const st = o.tiktokSettlement;
+    if (!st) console.log("  Hubsell: CHUA co dong ban ke");
+    else
+      console.log(
+        `  Hubsell dang luu: estimated=${st.estimated} shipActual=${st.shipActual} khachTra=${st.shipCustomerPaid} ` +
+          `ckNenTang=${st.shipPlatformDiscount} troCap=${st.shipSubsidy} ckNguoiBan=${st.shipSellerDiscount} ` +
+          `shipReturn=${st.shipReturn} shipOther=${st.shipOther} sanBu=${st.shipReimbursement} shipRest=${st.shipRest} ` +
+          `shippingCost=${st.shippingCost} adjustment=${st.adjustmentAmount} [${st.adjustmentTypes ?? ""}] ` +
+          `settlement=${st.settlementAmount} shippingFeeDiff(Order)=${o.shippingFeeDiff} ` +
+          `statementIds=[${st.statementIds.join(",")}] ghi luc ${st.updatedAt.toISOString()}`
+      );
+
+    let auth = authByChannel.get(channel.id);
+    if (!auth) {
+      try {
+        auth = await getValidAccessToken(channel);
+        authByChannel.set(channel.id, auth);
+      } catch (err) {
+        console.log(`  token loi: ${(err as Error).message}`);
+        continue;
+      }
+    }
+
+    // (1) Ban ke THEO DON — theo tung SKU, moi dong co statement_id.
+    const statementIds = new Set<string>(st?.statementIds ?? []);
+    if (st?.statementId) statementIds.add(st.statementId);
+    try {
+      const data = await getOrderStatementTransactionsV2({ ...auth, orderId: o.orderCode });
+      calls++;
+      console.log(`  [ban ke theo don] truong cap 1: ${scalars(data)}`);
+      console.log(`  [ban ke theo don] khoi con: ${blocks(data)}`);
+      const skus = (data.sku_transactions as AmountMap[] | undefined) ?? [];
+      for (const s of skus) {
+        const sid = String(s.statement_id ?? "");
+        if (sid) statementIds.add(sid);
+        const ft = (s.fee_tax_breakdown as AmountMap | undefined) ?? {};
+        console.log(`    dong SKU — ban ke ${sid || "?"}: ${scalars(s)}`);
+        console.log(`      khoi con: ${blocks(s)}`);
+        console.log(`      ship [${nonZero(s.shipping_cost_breakdown).join(", ")}]`);
+        console.log(`      fee  [${nonZero(ft.fee).join(", ")}]`);
+        console.log(`      tax  [${nonZero(ft.tax).join(", ")}]`);
+        console.log(`      rev  [${nonZero(s.revenue_breakdown).join(", ")}]`);
+      }
+    } catch (err) {
+      console.log(`  [ban ke theo don] LOI ${(err as Error).message}`);
+    }
+    await sleep(300);
+
+    // (2) Tung dong giao dich cua don trong TUNG ban ke (dong ORDER / REFUND / dieu chinh): tong cac ban ke
+    //     cong lai phai bang so Hubsell luu; thieu / lech o ban ke nao thi thay ngay.
+    for (const statementId of statementIds) {
+      const lines: TikTokTxBreakdown[] = [];
+      let pageToken: string | undefined;
+      let pages = 0;
+      try {
+        do {
+          const data = await fetchStatementTransactionsV2({ ...auth, statementId, pageSize: 100, pageToken });
+          calls++;
+          pages++;
+          for (const t of data.transactions ?? []) {
+            if (t.order_id === o.orderCode || t.adjustment_order_id === o.orderCode) lines.push(t);
+          }
+          pageToken = data.next_page_token || undefined;
+          if (pageToken) await sleep(250);
+        } while (pageToken && pages < STATEMENT_MAX_PAGES);
+      } catch (err) {
+        console.log(`  [ban ke ${statementId}] LOI sau ${pages} trang: ${(err as Error).message}`);
+        continue;
+      }
+      console.log(
+        `  [ban ke ${statementId}] ${pages} trang${pageToken ? " (CHUA HET — vuot tran trang)" : ""}, ${lines.length} dong cua don`
+      );
+      for (const t of lines) {
+        console.log(`    dong ${String(t.type ?? "?")}: ${scalars(t)}`);
+        console.log(`      khoi con: ${blocks(t)}`);
+        console.log(`      ship [${nonZero(t.shipping_cost_breakdown).join(", ")}]`);
+        console.log(`      fee  [${nonZero(t.fee_tax_breakdown?.fee).join(", ")}]`);
+        console.log(`      tax  [${nonZero(t.fee_tax_breakdown?.tax).join(", ")}]`);
+        console.log(`      rev  [${nonZero(t.revenue_breakdown).join(", ")}]`);
+        console.log(`      sup  [${nonZero(t.supplementary_component).join(", ")}]`);
+      }
+    }
+  }
+  console.log(`\n===== XONG: ${orders.length}/${codes.length} don tim thay, ${calls} call sang san =====`);
+}
+
 async function main() {
-  const wantShop = (process.argv[2] ?? "").trim();
-  const limit = Math.max(1, Math.min(100, Number(process.argv[3] ?? 15) || 15));
-  const since = new Date(`${(process.argv[4] ?? "2026-10-29").trim()}T00:00:00+07:00`);
+  // orders=ma1,ma2 dat o vi tri nao cung duoc; cac tham so con lai giu thu tu cu.
+  const rawArgs = process.argv.slice(2);
+  const ordersArg = rawArgs.find((a) => a.startsWith("orders="));
+  const orderCodes = [
+    ...new Set(
+      (ordersArg ?? "")
+        .slice("orders=".length)
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean)
+    ),
+  ];
+  const args = rawArgs.filter((a) => !a.startsWith("orders="));
+  const wantShop = (args[0] ?? "").trim();
+  const limit = Math.max(1, Math.min(100, Number(args[1] ?? 15) || 15));
+  const since = new Date(`${(args[2] ?? "2026-10-29").trim()}T00:00:00+07:00`);
 
   const channels = await prisma.channel.findMany({
     where: {
@@ -69,6 +236,12 @@ async function main() {
   });
   if (channels.length === 0) {
     console.log("Khong co gian TikTok ACTIVE" + (wantShop ? ` ten "${wantShop}"` : ""));
+    await prisma.$disconnect();
+    return;
+  }
+
+  if (orderCodes.length > 0) {
+    await probeOrders(channels, orderCodes);
     await prisma.$disconnect();
     return;
   }
