@@ -12,6 +12,9 @@ import { AdsPage } from "@/screens/AdsPage";
 import { useAuth } from "@/auth/AuthContext";
 import { accessOf, bellTabFor } from "@/lib/permissions";
 import { RequireAccess } from "@/components/RequireAccess";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { PageGuard, useCrashCounts } from "@/components/PageGuard";
+import { flushPendingCrashReport } from "@/lib/crash-report";
 
 // react-native-pager-view KHÔNG có bản web — giả lập web chuyển trang bằng tap.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -71,6 +74,14 @@ function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageParam]);
 
+  // Bộ ngắt vòng lặp văng (02/12/2026, lib/crash-guard.ts): số lần app chết khi từng trang
+  // đang mở. null = đang đọc từ máy (vài mili giây) → chưa dựng trang nào.
+  const crashCounts = useCrashCounts(ALL_SECTIONS);
+  // Báo cáo lỗi lần trước chưa gửi được (mất mạng / app chết giữa chừng) → gửi nốt.
+  useEffect(() => {
+    void flushPendingCrashReport();
+  }, []);
+
   const pages = sections.map((s) =>
     s.key === "overview" ? (
       <OverviewPage
@@ -83,6 +94,20 @@ function Home() {
       <AdsPage key="ads" />
     )
   );
+
+  // Mỗi trang một lớp chặn lỗi + bộ ngắt riêng: trang này hỏng không kéo hai trang kia.
+  const guarded = (node: React.ReactNode, i: number) =>
+    crashCounts ? (
+      <PageGuard
+        page={sections[i].key}
+        label={sections[i].label}
+        where={`Trang chủ · ${sections[i].label}`}
+        crashCount={crashCounts[sections[i].key] ?? 0}
+        active={page === i}
+      >
+        {node}
+      </PageGuard>
+    ) : null;
 
   return (
     <View className="flex-1 bg-slate-50 dark:bg-slate-950" style={{ paddingTop: insets.top + 10 }}>
@@ -118,12 +143,20 @@ function Home() {
             ))}
           </View>
         ) : null}
-        {bellTabFor(user) === "home" ? <NotificationBell /> : <View className="h-10" />}
+        {bellTabFor(user) === "home" ? (
+          <ErrorBoundary where="Trang chủ · chuông" fallback={<View className="h-10" />}>
+            <NotificationBell />
+          </ErrorBoundary>
+        ) : (
+          <View className="h-10" />
+        )}
       </View>
 
       {/* Dải nhắc gói: sắp hết hạn (vàng, tắt được) / hết hạn, vượt trần, khóa
           (đỏ, không tắt) — cùng luật PlanQuotaBanner web, chạm → trang gói web. */}
-      <PlanBanner />
+      <ErrorBoundary where="Trang chủ · dải nhắc gói" fallback={null}>
+        <PlanBanner />
+      </ErrorBoundary>
 
       {PagerView ? (
         <PagerView
@@ -138,12 +171,17 @@ function Home() {
         >
           {pages.map((p, i) => (
             <View key={i} style={{ flex: 1 }} collapsable={false}>
-              {p}
+              {guarded(p, i)}
             </View>
           ))}
         </PagerView>
       ) : (
-        <View style={{ flex: 1 }}>{pages[Math.min(page, pages.length - 1)]}</View>
+        <View style={{ flex: 1 }}>
+          {(() => {
+            const i = Math.min(page, pages.length - 1);
+            return <React.Fragment key={sections[i].key}>{guarded(pages[i], i)}</React.Fragment>;
+          })()}
+        </View>
       )}
 
       {/* Orb Trợ lý Hubsell nổi — bấm là mở chat hỏi số liệu (nói hoặc gõ),

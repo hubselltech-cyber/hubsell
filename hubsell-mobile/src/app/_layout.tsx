@@ -10,6 +10,11 @@ import { NotificationsProvider } from "@/notifications/NotificationsContext";
 import { ThemeProvider } from "@/theme/ThemeContext";
 import { PackVideoQueueResume } from "@/components/PackVideoQueueResume";
 import { hasPackVideoNative } from "@/lib/pack-video-access";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { installGlobalErrorHandler } from "@/lib/crash-report";
+
+// Lỗi JS lọt ngoài mọi lớp chặn: báo về Hubsell và giữ app sống thay vì tắt app (02/12/2026).
+installGlobalErrorHandler();
 
 export default function RootLayout() {
   return (
@@ -26,10 +31,13 @@ export default function RootLayout() {
           <BiometricGate>
             {/* style auto: chữ status bar tự đảo theo scheme sáng/tối */}
             <StatusBar style="auto" />
+            {/* Lớp chặn lỗi cuối cùng: màn nào hỏng lúc vẽ thì hiện ô báo + Thử lại, không tắt app. */}
+            <ErrorBoundary where="toàn app (lúc vẽ màn)" fullScreen>
             <Stack screenOptions={{ headerShown: false }}>
               {/* Trợ lý Hubsell — trượt lên dạng modal từ orb nổi ở Trang chủ */}
               <Stack.Screen name="assistant" options={{ presentation: "modal" }} />
             </Stack>
+            </ErrorBoundary>
           </BiometricGate>
           </NotificationsProvider>
           </PlanProvider>
