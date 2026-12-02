@@ -117,10 +117,13 @@ export function orderListWhere(scope: ChannelScope, f: OrderListFilters): Prisma
     // ĐÃ IN NHƯNG CHƯA ĐÓNG GÓI để ba chip con nối nhau thành dây chuyền
     // Chưa in → Đã in → Đã đóng gói; seller không dùng bước quét thì
     // packingDoneAt luôn null, chip "Đã in" vẫn như trước.
+    // 02/12/2026: "no" cũng đòi CHƯA ĐÓNG GÓI. Quét đóng gói vẫn ghi cho đơn chưa có dấu đã in (chỉ cảnh
+    // báo NOT_PRINTED — khách in vận đơn ngoài Hubsell), nên trước đó đơn đã gói vẫn nằm ở chip "Chưa in"
+    // và ba chip chồng nhau. Nay ba chip chia tab Đã xử lý thành ba nhóm rời nhau, cộng lại đủ cả tab.
     ...(f.printed === "yes"
       ? { labelPrintedAt: { not: null }, packingDoneAt: null }
       : f.printed === "no"
-        ? { labelPrintedAt: null }
+        ? { labelPrintedAt: null, packingDoneAt: null }
         : f.printed === "packed"
           ? { packingDoneAt: { not: null } }
           : {}),
@@ -192,7 +195,7 @@ export function orderListFilterSql(
   if (f.carrier === "EXPRESS") conds.push(expressSql(o));
   else if (f.carrier) conds.push(Prisma.sql`${o}."carrier" = ${f.carrier}::"Carrier"`);
   if (f.printed === "yes") conds.push(Prisma.sql`${o}."labelPrintedAt" IS NOT NULL AND ${o}."packingDoneAt" IS NULL`);
-  else if (f.printed === "no") conds.push(Prisma.sql`${o}."labelPrintedAt" IS NULL`);
+  else if (f.printed === "no") conds.push(Prisma.sql`${o}."labelPrintedAt" IS NULL AND ${o}."packingDoneAt" IS NULL`);
   else if (f.printed === "packed") conds.push(Prisma.sql`${o}."packingDoneAt" IS NOT NULL`);
   if (f.orderType === "single") conds.push(Prisma.sql`${o}."itemCount" = 1`);
   else if (f.orderType === "multi") conds.push(Prisma.sql`${o}."itemCount" > 1`);

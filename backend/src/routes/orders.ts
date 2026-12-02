@@ -241,13 +241,14 @@ router.get("/", async (req: AuthRequest, res, next) => {
         where: { ...where, shippingStatus: undefined, labelPrintedAt: undefined, packingDoneAt: undefined },
       }),
       // Riêng nhóm "Đã xử lý" cần tách chưa in / đã in (chưa gói) / đã đóng gói
-      // cho 3 bộ lọc con — mỗi đếm bỏ điều kiện in/gói đang lọc để số không về 0.
+      // cho 3 bộ lọc con — mỗi đếm ĐÈ điều kiện in/gói đang lọc bằng điều kiện của chính nhóm đó để số
+      // không về 0. Ba nhóm rời nhau (02/12/2026: "chưa in" không tính đơn đã đóng gói), khớp orderListWhere.
       prisma.order.count({
         where: {
           ...where,
           shippingStatus: ShippingStatus.PROCESSED,
           labelPrintedAt: null,
-          packingDoneAt: undefined,
+          packingDoneAt: null,
         },
       }),
       prisma.order.count({
@@ -557,7 +558,7 @@ router.get("/pick-summary", async (req: AuthRequest, res, next) => {
 // của nhóm, gom theo gian → hãng vận chuyển. Cùng bộ lọc sàn / gian / hãng / từ khóa với
 // GET /api/orders; trạng thái bị ĐÈ theo `stage`. Chỉ đọc bảng Order, không gọi sàn.
 //   ARRANGE = Chờ xử lý (bỏ đơn khách chưa thanh toán — sàn chưa cho chuẩn bị; đếm riêng)
-//   PRINT   = Đã xử lý, chưa in phiếu
+//   PRINT   = Đã xử lý, chưa in phiếu, chưa quét đóng gói (đơn đã gói không còn việc in — 02/12/2026)
 //   REPRINT = đã in phiếu, chưa quét đóng gói (in lại)
 // Trả tối đa QUEUE_MAX đơn (app mobile; giữ 200 khi web nâng BULK_MAX lên 300 ngày 27/11/2026,
 // vì app gửi cả lượt vào MỘT request /bulk/labels): hỏa tốc trước, rồi đơn cũ trước.
@@ -576,7 +577,7 @@ router.get("/process-queue", async (req: AuthRequest, res, next) => {
       ...(stage === "ARRANGE"
         ? { labelPrintedAt: undefined, packingDoneAt: undefined }
         : stage === "PRINT"
-          ? { labelPrintedAt: null, packingDoneAt: undefined }
+          ? { labelPrintedAt: null, packingDoneAt: null }
           : { labelPrintedAt: { not: null }, packingDoneAt: null }),
     };
     const where: Prisma.OrderWhereInput =

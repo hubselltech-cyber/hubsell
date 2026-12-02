@@ -50,7 +50,7 @@ Ghi bằng `updateMany WHERE packingDoneAt IS NULL` → hai máy quét cùng ki�
 | `POST /handover-sheets {orderIds}` | lập biên bản từ các đơn đã tích: chỉ lấy đơn đã gói, chưa bàn giao, PROCESSED/SHIPPING (đơn hủy bị loại). Mỗi hãng một biên bản. Chống lập trùng: tạo dòng rỗng → `updateMany Order WHERE handoverSheetId IS NULL` → đọc lại đúng đơn mình giành được → ghi ảnh chụp; giành 0 đơn thì xóa dòng. 409 `NO_PACKED_ORDERS` khi không có đơn nào hợp lệ. |
 | `GET /handover-sheets/pdf?ids=a,b` | PDF; nhiều biên bản → MỘT file, mỗi tờ trang mới |
 
-Danh sách đơn `GET /api/orders`: `printed=yes` nay là **đã in CHƯA gói**, thêm `printed=packed`; `counts.PROCESSED_PRINTED` theo đó, thêm `counts.PROCESSED_PACKED`. Seller không quét thì số "Đã in" không đổi. Mobile sau này gọi đúng 3 endpoint trên + `printed=packed`, không cần API mới.
+Danh sách đơn `GET /api/orders`: `printed=yes` nay là **đã in CHƯA gói**, thêm `printed=packed`; `counts.PROCESSED_PRINTED` theo đó, thêm `counts.PROCESSED_PACKED`. Seller không quét thì số "Đã in" không đổi. Mobile sau này gọi đúng 3 endpoint trên + `printed=packed`, không cần API mới. Từ 02/12/2026 `printed=no` = chưa in **và chưa gói** (mục 6).
 
 ### 2.4 PDF — `backend/src/services/fulfillment/handover-sheet-pdf.ts`
 
@@ -118,3 +118,32 @@ Chưa thử Firefox/Safari và máy in thật.
 Tệp mục này: `backend/src/lib/pick-summary.ts` (+ test 9 ca), `backend/src/routes/orders.ts`, `frontend/src/components/orders/pick-summary-dialog.tsx`, `frontend/src/lib/print-pick-summary.ts`, `frontend/src/app/orders/page.tsx`, `frontend/src/lib/api.ts`, `frontend/src/lib/query-keys.ts`.
 
 Tệp: `backend/prisma/migrations/20261101090000_order_packing_handover_sheet/`, `backend/src/lib/packing-scan.ts` (+ test), `backend/src/routes/packing.ts`, `backend/src/services/fulfillment/handover-sheet-pdf.ts`, `backend/src/routes/orders.ts` (lọc + đếm), `backend/src/app.ts`; `frontend/src/lib/api.ts`, `lib/beep.ts`, `components/shared/scan-code-box.tsx`, `components/orders/scan-return-box.tsx`, `components/orders/packing/packing-page.tsx`, `components/orders/bulk-action-bar.tsx`, `components/orders/handover-sheets-dialog.tsx`, `app/orders/packing/page.tsx`, `app/orders/page.tsx`, `components/shell/app-shell.tsx`.
+
+## 6. Chip "Chưa in phiếu" không còn chứa đơn đã đóng gói (02/12/2026)
+
+**Khách báo 30/11:** đơn in rồi, đóng gói rồi vẫn nằm ở mục chưa in; lọc chờ đóng gói không ra đơn nào; lọc Đã xử lý + Chưa in phiếu ra cả đơn đã in.
+
+**Vì sao xảy ra (đọc mã, chưa tra đơn thật của khách):** dấu đã in `labelPrintedAt` chỉ được ghi qua `POST /api/orders/bulk/mark-printed`, tức chỉ khi in bằng nút In của Hubsell và có chọn Vận đơn. Không ghi khi:
+
+| Cách in | Vì sao không có dấu |
+|---|---|
+| In trên Seller Center / app của sàn | Hubsell không biết |
+| Web chỉ chọn Phiếu xuất hàng | Cố ý: phiếu xuất hàng không phải vận đơn |
+| App bấm "Chia sẻ" sang app máy in, hoặc đóng hộp in | App chỉ tự ghi khi in qua hộp in của máy; còn lại phải bấm "Đánh dấu đã in" |
+| Sàn chưa cấp vận đơn lúc in | Đơn nằm trong `failedIds`, giữ "Chưa in" để kho không sót |
+
+Quét đóng gói vẫn ghi `packingDoneAt` cho đơn chưa có dấu in (chỉ cảnh báo `NOT_PRINTED`, mục 2.2), nên một đơn có thể vừa "chưa in" vừa "đã đóng gói".
+
+**Lỗi đã sửa:** `printed=no` trước đó chỉ xét `labelPrintedAt IS NULL` → đơn đã gói vẫn hiện ở chip "Chưa in phiếu", chồng lên chip "Đã đóng gói". Nay:
+
+| Chip | Điều kiện |
+|---|---|
+| Chưa in phiếu (`printed=no`) | `labelPrintedAt IS NULL` **và** `packingDoneAt IS NULL` |
+| Chờ đóng gói (`printed=yes`) | `labelPrintedAt IS NOT NULL` và `packingDoneAt IS NULL` |
+| Đã đóng gói (`printed=packed`) | `packingDoneAt IS NOT NULL` |
+
+Ba chip rời nhau, cộng lại đủ cả tab Đã xử lý. Sửa cùng lúc: mảnh where Prisma + mảnh SQL trong `services/order-list.ts`, số đếm `PROCESSED_NOT_PRINTED` và hàng chờ `stage=PRINT` của app trong `routes/orders.ts`, nhãn dòng đơn web (đơn đã gói không còn dòng "Chưa in phiếu"). App mobile không cần bản mới: `orderStatusBadge` / `workStageOf` vốn đã coi đơn đã gói là xong, số đếm lấy từ backend. Không đổi `labelPrintedAt` khi quét — đó là mốc "phiếu ra giấy từ Hubsell lúc nào", kho vận đơn đã in dựa vào nó.
+
+**Kiểm:** test db "ba chip con của tab Đã xử lý rời nhau…" trong `order-list-db.test.ts` (đỏ khi bỏ bản sửa). Chưa nhìn trên màn hình.
+
+**Còn lại:** đơn in ngoài Hubsell mà chưa quét đóng gói vẫn ở "Chưa in phiếu" — không có dấu nào để biết. Chưa có quyết định; chờ biết khách in bằng cách nào.

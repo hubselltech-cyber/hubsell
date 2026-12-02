@@ -91,7 +91,9 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
         returnStatus: i % 13 === 0 ? returns[1] : returns[0],
         itemCount: i % 5 === 0 ? 0 : i % 2 === 0 ? 1 : 3,
         labelPrintedAt: i % 3 === 1 ? new Date(BASE) : null,
-        packingDoneAt: i % 6 === 1 ? new Date(BASE) : null,
+        // i % 8 === 2: có cả đơn ĐÃ GÓI MÀ CHƯA CÓ DẤU ĐÃ IN (khách in vận đơn ngoài Hubsell rồi quét
+        // đóng gói) — ca làm chip "Chưa in" chồng lên chip "Đã đóng gói" trước 02/12/2026.
+        packingDoneAt: i % 6 === 1 || i % 8 === 2 ? new Date(BASE) : null,
         cancelRequestedAt: i % 17 === 0 ? new Date(BASE) : null,
         // Cứ 4 đơn liền nhau trùng giây tạo → kiểm luật trùng giây qua ranh giới trang.
         createdAt: new Date(BASE + Math.floor(i / 4) * 60_000),
@@ -222,6 +224,49 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
   it("take = 0 không chạm database; trang vượt cuối trả rỗng", async () => {
     expect(await restOrderIdsPage({ userId: owner }, parseOrderListFilters({}), 0, 0)).toEqual([]);
     expect(await restOrderIdsPage({ userId: owner }, parseOrderListFilters({}), 10_000, 20)).toEqual([]);
+  });
+
+  // 02/12/2026 — khách báo: đơn in rồi, quét đóng gói rồi mà vẫn nằm ở chip "Chưa in phiếu". Đơn in vận đơn
+  // ngoài Hubsell không có dấu đã in; chip "Chưa in" trước đó không loại đơn đã gói nên chồng lên chip
+  // "Đã đóng gói". Luật: ba chip con chia tab Đã xử lý thành ba nhóm RỜI NHAU, cộng lại đủ cả tab.
+  it("ba chip con của tab Đã xử lý rời nhau và cộng lại đủ cả tab; đơn đã gói không nằm ở Chưa in", async () => {
+    const scope: ChannelScope = { userId: owner };
+    const chip = (printed?: string) =>
+      parseOrderListFilters({ shippingStatus: "PROCESSED", ...(printed ? { printed } : {}) });
+    const prismaIds = async (f: OrderListFilters) =>
+      (await prisma.order.findMany({ where: orderListWhere(scope, f), select: { id: true } })).map((o) => o.id);
+
+    const packedNotPrinted = (
+      await prisma.order.findMany({
+        where: {
+          channelId: { in: ch },
+          shippingStatus: ShippingStatus.PROCESSED,
+          labelPrintedAt: null,
+          packingDoneAt: { not: null },
+        },
+        select: { id: true },
+      })
+    ).map((o) => o.id);
+    // Chống test "xanh vì rỗng": dữ liệu thử phải có đúng ca khách gặp.
+    expect(packedNotPrinted.length).toBeGreaterThan(0);
+
+    for (const [name, ids] of [
+      ["đường Prisma (đếm chip)", prismaIds],
+      ["đường SQL (danh sách)", (f: OrderListFilters) => restOrderIdsPage(scope, f, 0, 500)],
+    ] as const) {
+      const [all, no, yes, packed] = await Promise.all([ids(chip()), ids(chip("no")), ids(chip("yes")), ids(chip("packed"))]);
+      expect(no.length, `${name}: chip Chưa in phải có đơn`).toBeGreaterThan(0);
+      expect(yes.length, `${name}: chip Chờ đóng gói phải có đơn`).toBeGreaterThan(0);
+      expect(packed.length, `${name}: chip Đã đóng gói phải có đơn`).toBeGreaterThan(0);
+      const union = [...no, ...yes, ...packed];
+      expect(new Set(union).size, `${name}: ba chip không được chồng nhau`).toBe(union.length);
+      expect([...union].sort(), `${name}: ba chip cộng lại = cả tab`).toEqual([...all].sort());
+      const noSet = new Set(no);
+      expect(packedNotPrinted.filter((id) => noSet.has(id)), `${name}: đơn đã gói lọt vào Chưa in`).toEqual([]);
+    }
+    // Đường Prisma thấy mọi đơn (kể cả nhóm ghim) nên phải gặp đủ các đơn đã gói mà chưa có dấu in.
+    const packedAll = new Set(await prismaIds(chip("packed")));
+    expect(packedNotPrinted.every((id) => packedAll.has(id))).toBe(true);
   });
   // ===== SẮP XẾP (01/12/2026) — chỉ tab Chờ xử lý / Đã xử lý =====
 

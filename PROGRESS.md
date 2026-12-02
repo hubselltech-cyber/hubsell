@@ -5,6 +5,16 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 02/12 chiều — Khách báo bộ lọc "Chưa in / đã in" sai (đơn in rồi, đóng gói rồi vẫn ở Chưa in) — ĐÃ COMMIT trên nhánh `fix/loc-chua-in-bo-don-da-dong-goi` (chưa gộp master), CHƯA PUSH, CHƯA TRA DỮ LIỆU PROD CỦA KHÁCH (anh: "kiểm tra vấn đề của khách này như nào trong phần in đơn" · "Sửa luôn" · bấm Commit)
+
+- **Khách nhắn 30/11 17:31:** đơn in rồi, tích đóng gói rồi vẫn vào mục chưa in; lọc chờ đóng gói không ra đơn nào; lọc Đã xử lý + Chưa in phiếu ra cả đơn đã in.
+- **Đọc mã (CHƯA kiểm số prod):** dấu đã in `labelPrintedAt` chỉ ghi qua `POST /api/orders/bulk/mark-printed`, tức chỉ khi in bằng nút In của Hubsell và có chọn Vận đơn. KHÔNG ghi khi: in trên Seller Center / app sàn; web chỉ in Phiếu xuất hàng; app bấm "Chia sẻ" sang app máy in (phải bấm thêm "Đánh dấu đã in") hoặc đóng hộp in; đơn sàn chưa cấp vận đơn lúc in. Quét đóng gói vẫn ghi `packingDoneAt` cho đơn chưa có dấu in (chỉ cảnh báo `NOT_PRINTED`). Cả ba hiện tượng khớp với "đơn của khách không có dấu đã in" — đây là GIẢ THUYẾT, chưa tra đơn thật.
+- **Lỗi mã đã sửa:** chip "Chưa in phiếu" chỉ xét `labelPrintedAt IS NULL`, không loại đơn đã đóng gói → chồng lên chip "Đã đóng gói". Nay `printed=no` = chưa in VÀ chưa đóng gói; ba chip con chia tab Đã xử lý thành ba nhóm rời nhau, cộng lại đủ cả tab. Sửa 4 chỗ backend (`services/order-list.ts` where Prisma + SQL; `routes/orders.ts` số đếm `PROCESSED_NOT_PRINTED` + hàng chờ `stage=PRINT` của app) và nhãn dòng đơn web (`orders/page.tsx`: đơn đã gói không còn dòng "Chưa in phiếu" màu cam). App mobile không cần bản mới — nhãn + bước việc trên app vốn đã coi đơn đã gói là xong, số đếm lấy từ backend.
+- **Kiểm:** test db mới "ba chip con … rời nhau" trong `order-list-db.test.ts` (dữ liệu thử thêm đơn đã gói chưa có dấu in); bỏ bản sửa thì đỏ (32 ≠ 35 đơn), có bản sửa 22 / 22 xanh cùng `packing-scan.test.ts`; tsc BE + FE, eslint trang Đơn hàng sạch. CHƯA nhìn trên màn hình web / app.
+- **CHƯA giải quyết:** đơn in ngoài Hubsell mà CHƯA quét đóng gói vẫn nằm ở "Chưa in phiếu" (không có dấu nào để biết đã in). ⏳ Hỏi khách in bằng cách nào + xin 2–3 mã đơn → tra `labelPrintedAt` / `packingDoneAt` trên prod; nếu đơn CÓ dấu in mà vẫn ở Chưa in thì là lỗi khác.
+- Ghi ở: `docs/DONG-GOI-BAN-GIAO.md` mục 6, memory `hubsell-dong-goi-ban-giao.md`.
+
+---
 ## Phiên 02/12 — Khách hỏi dòng "Lệch quyết toán khác" +26,8 tr (−10 %) ở Tài chính mobile — ĐÃ KIỂM PROD → ĐÃ PUSH `f4e22f5b` lát S1 (sổ v5), BACKEND PROD CÓ BẢN MỚI 14:06 02/12 (anh: "Ok em làm đi" · "Dọn dẹp sạch sẽ, code chuẩn, mô hình tree chuyên nghiệp, commit và push")
 
 - **Gốc (SQL prod chỉ đọc qua Chrome, `order_ledger` 30 ngày):** 1.238 đơn Shopee khớp 0 đồng; 77 đơn combo / mua kèm Shopee có dòng hàng giá 0 (54 đơn cả đơn = 0, 23 đơn một phần) → Tổng giá trị SP thiếu ~24 tr, dòng "Lệch quyết toán khác" bù lại. Đúng lỗi đã ghi ở docs khảo sát mục 15 điểm 1 / đề xuất S1 mục 16.

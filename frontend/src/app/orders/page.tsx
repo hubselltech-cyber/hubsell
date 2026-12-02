@@ -903,8 +903,9 @@ export default function OrdersPage() {
                   tài khoản được mở tính năng; cờ đọc từ OrderVideoFlagsProvider bọc quanh bảng. */}
               <OrderVideoFlag orderId={o.id} />
               {/* Đơn đã sắp xếp vận chuyển mà chưa in — kho nhìn là biết còn
-                  việc, khỏi phải mở bộ lọc con (anh Trung 04/09) */}
-              {!o.labelPrintedAt && o.shippingStatus === "PROCESSED" && (
+                  việc, khỏi phải mở bộ lọc con (anh Trung 04/09). Đơn đã quét đóng gói thì thôi
+                  nhắc in (02/12/2026): kiện đã gói xong, nhãn Đã đóng gói ở trên là đủ. */}
+              {!o.labelPrintedAt && !o.packingDoneAt && o.shippingStatus === "PROCESSED" && (
                 <span
                   className={cn(
                     TEXT_SUB,
