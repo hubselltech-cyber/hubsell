@@ -116,7 +116,10 @@ export function autoIssueCandidateWhere(
     });
   }
   return {
-    channel: { userId: cfg.ownerId },
+    // Hóa đơn bán tại quầy KHÔNG tự phát hành hóa đơn điện tử (03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md
+    // mục 16): hộ kinh doanh dưới ngưỡng không phải xuất, và xuất tự động cho từng hóa đơn quầy là sai luật chơi
+    // của khách. Hóa đơn điện tử cho quầy là một lát riêng, có nút bấm.
+    channel: { userId: cfg.ownerId, isPos: false },
     shippingStatus: ShippingStatus.DELIVERED,
     ...(cfg.trigger === "SETTLED" ? { isSettled: true } : {}),
     ...(cfg.autoIssueEnabledAt

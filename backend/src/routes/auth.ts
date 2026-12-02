@@ -437,16 +437,18 @@ router.post("/login", async (req, res, next) => {
 
 // GET /api/auth/me — Lấy thông tin người đang đăng nhập.
 // Kèm hasChannels: shop đã kết nối gian hàng nào chưa (cho Onboarding overlay).
+// Kèm hasMarketplaceChannel (03/12/2026, Bán tại quầy): shop có gian SÀN nào chưa — shop chỉ có gian quầy
+// "Cửa hàng" thì hasChannels = true (dùng được app) nhưng vẫn được nhắc nối sàn (R22).
 // Kèm user.hasPassword: false = tài khoản Google chưa từng đặt mật khẩu → Cài
 // đặt hiện "Đặt mật khẩu" không đòi mật khẩu hiện tại (xem User.passwordSetAt).
 router.get("/me", requireAuth, async (req: AuthRequest, res, next) => {
   try {
-    const [row, channelCount] = await Promise.all([
+    const [row, channels] = await Promise.all([
       prisma.user.findUnique({
         where: { id: req.userId! },
         select: { ...PUBLIC_USER_SELECT, createdAt: true, passwordSetAt: true, googleId: true, appleUserId: true },
       }),
-      prisma.channel.count({ where: { userId: req.ownerId! } }),
+      prisma.channel.findMany({ where: { userId: req.ownerId! }, select: { isPos: true } }),
     ]);
     if (!row) {
       res.status(401).json({ error: "Tài khoản không tồn tại" });
@@ -462,7 +464,8 @@ router.get("/me", requireAuth, async (req: AuthRequest, res, next) => {
         platformWorkspace: await isPlatformWorkspace(user),
         features: await userFeatures(user),
       },
-      hasChannels: channelCount > 0,
+      hasChannels: channels.length > 0,
+      hasMarketplaceChannel: channels.some((c) => !c.isPos),
     });
   } catch (err) {
     next(err);

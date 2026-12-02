@@ -82,7 +82,9 @@ async function* candidatesIn(window: { from: Date; to: Date }): AsyncGenerator<C
         isPlatformAdmin: false,
         deletedAt: null,
         createdAt: { gte: window.from, lt: window.to },
-        channels: { none: {} },
+        // Gian quầy (bán tại quầy) không tính là "đã nối gian": shop chỉ bán quầy vẫn nhận thư nhắc nối sàn
+        // (anh Trung chốt 03/12/2026).
+        channels: { none: { isPos: false } },
       },
       select: { id: true, email: true, fullName: true },
       orderBy: { id: "asc" },

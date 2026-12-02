@@ -23,6 +23,7 @@ import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { ChannelDisconnectedBanner } from "@/components/shell/channel-disconnected-banner";
 import { MobileAppLaunchNotice } from "@/components/shell/mobile-app-launch-notice";
 import { PhoneNudgeBand, type PhoneNudgeState } from "@/components/shell/phone-nudge-band";
+import { PosOnlyShopBand } from "@/components/shell/pos-only-shop-band";
 import { PackVideoQueueResume } from "@/components/orders/videos/pack-video-queue-resume";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { NavIcon } from "@/components/shell/nav-icon";
@@ -144,7 +145,7 @@ export interface NavItem {
 //
 //   Tổng quan
 //   Đơn hàng            ├ Xử lý đơn hàng · Video đóng hàng
-//   Quản lý Kho         ├ Tổng kho · Sản phẩm trên sàn · Đối soát đơn hoàn · Đối soát phí ship
+//   Quản lý Kho         ├ Tổng kho · Bán tại quầy · Sản phẩm trên sàn · Đối soát đơn hoàn · Đối soát phí ship
 //   Quản lý Tài chính   ├ Báo cáo dòng tiền · Lãi/Lỗ Thực Hiện · Kiểm toán phí sàn · Thu chi vận hành · Cấu hình Giá vốn
 //   Trợ lý quảng cáo    ├ Shopee · Lazada · TikTok
 //   Trợ lý vận hành     ├ Phản hồi đánh giá · Sao chép sản phẩm   (Cảnh báo & P&L Sản phẩm: đóng băng 27/11)
@@ -189,6 +190,9 @@ const NAV_ITEMS: NavItem[] = [
       // (/products/marketplace: tầng đệm ChannelProduct, chỉ chủ shop — trước là tab).
       // Route cũ /mappings → /products/marketplace, /warehouse/sync → /products/marketplace?sync=1.
       { href: "/products", label: "Tổng kho", perm: "warehouse.products" },
+      // 03/12/2026 anh Trung: "Mục con sidebar" (không phải tab trong Tổng kho) — docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md
+      // mục 8. Màn /pos tự thu sidebar lại (xem POS_FOCUS_PATH bên dưới); /pos/sales (lịch sử, lát 1c) vẫn là trang thường.
+      { href: "/pos", label: "Bán tại quầy", perm: "warehouse.pos" },
       {
         href: "/products/marketplace",
         label: "Sản phẩm trên sàn",
@@ -416,6 +420,9 @@ const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/products/marketplace", title: "Sản phẩm trên sàn" },
   { prefix: "/products", title: "Tổng kho" },
   { prefix: "/warehouse/sync", title: "Sản phẩm trên sàn" }, // redirect về Sản phẩm trên sàn — tránh nháy tiêu đề lạ
+  // Trang con đứng TRƯỚC "/pos" (match tiền tố).
+  { prefix: "/pos/sales", title: "Lịch sử bán tại quầy" },
+  { prefix: "/pos", title: "Bán tại quầy" },
   { prefix: "/warehouse/returns", title: "Đối soát đơn hoàn" },
   { prefix: "/channels", title: "Cấu hình kết nối" },
   { prefix: "/mappings", title: "Sản phẩm trên sàn" }, // redirect — tránh nháy tiêu đề lạ
@@ -462,7 +469,12 @@ function menusForPath(pathname: string): string[] {
   // So đúng "/orders" hoặc thư mục con — không dính route khác lỡ bắt đầu bằng "/orders…".
   if (pathname === "/orders" || pathname.startsWith("/orders/")) labels.push("Đơn hàng");
   // Cùng thứ tự với NAV_ITEMS rồi NAV_ITEMS_BOTTOM — xem khối chú thích đầu NAV_ITEMS.
-  if (pathname.startsWith("/products") || pathname.startsWith("/warehouse"))
+  if (
+    pathname.startsWith("/products") ||
+    pathname.startsWith("/warehouse") ||
+    pathname === "/pos" ||
+    pathname.startsWith("/pos/")
+  )
     labels.push("Quản lý Kho");
   if (pathname.startsWith("/finance")) labels.push("Quản lý Tài chính");
   if (pathname.startsWith("/ads")) labels.push("Trợ lý quảng cáo");
@@ -475,6 +487,17 @@ function menusForPath(pathname: string): string[] {
   return labels;
 }
 
+/**
+ * MÀN BÁN TẠI QUẦY chạy ở BỐ CỤC TẬP TRUNG (03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 5): sidebar thu
+ * thành ngăn kéo (nút ☰ ở mọi cỡ màn), bỏ các dải nhắc và bong bóng trợ lý, vùng nội dung cao đúng phần còn lại
+ * của màn hình và KHÔNG cuộn cả trang — để nút Thanh toán luôn nằm trong tầm mắt ở máy quầy 1366 × 768.
+ * Chỉ đúng màn bán; /pos/sales (lịch sử) là trang thường.
+ */
+const POS_FOCUS_PATH = "/pos";
+
+/** Trang con báo "shop vừa có thêm / bớt gian" (vd chủ shop bấm Bật Bán tại quầy) → shell đọc lại /me. */
+export const CHANNELS_CHANGED_EVENT = "hubsell:channels-changed";
+
 // Bố cục chuẩn SaaS: Sidebar dọc + Header mỏng + nội dung chính.
 // Kèm Onboarding guard: chưa kết nối gian hàng nào → hiện màn hình chặn.
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -482,6 +505,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(() => getStoredUser());
   const [hasChannels, setHasChannels] = useState<boolean | null>(null);
+  // Shop có gian SÀN chưa (gian "Cửa hàng" của quầy không tính) — nuôi dải mời nối sàn cho shop chỉ bán tại quầy.
+  const [hasMarketplaceChannel, setHasMarketplaceChannel] = useState(true);
   // Drawer điều hướng trên điện thoại — dưới md sidebar cố định bị ẩn,
   // không có drawer này thì người dùng mobile không đi đâu được ngoài trang hiện tại
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -549,6 +574,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setStoredUser(res.user);
       setUser(res.user);
       setHasChannels(res.hasChannels);
+      // Máy chủ bản cũ chưa trả trường này → coi như đã có gian sàn (không hiện dải mời oan).
+      setHasMarketplaceChannel(res.hasMarketplaceChannel ?? true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/login");
@@ -582,8 +609,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       checkStatus();
     };
     window.addEventListener("hubsell:permission-denied", onDenied);
-    return () =>
+    // Chủ shop vừa bật Bán tại quầy (gian "Cửa hàng" ra đời) → mở khóa app ngay, không cần F5.
+    window.addEventListener(CHANNELS_CHANGED_EVENT, onDenied);
+    return () => {
       window.removeEventListener("hubsell:permission-denied", onDenied);
+      window.removeEventListener(CHANNELS_CHANGED_EVENT, onDenied);
+    };
   }, [checkStatus]);
 
   // Trang con đổi user (thẻ Thông tin liên hệ lưu SĐT…) báo lên qua
@@ -677,17 +708,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   //    nối được — chặn nốt là người dùng không có đường nào thoát;
   //  - khu điều hành Hubsell: văn phòng công ty không bao giờ liên kết sàn —
   //    không bỏ điều kiện này là chủ nền tảng bị màn "kết nối gian hàng" chặn đứng.
+  //  - màn Bán tại quầy với người có quyền bán (03/12/2026, anh Trung chốt R22: shop CHƯA nối sàn vẫn bán tại
+  //    quầy được) — chính màn đó có nút "Bật Bán tại quầy" cho chủ shop; chặn ở đây là không ai tới được nút.
   const onConnectPage =
     pathname === "/channels" || pathname.startsWith("/channels/");
-  if (!hasChannels && !hqWorkspace && !onConnectPage) {
+  const canPos = user !== null && can(user, "warehouse.pos");
+  const onPosPage = canPos && (pathname === "/pos" || pathname.startsWith("/pos/"));
+  if (!hasChannels && !hqWorkspace && !onConnectPage && !onPosPage) {
     return (
       <OnboardingOverlay
         isAdmin={user?.role === "ADMIN"}
         onGoConnect={() => router.replace("/channels")}
+        onGoPos={canPos ? () => router.push("/pos") : undefined}
         onLogout={() => router.replace("/login")}
       />
     );
   }
+  const posFocus = pathname === POS_FOCUS_PATH;
 
   // Vẽ MỘT mục menu — tách hàm để khu làm việc và khu chân sidebar (Cấu hình /
   // Hệ thống) dùng chung một kiểu dáng, không bao giờ lệch nhau.
@@ -867,13 +904,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* ===== SIDEBAR DỌC BÊN TRÁI (desktop) ===== */}
       {/* Nền trắng của sidebar tự tách khỏi nền slate-50 của trang; viền phải
           làm mờ đi để ranh giới tinh tế thay vì một nét xám cứng. */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-slate-200/60 bg-card md:flex">
+      {/* Màn bán tại quầy (posFocus): không có sidebar cố định — mở bằng nút ☰ như trên điện thoại. */}
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-slate-200/60 bg-card",
+          !posFocus && "md:flex"
+        )}
+      >
         {sidebarInner}
       </aside>
 
-      {/* ===== DRAWER ĐIỀU HƯỚNG (mobile, dưới md) ===== */}
+      {/* ===== DRAWER ĐIỀU HƯỚNG (mobile, dưới md; màn bán tại quầy: mọi cỡ màn) ===== */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 md:hidden">
+        <div className={cn("fixed inset-0 z-50", !posFocus && "md:hidden")}>
           {/* Lớp phủ mờ — chạm ra ngoài để đóng */}
           <div
             className="absolute inset-0 bg-foreground/30"
@@ -887,13 +930,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* ===== KHU VỰC BÊN PHẢI: HEADER + NỘI DUNG ===== */}
-      <div className="flex min-h-screen flex-col md:pl-64">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b bg-card/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-card/80 md:px-6">
+      <div className={cn("flex flex-col", posFocus ? "h-dvh overflow-hidden" : "min-h-screen md:pl-64")}>
+        {/* Màn bán tại quầy: thanh đầu thấp hơn (48 px) để nhường chiều cao cho danh sách hàng của hóa đơn. */}
+        <header
+          className={cn(
+            "sticky top-0 z-30 flex items-center justify-between gap-3 border-b bg-card/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-card/80 md:px-6",
+            posFocus ? "h-12" : "h-16"
+          )}
+        >
           <div className="flex min-w-0 items-center gap-3">
             <Button
               variant="outline"
               size="icon-sm"
-              className="shrink-0 md:hidden"
+              className={cn("shrink-0", !posFocus && "md:hidden")}
               aria-label="Mở menu điều hướng"
               onClick={() => setMobileOpen(true)}
             >
@@ -960,17 +1009,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             chuông; chỉ chủ shop (nhân viên không nối lại được), khu HQ không
             có gian sàn. Không sticky: đầu trang nào cũng thấy nhưng cuộn
             xuống làm việc thì không án ngữ. */}
-        {user && isAdmin(user) && !hqWorkspace && <ChannelDisconnectedBanner />}
+        {user && isAdmin(user) && !hqWorkspace && !posFocus && <ChannelDisconnectedBanner />}
 
         {/* Dải cảnh báo trần gói (GĐ2) — cùng triết lý bám trạng thái; chỉ
             chủ shop vì nhân viên không nâng gói được. */}
-        {user && isAdmin(user) && !hqWorkspace && <PlanQuotaBanner />}
+        {user && isAdmin(user) && !hqWorkspace && !posFocus && <PlanQuotaBanner />}
+
+        {/* Shop CHỈ bán tại quầy (đã bật quầy, chưa nối sàn nào): dải mời nối sàn thay cho màn chặn toàn trang —
+            03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 22. Gạt đi là thôi hẳn. */}
+        {user && isAdmin(user) && !hqWorkspace && !posFocus && hasChannels && !hasMarketplaceChannel && (
+          <PosOnlyShopBand userId={user.id} />
+        )}
 
         {/* Dải mời bổ sung SĐT (anh Trung 27/09): chủ shop vào bằng Google
             chưa có số → mời nhập ngay trên dải; lưu hoặc X là hết. CHỈ hiện
             trong khu Cấu hình / Gói / Kiếm Tiền Cùng Hubsell (nơi khách đi tìm
             hỗ trợ), tự ẩn ở /settings/general và khu HQ. */}
-        {user && (
+        {user && !posFocus && (
           <PhoneNudgeBand
             user={user}
             hqWorkspace={hqWorkspace}
@@ -986,17 +1041,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             trên Google Play", iPhone chờ Apple): khách cần biết tải ở đâu / làm được gì.
             Mọi tài khoản shop (kho cũng có màn quét), tự tắt bằng ô tích.
             Nhường chỗ khi dải SĐT đang hiện. */}
-        {user && !hqWorkspace && phoneNudge === "hidden" && <MobileAppLaunchNotice />}
+        {user && !hqWorkspace && !posFocus && phoneNudge === "hidden" && <MobileAppLaunchNotice />}
 
         {/* Bung rộng theo màn hình (không khoá max-width) để các bảng dữ liệu
             tận dụng tối đa không gian — chuẩn layout ERP như Salework. */}
-        <main className="w-full flex-1 px-4 py-5 md:px-6 md:py-6 lg:px-8">
+        <main className={cn("w-full flex-1", posFocus ? "flex min-h-0 flex-col" : "px-4 py-5 md:px-6 md:py-6 lg:px-8")}>
           {/* key={pathname}: mỗi lần điều hướng remount khối này để chạy lại
               page-enter (mờ dần + trồi nhẹ) — đổi query string không kích hoạt
               vì pathname không chứa query, bộ lọc trên cùng trang không nháy */}
           <div
             key={pathname}
-            className="animate-page-enter motion-reduce:animate-none"
+            className={cn("animate-page-enter motion-reduce:animate-none", posFocus && "flex min-h-0 flex-1 flex-col")}
           >
             {/* Màn khóa tầng giá trị gia tăng (GĐ2): backend đã chặn 403 ở
                 mount — lớp này chỉ để trang khóa hiện màn tử tế thay vì lỗi.
@@ -1031,7 +1086,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           điều kiện với chuông thông báo. */}
       {/* planLocked: /api/assistant cũng bị khóa — giấu bong bóng thay vì để
           khách chat vào tường lỗi 403; banner + màn khóa đã giải thích đủ. */}
-      {user && isAdmin(user) && !hqWorkspace && !planLocked && <AssistantWidget />}
+      {/* Màn bán tại quầy: bong bóng nằm đúng chỗ nút Thanh toán → giấu. */}
+      {user && isAdmin(user) && !hqWorkspace && !planLocked && !posFocus && <AssistantWidget />}
     </div>
   );
 }

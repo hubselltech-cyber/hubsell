@@ -152,8 +152,15 @@ export async function releaseStockHoldTx(
 export async function deductStockTx(
   tx: Prisma.TransactionClient,
   orderId: string,
-  sourceLabel: string
+  sourceLabel: string,
+  // Bán tại quầy (03/12/2026, services/pos-sale.ts): nhật ký ghi câu của quầy + người bán, và `reserve: false`
+  // — hàng trao tay khách ngay nên KHÔNG vào bộ đếm "đang giữ" (không có bước rời kho sau đó). Lý do kỹ thuật:
+  // bước rời kho khóa dòng Product kiểu FOR UPDATE, xung đột với khóa khóa-ngoại của một hóa đơn khác vừa chèn
+  // dòng hàng cùng sản phẩm → hai hóa đơn cùng lúc khóa chéo nhau (đo 03/12/2026, test pos-sale-db).
+  // Đơn sàn không truyền gì — chạy y như cũ.
+  opts: { reason?: string; actorId?: string | null; reserve?: boolean; kind?: string } = {}
 ): Promise<{ deducted: number; outcome: StockOutcome; productIds: string[] }> {
+  const reserve = opts.reserve !== false;
   await lockOrderRow(tx, orderId);
   const order = await tx.order.findUnique({
     where: { id: orderId },
@@ -189,10 +196,12 @@ export async function deductStockTx(
       productId: it.productId!,
       delta: -it.quantity,
       type: InventoryLogType.SYNC,
-      reason: `Trừ kho tự động — ${sourceLabel} đơn ${order.orderCode}`,
+      reason: opts.reason ?? `Trừ kho tự động — ${sourceLabel} đơn ${order.orderCode}`,
       orderId,
+      ...(opts.actorId ? { actorId: opts.actorId } : {}),
+      ...(opts.kind ? { kind: opts.kind } : {}),
       // Lát 1 chạy bóng: hàng vừa trừ khỏi tồn bán còn nằm trong kho → vào bộ đếm "đang giữ".
-      reserve: true,
+      reserve,
     });
     deducted += it.quantity;
     if (!productIds.includes(it.productId!)) productIds.push(it.productId!);
@@ -205,7 +214,7 @@ export async function deductStockTx(
     where: { id: orderId },
     data: {
       stockDeductedAt: now,
-      ...(deducted > 0 && stockCommittedOn() ? { stockCommittedAt: now } : {}),
+      ...(reserve && deducted > 0 && stockCommittedOn() ? { stockCommittedAt: now } : {}),
     },
   });
   return { deducted, outcome: deducted > 0 ? "deducted" : "none", productIds };
@@ -427,6 +436,31 @@ export async function restoreReturnedStockTx(
   return { lines, alreadyRestored: false };
 }
 
+/**
+ * HỦY HÓA ĐƠN BÁN TẠI QUẦY (03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 14 V2 + 18.3) → cộng lại
+ * sổ NGAY, về đúng vị trí đã trừ. Cố ý KHÔNG đi qua `restoreStockTx`: đơn quầy sinh ra đã "rời kho" (hàng
+ * trao tay khách), nên với shop đặt "cộng tồn khi kho nhận kiện hoàn" (ON_RECEIVE) hàm kia sẽ không cộng
+ * và đẩy đơn vào "Chờ hàng về" — mà ở quầy không có kiện nào quay về, hàng đang nằm trên tay thu ngân.
+ * Cũng không dùng "nơi nhận hoàn" của shop (đó là chỗ kiểm kiện hoàn từ sàn).
+ * Khóa dòng đơn + đọc mốc `stockRestoredAt` dưới khóa: bấm Hủy hai lần chỉ cộng một lần.
+ */
+export async function restoreCounterSaleTx(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  reason: string,
+  actorId: string | null = null
+): Promise<{ lines: RestoredLine[]; alreadyRestored: boolean }> {
+  await lockOrderRow(tx, orderId);
+  const order = await tx.order.findUnique({ where: { id: orderId }, select: { stockRestoredAt: true } });
+  if (!order) return { lines: [], alreadyRestored: false };
+  if (order.stockRestoredAt) return { lines: [], alreadyRestored: true };
+  // Đơn quầy không bao giờ nằm trong bộ đếm "đang giữ" (deductStockTx { reserve: false }) → không có gì để nhả.
+  const lines = await restoreDeductionsTx(tx, orderId, { reason, actorId, kind: "RETURN", heldReleased: false });
+  // Ghi mốc kể cả khi không có dòng nào để cộng: lần gọi sau thấy mốc là dừng.
+  await tx.order.update({ where: { id: orderId }, data: { stockRestoredAt: new Date() } });
+  return { lines, alreadyRestored: false };
+}
+
 // ============================================================
 // BỘ ĐẾM "ĐANG GIỮ" + MỐC HÀNG RỜI KHO — kho chuẩn quốc tế, LÁT 1 CHẠY BÓNG (12/11/2026;
 // thiết kế lại 19/11/2026) — docs/QUAN-LY-KHO-CHUAN-QUOC-TE.md mục 13 + 14.
@@ -442,7 +476,9 @@ export async function restoreReturnedStockTx(
 // Sổ, holdQuantity, số đẩy sàn KHÔNG đổi ở đây → không nơi gọi nào phải đẩy tồn sau các hàm này.
 // ============================================================
 
-export type ShipSource = "HANDOVER" | "PLATFORM" | "CHANNEL_INACTIVE" | "MANUAL";
+// COUNTER (03/12/2026): bán tại quầy — hàng trao tay khách ngay lúc thanh toán. Nguồn này do services/pos-sale.ts
+// ghi thẳng lên đơn lúc tạo (cùng mốc stockShippedAt); đơn quầy KHÔNG đi qua shipStockTx.
+export type ShipSource = "HANDOVER" | "PLATFORM" | "CHANNEL_INACTIVE" | "MANUAL" | "COUNTER";
 
 /** Trạng thái = kiện đã rời shop (đã giao cho đơn vị vận chuyển). */
 export function hasLeftWarehouse(status: ShippingStatus | null | undefined): boolean {

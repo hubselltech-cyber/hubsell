@@ -34,6 +34,9 @@ export const PERMISSION_TREE: PermissionNode[] = [
     label: "Quản lý Kho",
     children: [
       { key: "warehouse.products", label: "Tổng kho & Sản phẩm trên sàn" },
+      // 03/12/2026: bán tại quầy (docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md). Lá này cũng là cổng vào gian "Cửa hàng":
+      // thu ngân chỉ cần đúng lá này, không cần được gán gian, không thấy giá vốn.
+      { key: "warehouse.pos", label: "Bán tại quầy" },
       { key: "warehouse.returns", label: "Đối soát đơn hoàn" },
       { key: "warehouse.shipping-alerts", label: "Đối soát phí ship" },
     ],
@@ -127,6 +130,12 @@ export const PERMISSION_PRESETS: {
     ],
   },
   {
+    key: "CASHIER",
+    label: "Thu ngân",
+    description: "Chỉ bán tại quầy: lập hóa đơn, in phiếu, xem hóa đơn của chính mình — không thấy giá vốn và tài chính.",
+    permissions: ["warehouse.pos"],
+  },
+  {
     key: "ACCOUNTANT",
     label: "Kế toán",
     description: "Toàn bộ Tài chính, Hóa đơn & Thuế và Tổng quan.",
@@ -210,6 +219,8 @@ export const HOME_PRIORITY: { key: string; path: string }[] = [
   { key: "dashboard", path: "/" },
   { key: "orders", path: "/orders" },
   { key: "warehouse.products", path: "/products" },
+  // Thu ngân (chỉ có lá này) đăng nhập là vào thẳng màn bán.
+  { key: "warehouse.pos", path: "/pos" },
   { key: "warehouse.returns", path: "/warehouse/returns" },
   { key: "warehouse.shipping-alerts", path: "/warehouse/shipping-alerts" },
   { key: "operations.chat", path: "/operations-assistant/chat" },

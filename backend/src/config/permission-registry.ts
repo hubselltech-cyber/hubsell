@@ -40,6 +40,9 @@ export const PERMISSION_TREE: PermissionNode[] = [
     label: "Quản lý Kho",
     children: [
       { key: "warehouse.products", label: "Tổng kho & Sản phẩm trên sàn" },
+      // 03/12/2026: bán tại quầy (docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md). Lá này cũng là cổng vào gian "Cửa hàng":
+      // thu ngân chỉ cần đúng lá này, không cần được gán gian, không thấy giá vốn.
+      { key: "warehouse.pos", label: "Bán tại quầy" },
       { key: "warehouse.returns", label: "Đối soát đơn hoàn" },
       { key: "warehouse.shipping-alerts", label: "Đối soát phí ship" },
     ],
@@ -146,6 +149,12 @@ export const PERMISSION_PRESETS: {
       "warehouse.returns",
       "warehouse.shipping-alerts",
     ],
+  },
+  {
+    key: "CASHIER",
+    label: "Thu ngân",
+    description: "Chỉ bán tại quầy: lập hóa đơn, in phiếu, xem hóa đơn của chính mình — không thấy giá vốn và tài chính.",
+    permissions: ["warehouse.pos"],
   },
   {
     key: "ACCOUNTANT",

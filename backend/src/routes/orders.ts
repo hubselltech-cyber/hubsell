@@ -80,6 +80,7 @@ import { syncShopeeReturns } from "../integrations/shopee/returns-sync";
 import { isLazadaConfigured } from "../integrations/lazada/config";
 import { syncLazadaOrders } from "../integrations/lazada/service";
 import { isTikTokConfigured } from "../integrations/tiktok/config";
+import { POS_ORDER_LOCKED } from "../services/pos-channel";
 import { syncTiktokOrders } from "../integrations/tiktok/service";
 import { needsReturnRefresh, refreshReturnStateForOrder } from "../integrations/return-refresh";
 import {
@@ -702,10 +703,16 @@ router.patch("/:id/status", async (req: AuthRequest, res, next) => {
 
     const order = await prisma.order.findFirst({
       where: { id: req.params.id, channel: { userId: req.ownerId! } },
-      include: { channel: { select: { channelName: true, shopName: true } } },
+      include: { channel: { select: { channelName: true, shopName: true, isPos: true } } },
     });
     if (!order) {
       res.status(404).json({ error: "Không tìm thấy đơn hàng" });
+      return;
+    }
+    // Hóa đơn bán tại quầy: tiền và tồn đi theo sổ của quầy (pos_sales / pos_payments). Đổi trạng thái tay ở đây
+    // sẽ cộng lại tồn mà không ghi dòng trả tiền → chỉ hủy được ở màn Bán tại quầy (services/pos-sale.ts).
+    if (order.channel.isPos) {
+      res.status(409).json(POS_ORDER_LOCKED);
       return;
     }
     // Gian SÀN (Shopee/TikTok/Lazada): số quyết toán chỉ được đến từ sàn.
@@ -1977,10 +1984,16 @@ router.post("/:id/return", async (req: AuthRequest, res, next) => {
         returnNote: true,
         returnedAt: true,
         stockRestoredAt: true,
+        channel: { select: { isPos: true } },
       },
     });
     if (!order) {
       res.status(404).json({ error: "Không tìm thấy đơn hàng" });
+      return;
+    }
+    // Hóa đơn bán tại quầy không đi qua luồng hàng hoàn của sàn (không có kiện nào quay về).
+    if (order.channel.isPos) {
+      res.status(409).json(POS_ORDER_LOCKED);
       return;
     }
     // Chỉ xử lý được đơn đang chờ về tay hoặc đã quét nhận. Các trạng thái sau

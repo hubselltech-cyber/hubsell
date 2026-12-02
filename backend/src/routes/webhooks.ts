@@ -115,7 +115,8 @@ router.post("/mock-order", async (req, res, next) => {
 
     // 1) Xác thực kênh bằng token (thay cho chữ ký webhook của sàn thật)
     const channel = await prisma.channel.findFirst({ where: { id: channelId } });
-    if (!channel || channel.apiToken !== webhookToken) {
+    // Gian quầy không bao giờ nhận đơn thử: đơn tạo ở đây trừ kho thật và lọt vào sổ hóa đơn quầy.
+    if (!channel || channel.isPos || channel.apiToken !== webhookToken) {
       res.status(401).json({ error: "Kênh không tồn tại hoặc webhookToken sai" });
       return;
     }

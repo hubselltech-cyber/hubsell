@@ -1,0 +1,779 @@
+# Bán tại quầy + Công nợ khách hàng / nhà cung cấp — khảo sát và đề xuất (02/12/2026)
+
+> Anh Trung 02/12/2026: "Bán tại quầy vào Quản lý kho — có danh sách hàng để chọn, avatar sản phẩm, một bên là nhảy số lượng,
+> thành tiền, in hóa đơn. Công nợ khách hàng. Công nợ nhà cung cấp (mình có rồi) nhưng cần rõ ràng dễ thấy hơn. Khảo sát đối thủ,
+> đặc biệt Sapo, KiotViet. Giao diện khoa học, dễ dùng, dễ thao tác. Để ý mô hình lớn, tránh sập app."
+>
+> Trạng thái (03/12): **LÁT 1a (móng máy chủ) ĐÃ CODE trên máy local, CHƯA commit, chưa có màn `/pos`** — xem mục 21. Mọi điểm chờ đã chốt (mục 8, mục 20). Mockup màn bán: artifact "Màn Bán tại quầy" (link trong PROGRESS 02/12).
+>
+> Liên quan: [QUAN-LY-KHO-TAI-CAU-TRUC.md](QUAN-LY-KHO-TAI-CAU-TRUC.md) mục 0.3 (bán offline đi qua kho), mục 8 (khảo sát công nợ 08/11 —
+> KHÔNG làm lại ở đây), mục 8.1 (công nợ NCC bản hẹp đang chạy).
+
+## 1. Điều quan trọng nhất: chuyện này ĐẢO một quyết định cũ
+
+08/11/2026 anh chốt "làm bản hẹp NCC": **⛔ không menu Công nợ, ⛔ không công nợ khách**. Lý do khi đó (em viết ở mục 8): "nếu khách
+nói nợ khách sỉ thì đó là bán hàng/CRM, không phải kho". Hôm nay anh mở chính phần bán hàng (bán tại quầy) → nợ khách sỉ lấy hàng
+tại quầy giờ có chỗ đứng tự nhiên. **Em đồng ý đảo**, với điều kiện: công nợ khách sinh ra từ **hóa đơn bán tại quầy** (trả thiếu = nợ),
+không phải sổ nợ tự do; và vẫn không định khoản / không tuổi nợ kiểu kế toán. Việc đặt menu "Công nợ" riêng → anh chốt ở mục 8.
+
+## 2. Hubsell đã có gì (đọc mã 02/12)
+
+| Mảnh | Có chưa | Ở đâu |
+|---|---|---|
+| Kênh `OFFLINE` ("bán tại quầy") | Có trong schema, **chủ shop không tạo được** — `POST /api/channels` khóa (routes/channels.ts:177, comment: "khi làm bán tại quầy thì mở lại kèm tên rõ nghĩa") | schema `ChannelName` |
+| Đơn OFFLINE không tính trần gói / phí vượt | Có | plan-enforcement.ts:239, plan-overage.ts:327 |
+| Đơn OFFLINE vào Lãi/Lỗ, sổ cái đơn, tờ khai thuế | Có (phí = 0; đổi "Đã giao" tự quyết toán tiền về = tiền hàng) | order-ledger, net-profit, routes/orders.ts:729, tax-declaration.ts:280 |
+| Tạo đơn tay | **Không có route nào** | — |
+| Trừ kho theo đơn đúng một lần + đẩy "Có thể bán" lên sàn | Có (`deductStockTx` khóa đơn + sắp theo productId; `stageStockPush` trong giao dịch, `finishStockPush` sau commit) | integrations/order-stock.ts, inventory-push.ts |
+| Phiếu xuất "Bán ngoài sàn" (đường tạm hiện nay) | Có — trừ kho nhưng **không có doanh thu** | lib/stock-reason.ts `OFFLINE_SALE` |
+| Sản phẩm kho: ảnh, giá bán `sellingPrice`, mã vạch 13 số, cha–con | Có (một ảnh / sản phẩm) | schema Product |
+| Tìm sản phẩm | ILIKE trên sku/mã vạch/tên — **không chỉ mục trigram trên Product**, **không có endpoint tra đúng một mã vạch** | routes/products.ts:248 |
+| Ô quét liên tục có hàng chờ (không khóa ô) | Có, dùng chung | components/shared/scan-code-box.tsx |
+| Công nợ NCC theo phiếu nhập + Ghi trả tiền | Có, nhưng nằm sâu: Tổng kho › tab Phiếu kho / Nhà cung cấp | mục 8.1 |
+| Khách hàng (bảng Customer) | **Không có** — Order chỉ có `customerName/customerPhone` | — |
+| Sổ quỹ của shop | **Không có** (Sổ quỹ hiện là của HQ); gần nhất là Thu chi vận hành `OperatingExpense` | /finance/expenses |
+| In hóa đơn K80 / K58 | **Không có** (chỉ A4 phiếu kho, tem mã vạch, biên bản PDF) | — |
+
+→ **Kết luận kiến trúc:** mỗi lần bán tại quầy = **một Order trên gian OFFLINE "Cửa hàng"**, KHÔNG phải phiếu xuất. Đi đường này thì
+doanh thu, lãi/lỗ, tờ khai, trừ kho, đẩy tồn lên sàn đều chạy bằng máy móc có sẵn; chỉ phải viết route tạo đơn + màn bán + bảng khách.
+
+## 3. Đối thủ làm thế nào (nguồn chính thức, đọc 02/12)
+
+Ký hiệu: ✅ đã đọc trang chính thức · ~ chỉ thấy qua tóm tắt tìm kiếm · ? chưa kiểm được.
+
+### 3.1 Màn bán
+
+| | KiotViet | Sapo | Nhanh.vn | Khác |
+|---|---|---|---|---|
+| Lưới ảnh sản phẩm | ✅ chế độ "Bán thường" lưới ảnh + lọc nhóm hàng / màu / size; "Bán nhanh" chỉ gõ + quét | ✅ "Chọn nhanh sản phẩm" lưới ảnh theo danh mục cho màn cảm ứng (03/2025) | ✅ gõ ≥ 3 ký tự ra gợi ý, không lưới | Shopify "Smart grid" cấu hình ô; Odoo lưới ảnh, chỉ nạp giới hạn số SP khi mở ca |
+| Số lượng | ✅ F6 đổi "Nhập nhanh" (quét/Enter +1) ↔ "Nhập thường" | ✅ phím ↑/↓ tăng giảm, Home về ô SL | ✅ quét lặp, sửa cột SL, hoặc ô SL cạnh ô tìm | |
+| Giảm giá | ✅ từng dòng (tiền/%) + cả đơn | ✅ F6 chiết khấu đơn, 4 chính sách "Sửa giá khi bán" | ✅ một hóa đơn chỉ một kiểu: theo dòng HOẶC tổng | |
+| Khách | ✅ F4 tìm tên/mã/SĐT, nút + tạo nhanh | ✅ F4 | ✅ F4 | |
+| Thanh toán | ✅ F8 ô "Khách thanh toán", tự tính "Tiền thừa trả khách", gợi ý mệnh giá, F9 Thanh toán, nhiều phương thức | ✅ thanh toán 1 bước / 2 bước, gợi ý 100K/200K/500K, "Nhiều phương thức", tích "In hóa đơn tự động" | ✅ tiền mặt + CK + thẻ kết hợp; **trả thiếu → tự ghi nợ + hẹn ngày trả** | Shopify "Partially paid" thu nốt sau; Odoo "Customer Account" = phương thức mua chịu |
+| QR chuyển khoản | ✅ QR động có tiền, tự xác nhận khi ngân hàng báo, đọc số tiền ra loa | ✅ "Mã QR thanh toán" trên hóa đơn | ✅ tự khớp TPBank/VPBank/MoMo; tab "Chờ xác nhận" khi khách sửa nội dung CK | Pancake khớp Techcombank/MB |
+| Nhiều đơn cùng lúc | ? | ✅ "Lưu đơn tạm", Alt+2 chuyển đơn | ✅ F1 thêm tab, **tab lưu IndexedDB** | Square/Loyverse "open tickets" |
+| Phím tắt | ✅ F4/F6/F7/F8/F9 (đủ bộ: ?) | ✅ 22 phím chính thức (tài liệu tự mâu thuẫn F9) | ✅ F1 F3 F4 F6 F8 F9 F10 | |
+
+### 3.2 In
+
+- KiotViet ✅ A4 + K80, tối đa 5 mẫu / loại, soạn mẫu gõ "/" chèn từ khóa; in không hỏi bằng cờ trình duyệt `--kiosk-printing`.
+- Sapo ✅ K57/58, K80, A4, A5; từ khóa "Mã QR thanh toán", "tiền thừa trả khách", "khách còn phải trả" trên mẫu.
+- Nhanh ✅ in qua driver hệ điều hành. BigSeller ~ máy in nhiệt Bluetooth 58 mm.
+- Ba đường kỹ thuật: (a) in trình duyệt + CSS `@page { size: 80mm auto }` — đơn giản, có hộp in trừ khi bật kiosk;
+  (b) ESC/POS thô qua QZ Tray (app nền); (c) WebUSB/WebSerial — chỉ Chrome/Edge, phải xin quyền thiết bị.
+
+### 3.3 Chạy khi mất mạng
+
+- Sapo ✅ mô tả kỹ nhất: tự chuyển offline, đơn vào "danh sách chờ đồng bộ"; chạy được tiền mặt / in / giảm tay / tạo khách; KHÔNG chạy:
+  QR, ca, hóa đơn điện tử, khuyến mãi tự động, xem công nợ; đồng bộ tự động + nền 30' + bấm tay; đơn lỗi hiện đỏ có lý do.
+  **Cảnh báo của chính Sapo: xóa bộ nhớ trình duyệt / dùng ẩn danh trước khi đồng bộ là mất vĩnh viễn đơn.** Không có luật xử lý lệch tồn.
+- KiotViet ✅ bán offline, bấm "Đồng bộ tất cả" hoặc tự động; không nói xử lý lệch tồn.
+- Loyverse / Square ✅: nhãn "Chưa đồng bộ", **không cho đăng xuất khi còn đơn chưa đẩy**, Square đặt hạn 72 giờ. Hoàn tiền phải có mạng.
+
+### 3.4 Công nợ khách
+
+- KiotViet ✅ hồ sơ khách tab "Nợ cần thu từ khách"; "Thanh toán" tự phân bổ vào hóa đơn cũ trước (hoặc chọn từng hóa đơn) → "Tạo phiếu thu";
+  "Tạo QR" thu nợ; **hạn mức nợ theo số tiền + số ngày**, tùy chọn chặn hay cho nợ thêm, "Không ghi nhận công nợ cho khách lẻ", khách quá hạn chữ đỏ,
+  Tổng quan có ô đếm khách vượt hạn mức; khách đồng thời là NCC → gộp nợ ròng.
+- Sapo ✅ để trống "Tiền khách đưa" rồi Thanh toán = nợ cả đơn; thu nợ trên đơn hoặc Sổ quỹ, phân bổ cũ trước; báo cáo nợ đầu kỳ + phát sinh = cuối kỳ;
+  app "Quản lý công nợ" (03/2025) gom nợ khách + NCC một chỗ, lịch sử mọi thay đổi. Không thấy hạn mức nợ.
+- Nhanh ✅ hóa đơn không hạn trả → mặc định 7 ngày; thu theo số dư hoặc từng hóa đơn; **không xóa nợ trực tiếp**, phải xóa chứng từ gốc / lập phiếu bù.
+- Pancake ✅ công nợ là app cài thêm; "Điều chỉnh" thay hẳn số nợ; hạn mặc định 30 ngày.
+
+### 3.5 Công nợ NCC — "dễ thấy" ở đâu
+
+- KiotViet ✅ Nhà cung cấp → tab "Công nợ"; "Thanh toán" tự phân bổ vào các phiếu nhập; "Tạo phiếu chi & In"; chiết khấu thanh toán.
+- Sapo ✅ Nhà cung cấp → Công nợ; trả lúc nhập tự sinh phiếu chi vào Sổ quỹ (phiếu tự sinh không xóa được); báo cáo đầu kỳ/tăng/giảm/cuối kỳ;
+  2025 gom vào app "Quản lý công nợ" cùng nợ khách → **xu hướng gom hai chiều nợ vào MỘT chỗ**.
+- Hubsell hiện: trả nợ **từng phiếu một** (không trả một cục cho nhà rồi tự phân bổ), tổng nợ chỉ thấy khi vào tab Nhà cung cấp.
+
+### 3.6 Ca làm việc
+
+KiotViet ✅ / Sapo ✅: mở ca nhập tiền đầu ca → đóng ca đếm tiền mặt thực tế → chênh lệch; phiếu bàn giao khóa sau khi tạo; báo cáo ca theo phương thức.
+
+### 3.7 Quy mô / hiệu năng
+
+- Không bên VN nào công bố giới hạn SKU hay cách đệm. Review thiên vị chê Sapo "nhiều màn".
+- Odoo ~ mặc định nạp 20.000 SP vào trình duyệt khi mở ca → danh mục lớn mở ca chậm (nguồn forum); có module đệm IndexedDB chỉ kéo phần đổi.
+- Nhanh ✅ đẩy tồn lên sàn trễ 5–10 phút, khuyên **chỉ một app ghi tồn lên Shopee** (nhiều app ghi đè nhau).
+
+### 3.8 Giá (tham khảo)
+
+KiotViet 270k / 330k / 490k / tháng (một thông báo khác ghi 250k / 310k — mâu thuẫn); gói thấp nhất đã có nhắc nợ + công nợ NCC.
+Sapo 170k → 999k / tháng, mọi gói bán lẻ có bán tại quầy + bán khi mất mạng. Salework: không thấy POS (theo mô tả App Store, chưa kiểm trong app).
+
+**Nguồn:** kiotviet.vn/huong-dan-su-dung-kiotviet/{man-hinh-ban-hang, retail-thanh-toan, retail-thiet-lap/quan-ly-mau-in, retail-tra-hang,
+retail-khach-hang, retail-nha-cung-cap, retail-ket-ca, huong-dan-hoa-don/tao-hoa-don-o-che-do-offline}; help.sapo.vn/{huong-dan-su-dung-phim-tat-shortcut,
+cau-hinh-va-thao-tac-tren-man-hinh-ban-tai-quay, thanh-toan-don-hang-ban-tai-quay-pos, ghi-nhan-cong-no-khach-hang-…, thanh-toan-cong-no-khach-hang,
+huong-dan-chuyen-che-do-ban-tu-online-sang-offline-…, quan-ly-ca-ban-hang, thiet-lap-mau-in-hoa-don-kem-qr-thanh-toan}; sapo.vn/cap-nhat-tinh-nang/*;
+pos.manual.nhanh.vn/pos/{kenh-ban/cua-hang/ban-le, ke-toan/cong-no}; docs.pos.pages.fm/pos/*; help.shopify.com sell-in-person; squareup.com/help 5097, 7777;
+help.loyverse.com offline-work-of-pos; odoo.com/documentation point_of_sale.
+**Chưa kiểm được:** giỏ hàng trái hay phải ở KiotViet/Sapo bản máy tính; bộ phím đủ của KiotViet; offline của Nhanh/Pancake/Haravan; phàn nàn lag danh mục lớn.
+
+## 4. Học gì, tránh gì
+
+**Học:** (1) trả thiếu = nợ, không cần nút riêng (Sapo, Nhanh) · (2) thu nợ một cục, máy phân bổ hóa đơn cũ trước (KiotViet, Sapo) — dùng CHUNG cho khách và NCC ·
+(3) gợi ý mệnh giá + tiền thừa tự tính · (4) QR động có sẵn tiền + nội dung = số hóa đơn · (5) nhiều đơn chờ dạng tab, lưu trong máy · (6) bảng phím tắt duy nhất
+hiện ngay trong màn · (7) hạn mức nợ (nhưng theo luật Hubsell: **cảnh báo, không khóa cứng**) · (8) gom nợ khách + NCC một chỗ (Sapo 2025).
+
+**Tránh:** (1) offline lưu trình duyệt rồi mất đơn khi xóa bộ nhớ (cả Sapo lẫn KiotViet) · (2) không có luật lệch tồn sau offline · (3) màn nhiều chữ, nhiều màn ·
+(4) người bán / bảng giá đổi theo máy rồi mất khi tải lại · (5) nạp cả danh mục vào trình duyệt khi mở (Odoo) · (6) xóa nợ tay không dấu vết.
+
+## 5. Đề xuất giao diện (mockup: artifact "Màn Bán tại quầy")
+
+**Một màn toàn trang `/pos`** (ẩn sidebar, mở từ Quản lý kho › Bán tại quầy), chia hai cột như anh tả:
+
+- **Trái ~60 % — chọn hàng.** Ô tìm (F3) kiêm ô quét: máy quét bắn mã vạch 13 số / SKU → +1 thẳng vào giỏ, không cần chọn. Hàng chip nhóm
+  (Hay bán · theo nhóm cha). Lưới thẻ ảnh: ảnh vuông, tên 2 dòng, phân loại, **giá bán**, tồn (đỏ khi ≤ 0). Sản phẩm có phân loại: bấm thẻ cha
+  bật hộp nhỏ chọn phân loại. Nút đổi lưới ↔ danh sách cho màn nhỏ / hàng không ảnh.
+- **Phải ~40 % — hóa đơn.** Hàng tab đơn chờ (Đơn 1, Đơn 2, +). Ô khách (F4, tìm SĐT/tên, + tạo nhanh) có **chip nợ cũ** nếu khách đang nợ.
+  Danh sách dòng: ảnh nhỏ · tên · **− SL +** · đơn giá (bấm sửa) · thành tiền · xóa. Chân cố định: Tổng tiền hàng · Giảm giá (F6) · **Khách cần trả**
+  (chữ to) · phương thức (Tiền mặt · Chuyển khoản · Kết hợp) · Khách đưa (F2) + chip gợi ý mệnh giá · **Tiền thừa** hoặc **Còn thiếu → ghi nợ**
+  · nút **Thanh toán (F9)** to nhất màn + tích "In hóa đơn".
+- Chuyển khoản: hộp QR động tự sinh tại máy (chuẩn VietQR/EMVCo + CRC16, **không gọi dịch vụ ngoài** — đúng cam kết không bên thứ ba,
+  chạy cả khi mạng yếu), nội dung = số hóa đơn; lát đầu thu ngân bấm "Đã nhận tiền" (khớp tự động qua ngân hàng để lát sau).
+- In: K80 / K58 / A5 bằng trình duyệt (`@page size`), đúng chốt 04/11 "không PDF backend"; hướng dẫn bật in không hỏi bằng cờ kiosk trong trang Hướng dẫn.
+  Mẫu: tên shop, số HD, giờ, người bán, dòng hàng, tổng, khách đưa / tiền thừa / **còn nợ + tổng nợ hiện tại**, QR CK.
+- Phím: F2 khách đưa · F3 tìm · F4 khách · F6 giảm giá · F9 thanh toán · Ctrl+↑/↓ chọn dòng, +/− SL · Alt+N đơn mới · Esc đóng hộp. Bảng phím ở nút "?" góc màn.
+
+**Công nợ — "dễ thấy":** một mục sidebar **Công nợ** (anh chốt, mục 8) hai tab: **Khách nợ mình** · **Mình nợ NCC**. Mỗi tab: dải tổng
+(Tổng còn nợ · số người nợ · quá hạn), bảng mỗi người MỘT dòng (Tên · SĐT · Còn nợ · Hóa đơn/phiếu còn nợ · Lần cuối phát sinh · Quá hạn),
+nút **Thu nợ / Trả nợ** mở hộp: nhập một số tiền → máy phân bổ hóa đơn/phiếu cũ trước (cho sửa tay từng dòng) → lưu thành phiếu thu/chi có số,
+in được. Bấm dòng → sổ chi tiết người đó (phát sinh tăng/giảm theo thời gian, số dư chạy). Phần NCC dùng lại dữ liệu mục 8.1, chỉ thêm
+"trả một cục, tự phân bổ". Tổng kho giữ nguyên các tab cũ (không gỡ đường cũ).
+
+## 6. Mô hình chịu tải — tránh sập app (theo giả thuyết 50.000 shop, shop lớn vài chục nghìn SKU)
+
+1. **Không nạp danh mục vào trình duyệt.** Lưới mặc định = "Hay bán tại quầy" (≤ 48 thẻ, tính từ đơn OFFLINE 30 ngày, đệm theo shop) + phân trang
+   con trỏ theo nhóm. Ảnh lấy bản thu nhỏ, `loading=lazy`. Lỗi Odoo (nạp 20.000 SP lúc mở ca) là thứ phải tránh.
+2. **Quét mã = một câu tra đúng chỉ mục.** Thêm `GET /api/pos/lookup?code=` tra `(userId, barcode)` unique sẵn có, rồi `(userId, skuCode)`.
+   Tìm theo tên: thêm **chỉ mục GIN pg_trgm trên Product (productName, skuCode)** — hiện chưa có, ILIKE đang quét theo userId. Gõ: trễ 250 ms,
+   ≥ 2 ký tự, tối đa 30 dòng, hủy câu cũ khi gõ tiếp. Theo luật 30/09 "làm theo shop lớn ngay": dựng chỉ mục cùng lát, EXPLAIN trên DB thật
+   trước khi push (DB vừa cạn Disk IO 25/11 — tạo chỉ mục `CONCURRENTLY`, ngoài giờ cao điểm).
+3. **Một lần thanh toán = một giao dịch DB ngắn**: khóa Product `ORDER BY id FOR UPDATE` → `applyStockDelta` từng dòng (dùng `deductStockTx`
+   sẵn có) → tạo Order + items + dòng thanh toán + dòng nợ (nếu có) → `stageStockPush` → commit → `finishStockPush`. **Không gọi API sàn
+   trong lúc thanh toán**; đẩy tồn đi hàng đợi bền có gom theo SKU (StockPushJob) — quầy bán 50 món liền cũng chỉ ra vài lượt đẩy.
+4. **Chống bấm đúp / mạng chập chờn:** mỗi giỏ sinh `clientSaleId` (UUID) lúc mở; UNIQUE `(ownerId, clientSaleId)`; gửi lại trả đúng hóa đơn cũ.
+5. **Số hóa đơn không dùng bộ đếm chung:** `HD-yyMMdd-XXXX` như phiếu kho (4 ký tự cuối id) — không có dòng "bộ đếm" bị khóa nóng khi nhiều quầy bán cùng lúc.
+6. **Hết tồn khi bán: cảnh báo, không chặn** (luật "cảnh báo, không khóa cứng"): hàng đã nằm trên quầy thì sổ mới là cái sai; hộp vàng "Sổ còn 0 — vẫn
+   bán?" + ghi nhật ký để đối soát. Đẩy lên sàn vẫn kẹp ≥ 0.
+7. **Giỏ / đơn chờ lưu IndexedDB** (tải lại trang không mất giỏ). Lát đầu **không** làm chế độ mất mạng đầy đủ — xem mục 7.
+8. **Nợ là số dư có sổ:** bảng `customer_debt_entries` (bán nợ / thu / trả hàng / điều chỉnh, mỗi phát sinh một dòng, không sửa không xóa —
+   ghi nhầm thì lập dòng bù, như Nhanh) + cột số dư trên Customer cập nhật trong CÙNG giao dịch, khóa dòng khách `FOR UPDATE`. Danh sách công nợ
+   đọc cột số dư có chỉ mục `(ownerId, debt) WHERE debt > 0`, phân trang con trỏ — không cộng sổ lúc mở trang.
+9. **Báo cáo không cộng trong RAM.** Tổng nợ, doanh thu quầy đọc bằng SQL gom; Excel xuất theo con trỏ (khuôn sổ cái đơn).
+10. Mỗi lần bán ≈ 1 dòng Order + N dòng item + N dòng InventoryLog + 1–2 dòng thanh toán/nợ. Không worker mới, không lịch mới, 0 lượt gọi sàn thêm
+    ngoài đẩy tồn đã có.
+
+## 7. Em phản biện / chưa chắc (phải kiểm trước khi code)
+
+1. **Chế độ mất mạng: em đề xuất KHÔNG làm ở lát đầu.** Sapo/KiotViet có, nhưng cả hai đều mất đơn khi xóa bộ nhớ trình duyệt và không giải được
+   lệch tồn; với Hubsell, tồn còn đẩy lên 3 sàn → bán offline 2 tiếng rồi mới đồng bộ = sàn bán vượt suốt 2 tiếng. Khách Hubsell là seller sàn có
+   thêm cửa hàng, không phải cửa hàng thuần. Làm sau, khi có khách thật xin + số liệu.
+2. **Tài chính (luật "đổi tài chính phải đo trước/sau"):** đơn OFFLINE hiện chỉ quyết toán khi đổi tay sang Đã giao. Đơn bán tại quầy phải sinh ra ở
+   trạng thái Đã giao + đã quyết toán. **Đơn bán nợ:** Lãi/Lỗ ghi doanh thu lúc bán (đúng), còn Dòng tiền phải ghi tiền **khi thu** — hiện Dòng tiền
+   cộng `actualPayout` của đơn `isSettled` là tiền về (đã đọc `lib/cash-flow-totals.ts:271`) → bán nợ 5 triệu sẽ hiện "đã về 5 triệu" là SAI. Cần thiết kế cột tiền đã thu riêng; phải đọc
+   CASH-FLOW-DESIGN + mô phỏng trên dữ liệu thật trước khi code.
+3. **Dữ liệu khách (Nghị định 13):** worker log-cleanup đang xóa / che thông tin người mua đơn sàn. Khách tại quầy là khách của shop do shop tự nhập
+   → bảng Customer riêng, KHÔNG để worker xóa, nhưng phải cập nhật Chính sách bảo mật (Hubsell là bên xử lý dữ liệu thay shop). Cần anh đọc câu chữ.
+4. Đổi trả hàng tại quầy + ca làm việc: lát sau (mục 9). Đổi trả đụng cả tồn + nợ + Dòng tiền.
+5. Giá bán: `Product.sellingPrice` có sẵn nhưng nhiều shop có thể đang để 0 (chưa đo prod) — màn bán phải cho sửa giá dòng + nhắc điền giá bán.
+6. Mobile: lát đầu chỉ web (máy tính quầy). App mobile làm quầy cầm tay để sau.
+
+## 7b. Anh hỏi 02/12 khuya (sau khi đọc bản đầu)
+
+**"Bán xong vẫn phải trừ Tổng kho chứ?"** — Có, trừ ngay lúc bấm Thanh toán, trong CÙNG giao dịch lưu hóa đơn. Đã đọc
+`integrations/order-stock.ts`: (1) `deductStockTx` trừ sổ Tổng kho (Có thể bán −n, Đang giữ +n — đúng như đơn sàn); (2) gọi ngay
+`shipStockTx` vì hàng đã trao tay khách tại quầy → Đang giữ −n, **Tồn kho −n**, mốc rời kho ghi luôn. Kết quả: không có đơn quầy nào nằm
+ở cột "Chờ giao". (3) `stageStockPush` → sau commit `finishStockPush` → mọi gian đã nối + bật đồng bộ nhận số Có thể bán mới qua hàng đợi.
+Nhật ký kho có dòng "Bán tại quầy · HD-…" bấm ra hóa đơn. Cần thêm nguồn rời kho `COUNTER` (hiện `ShipSource` có HANDOVER / PLATFORM /
+CHANNEL_INACTIVE / MANUAL) để nhật ký ghi đúng tên. Trừ ở vị trí nào: lát đầu theo luật phân bổ vị trí sẵn có của `applyStockDelta`
+(shop không bật vị trí thì không cần chọn); "một quầy = một kho / vị trí" để khi làm đa kho.
+
+**"Mục con sidebar hay tab trong Tổng kho?"** — Em đề xuất **mục con sidebar "Bán tại quầy"**, đứng ngay dưới Tổng kho:
+1. Đây là **việc làm cả ngày**, không phải tra cứu kho — đúng nguyên tắc mục 3 của QUAN-LY-KHO ("mỗi mục sidebar = một việc gọi tên được";
+   tab Tổng kho = Tồn kho · Nhật ký · Phiếu kho · Nhà cung cấp là chỗ tra cứu).
+2. Màn bán cần **toàn bề ngang** (lưới ảnh 60 % + hóa đơn 40 %, nút Thanh toán to, phím F). Nằm trong tab thì bị đầu trang Tổng kho + thanh
+   tab chiếm chỗ, màn 1280 không còn đủ cao cho danh sách dòng + khối thanh toán.
+3. **Phân quyền:** thu ngân chỉ cần quyền bán, không nên thấy Tổng kho (giá vốn, sửa tồn, Excel). Mục riêng = lá quyền riêng
+   (`warehouse.pos`), nhân viên quầy chỉ thấy đúng một mục. Tab trong Tổng kho buộc cấp quyền Tổng kho.
+4. Phím tắt F2–F9 / Alt+N chỉ sống ở màn bán; ở trong trang Tổng kho dễ đụng phím của bảng / ô tìm khác.
+5. Đường dẫn riêng `/pos` để quầy đánh dấu trang, mở thẳng sáng sớm.
+Tổng kho chỉ thêm một lối tắt: nút "Bán tại quầy" trên thanh công cụ (mở `/pos`) — không thêm tab.
+
+**✅ Anh chốt 02/12 khuya: "Mục con sidebar".** Sidebar Quản lý Kho: Tổng kho · **Bán tại quầy** (`/pos`, lá quyền `warehouse.pos`) ·
+Sản phẩm trên sàn · Đối soát đơn hoàn · Đối soát phí ship. Đổi thứ tự phải sửa cùng `menusForPath` + hai bảng quyền FE/BE (app-shell.tsx:155).
+
+## 8. Anh chốt (4 điểm) — ✅ 02/12 khuya anh: "Chốt theo đề xuất" (cả 4 theo đề xuất của em dưới đây)
+
+1. **Menu Công nợ riêng** trong sidebar (hai tab Khách / NCC) — ngược ⛔ 08/11. Em đề xuất CÓ (anh yêu cầu "dễ thấy"; Sapo 2025 cũng gom một chỗ).
+2. **Tiền thu nợ khách vào Dòng tiền** (tiền vào thật), không cộng lại vào Lãi/Lỗ. Em đề xuất CÓ. Trả nợ NCC giữ như 08/11: KHÔNG vào Dòng tiền.
+3. **Lát đầu không có chế độ mất mạng** (mục 7.1). Em đề xuất KHÔNG.
+4. **Gói nào có Bán tại quầy** — em đề xuất mọi gói (đơn quầy đã không tính trần; là lý do giữ chân DN có cửa hàng).
+
+## 9. Lát làm (sau khi anh chốt)
+
+| Lát | Nội dung | Đụng tài chính |
+|---|---|---|
+| 0 | Đo prod: số shop có `sellingPrice` > 0, cỡ danh mục lớn nhất, EXPLAIN tìm tên; đọc Dòng tiền với đơn OFFLINE | — (chỉ đọc) |
+| 1 | Màn `/pos` + gian "Cửa hàng" tự tạo + `POST /api/pos/sales` (idempotent) + quét/tìm + chỉ mục trigram + tiền mặt / CK (QR tự sinh) + in K80/K58 + đơn chờ IndexedDB + phím tắt | Có (đơn mới vào Lãi/Lỗ) |
+| 2 | Bảng Customer + sổ nợ khách; trả thiếu = nợ; menu Công nợ 2 tab; thu nợ / trả nợ NCC một cục tự phân bổ; phiếu thu/chi in được; hạn mức cảnh báo | Có (Dòng tiền) |
+| 3 | Đổi / trả hàng tại quầy; ca làm việc + đếm két; báo cáo cuối ngày | Có |
+| 4 | (khi có khách xin) khớp CK tự động qua ngân hàng; chế độ mất mạng; quầy trên app mobile | — |
+
+
+---
+
+# PHẦN II — KHẢO SÁT LẦN 2 (02/12/2026 khuya → 03/12)
+
+> Anh Trung, ngay sau khi chốt 4 điểm: "Vì em đã khảo sát rồi nhưng anh vẫn muốn em khảo sát lại cho chuẩn để chặn lỗi về sau. Chú ý sự
+> chuyên nghiệp và đặc biệt là trải nghiệm khách hàng." · "Khi em thêm vào sidebar thì cũng phải chú ý tới mô hình tree trong code."
+>
+> Lần 1 trả lời "đối thủ có gì". Lần 2 trả lời "chỗ nào sẽ vỡ": số thật trên prod, màn thật của đối thủ (em tự nhìn), phàn nàn thật của
+> người dùng, ca nghiệp vụ biên, pháp lý, và rà từng chỗ trong mã Hubsell sẽ sai khi có đơn quầy. Kết quả gom thành sổ rủi ro (mục 17) và
+> bản thiết kế sửa (mục 18). **Chỗ nào Phần II khác Phần I thì Phần II đúng.**
+
+## 10. Số thật trên prod (Supabase SQL Editor, 8 câu CHỈ ĐỌC, đêm 02/12; mỗi câu 0,8–1,8 giây)
+
+| Đo gì | Số | Ý nghĩa |
+|---|---|---|
+| Chủ shop đang nối gian sàn (ACTIVE) | 249 | mẫu số |
+| Chủ shop có sản phẩm ở Tổng kho | **58** | ~23 % shop dùng kho — bán tại quầy bắt buộc có Tổng kho |
+| Sản phẩm kho | 77.009 dòng (68 MB) | |
+| Cỡ danh mục mỗi shop | giữa 136 · p90 1.576 · p99 ≈ 22.132 · **lớn nhất 43.912** (5 shop đầu: 43.912 / 5.702 / 5.590 / 4.202 / 2.499) | thiết kế cho 44 nghìn SKU ngay từ lát 1 |
+| Có giá bán > 0 | 76.534 = **99,4 %**; 47 / 58 shop đủ giá mọi sản phẩm, 1 shop không có giá nào | lưới bán dùng `sellingPrice` được; vẫn phải có đường nhập giá khi giá = 0 |
+| Có ảnh | 76.352 = 99,1 % | lưới ảnh khả thi |
+| Có mã vạch 13 số | 77.009 = 100 % | quét mã chạy ngay |
+| Thuộc nhóm cha–con | 71.718 = 93 % | **bấm thẻ cha → chọn phân loại là luồng CHÍNH**, không phải ca phụ |
+| Phiếu kho (từ 05/11) | 38 phiếu của **3 shop** (23 nhập, 15 xuất) | phiếu kho gần như chưa ai dùng |
+| Nhà cung cấp | 6 nhà của 3 shop; 1 phiếu có NCC; 4 lần ghi trả; **0 phiếu đang nợ** | công nợ NCC ≈ chưa ai dùng → "cần dễ thấy hơn" là đúng bệnh |
+| Xuất kho tay 30 ngày | 99 dòng / 5 shop; dòng có chữ "ngoài sàn / cửa hàng / bán lẻ…" chỉ **9 dòng / 1 shop / 90 chiếc** | dữ liệu CHƯA chứng minh nhu cầu lớn |
+| Gian OFFLINE đang có | 2 gian / 2 shop (một gian tên kiểu tạp hóa), **0 đơn** | có shop thật đã tự tạo gian chờ bán |
+| Tìm tên trên shop 43.912 SKU (ca xấu nhất: không khớp) | **≈ 420 ms**, đọc 13.133 trang (~100 MB) mỗi lần gõ | không chấp nhận được cho ô tìm ở quầy → bắt buộc chỉ mục trigram |
+| Tra đúng mã vạch | ≈ 12 ms, đi chỉ mục `Product_userId_barcode_key` | quét mã không cần thêm gì |
+| pg_trgm | đã cài; Product có 5 chỉ mục (pkey, userId, userId+skuCode, userId+groupKey, userId+barcode) | GIN trigram là chỉ mục thứ 6 |
+
+**Em phản biện chính mình bằng số này:** nhu cầu chưa được dữ liệu chứng minh (3 shop dùng phiếu kho, 1 shop ghi "bán ngoài sàn"). Lý do làm vẫn
+đứng được — anh cần giữ chân doanh nghiệp có cửa hàng, và đường hiện tại (phiếu xuất) không ra doanh thu nên không ai dùng — nhưng hệ quả:
+**lát đầu phải nhỏ, dùng được ngay, và có đo** (số shop mở `/pos`, số hóa đơn / ngày) trước khi làm tiếp đổi trả, ca, công nợ nâng cao.
+
+## 11. Em tự nhìn màn thật của đối thủ (Chrome, đêm 02/12)
+
+**KiotViet** — trang hướng dẫn "Bán hàng" có ảnh màn thật:
+- Thanh trên cùng: ô tìm hàng (F3) → **tab "Hóa đơn 1 ×" + nút ⊕** ngay cạnh → bên phải là nút nhỏ + tên người bán.
+- **Giỏ hàng BÊN TRÁI, ~70 % màn**: mỗi món MỘT dòng ngang — STT · thùng rác · mã · tên · SL · đơn giá · thành tiền · nút + · ⋮.
+- **Cột phải ~28 %**: người bán + giờ → ô khách (F4) + nút "+" → Tổng tiền hàng → Giảm giá (hộp nhỏ, đổi VND / %) → **Khách cần trả** (xanh đậm)
+  → Khách thanh toán → Tiền mặt · Chuyển khoản · Thẻ · Ví → **hàng chip gợi ý tiền** (410.000 · 420.000 · 450.000 · 500.000 · 600.000)
+  → nút **THANH TOÁN** xanh to ở đáy.
+- Thanh dưới: 3 chế độ **Bán nhanh · Bán thường · Bán giao hàng**. "Bán thường" đổi cột phải thành **lưới ảnh** (ảnh + tên + giá, 3 cột, có phân trang).
+- Gõ không thấy hàng → dòng "+ Thêm mới hàng hóa" ngay trong ô gợi ý.
+- **Sửa hóa đơn = hủy hóa đơn cũ + tạo hóa đơn mới**, phiếu thanh toán tự gắn sang hóa đơn mới; hủy thì hỏi "hủy luôn phiếu thanh toán hay giữ".
+  Không đổi được khách khi hóa đơn đã có phiếu thanh toán.
+- Thu nợ bằng QR ngay trên chi tiết hóa đơn: số tiền gợi ý = còn phải trả.
+
+**Sapo** — ảnh máy bán hàng (bài cập nhật 03/2025) + trang hướng dẫn: **nhóm hàng dọc bên trái → lưới ảnh giữa → giỏ BÊN PHẢI**; chọn một dòng
+trong giỏ hiện hàng nút − · + · Sửa · Giảm giá · Xóa; đáy có Thoát (ESC) · Lưu đơn · Lưu & tạm tính · **Thanh toán (F1)**. Ô tìm trả **tối đa 20
+sản phẩm**. Quét mã: "nhấn chuột vào vị trí BẤT KỲ rồi quét". "Đơn bán tại quầy ghi nhận xuất kho, giao hàng ngay khi tạo; **không sửa được trạng
+thái**" — trùng hướng em chọn ở mục 7b.
+
+**Trang "Các vấn đề thường gặp khi bán tại quầy" của Sapo** — lỗi thật khách gọi tổng đài:
+1. Máy quét **không gửi kèm Enter** → quét không ra hàng.
+2. **Bộ gõ tiếng Việt làm hỏng mã**: "AA" thành "Â" (Telex), "A1" thành "Á" (VNI).
+3. Mã có **khoảng trắng đầu** / ký tự đặc biệt.
+4. Con trỏ đang ở chỗ khác ô tìm → báo không thấy.
+5. Sản phẩm tắt "Cho phép bán" → báo không thấy mà không nói lý do.
+6. Thanh toán xong không hiện hộp in vì chưa bật thiết lập in.
+7. Ổ đĩa đầy / trình duyệt cũ → màn quầy tự rơi về offline.
+
+→ **Kết luận bố cục:** hai trường phái đều có thật. Anh tả "danh sách hàng để chọn, avatar sản phẩm, một bên nhảy số lượng, thành tiền" = kiểu
+Sapo (lưới một bên, giỏ một bên) — mockup lần 1 đúng hướng đó, GIỮ. Học KiotViet ba thứ: (a) tab hóa đơn luôn nằm hàng trên cùng, thấy ngay (mockup đặt ở đầu cột hóa đơn);
+(b) chế độ **"Bán nhanh"** ẩn lưới ảnh, giỏ giãn hết ngang, mỗi món một dòng — cho khách bán sỉ quét liên tục 30–50 dòng; (c) chip gợi ý tiền
+ngay dưới ô Khách thanh toán.
+
+## 12. Phàn nàn thật của người dùng (đánh giá App Store tải qua feed công khai, đọc trực tiếp)
+
+Mẫu: KiotViet 500 đánh giá mới nhất (262 một sao) · Sapo 500 (178) · MISA eShop 159 (78) · Shopify POS 364 (219) · Square 500 · Nhanh 85 ·
+Pancake POS 93 · Loyverse 89. Tỷ lệ % là đếm theo từ khóa trên đánh giá 1–3 sao — **ước lượng**, không phải thống kê.
+**Không kiểm được:** Google Play (không trả nội dung), Tinhte (chặn 403), Voz / Reddit (không có kết quả), nhóm Facebook. **Thiên vị:** đánh giá
+5 sao dồn cụm theo ngày ở cả ba hãng Việt → lời khen đáng tin kém lời chê.
+
+**Kết luận chính: người dùng không chê thiếu tính năng, họ chê QUẦY BỊ ĐỨNG và SỬA SAI QUÁ KHÓ.**
+
+| Nhóm | Tần suất | Nói gì | Hubsell phải làm gì |
+|---|---|---|---|
+| Chậm / đơ / văng lúc tính tiền | KV ~31 %, Sapo ~34 %, MISA ~22 % đánh giá xấu | chờ vài phút rồi báo lỗi; **đang bấm bill bị văng, mất hết**; lỗi đúng giờ cao điểm; tổng đài đổ cho mạng | thêm món / đổi số lượng KHÔNG gọi máy chủ; giỏ tự lưu mỗi thay đổi; mở lại trình duyệt giỏ còn nguyên |
+| Bị đăng xuất giữa ca | KV ~8 % | khách bỏ về vì nhân viên không đăng nhập lại kịp | hết phiên khi đang bán: KHÔNG mất giỏ, đăng nhập lại là về đúng hóa đơn đang dở |
+| Bấm không ăn → bấm lại → đơn đúp | Sapo 14/10/2026 | | khóa chống trùng `clientSaleId` (đã có ở mục 6) + nút Thanh toán khóa ngay cú bấm đầu |
+| Cập nhật đổi thao tác quen tay | KV, Sapo 21–23 % | gộp app, đổi bố cục → phải dạy lại nhân viên | chốt bố cục + phím tắt một lần; đổi sau này phải có lý do rất nặng |
+| Tìm hàng kém | nhiều nguồn | đảo thứ tự từ là không ra; phân biệt hoa thường; từ khóa phải liền nhau | tìm theo TỪNG TỪ, không cần đúng thứ tự, không phân biệt hoa thường / dấu |
+| Chọn hàng xong bị đá về màn chính | KV 2025–2026 | không nhập nhanh nhiều dòng được | chọn xong con trỏ về ô tìm, lưới giữ nguyên chỗ |
+| In | ~4 % nhưng chặn quầy | **quên in là không in lại được**; mỗi lần in lại hỏi khổ giấy; bản cập nhật thêm 2 màn hỏi in | in lại được mọi lúc từ lịch sử; nhớ khổ giấy theo máy; không thêm hộp hỏi |
+| Lệch tồn | 5–8 % | **màn bán không hiện tồn, bán quá tồn không cảnh báo**; bán quầy xong sàn vẫn còn hàng → nhảy đơn khi hết; báo "đồng bộ thành công" khi vẫn lệch | hiện tồn trên thẻ hàng; hết tồn = cảnh báo có nút Vẫn bán; đẩy tồn lên sàn qua hàng đợi bền (đã có) |
+| Sửa sai | nhiều nguồn | sửa hóa đơn chỉ làm được trên máy tính; nhập sai phải nhập thêm chứng từ bù; "sửa loằng ngoằng nên sổ phần mềm lệch sổ phụ" | hủy hóa đơn một nút ngay từ lịch sử, hoàn kho + đảo tiền cùng lúc; "Sao chép thành hóa đơn mới" để sửa |
+| Mất giỏ khi bấm sang màn khác | MISA, Loyverse, KV | người dùng xin nút "Ở lại" | giỏ sống theo máy, không theo trang; rời trang không mất |
+| Sửa giá lúc bán ghi đè giá gốc | MISA 31/12/2025 | | giá sửa ở dòng chỉ thuộc hóa đơn đó, KHÔNG ghi về `Product.sellingPrice` |
+| Giá đã sửa bị đặt lại / số lượng nhảy về 1 | Sapo, KV | khi thêm dòng khác | dòng đã sửa tay phải được đánh dấu, mọi lần tính lại bỏ qua |
+| Công nợ | 1–2 % (ít) | **khách trả một cục, chủ phải tự trừ từng đơn, đơn nào cũng còn lẻ**; không biết hóa đơn nào còn nợ; không nhập được nợ đầu kỳ; nhân viên chỉnh nợ chủ không được báo; làm tròn làm sai nợ | thu vào TỔNG NỢ, tự phân bổ cũ → mới (đã có ở mục 5); nợ đầu kỳ; không làm tròn tự động; mọi điều chỉnh nợ có tên người + lý do |
+| Chủ – nhân viên | nhiều nguồn | nhân viên tạo / xóa hóa đơn tùy ý; **doanh thu lộ trên màn nhân viên** | lá quyền `warehouse.pos` KHÔNG kèm xem tài chính; hủy hóa đơn là quyền riêng; màn bán không hiện doanh thu ngày cho thu ngân |
+| Giá / phí | 11–19 % | tăng giá, bán thêm gói, quảng cáo vay vốn trong app, công nợ là app cài thêm | anh đã chốt "mọi gói đều có" — đúng chỗ đối thủ bị ghét |
+
+Tài liệu của chính nhà cung cấp lộ ba bẫy công nợ: (1) KiotViet — điều chỉnh tổng nợ **không đổi** nợ chi tiết từng hóa đơn → hai con số lệch nhau;
+(2) Sapo — xóa đơn để lại phiếu thu mồ côi làm lệch sổ quỹ (họ phải ra bản vá "tự xóa phiếu thu khi xóa đơn"); (3) Sapo — không khởi tạo được nợ
+đầu kỳ cho đối tượng chưa có giao dịch.
+
+Quốc tế: Shopify POS **bán được hàng tồn 0, không tắt được** và nhiều năm không có bán ghi sổ → shop ghi giấy; Square mất giao dịch offline
+(một đánh giá mất hơn 500 USD) — củng cố điểm anh đã chốt: lát đầu KHÔNG làm chế độ mất mạng.
+
+## 13. Rà mã Hubsell — TIỀN, SỔ CÁI, THUẾ (đọc mã đêm 02/12)
+
+| # | Mức | Chỗ | Sẽ sai thế nào | Hướng xử lý |
+|---|---|---|---|---|
+| T1 | cao | `lib/pnl-formula.ts:423-435` | Doanh thu Lãi/Lỗ = `actualPayout` (≠ 0), bằng 0 thì rơi về tiền hàng. Ghi "tiền khách đã trả" vào `actualPayout` → đơn trả một phần chỉ ra doanh thu phần đã trả, đơn nợ hết lại ra đủ: một luật hai nghĩa | `actualPayout` LUÔN = giá trị đơn sau giảm giá; tiền đã trả nằm bảng riêng |
+| T2 | cao | `routes/tax.ts:463-468`, `cash-flow-totals.ts:277-285`, `finance.ts:2981` | Đơn `isSettled=false` bị cộng "thuế sàn ước tính 1,5 %" + rơi vào rổ "chờ quyết toán" → để đơn nợ ở trạng thái chưa quyết toán là bịa ra thuế sàn | Đơn quầy `isSettled=true` ngay lúc bán, bất kể khách trả chưa. "Quyết toán" ở Hubsell = "không còn sàn nào đối soát", KHÔNG phải "khách đã trả" |
+| T3 | cao | `routes/orders.ts:734-753` + `mockMarketplace.ts:123` | Đường "đổi tay sang Đã giao" của OFFLINE không ghi `deliveredAt` → tờ khai xếp vào "thiếu ngày giao", danh sách đơn lỗ theo ngày giao bỏ sót; giảm giá cả đơn rơi vào "Lệch quyết toán khác" | Route bán tại quầy TỰ ghi đủ: `deliveredAt = settledAt = createdAt` = giờ bán; `sellerVoucher` = giảm giá tại quầy; `actualPayout` = Σ hàng − giảm; KHÔNG dùng lại `mockSettlement` |
+| T4 | vừa | trigger sổ cái | Tin tốt: INSERT Order / OrderItem tự đánh dấu sổ, worker tính lại ~2 giây — route mới không phải móc gì. Cột tiền mới KHÔNG được vào danh sách cột của trigger / `computePnlRow` (nếu vào: nâng `LEDGER_FORMULA_VERSION`, tính lại sổ mọi shop) | Tiền đã thu / còn nợ đứng NGOÀI sổ cái |
+| T5 | vừa | `finance.ts:2855`, `/cash-flow` 924-973 | "Đã về ví" = `actualPayout` đơn đã quyết toán → nợ chưa thu hiện thành tiền đã về. Dòng OFFLINE ở Phân bổ dòng tiền toàn "—" | Dòng OFFLINE đọc bảng tiền thu mới: thu trong kỳ (tiền mặt · chuyển khoản) + "Khách còn nợ" |
+| T6 | vừa | Thu chi vận hành (INCOME → lợi nhuận ròng, `finance.ts:2988`) | Shop ghi "thu nợ khách" vào Thu chi → lãi bị đếm hai lần (lúc bán + lúc ghi Thu) | Dòng nhắc tại ô nhập Thu khi shop có bán tại quầy; thu nợ chỉ đi một đường |
+| T7 | vừa | `workers/invoice-auto-issue.ts:118-127` | KHÔNG lọc gian: shop bật tự xuất hóa đơn MISA thì MỖI đơn quầy tự xuất một hóa đơn điện tử, tốn hạn mức; đơn quầy bị hủy / trả không có hóa đơn điều chỉnh | Lát 1: loại gian OFFLINE khỏi tự xuất (một điều kiện); hóa đơn cho đơn quầy là lát riêng sau khi chốt pháp lý (mục 16) |
+| T8 | vừa | `orders.ts:718`, `2035` | Đổi Đã giao → Hủy: Lãi/Lỗ đúng nhưng tiền đã thu / nợ không đảo. `POST /:id/return` luôn hủy CẢ đơn | Hủy / trả đơn quầy đi route riêng, ghi dòng tiền âm / giảm nợ trong CÙNG giao dịch |
+| T9 | thấp | `Order.paymentStatus` mặc định "UNPAID" (làn vận hành đọc) | Dùng lại cho nợ khách sẽ kéo đơn quầy vào làn xử lý đơn | Đơn quầy ghi "PAID" tường minh; nợ khách không dùng cột này |
+| T10 | thấp | Lãi/Lỗ không có tab Offline; mobile `ShopFilter` không có OFFLINE | Số tổng đúng nhưng không lọc riêng được | Thêm bộ lọc "Cửa hàng" ở lát 1 |
+
+**Đã kiểm, an toàn:** trần gói / phí vượt loại OFFLINE nhất quán (có test); quảng cáo / ROAS / hòa vốn tính theo gian có quảng cáo; giá vốn chụp theo
+dòng `costPriceAtSale`; "đơn lỗ" = lãi < 0 không dính nợ; tờ khai có dòng OFFLINE, thuế sàn = 0; công nợ NCC không nơi nào trong tài chính đọc.
+**Chưa kiểm:** `lib/net-profit.ts` chi tiết, thẻ KPI `dashboard.ts` / `analytics.ts`, top sản phẩm, báo cáo tuần của Trợ lý, câu chữ trang thuế cho
+dòng Offline, dữ liệu người mua "khách lẻ" trên hóa đơn MISA, chi tiết thanh toán đơn trên mobile.
+
+## 14. Rà mã Hubsell — ĐƠN HÀNG, KHO, GIAN HÀNG, QUYỀN, MOBILE (đọc mã đêm 02/12; ★ = em tự mở tệp kiểm lại)
+
+| # | Mức | Chỗ | Sẽ sai thế nào | Hướng xử lý |
+|---|---|---|---|---|
+| V1 ★ | **cao** | `routes/channels.ts:1035-1112`, `services/channel-delete.ts`, schema `Order.channel onDelete: Cascade`; FE `channels/page.tsx:1346-1362` | Trang Gian hàng có nút "Ngắt kết nối" cho gian OFFLINE; ngắt rồi chủ shop **không nối lại được**, chỉ còn nút "Xóa gian" → một cú bấm xóa TOÀN BỘ hóa đơn quầy + sổ cái + công nợ gắn theo | Gian "Cửa hàng" của bán tại quầy: không hiện Ngắt / Xóa; BE trả 409 cho cả hai |
+| V2 ★ | **cao** | `integrations/order-stock.ts:327-374` | Hủy đơn đã rời kho khi shop đặt "cộng tồn khi kho nhận kiện hoàn" (`ON_RECEIVE`): KHÔNG cộng lại tồn, đơn chuyển "Chờ hàng về" — kiện này không bao giờ về → treo mãi ở Đối soát đơn hoàn + bộ đếm hoàn + hạn khiếu nại | Hủy / trả tại quầy gọi thẳng `restoreDeductionsTx` kiểu RETURN, luôn cộng tồn ngay, không qua `restoreStockTx` |
+| V3 | cao | `routes/orders.ts:692-818`; FE `orders/page.tsx:175-183` | Nút "Cập nhật trạng thái" mở cho mọi đơn chưa hủy: đơn quầy Đã giao đổi được về Chờ xử lý → rơi vào hàng chờ đóng gói, phiếu bốc, mobile, trong khi tiền và kho đã xong | Khóa PATCH trạng thái với đơn quầy (FE ẩn + BE 409) |
+| V4 ★ | vừa | `routes/webhooks.ts:86-125` `/mock-order` (công khai) | Gian có `apiToken` và chưa nối sàn nhận được đơn giả, trừ kho thật | Tạo gian quầy với `apiToken = null` + chặn OFFLINE do quầy tạo ở route này |
+| V5 | vừa | `middleware/auth.ts:123-128` (`StaffChannel`) | Nhân viên chỉ thấy gian được gán; gian "Cửa hàng" tạo SAU → thu ngân cũ bị 403 | Lúc tạo gian tự gán cho nhân viên có `warehouse.pos`; cấp quyền `warehouse.pos` sau này cũng gán theo |
+| V6 | vừa | `routes/auth.ts:449,465`, `middleware/auth.ts:166`, `workers/onboarding-reminder.ts:8` | Có gian OFFLINE là màn "kết nối gian hàng" biến mất + thôi thư nhắc nối sàn → shop mới chưa nối sàn mở `/pos` một lần là mất đường dẫn nối sàn | Em đề xuất: `hasChannels` chỉ đếm gian sàn; `/pos` không đòi có gian sàn. ⏳ anh quyết (mục 18.8) |
+| V7 | vừa | `routes/orders.ts:210-265`, `services/order-list.ts:108-135` | Mỗi lần mở trang Đơn hàng đếm trên TOÀN BỘ lịch sử đơn; vài trăm đơn quầy / ngày làm phình câu đếm + đẩy đơn sàn khỏi trang 1 của tab "Đã giao" / "Tất cả" | Trang Đơn hàng mặc định KHÔNG gồm đơn quầy; lịch sử hóa đơn quầy là màn riêng trong `/pos` |
+| V8 | vừa | `order-stock.ts:445`, `services/stock-committed.ts:110-120` | Nhật ký kho ghi "Xuất kho — đổi trạng thái tay" hoặc "sàn báo đã giao" cho lượt bán quầy — sai chữ, khách đọc không hiểu | `ShipSource "COUNTER"` + câu "Bán tại quầy — hóa đơn HD-…"; lưu ý khi `STOCK_COMMITTED_OFF=1` hàm xuất không ghi gì (không hỏng) |
+| V9 | vừa | `order-stock.ts:152-215`, `lib/stock-allocation.ts:31` | `deductStockTx` không nhận vị trí: shop nhiều vị trí bị trừ theo thứ tự ưu tiên, không phải kệ cửa hàng | Lát 1 chấp nhận (trừ theo thứ tự hiện có, ghi rõ trong hướng dẫn); chọn vị trí bán là lát sau nếu khách xin |
+| V10 | vừa | unique `(channelId, orderCode)`; unique `(userId, channelName, shopName)` | Mã hóa đơn trùng khi hai quầy bán cùng giây; hai lượt bán đầu tiên cùng tạo gian "Cửa hàng" va nhau | Mã `HD-yyMMdd-XXXX` thử lại khi trùng (như phiếu kho); tạo gian = tìm trước, tạo sau, bắt lỗi trùng rồi đọc lại |
+| V11 | vừa | `lib/cost-price.ts:127` (`costAtSaleForLine` cần ChannelProduct) | Đường chụp giá vốn của đơn sàn KHÔNG chạy cho dòng quầy → lãi sai nếu quên | Dòng quầy chụp thẳng `Product.costPrice` lúc bán (mẫu `webhooks.ts:259`) + `productId` |
+| V12 | vừa | trường bắt buộc | `itemCount` mặc định 0 (bộ lọc 1 món / nhiều món bỏ sót), `customerName` bắt buộc, `channelSku` bắt buộc | Route bán ghi `itemCount`, `customerName = "Khách lẻ"` khi trống, `channelSku = Product.skuCode` |
+| V13 | vừa | `app.ts:236` | `/api/products` chỉ nhận quyền `warehouse.products` hoặc `orders` → thu ngân chỉ có `warehouse.pos` không tìm được hàng | Route tìm hàng RIÊNG cho quầy (nhẹ: không kèm `channelProducts`), gác bằng `warehouse.pos` |
+| V14 | thấp | `routes/dashboard.ts:28`, `routes/assistant.ts:635`, mobile `OrderTrackingSection.tsx:36`, `OverviewPage.tsx:300` | "5 đơn gần nhất" toàn đơn quầy; Trợ lý hiện chữ thô "(OFFLINE)"; mobile hiện "Đơn chưa giao cho đơn vị vận chuyển" cho đơn quầy; gian quầy bị đếm vào "N gian đang nối" | Lọc / đổi nhãn "Cửa hàng"; nhánh riêng cho đơn quầy trên mobile |
+| V15 | thấp | `lib/stock-reason.ts:30` | Lý do xuất tay "Bán ngoài sàn" vẫn còn → shop vừa xuất tay vừa bán quầy = trừ kho hai lần | Khi shop đã có `/pos`: dòng nhắc tại lý do này "Bán cho khách? Dùng Bán tại quầy để có doanh thu" |
+
+**Đã kiểm, an toàn (không phải sửa):** thông báo "đơn mới" chỉ gọi từ 3 sàn; hàng chờ xử lý, phiếu bốc, biên bản bàn giao chỉ lấy đơn chưa giao;
+tự chuẩn bị hàng, lưu vận đơn, hành trình vận chuyển đều đã chặn OFFLINE; mọi worker gọi sàn (đồng bộ đơn, làn quảng cáo, làm mới token, đối soát tồn,
+kéo danh mục, ngủ đông, trả lời đánh giá…) đã lọc theo sàn; chuông "sắp hết hàng" đã chống lặp theo SKU; mobile không có chỗ tra từ điển nào thiếu
+khóa OFFLINE (không lặp lại kiểu lỗi văng app 02/12).
+**Chưa kiểm:** kế hoạch truy vấn thật của câu đếm danh sách đơn khi một gian có ~100 nghìn đơn; nội dung báo cáo tuần; tất cả là ĐỌC MÃ, chưa chạy thử.
+
+## 15. Ca nghiệp vụ biên — đối thủ xử lý thế nào, Hubsell chọn gì
+
+Nguồn: trang hướng dẫn chính thức của KiotViet (20 trang), Sapo (20), Nhanh.vn (9), MISA eShop (2), Odoo (2), Shopify (1) — danh sách đường dẫn
+ở cuối mục. Đọc qua công cụ tóm tắt nên câu trích có thể lệch vài chữ so với nguyên văn.
+
+| Ca | Đối thủ | Hubsell chọn | Lát |
+|---|---|---|---|
+| **Hủy hóa đơn đã thanh toán** | Sapo: không xóa, chuyển "Đã hủy", **bắt buộc lý do**, không khôi phục; tồn cộng lại, phiếu thu tự hủy, nợ cập nhật — một thao tác. KiotViet: hỏi thu ngân "hủy hay GIỮ phiếu thanh toán" | Theo Sapo: một nút Hủy → cộng tồn + ghi dòng tiền âm / giảm nợ trong CÙNG giao dịch; bắt buộc lý do; hóa đơn giữ nguyên ở trạng thái Đã hủy. KHÔNG có lựa chọn "giữ phiếu thanh toán" (nguồn lệch quỹ) | 1 |
+| **Sửa hóa đơn đã xong** | KiotViet: hủy cũ + tạo mới, đổi số lượng "không kiểm tra lại tồn". Sapo: chỉ sửa ngày, ghi chú, tham chiếu | Sau khi thanh toán chỉ sửa **ghi chú**. Sai hàng / sai giá: Hủy rồi bấm **"Sao chép thành hóa đơn mới"** (giỏ nạp lại sẵn, sửa rồi thanh toán). Hai bước nhưng sổ luôn đúng | 1 |
+| **Ai được hủy, trong bao lâu** | MISA: thu ngân chỉ hủy hóa đơn trong ca chưa đóng. KiotViet: "Khóa sổ" theo ngày. Sapo: quyền "Hủy đơn hàng" riêng | Em đề xuất: người bán được hủy hóa đơn **trong ngày**; khác ngày chỉ chủ shop. ⏳ anh quyết (mục 20) | 1 |
+| **Bán khi sổ hết tồn** | MISA: 3 mức cho phép / cảnh báo / chặn. Sapo, KiotViet, Nhanh: công tắc cho bán âm. Shopify: bán được mà không tắt được (bị chê) | Mặc định **cảnh báo có nút "Vẫn bán"** (luật "cảnh báo, không khóa cứng"), ghi vào nhật ký. Công tắc "chặn hẳn" để sau nếu khách xin | 1 |
+| **Sửa giá / giảm giá tại quầy** | Sapo: 7 mức quyền sửa giá; Nhanh: tách quyền sửa giá và quyền chiết khấu, khuyên chỉ cấp chiết khấu; Shopify: giảm giá cần PIN quản lý | Lát 1: giảm giá cả hóa đơn + sửa giá dòng đều được, **mỗi lần sửa ghi tên người + giá gốc** vào hóa đơn (chủ xem được). Tách quyền để lát sau — chưa có shop nào dùng, chưa đáng thêm lá quyền | 1 |
+| **Làm tròn** | KiotViet chỉ làm tròn trong bảng giá; có đánh giá chê làm tròn tự động làm sai nợ. Odoo: dòng làm tròn riêng | KHÔNG làm tròn tự động. Tiền lẻ khách bớt = thu ngân nhập Giảm giá | 1 |
+| **Khách lẻ** | KiotViet: bỏ trống = "Khách lẻ", có lựa chọn "không ghi nợ cho khách lẻ". Odoo: bán nợ bắt buộc chọn khách | Bỏ trống = "Khách lẻ". **Ghi nợ bắt buộc chọn khách**; chưa chọn mà trả thiếu → ô khách tự mở, không cho lưu | 2 |
+| **Trùng khách** | KiotViet: số điện thoại không trùng. Sapo: không bắt trùng (không có gộp khách) | Số điện thoại duy nhất trong một shop (khi có nhập); gõ trùng → hiện khách cũ để chọn, không tạo mới | 2 |
+| **Thu nợ** | KiotViet: tự phân bổ hóa đơn cũ trước, sửa tay được. Sapo: phiếu thu phải ≤ dư nợ, tiền dư không tự trừ đơn sau | Thu vào TỔNG NỢ, phân bổ cũ → mới, sửa tay được. Lát 2 chưa nhận tiền trả trước (thu > nợ → báo số tối đa) | 2 |
+| **Nợ đầu kỳ** | KiotViet: nhập bằng phiếu "Điều chỉnh". Sapo: ô "công nợ ban đầu" chỉ có lúc tạo khách; app công nợ phải cài TRƯỚC khi phát sinh nợ | Nợ đầu kỳ = một **dòng sổ có ngày + lý do**, nhập được bất cứ lúc nào, cho cả khách và NCC; được phân bổ thu như một hóa đơn | 2 |
+| **Điều chỉnh nợ** | KiotViet: điều chỉnh tổng nợ nhưng nợ từng hóa đơn "không đổi theo" → hai số lệch. Sapo: sửa thẳng số dư | Điều chỉnh = một **chứng từ** trong sổ (có người + lý do), tổng nợ LUÔN = tổng các chứng từ còn nợ — không tồn tại hai nguồn số | 2 |
+| **Phiếu thu tự sinh từ hóa đơn** | Sapo: không hủy riêng được, phải đảo qua chứng từ gốc; cảnh báo ca "lập phiếu thu tay rồi lại xác nhận thanh toán trên đơn → ghi hai lần, nợ âm" | Dòng tiền của hóa đơn KHÔNG sửa / hủy riêng — chỉ đảo khi hủy / trả hóa đơn. Thu nợ chỉ có MỘT đường (hộp Thu nợ) | 2 |
+| **Trả hàng khi hóa đơn còn nợ** | KiotViet: "tiền trả khách = 0", giá trị trả trừ vào nợ hóa đơn gốc. Sapo: trừ nợ trước; hết nợ thì thành "cửa hàng nợ khách" tới khi bấm Hoàn tiền | Trả hàng bắt buộc theo hóa đơn gốc; trừ nợ của chính hóa đơn đó trước, phần dư mới là tiền trả khách | 3 |
+| **Trả hàng khác: hạn trả, trả nhanh không hóa đơn, đổi hàng** | KiotViet / Nhanh / MISA có "số ngày được trả"; KiotViet có "trả nhanh" | Lát 3 chỉ trả theo hóa đơn gốc; đổi hàng = trả + bán mới trên cùng màn. Không có "trả nhanh" | 3 |
+| **Đơn vị quy đổi (thùng / lốc / chai)** | Cả ba hãng Việt có; Sapo cảnh báo sửa hệ số sau khi có giao dịch làm lệch tồn | KHÔNG làm. Shop tạo mỗi quy cách một mã như hiện tại (đúng luật "sản phẩm kho là sản phẩm riêng") | — |
+| **Combo / serial / lô – hạn dùng** | Cả ba hãng có | KHÔNG làm ở mảng này | — |
+| **Bảng giá sỉ / theo nhóm khách** | Cả ba hãng có | Lát 1–2 KHÔNG; thay bằng sửa giá dòng. Làm khi có khách sỉ thật xin (đo số lần sửa giá dòng trước) | sau |
+| **Sổ quỹ tiền mặt / ngân hàng** | KiotViet 3 quỹ, Sapo phiếu tự sinh theo phương thức | KHÔNG dựng sổ quỹ cho shop (giữ ⛔ 08/11 "không định khoản"). Tiền quầy hiện ở Báo cáo dòng tiền theo phương thức | — |
+| **Cuối ngày / kết ca** | Cả hai: báo cáo cuối ngày KHÔNG phụ thuộc ca; kết ca là công tắc riêng, phiếu bàn giao không sửa được | Lát 1 có **"Tổng kết hôm nay"** ngay trong `/pos` (số hóa đơn · tiền mặt · chuyển khoản · ghi nợ · đã hủy), in được. Kết ca + đếm két: lát 3 | 1 / 3 |
+| **NCC: trả hàng nhập, bù trừ khách–NCC** | KiotViet có cả hai; tài liệu Sapo tự mâu thuẫn chiều tăng / giảm nợ | Không làm ở mảng này (Tổng kho đã có phiếu xuất "Trả NCC"); bù trừ: không | — |
+
+**Chưa xác minh được ở đối thủ:** tên từng quyền của KiotViet (nằm trong ảnh), mặc định của công tắc bán âm, gộp khách trùng, nhắc nợ qua Zalo
+(chỉ thấy ở trang quảng cáo), cách Sapo trả hàng ngay trên màn quầy.
+
+Nguồn chính: kiotviet.vn/huong-dan-su-dung-kiotviet/ (các trang hoa-don, tra-hang, khach-hang, so-quy, ket-ca, thiet-lap-cua-hang, thiet-lap-gia) ·
+kiotviet.vn/phan-bo-cong-no-khach-hang-retail/ · help.sapo.vn (huy-don-hang-tu-man-chi-tiet-don, xem-chi-tiet-don-hang-va-chinh-sua-don-hang,
+ghi-nhan-cong-no-khach-hang…, cac-hoat-dong-tao-du-no-am…, cau-hinh-kenh-ban-tai-quay-pos, phan-quyen-vai-tro-tai-khoan-nhan-vien, quan-ly-ca-ban-hang) ·
+pos.manual.nhanh.vn/pos/ke-toan/cong-no.md · helpeshop.misa.vn/v1/kb/170108… · odoo.com/documentation/19.0/…/customer_credit.html ·
+help.shopify.com/…/pos-permissions.
+
+## 16. Pháp lý — hóa đơn, bán nợ, dữ liệu khách, QR (khảo sát văn bản 02/12/2026)
+
+> **Đây là đọc văn bản, CHƯA phải ý kiến của cơ quan thuế hay luật sư.** Mức chắc ghi ở từng dòng. "Đọc gốc" = toàn văn trên luatvietnam.vn
+> (thuvienphapluat chặn 403). ★ = em tự tìm lại đúng câu chữ trong bản toàn văn đã tải.
+
+**Văn bản đang có hiệu lực (các số em nêu ở Phần I mục 7.3 đã cũ):**
+
+| Chủ đề | Văn bản hiện hành | Thay cho |
+|---|---|---|
+| Hóa đơn điện tử | **NĐ 254/2026/NĐ-CP** + **TT 91/2026/TT-BTC** (từ 01/07/2026) | NĐ 123/2020, NĐ 70/2025, TT 32/2025 |
+| Thuế hộ kinh doanh | **NĐ 68/2026**, sửa bởi **NĐ 141/2026** (áp từ kỳ 2026) | thuế khoán; ngưỡng 500 triệu |
+| Dữ liệu cá nhân | **Luật 91/2025/QH15** + **NĐ 356/2025** (từ 01/01/2026) | NĐ 13/2023 |
+
+`backend/src/config/tax-config.ts:34-43` đã dẫn đúng NĐ 68 / 141 / 254. Đầu tệp `integrations/invoice/misa-pos.ts` còn dẫn NĐ 123 Đ.11 + TT 78/2021
+(đã hết hiệu lực) — sửa chú thích khi đụng tệp.
+
+| # | Câu hỏi | Kết luận | Căn cứ | Mức chắc |
+|---|---|---|---|---|
+| L1 | Bán nợ thì doanh thu / hóa đơn tính lúc nào? | **Lúc giao hàng**, "không phân biệt đã thu được tiền hay chưa thu được tiền". Thiết kế "doanh thu lúc bán, tiền lúc thu" khớp luật. Phiếu thu nợ KHÔNG được sinh hóa đơn lần hai | ★ NĐ 254 Đ.9 k.1; NĐ 68 Đ.5 | Chắc |
+| L2 | Shop nào bắt buộc hóa đơn điện tử cho từng lần bán? | Hộ / cá nhân doanh thu năm **trên 1 tỷ** phải dùng hóa đơn có mã hoặc hóa đơn từ máy tính tiền. Từ 1 tỷ trở xuống: không bắt buộc. Doanh nghiệp: luôn phải | ★ NĐ 254 Đ.6 k.1 đ.d; ★ NĐ 141 | Chắc |
+| L3 | Bán lẻ tại quầy có BUỘC là hóa đơn máy tính tiền không? | Đ.6 k.1 đ.c nói bán trực tiếp cho người tiêu dùng "sử dụng hóa đơn điện tử từ máy tính tiền", nhưng đã đăng ký hóa đơn có mã / không mã thì "không bắt buộc đăng ký" máy tính tiền. Em hiểu: bắt buộc là CÓ hóa đơn điện tử; máy tính tiền là một lựa chọn | ★ NĐ 254 Đ.6 k.1 đ.c | Vừa (ghép điều khoản là suy luận) |
+| L4 | Có được gộp hóa đơn cuối ngày cho khách lẻ không? | **Không** thấy quy định gộp cho bán lẻ hàng hóa (gộp chỉ có cho khám chữa bệnh, thẻ viễn thông, vài dịch vụ). Shop thuộc diện bắt buộc phải lập từng lần bán, khách không cho thông tin thì ghi "Bán cho người tiêu dùng" | NĐ 254 Đ.9 k.4, Phụ lục | Chắc về chữ |
+| L5 | Phiếu K80 Hubsell in có phải hóa đơn không? | Không. NĐ 254 không có chữ "phiếu tính tiền", cũng không cấm in. Em đề xuất (không phải luật): đặt tên **"Phiếu thanh toán"**, có dòng nhỏ "Không phải hóa đơn", KHÔNG in ký hiệu / mã cơ quan thuế | — | Suy luận |
+| L6 | Hóa đơn có bắt buộc thông tin người mua không? | Chỉ khi người mua yêu cầu → ô khách ở màn bán là TÙY CHỌN, bán cho "Khách lẻ" hợp lệ | NĐ 254 Đ.10 k.4 | Chắc |
+| L7 | Hubsell tự phát hành hóa đơn được không? | Không. Nhà cung cấp giải pháp hóa đơn có điều kiện riêng (nhân sự, kiểm thử, Cục Thuế công bố). Đường hợp lệ: shop có tài khoản MISA riêng, Hubsell gọi API thay shop — như module Hóa đơn hiện tại | NĐ 254 Đ.20, TT 91 Đ.12 | Chắc về chữ; mô hình "gọi API thay shop" là suy luận |
+| L8 | Mức phạt không lập hóa đơn | 1–2 triệu cho 1 hóa đơn, tới 60–80 triệu cho từ 50 hóa đơn (hộ / cá nhân có thể chịu nửa mức tổ chức — chưa đọc lại) | NĐ 125/2020 sửa bởi NĐ 310/2025 — đọc qua bài tổng hợp của cổng Chính phủ, không phải bản gốc | Vừa |
+| L9 | Ghi tên, số điện thoại, công nợ khách có cần "đồng ý" không? | Luật miễn đồng ý khi xử lý để "thực hiện thỏa thuận của chủ thể dữ liệu" — ghi nợ cho chính giao dịch mua chịu CÓ THỂ dựa vào đây. Dùng số điện thoại để nhắn quảng cáo thì cần đồng ý riêng → Hubsell KHÔNG làm nút nhắn tin hàng loạt từ danh sách khách | Luật 91 Đ.19 k.1 đ.d | Suy luận |
+| L10 | Vai trò của Hubsell với dữ liệu khách của shop | Shop là bên kiểm soát, Hubsell là bên xử lý: phải có thỏa thuận xử lý dữ liệu với shop, mã hóa khi lưu và truyền, phân quyền, xóa / xuất theo yêu cầu | Luật 91 Đ.37 k.2; NĐ 356 Đ.12, Đ.19 | Chắc về nghĩa vụ |
+| L11 | **Rủi ro lớn hơn cả tính năng này** | NĐ 356 Đ.21 k.1 xếp "dịch vụ cung cấp và vận hành hệ thống, phần mềm tự động để thay mặt bên kiểm soát… xử lý dữ liệu cá nhân" vào **dịch vụ xử lý dữ liệu cá nhân** — ngành có điều kiện, cần giấy chứng nhận của Bộ Công an. Một phần mềm như Hubsell CÓ THỂ rơi vào đây — kể cả với dữ liệu người mua trên sàn đang có, không riêng gì bán tại quầy | ★ NĐ 356 Đ.21 k.1 (câu chữ đúng); áp vào Hubsell hay không | **Suy luận — phải hỏi luật sư.** NĐ 392/2026 có sửa NĐ 356, em chưa đọc được nội dung |
+| L12 | Tự sinh QR chuyển khoản từ số tài khoản shop | Không thấy quy định cấm. Hộ kinh doanh phải báo cơ quan thuế mọi tài khoản dùng để kinh doanh; từ 01/03/2026 tài khoản phải đứng tên hộ kinh doanh (TT 25/2025/TT-NHNN — đọc qua báo, chưa đọc gốc) → ô nhập tài khoản có dòng nhắc | NĐ 68 Đ.13 k.4 | Chắc về nghĩa vụ báo thuế; QR: suy luận |
+
+**Rút ra cho thiết kế:**
+1. Lát 1 KHÔNG xuất hóa đơn điện tử cho đơn quầy — và phải **chặn worker tự xuất** bắt nhầm đơn quầy (T7). In "Phiếu thanh toán" có dòng "Không phải hóa đơn".
+2. Hóa đơn điện tử cho đơn quầy là **lát riêng**: shop bật thì phát hành TỪNG đơn lúc bán qua MISA (đã có khung `misa-pos.ts`), sandbox trước, đúng luật
+   "hóa đơn: chuẩn hơn nhanh". Chưa làm thì shop thuộc diện bắt buộc tự xuất bên MISA — phải nói rõ trong hướng dẫn, không để khách tưởng phiếu K80 là đủ.
+3. Doanh thu quầy (kể cả bán nợ) cộng vào ngưỡng 1 tỷ ngay lúc bán — thẻ ngưỡng doanh thu sẵn có ở trang Thuế sẽ tự gồm vì đơn quầy đã vào sổ cái.
+   Chưa chắc: ngưỡng có cộng cả doanh thu sàn đã bị sàn khấu trừ thuế không (câu hỏi 2 dưới).
+4. Ô khách hàng tùy chọn; chỉ BẮT BUỘC chọn khách khi ghi nợ.
+5. Trước khi lên prod lát công nợ: cập nhật Chính sách bảo mật + Điều khoản (Hubsell xử lý dữ liệu khách thay shop) — anh đọc câu chữ.
+
+**Câu hỏi nên hỏi cơ quan thuế / luật sư (em không tự trả lời được):**
+1. Hộ bán lẻ trên 1 tỷ đã dùng hóa đơn có mã thường (MISA meInvoice) có phải chuyển sang hóa đơn máy tính tiền không?
+2. Ngưỡng 1 tỷ có cộng doanh thu trên sàn (đã bị sàn khấu trừ thuế) với doanh thu quầy không?
+3. Hộ từ 1 tỷ trở xuống chỉ in phiếu thanh toán: có rủi ro gì khi kiểm tra không, phiếu có cần câu chữ nào không?
+4. Shop bắt buộc hóa đơn mà khách lẻ không lấy: có cách gộp hợp lệ nào không?
+5. **Hubsell có thuộc "kinh doanh dịch vụ xử lý dữ liệu cá nhân" (NĐ 356 Đ.21 k.1) và phải xin giấy chứng nhận không? NĐ 392/2026 đã đổi gì?**
+6. Shop ghi tên, số điện thoại, công nợ khách mua chịu: dựa vào "thực hiện thỏa thuận" có đủ không, hay phải lưu bằng chứng đồng ý?
+
+## 17. Sổ rủi ro — 24 chỗ sẽ vỡ nếu code theo bản lần 1, xếp theo mức nặng
+
+Cột "Kiểm bằng" là bài test / phép đo phải có TRƯỚC khi push lát tương ứng. Mã T / V / L trỏ về mục 13 / 14 / 16.
+
+| # | Rủi ro | Mức | Chặn bằng | Kiểm bằng | Lát |
+|---|---|---|---|---|---|
+| R1 | Một cú bấm "Xóa gian" xóa toàn bộ hóa đơn quầy + nợ (V1) | cao | Gian quầy không có nút Ngắt / Xóa; BE 409 | test route: ngắt / xóa gian quầy → 409 | 1 |
+| R2 | Hủy hóa đơn không cộng lại tồn + treo ở Đối soát đơn hoàn khi shop đặt `ON_RECEIVE` (V2) | cao | Hủy tại quầy cộng tồn ngay bằng đường riêng | test DB: shop `ON_RECEIVE`, bán 3 → hủy → Tồn về như cũ, `returnStatus` vẫn NONE | 1 |
+| R3 | Doanh thu Lãi/Lỗ sai với đơn trả thiếu (T1) | cao | `actualPayout` = giá trị đơn; tiền đã trả ở bảng riêng | test: đơn 500k trả 200k → sổ cái doanh thu 500k | 1 (luật), 2 (nợ) |
+| R4 | Bịa "thuế sàn 1,5 %" + "chờ quyết toán" cho đơn quầy (T2) | cao | `isSettled = true` lúc bán | test: tờ khai + thẻ chờ quyết toán không đổi sau khi bán quầy | 1 |
+| R5 | Thiếu `deliveredAt` → tờ khai xếp "thiếu ngày giao"; giảm giá rơi vào "Lệch quyết toán khác" (T3) | cao | Route bán tự ghi đủ trường, không dùng `mockSettlement` | test: dòng sổ cái của đơn quầy có giảm giá 20k → `sellerVoucher` 20k, lệch khác = 0 | 1 |
+| R6 | Đơn quầy bị đổi về "Chờ xử lý" / hủy bằng nút đổi trạng thái (V3, T8) | cao | Khóa PATCH trạng thái cho đơn quầy | test route → 409; FE không hiện nút | 1 |
+| R7 | Đơn đúp khi mạng chập chờn / bấm hai lần | cao | `clientSaleId` UNIQUE + nút khóa ngay cú bấm đầu + gửi lại trả đúng hóa đơn cũ | test DB: gửi 2 lần song song → 1 hóa đơn, tồn trừ 1 lần | 1 |
+| R8 | Mất giỏ khi văng / tải lại / hết phiên / bấm sang trang khác | cao (trải nghiệm) | Giỏ + hóa đơn chờ lưu IndexedDB mỗi thay đổi; đăng nhập lại về đúng `/pos` | thử tay: đang 5 dòng → F5, đóng tab, xóa token → giỏ còn nguyên | 1 |
+| R9 | Ô tìm 420 ms / lần gõ trên shop 44 nghìn SKU; quầy "đứng" | cao (trải nghiệm) | Cột tìm kiếm chuẩn hóa + chỉ mục GIN trigram; quét mã đi chỉ mục unique; không gõ-là-gọi dưới 2 ký tự | EXPLAIN trên prod (chỉ đọc) trước / sau: mục tiêu < 50 ms ca xấu nhất | 1 |
+| R10 | Mỗi đơn quầy tự xuất một hóa đơn điện tử MISA (T7) | vừa → cao với shop bật tự xuất | Loại gian quầy khỏi `autoIssueCandidateWhere` | test: đơn quầy đủ điều kiện → không vào danh sách tự xuất | 1 |
+| R11 | Cổng `/mock-order` công khai tạo đơn giả trên gian quầy (V4) | vừa | `apiToken = null` + chặn ở route | test route → 409 / 401 | 1 |
+| R12 | Thu ngân cũ bị 403 vì gian quầy tạo sau (V5); thu ngân không tìm được hàng vì `/api/products` đòi quyền kho (V13) | vừa | Tự gán gian quầy cho người có `warehouse.pos`; route tìm hàng riêng của quầy | test: nhân viên CHỈ có `warehouse.pos` bán trọn một đơn | 1 |
+| R13 | Mã máy quét hỏng vì bộ gõ tiếng Việt / thiếu Enter / con trỏ ở chỗ khác (mục 11) | vừa (trải nghiệm) | Bắt phím toàn màn theo nhịp gõ của máy quét; cắt khoảng trắng; báo lỗi nói RÕ lý do (mục 18.4) | thử với máy quét thật ở cả ba kiểu gõ: tắt, Telex, VNI | 1 |
+| R14 | "Không tìm thấy" khi sản phẩm đang tắt bán / giá = 0 | vừa (trải nghiệm) | Báo đúng lý do: "Sản phẩm đang tắt" · "Chưa có giá bán — nhập giá" | checklist ca rỗng / 0 | 1 |
+| R15 | Trang Đơn hàng phình + đơn sàn bị đẩy khỏi trang 1 (V7) | vừa | Trang Đơn hàng mặc định không gồm đơn quầy; lịch sử ở `/pos` | EXPLAIN câu đếm với 100 nghìn đơn quầy trên bản sao | 1 |
+| R16 | "Đã về ví" hiện cả nợ chưa thu (T5) | vừa | Báo cáo dòng tiền đọc bảng tiền thu cho gian quầy | mô phỏng trước / sau trên shop mẫu: bán 5 tr nợ 2 tr → tiền về 3 tr, khách còn nợ 2 tr | 2 |
+| R17 | Thu nợ bị ghi hai lần (Thu chi vận hành + hộp Thu nợ) (T6) | vừa | Một đường thu nợ; dòng nhắc ở ô nhập Thu | đọc lại Lãi/Lỗ sau khi thu nợ: không đổi | 2 |
+| R18 | Tổng nợ lệch chi tiết từng hóa đơn (bẫy KiotViet) | vừa | Tổng nợ = Σ chứng từ còn nợ, một nguồn; điều chỉnh là chứng từ | test DB: sau 50 phát sinh ngẫu nhiên, cột số dư = Σ sổ | 2 |
+| R19 | Sửa giá dòng ghi đè giá gốc; giá sửa tay bị đặt lại; giá đổi giữa lúc giỏ đang chờ | vừa | Giá dòng thuộc hóa đơn; dòng sửa tay có dấu; máy chủ thấy giá kho đã đổi → hộp "giá cũ → mới" có nút Giữ giá cũ | test thuần `pos-cart` | 1 |
+| R20 | Khách tưởng phiếu K80 là hóa đơn hợp lệ (L4, L5) | vừa (pháp lý) | Tiêu đề "Phiếu thanh toán" + dòng "Không phải hóa đơn"; hướng dẫn nói rõ shop trên 1 tỷ phải xuất hóa đơn điện tử | anh đọc câu chữ | 1 |
+| R21 | Nhật ký kho ghi sai chữ (V8); bán quầy + xuất tay "Bán ngoài sàn" trừ hai lần (V15) | thấp | Nguồn `COUNTER`; dòng nhắc ở lý do xuất tay | nhìn nhật ký trên local | 1 |
+| R22 | Màn "kết nối gian hàng" + thư nhắc biến mất khi có gian quầy (V6) | thấp–vừa | `hasChannels` chỉ đếm gian sàn | test auth | 1 |
+| R23 | Doanh thu / giá vốn lộ trên màn thu ngân | vừa (niềm tin) | `/pos` không trả giá vốn; "Tổng kết hôm nay" của thu ngân chỉ gồm hóa đơn của chính họ | test: phản hồi API quầy không có `costPrice` | 1 |
+| R24 | Hubsell có thể thuộc ngành "dịch vụ xử lý dữ liệu cá nhân" có điều kiện (L11) | chưa rõ | Hỏi luật sư; không phụ thuộc tính năng này | — | ngoài mảng |
+
+## 18. Thiết kế sửa lại sau lần 2
+
+### 18.1 Một lần bán ghi những gì (thay mục 6.3)
+
+Trong MỘT giao dịch DB ngắn, không gọi sàn:
+1. Tìm gian "Cửa hàng" của shop (tạo nếu chưa có — tìm trước, tạo sau, trùng thì đọc lại; `apiToken = null`; tự gán cho nhân viên có `warehouse.pos`).
+2. Máy chủ **tự tính lại** tiền từ các dòng (không tin tổng của trình duyệt); lệch → 409. Giá dòng khác giá kho hiện tại mà dòng không có dấu "sửa tay"
+   → 409 kèm "giá cũ → giá mới" để thu ngân chọn.
+3. `Order` (gian OFFLINE): `orderCode = HD-yyMMdd-XXXX` (trùng thì thử lại), `shippingStatus = DELIVERED`, `createdAt = deliveredAt = settledAt` = giờ bán,
+   `isSettled = true`, `paymentStatus = "PAID"`, `actualPayout` = Σ hàng − giảm giá, `sellerVoucher` = giảm giá, `itemCount`, `customerName` ("Khách lẻ" khi trống).
+4. `OrderItem`: `productId`, `channelSku = Product.skuCode`, `productName`, `quantity`, `price`, **`costPriceAtSale = Product.costPrice` lúc bán**.
+5. ~~`deductStockTx` rồi `shipStockTx(…, "COUNTER")`~~ → **03/12 đổi (mục 21.2):** `deductStockTx(…, { reserve: false, kind: "OFFLINE_SALE" })` trừ THẲNG Tồn kho,
+   KHÔNG gọi `shipStockTx`; mốc rời kho (`stockShippedAt`, `stockShipSource = "COUNTER"`) ghi luôn lúc tạo đơn. MỘT lượt cho cả giỏ; `stageStockPush` với cả mảng `productId`.
+6. Dòng đầu hóa đơn quầy `pos_sales` (1–1 với Order) + dòng tiền `pos_payments` (mục 18.2).
+7. Sau commit: `finishStockPush`. Trigger sổ cái tự đánh dấu, worker tính Lãi/Lỗ sau ~2 giây — không móc tay.
+
+### 18.2 Bảng mới — đứng NGOÀI `Order` và ngoài sổ cái
+
+Lý do không thêm cột vào `Order`: bảng nóng nhất hệ thống, trigger sổ cái theo dõi cột của nó (T4), và mọi cột tiền thêm vào đó sớm muộn sẽ bị một màn
+tài chính nào đó đọc nhầm (T1, T9).
+
+| Bảng | Lát | Giữ gì | Chỉ mục / ràng buộc |
+|---|---|---|---|
+| `pos_sales` | 1 | `orderId` (duy nhất), `ownerId`, `clientSaleId`, người bán, `customerId` (lát 2), tạm tính / giảm / tổng, khách đưa / tiền thừa, `paidAmount`, `debtAmount`, ghi chú, các lần sửa giá (ai, giá gốc), `cancelledAt / By / Reason` | UNIQUE `(ownerId, clientSaleId)`; `(ownerId, createdAt DESC)` cho lịch sử |
+| `pos_payments` | 1 | mỗi lần tiền vào / ra MỘT dòng: loại (bán · thu nợ · hoàn), phương thức (tiền mặt · chuyển khoản), số tiền CÓ DẤU, giờ nhận, người ghi, hóa đơn / khách liên quan. Chỉ thêm, không sửa, không xóa — sai thì ghi dòng đảo | `(ownerId, receivedAt)` |
+| `customers` | 2 | tên, số điện thoại, ghi chú, **số dư nợ** (cập nhật cùng giao dịch, khóa dòng `FOR UPDATE`) | UNIQUE `(ownerId, phone)` khi có số; `(ownerId, debtBalance)` WHERE > 0 |
+| `customer_debt_entries` | 2 | sổ nợ: bán nợ · nợ đầu kỳ · điều chỉnh · thu · trả hàng · hủy; mỗi chứng từ dương có cột "còn nợ"; bảng phân bổ thu → chứng từ | `(ownerId, customerId, createdAt)` |
+
+Bảng nào cũng `ENABLE ROW LEVEL SECURITY` trong cùng migration. Lát 1 đã tạo `pos_payments` để lát 2 không phải dời dữ liệu.
+
+### 18.3 Hủy và trả
+
+- **Hủy** (lát 1): route riêng, bắt buộc lý do. Cùng giao dịch: cộng tồn bằng `restoreDeductionsTx` kiểu RETURN (không qua `restoreStockTx` — R2) →
+  `Order` thành CANCELLED → dòng `pos_payments` âm đúng số đã thu (lát 2: giảm nợ) → `pos_sales.cancelled*`. Hóa đơn vẫn nằm trong lịch sử, gạch ngang.
+- **Sửa** = Hủy + "Sao chép thành hóa đơn mới". Hóa đơn đã xong chỉ sửa được ghi chú.
+- **Trả một phần / đổi hàng** (lát 3): theo hóa đơn gốc; ghi `OrderItem.returnedQuantity`; trừ nợ của chính hóa đơn trước, phần dư mới trả tiền.
+- Đường đổi trạng thái tay và `POST /orders/:id/return` chặn với đơn quầy (R6).
+
+### 18.4 Trải nghiệm tại quầy — tiêu chí nghiệm thu (từ mục 11, 12)
+
+**Tốc độ**
+1. Thêm món, đổi số lượng, xóa dòng, đổi tab hóa đơn: 0 lượt gọi máy chủ. Chỉ gọi khi tìm / quét mã lạ và khi Thanh toán.
+2. Quét mã → dòng hiện trong giỏ < 150 ms cảm nhận (mã đã từng quét trong phiên: lấy từ bộ nhớ đệm của trang).
+3. Thanh toán: nút khóa + chữ "Đang lưu…" ngay cú bấm; xong thì giỏ trống, con trỏ về ô tìm, sẵn sàng khách kế tiếp — không hộp thoại chặn.
+4. Mạng rớt lúc Thanh toán: báo rõ "Chưa lưu được — bấm Thử lại" (gửi lại an toàn nhờ `clientSaleId`); giỏ không mất. Không giả vờ đã lưu.
+
+**Quét mã** (lỗi thật ở tổng đài Sapo)
+5. Bắt phím **toàn màn**: chuỗi ký tự đến dồn dập (kiểu máy quét) rồi Enter / Tab, hoặc ngừng 60 ms, đều tính là một mã — không cần con trỏ ở ô tìm,
+   không cần máy quét gửi Enter. Hàng chờ quét dùng lại khuôn `scan-code-box` (không khóa ô khi đang xử lý).
+6. Cắt khoảng trắng đầu / cuối, bỏ ký tự điều khiển.
+7. Mã vạch Hubsell sinh là 13 CHỮ SỐ → bộ gõ Telex / VNI không làm hỏng. SKU có chữ thì có thể bị gõ thành chữ có dấu: không khớp mà chuỗi có dấu
+   tiếng Việt → báo "Mã có dấu tiếng Việt — tắt bộ gõ hoặc quét mã vạch 13 số". ⚠️ Trình duyệt không tự tắt được bộ gõ của Windows — em không hứa sửa hẳn.
+8. Không khớp thì nói ĐÚNG lý do: không có mã này · sản phẩm đang tắt · chưa có giá bán (mở ô nhập giá ngay).
+
+**Tìm hàng**
+9. Tìm theo từng từ, không cần đúng thứ tự, không phân biệt hoa thường và dấu ("ao thun den" ra "Áo thun đen"). Cần cột tìm kiếm chuẩn hóa +
+   chỉ mục trigram. ⚠️ Chưa kiểm: cách dựng cột (trigger DB hay ứng dụng ghi) và EXPLAIN trên dữ liệu thật — làm ở lát 1a trước khi viết màn.
+10. Tối đa 30 kết quả; nhóm cha–con (93 % sản phẩm) hiện MỘT thẻ, bấm ra hộp chọn phân loại có tồn + giá từng phân loại; chọn xong hộp tự đóng, con trỏ về ô tìm.
+11. Thẻ hàng luôn hiện giá + tồn; tồn ≤ 0 chữ đỏ. Bán khi sổ hết: hộp vàng "Sổ còn 0 — Vẫn bán" (một lần cho mỗi dòng).
+
+**Giỏ và tiền**
+12. Hai chế độ, nhớ theo máy: **Lưới ảnh** (mặc định — đúng lời anh tả) và **Bán nhanh** (ẩn lưới, giỏ giãn hết ngang, mỗi món một dòng — bán sỉ quét liên tục).
+13. Dòng mới nhất nổi lên trên cùng và nháy nhẹ; quét trùng mã → +1 vào dòng cũ (không sinh dòng mới).
+14. Số lượng: − / + và gõ thẳng; về 0 thì hỏi xóa dòng. Giá dòng sửa tay có dấu chấm nhỏ, mọi lần tính lại không đụng.
+15. Ô tiền dùng `CurrencyInput` (chấm nghìn); chip gợi ý tiền ngay dưới ô Khách đưa; **Tiền thừa** chữ to, màu riêng.
+16. Lát 1 (chưa có công nợ): khách đưa thiếu → nút Thanh toán mờ + dòng "Còn thiếu 50.000". Lát 2: thành "Ghi nợ 50.000" và bắt chọn khách.
+17. Không làm tròn tự động.
+
+**In**
+18. In ngay trong trang (khung in ẩn, `@media print`), không mở trang mới, không gọi máy chủ. Khổ giấy K80 / K58 / A5 nhớ theo máy.
+19. Tích "In sau khi thanh toán" nhớ theo máy; in lại được mọi lúc từ lịch sử; hướng dẫn bật in thẳng không hộp thoại nằm ở trang Hướng dẫn.
+20. Phiếu: tên shop, số phiếu, giờ, người bán, dòng hàng, tổng, khách đưa / tiền thừa, QR chuyển khoản; tiêu đề "Phiếu thanh toán", cuối phiếu "Không phải hóa đơn".
+
+**Sửa sai và niềm tin**
+21. Lịch sử hóa đơn ngay trong `/pos` (hôm nay trước): In lại · Hủy · Sao chép thành hóa đơn mới.
+22. "Tổng kết hôm nay": số hóa đơn · tiền mặt · chuyển khoản · đã hủy (kèm lý do). Thu ngân chỉ thấy hóa đơn của mình; chủ thấy tất cả.
+23. Màn quầy không hiện giá vốn, lãi, doanh thu tháng.
+24. Bố cục + phím tắt chốt một lần (F2 khách đưa · F3 tìm · F4 khách · F6 giảm giá · F9 thanh toán · Alt+N hóa đơn mới). Bảng phím ở nút "?".
+
+**Cỡ màn**: máy quầy phổ biến là 1366 × 768 → nút Thanh toán + Khách cần trả phải thấy KHÔNG cuộn ở 768 px cao; soi thêm 1280–1700 + nền tối
++ giỏ 60 dòng + tên sản phẩm dài nhất (theo `PRODUCT_NAME_CLAMP`).
+
+### 18.5 Chịu tải — bổ sung mục 6
+
+- Shop 44 nghìn SKU là ca thiết kế, không phải ca hiếm: lưới mặc định ≤ 48 thẻ "hay bán" (đệm theo shop, shop chưa bán gì → sản phẩm còn tồn mới nhất).
+- Route tìm hàng của quầy trả gọn (id, tên, phân loại, ảnh, giá, có thể bán, mã) — không kèm `channelProducts`, không giá vốn.
+- Lịch sử hóa đơn đọc `pos_sales` theo con trỏ; trang Đơn hàng không gánh đơn quầy (R15).
+- Chỉ mục trigram trên Product: tạo `CONCURRENTLY` bằng tay ở Supabase ngoài giờ cao điểm TRƯỚC khi push, đúng khuôn migration chỉ mục 01/12.
+- Một lần bán: 1 lượt khóa sản phẩm theo đúng thứ tự `deductStockTx` đang dùng (tránh khóa chéo với đơn sàn về cùng lúc), 1 lượt `stageStockPush` cho cả giỏ.
+- Không worker mới, không lịch mới, không bộ đếm chung, không trạng thái trong RAM.
+
+### 18.6 Mockup
+
+Artifact đã cập nhật ba chỗ: nút đổi Lưới ảnh ↔ Bán nhanh, phiếu đổi tên "Phiếu thanh toán" + dòng "Không phải hóa đơn", ô tìm ghi "Quét mã ở
+bất kỳ đâu trên màn". CHƯA vẽ: hộp chọn phân loại, lịch sử hóa đơn, Tổng kết hôm nay, hộp "giá cũ → mới" — vẽ ở lát 1b trên màn thật.
+
+## 19. Cây thư mục và dây sidebar (theo "Luật đặt tệp" trong README)
+
+> Anh dặn 02/12: "Khi em thêm vào sidebar thì cũng phải chú ý tới mô hình tree trong code." Dưới đây là chỗ đặt từng tệp; tên tệp có thể chỉnh lúc
+> code nhưng THƯ MỤC thì theo đúng bảng này.
+
+**Backend**
+
+| Việc | Tệp | Ghi chú |
+|---|---|---|
+| Endpoint quầy | `backend/src/routes/pos.ts` → mount `/api/pos` trong `app.ts` với `requireAuth` + `requirePermission("warehouse.pos")` | KHÔNG gắn `requireChannel` kiểu đang đếm mọi gian (xem R22); route chỉ kiểm đầu vào rồi gọi service |
+| Nghiệp vụ bán / hủy | `backend/src/services/pos-sale.ts` | một hàm tạo hóa đơn, một hàm hủy — web gọi hôm nay, app mobile gọi sau này |
+| Gian "Cửa hàng" | `backend/src/services/pos-channel.ts` | tìm / tạo / gán nhân viên |
+| Công thức thuần | `backend/src/lib/pos-totals.ts`, mã hóa đơn dùng chung khuôn mã phiếu kho | không đụng DB |
+| Nguồn rời kho `COUNTER` | sửa trong `backend/src/integrations/order-stock.ts` + `services/stock-committed.ts` | kho vẫn một cửa ghi |
+| Lá quyền | `backend/src/config/permission-registry.ts` (cây + preset) | thêm preset "Thu ngân" = chỉ `warehouse.pos` |
+| Chặn / lọc | `routes/channels.ts`, `routes/orders.ts`, `routes/webhooks.ts`, `workers/invoice-auto-issue.ts`, `routes/auth.ts` | mỗi chỗ một điều kiện, có test |
+| Lát 2: công nợ | `backend/src/routes/debts.ts` (`/api/debts`), `backend/src/services/customer-debt.ts` | phần NCC gọi lại `routes/inventory-suppliers.ts` sẵn có, không chép |
+| Test | `backend/src/lib/__tests__/pos-totals.test.ts`, `backend/src/services/__tests__/pos-sale-db.test.ts`, test route cạnh route | DB test đặt tên `*-db.test.ts` |
+| Schema | `backend/prisma/migrations/<giờ>_pos_sales/migration.sql` (+ RLS), `<giờ>_product_search_trgm/migration.sql` | chỉ mục: ghi chú chạy tay `CONCURRENTLY` như migration 01/12 |
+| Tài liệu | README bảng "API hiện có" thêm dòng `/api/pos`; `docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md` (tệp này) | |
+
+**Frontend**
+
+| Việc | Tệp | Ghi chú |
+|---|---|---|
+| Trang bán | `frontend/src/app/pos/page.tsx` | trang chỉ giữ state + ghép khối |
+| Lịch sử + tổng kết | `frontend/src/app/pos/sales/page.tsx` | |
+| Khối giao diện | `frontend/src/components/pos/` — NHÓM MỚI (lưới hàng, hộp chọn phân loại, giỏ, khối thanh toán, phiếu in, bộ bắt mã quét, hộp phím tắt) | thêm `pos/` vào dòng liệt kê nhóm component trong README; KHÔNG đặt cạnh `page.tsx` |
+| Hàm thuần | `frontend/src/lib/pos-cart.ts` (tính giỏ), `lib/vietqr.ts` (chuỗi QR + CRC16), `lib/pos-held-store.ts` (IndexedDB) | `lib/` không import từ `app/` hay `components/`; test ở `frontend/src/lib/__tests__/` |
+| Dùng lại | `components/shared/scan-code-box.tsx` (hàng chờ quét), `CurrencyInput`, `PRODUCT_NAME_CLAMP`, `dashboard-card.tsx` cho dải số | không viết lại |
+| Lát 2: Công nợ | `frontend/src/app/finance/debts/page.tsx` + `frontend/src/components/finance/debts/` | dùng `PageTabs` + `PageHeaderBand`; bảng theo chuẩn 13 điểm |
+
+**Dây sidebar — sửa CÙNG LÚC, đúng lời dặn ở `app-shell.tsx:155`**
+
+1. `NAV_ITEMS` nhóm "Quản lý Kho": thêm `{ href: "/pos", label: "Bán tại quầy", perm: "warehouse.pos" }` ngay sau "Tổng kho".
+2. `menusForPath`: thêm `pathname.startsWith("/pos")` vào điều kiện của "Quản lý Kho" (hiện chỉ có `/products`, `/warehouse`) — thiếu là nhóm không tự xòe.
+3. `PAGE_TITLES`: `/pos/sales` → "Lịch sử bán tại quầy" đứng TRƯỚC `/pos` → "Bán tại quầy" (so tiền tố).
+4. `frontend/src/lib/permission-registry.ts`: cây (sau `warehouse.products`), preset, bảng đường dẫn trang chủ theo quyền (dòng ~212).
+5. `backend/src/config/permission-registry.ts`: cây + preset — hai bảng phải giống nhau từng chữ.
+6. ~~`hubsell-mobile/src/lib/permissions.ts`: thêm khóa~~ → 03/12 đọc lại: KHÔNG cần sửa. App không có danh sách khóa hợp lệ, `accessOf` chỉ hỏi từng khóa nó biết
+   nên khóa `warehouse.pos` bị bỏ qua. Hệ quả: thu ngân chỉ có quyền quầy mở app sẽ không có mục nào (chưa nhìn màn thật) — xử lý khi làm quầy trên app (lát 5).
+7. Trang Hướng dẫn + tour: một mục "Bán tại quầy".
+8. Lát 2: "Công nợ" là mục con của **Quản lý Tài chính** (`/finance/debts`, lá `finance.debts`) — `menusForPath` đã bắt `/finance` nên không phải sửa.
+   Thu nợ ngay tại quầy vẫn làm được bằng quyền `warehouse.pos` (hộp Thu nợ trên chip khách), không cần quyền Tài chính.
+
+**Toàn màn:** Phần I ghi "ẩn sidebar". Đọc mã thì `AppShell` chưa có chế độ thu gọn, và trang không bọc `AppShell` sẽ mất cổng quyền + xử lý hết phiên.
+→ `/pos` VẪN bọc `AppShell`; thêm cho shell một chế độ "thu gọn sidebar" (dùng chung về sau) + nút Toàn màn hình của trình duyệt. Không dựng khung riêng.
+
+## 20. Lát làm (thay mục 9) và việc chờ anh
+
+| Lát | Nội dung | Khách thấy gì | Đụng tài chính |
+|---|---|---|---|
+| 0 | ✅ Đo prod (mục 10) + đọc mã (mục 13, 14) | — | — |
+| 1a ✅ code local 03/12 (mục 21), chưa commit | Móng máy chủ: bảng `pos_sales` / `pos_payments`, service bán + hủy, gian "Cửa hàng", nguồn `COUNTER`, lá quyền, toàn bộ chốt chặn R1–R7, R10–R12, R22, cột tìm kiếm + chỉ mục trigram, test DB | chưa thấy gì | Có — đo Lãi/Lỗ, Dòng tiền, tờ khai trước / sau trên shop mẫu |
+| 1b | Màn `/pos`: tìm / quét, lưới + Bán nhanh, giỏ, tiền mặt / chuyển khoản (QR tự sinh), hóa đơn chờ, phím tắt; mục sidebar | bán được, trả đủ | — |
+| 1c | In phiếu, lịch sử, hủy, sao chép, "Tổng kết hôm nay", lọc "Cửa hàng" ở Lãi/Lỗ, các nhãn V14, hướng dẫn | đủ dùng hằng ngày | — |
+| — | **Dừng đo 2–3 tuần**: số shop mở `/pos`, hóa đơn / ngày, số lần sửa giá dòng, số lần bán khi sổ hết | | |
+| 2 | Khách hàng + ghi nợ + thu nợ; mục "Công nợ" (Khách · NCC); nợ đầu kỳ; Báo cáo dòng tiền đọc tiền thu | công nợ | Có (R16–R18) |
+| 3 | Trả một phần / đổi hàng; kết ca + đếm két | | Có |
+| 4 | Hóa đơn điện tử cho đơn quầy qua MISA (sandbox trước) | | Thuế |
+| 5 | Khi có khách xin: bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng | | |
+
+**✅ 03/12 anh chốt cả 3 điểm theo đề xuất ("Chốt đề xuất. Em làm cẩn thận nhé. Vì code mình nhiều rồi tránh làm lỗi sang các phần khác. Hãy làm như một siêu senior") — đừng hỏi lại:**
+1. **Ai được hủy hóa đơn:** em đề xuất người bán hủy được hóa đơn trong ngày, khác ngày chỉ chủ shop.
+2. **Shop chưa nối sàn nào có được dùng Bán tại quầy không:** em đề xuất CÓ, và vẫn giữ màn / thư nhắc nối sàn (R22).
+3. **"Công nợ" nằm trong nhóm Quản lý Tài chính** (mục con riêng, đúng "menu riêng" anh chốt) hay là mục cấp một của sidebar: em đề xuất trong Tài chính.
+
+**Việc của anh, không chặn code:** hỏi luật sư câu 5 mục 16 (giấy chứng nhận dịch vụ xử lý dữ liệu cá nhân) — liên quan cả dữ liệu người mua trên sàn đang có.
+
+## 21. Lát 1a — đã làm gì (03/12/2026, máy local, CHƯA commit, chưa lên prod)
+
+Anh 03/12: "Chốt đề xuất. Em làm cẩn thận nhé. Vì code mình nhiều rồi tránh làm lỗi sang các phần khác. Hãy làm như một siêu senior".
+Lát này chỉ có phần máy chủ + chốt chặn + test. **Màn `/pos` chưa có** (lát 1b) — khách chưa thấy gì.
+
+### 21.1 Tệp
+
+| Việc | Tệp |
+|---|---|
+| Bảng `pos_sales`, `pos_payments`, cột `Channel.isPos` + chỉ mục duy nhất "mỗi chủ shop một gian quầy", bật RLS | `backend/prisma/migrations/20261203090000_pos_sales/`, `schema.prisma` |
+| Tính tiền + đọc đầu vào (hàm thuần) | `backend/src/lib/pos-totals.ts` (+ 21 test) |
+| Gian "Cửa hàng": tìm / tạo, hai câu báo khóa dùng chung | `backend/src/services/pos-channel.ts` |
+| Bán, hủy, xem một hóa đơn, lịch sử, tổng kết ngày | `backend/src/services/pos-sale.ts` (+ 19 test DB) |
+| 8 route `/api/pos` | `backend/src/routes/pos.ts` (+ 12 test HTTP), gắn ở `app.ts` |
+| Lá quyền `warehouse.pos` + mẫu "Thu ngân" | `backend/src/config/permission-registry.ts`, `frontend/src/lib/permission-registry.ts` (hai bảng giống nhau) |
+| Trừ kho không qua bước giữ + hoàn kho đơn quầy | `backend/src/integrations/order-stock.ts` (`deductStockTx` thêm `reserve`, `kind`; `restoreCounterSaleTx`) |
+| Chốt chặn ở module cũ | `routes/channels.ts` (R3), `routes/orders.ts` + `routes/warehouse.ts` (R6), `routes/webhooks.ts` (R4), `workers/invoice-auto-issue.ts` (R5), `workers/onboarding-reminder.ts` (R22) |
+| Shop thử cho máy local (từ chối database không phải localhost) | `backend/scripts/dev-seed-pos.ts` |
+
+### 21.2 Chỗ làm KHÁC thiết kế mục 18 — và vì sao
+
+1. **Trừ thẳng Tồn kho, không "giữ rồi cho rời kho".** Bản mục 18.1 gọi `deductStockTx` rồi `shipStockTx`. Test 8 hóa đơn bán cùng lúc trên cùng sản phẩm
+   làm Postgres báo **deadlock 40P01**. Đo bằng `pg_stat_activity` + `pg_blocking_pids`: giao dịch A đứng ở `SELECT … FROM "Product" … FOR UPDATE`
+   (`adjustCommittedForOrdersTx` trong `shipStockTx`), giao dịch B đứng ở `UPDATE "Product" SET "quantityInStock"…`. Gốc: thêm một `OrderItem` làm Postgres
+   giữ khóa `KEY SHARE` trên dòng `Product` (kiểm khóa ngoại); `FOR UPDATE` đụng `KEY SHARE`, còn `UPDATE` cột thường thì không.
+   → Đơn quầy trừ thẳng (`reserve: false`), đúng thứ tự khóa của đường trừ kho đơn sàn (vị trí → sản phẩm, `productId` tăng dần), không bao giờ xin `FOR UPDATE`
+   trên `Product`. Nhật ký kho: MỘT dòng mỗi sản phẩm, loại `OFFLINE_SALE` (nhãn sẵn có "Bán ngoài sàn"), `heldChange 0`; cột Đang giữ không đổi; `stockCommittedAt` để trống.
+   Đường đơn sàn gọi `deductStockTx` không truyền tùy chọn → chạy y như cũ.
+2. **Thử lại cả giao dịch** tối đa 4 lần khi trùng mã hóa đơn hoặc database báo tranh chấp (P2034, 40P01, 40001), chờ ngẫu nhiên tăng dần; hết lượt → 503 `BUSY`.
+   Nhờ `clientSaleId` nên bấm lại không sinh hóa đơn thứ hai.
+3. **Gian "Cửa hàng" chỉ sinh ra ở hóa đơn ĐẦU TIÊN** (không phải lúc mở màn) — shop mở xem thử rồi thôi không bị thêm một gian.
+   `Channel.isPos = true`, `apiToken = null`; gian OFFLINE cũ của shop (nếu có) KHÔNG được dùng lại làm gian quầy.
+4. **Hai bảng mới không có khóa ngoại** (đúng luật quy mô: xóa gian theo lô không bị khóa dây chuyền); toàn vẹn giữ bằng khóa duy nhất `(ownerId, clientSaleId)` và `orderId`.
+5. **Hủy hóa đơn** đưa `Order` về đúng hình một đơn sàn đã hủy (`CANCELLED`, `paymentStatus REFUNDED`, `isSettled false`, `actualPayout 0`, `returnStatus NONE`)
+   → Lãi/Lỗ: doanh thu 0, vốn thu hồi. Kho cộng lại NGAY kể cả shop đặt "nhập lại khi nhận hàng hoàn" (`restoreCounterSaleTx`, khóa dòng đơn trước khi kiểm `stockRestoredAt`).
+   Tiền: thêm dòng `REFUND` âm cho từng cách trả — không sửa dòng cũ.
+6. **Tìm hàng dùng đúng câu của bảng Tổng kho** (4 cột, chứa chuỗi, không phân biệt hoa thường). Cột tìm không dấu + chỉ mục trigram + `EXPLAIN` CHƯA làm —
+   dời sang 1b vì phải đo trên prod trước (mục 10: ca xấu nhất ≈ 420 ms).
+7. **Trang chủ theo quyền (`HOME_PRIORITY` ở frontend) chưa thêm `/pos`** — thêm bây giờ thì thu ngân đăng nhập sẽ rơi vào trang chưa tồn tại. Làm ở 1b.
+
+### 21.3 Đã kiểm
+
+- `pos-totals` 21 / 21, `pos-sale-db` 19 / 19 (chạy 3 lượt liền), `pos-http-db` 12 / 12. Các ca nặng: bấm hai lần (tuần tự + song song) ra một hóa đơn; hai quầy tranh món cuối
+  → đúng một bên bán được; 8 hóa đơn + hủy đồng thời trên shop có vị trí chứa hàng; hủy song song chỉ cộng kho một lần; nhân viên chỉ thấy hóa đơn của mình; không route nào trả giá vốn.
+- **Toàn bộ test backend (03/12, 383 giây):** 3.353 đạt, 6 đỏ ở 4 tệp (`realized-pnl-ledger-db`, `ads-rows-ledger-db`, `channel-delete-db`, `order-ledger-db`).
+  Chạy lại đúng 4 tệp đó trên mã commit `93c8f817` (bản sao tạm, không có thay đổi nào của lát này) → **đỏ y hệt 6 test**. Với 5 test, gốc là database LOCAL lệch migration:
+  sổ `order_ledger` / `order_line_ledger` không có khóa ngoại nào, thiếu chỉ mục trigram mã đơn, đang có 83.927 dòng sổ mồ côi. Test thứ 6 (`ads-rows-ledger-db`, hòa vốn TikTok theo nhóm)
+  chưa tìm gốc — chỉ biết nó đỏ sẵn trên mã cũ. Không phải prod, không do lát này. Chưa sửa database local.
+- Kiểu frontend (`tsc --noEmit`) sạch sau khi thêm lá quyền.
+- **Mô phỏng tài chính trên shop thử local** (5 hóa đơn + 1 đã hủy, tự tính tay trước rồi mở màn): Lãi/Lỗ thực hiện = doanh thu 1.296.000 ₫, lãi 549.000 ₫, biên 42,4 %, "6 đơn · 5 đã đối soát";
+  Báo cáo dòng tiền = Tổng giá trị SP 1.304.500 ₫, Voucher của shop −8.500 ₫, Doanh thu 1.296.000 ₫, Giá vốn 747.000 ₫, Lợi nhuận ròng 549.000 ₫, Đã hủy 195.000 ₫ · 1 đơn. Khớp số tính tay từng đồng.
+
+### 21.4 CHƯA kiểm
+
+- Chưa có gì trên prod; chưa đo `EXPLAIN` câu tìm hàng; chưa thử máy quét mã vạch thật.
+- Tờ khai thuế, thẻ số ở Tổng quan, `lib/net-profit.ts` (web ↔ mobile), báo cáo tuần: chưa mở với đơn quầy.
+- App mobile với tài khoản chỉ có quyền quầy.
+
+### 21.5 Thấy khi mở các màn sẵn có với shop thử — việc của lát 1b / 1c (chưa sửa)
+
+| # | Màn | Thấy gì | Lát |
+|---|---|---|---|
+| a | Nhân viên › Phân quyền | Thu ngân chỉ có quyền quầy bị hộp cam "Có quyền tính năng nhưng CHƯA được gán gian nào — sẽ không thấy dữ liệu" — sai với quầy | 1b |
+| b | Đơn hàng | Hóa đơn quầy vẫn có nút "Cập nhật" (bấm thì máy chủ trả 409 kèm câu giải thích) → ẩn nút | 1c |
+| c | Nhật ký kho | Dòng cộng lại khi hủy mang nhãn "Nhận hàng hoàn" (loại RETURN); lý do ghi rõ nhưng nhãn lệch | 1c |
+| d | Kênh bán | Gian "Cửa hàng" có nút "Ngắt kết nối" (máy chủ trả 409) và câu gợi ý "Gian hàng cũ chưa có API Token…" → ẩn / đổi chữ cho gian quầy | 1c |
+| e | Shop chưa có gian nào | `/api/products` còn gác "có gian", mà gian quầy chỉ sinh ở hóa đơn đầu → shop như vậy chưa tạo được sản phẩm đầu tiên. 1b phải chọn đường | 1b |
+| f | Bảng quyền frontend | Đã có lá "Bán tại quầy" trong khi màn chưa có → **không đẩy 1a lên prod một mình**, đi cùng 1b | — |
+| g | Lãi/Lỗ › Top sản phẩm | Cột "Đã bán" / "Doanh thu" / "vốn" cộng cả dòng của đơn ĐÃ HỦY (lãi thì đúng 0). Câu `ledgerPnlTopProducts` không lọc trạng thái — đơn sàn đã hủy cũng vậy từ trước; tại quầy hủy nhiều hơn nên dễ thấy hơn | báo anh |
+| h | Báo cáo dòng tiền › Phân bổ theo gian | Gian "Cửa hàng" hiện một dòng toàn "—" và 0 ₫ (bảng này nói về ví sàn) | 1c |
+| i | Lãi/Lỗ, Dòng tiền | Sàn hiện chữ "Offline"; chưa có lọc riêng "Cửa hàng" (đã nằm trong 1c) | 1c |
+
+### 21.6 Rủi ro có sẵn trong mã dùng chung — CHƯA sửa, chờ anh
+
+`adjustCommittedForOrdersTx` (`services/stock-committed.ts`) khóa dòng `Product` bằng `FOR UPDATE`. Theo luật khóa của Postgres, một lượt cho rời kho chạy cùng lúc với
+một đơn mới đang được ghi cho cùng sản phẩm có thể khóa chéo nhau (đúng kiểu deadlock em đo được ở mục 21.2). `FOR NO KEY UPDATE` là đủ cho việc nó làm và không đụng `KEY SHARE`.
+**Mức chắc:** suy từ mã + tái hiện được qua đường đơn quầy trên máy local; CHƯA đo trên prod (chưa tìm 40P01 trong log Render / Supabase), chưa biết nó có đang xảy ra với đơn sàn không.
+Em không tự sửa vì đó là mã kho đang chạy thật — đề xuất: tra log prod trước, có thì sửa một dòng + test tranh chấp.
+
+---
+
+## 22. Lát 1b — màn `/pos` (03/12/2026, máy local, đã commit cục bộ cùng lát 1a, CHƯA push, chưa lên prod)
+
+Anh: "Làm lát 1b". Giữa lượt anh nhắn "Để giới hạn nhanh thôi em đừng để nhiều quá"; em hỏi lại, anh trả lời **"Bớt số thẻ hàng"** → mục 22.5.
+
+### 22.1 Đã làm
+
+| Phần | Tệp | Việc |
+|---|---|---|
+| Máy chủ | `services/pos-catalog.ts`, `lib/pos-settings.ts`, `routes/pos.ts`, migration `20261203140000_pos_settings` | Lưới theo MẪU (20 thẻ / lượt, tối đa 100 — mục 22.5), phân loại tải khi bấm, tra mã (đúng mã vạch / SKU), tài khoản nhận tiền của quầy (`pos_settings`), `POST /api/pos/enable` (chủ shop bật gian "Cửa hàng" khi chưa có gian nào — xử lý điểm e mục 21.5), `GET /context` trả `hasAnyChannel`. Phân loại xếp theo cỡ trên kệ S < M < L < XL < 2XL (`comparePosVariantNames`, có test) |
+| Hàm thuần web | `lib/pos-cart.ts`, `pos-held-store.ts`, `pos-scan.ts`, `vietqr.ts` (+ 4 tệp test, 37 test) | Giỏ + tiền, hóa đơn chờ (localStorage), nhận ra máy quét giữa các phím gõ, chuỗi VietQR dựng tại máy |
+| Màn | `app/pos/page.tsx`, `components/pos/` (14 tệp) | Lưới ảnh / Bán nhanh (nhớ theo máy), ô tìm + quét, hộp chọn phân loại, giỏ, khối thanh toán (tiền mặt · chuyển khoản có QR · kết hợp), hóa đơn chờ dạng tab (tối đa 10 — mức tự chọn), bảng phím tắt, các hộp hỏi lại (sổ không đủ hàng · giá vừa đổi · bỏ hóa đơn · hóa đơn đã lập từ lần bấm trước), màn trống cho shop mới |
+| Vỏ app | `shell/app-shell.tsx`, `shell/pos-only-shop-band.tsx`, `tour/onboarding-overlay.tsx`, `lib/permission-registry.ts`, `app/staff/page.tsx` | Mục con "Bán tại quầy" dưới Tổng kho; riêng `/pos` chạy bố cục tập trung (không sidebar cố định — mở bằng ☰, thanh đầu 48 px, ẩn các dải nhắc + trợ lý); thu ngân chỉ có lá `warehouse.pos` thì hộp phân quyền không cảnh báo "chưa gán gian" |
+
+### 22.2 Khác thiết kế — cần anh biết
+
+1. **Shop chỉ bán tại quầy KHÔNG còn bị màn nhắc nối gian che toàn màn** — thay bằng một dải xanh nhạt có link "Kết nối gian hàng", bấm × là thôi hẳn. Anh đã chốt "vẫn giữ màn nhắc"; em đổi vì màn che kín thì shop đó không vào được Tổng kho để tạo sản phẩm. Shop CHƯA bật quầy vẫn thấy màn nhắc như cũ, thêm một dòng "Chỉ bán tại cửa hàng? Mở Bán tại quầy". **Chờ anh xác nhận.**
+2. **Tìm tên chưa bỏ dấu được** ("ao thun" không ra "áo thun" trừ khi trùng mã SKU). Đã đo trên máy local, shop 44.000 SKU: bỏ dấu bằng `translate()` ngay trong câu lệnh = 1.570 ms so với 204 ms hiện tại (3 từ: 1.495 so với 276 ms) → không dùng. Muốn có phải thêm cột tên-không-dấu + chỉ mục trigram trên `Product` (đổi schema prod, dựng chỉ mục CONCURRENTLY bằng tay). **Chờ anh quyết.**
+3. Hóa đơn chờ lưu `localStorage` (không phải IndexedDB như bản thiết kế): đủ cho 10 hóa đơn, ghi đồng bộ nên tải lại trang không mất dòng vừa thêm.
+4. "Tổng tiền hàng" không còn dòng riêng (chưa giảm giá thì bằng "Khách cần trả"; có giảm thì hiện dòng nhỏ dưới số cần trả) và thẻ mẫu nhiều giá in "Từ 289.000 ₫" — để dành chiều cao / bề ngang, xem 22.3.
+5. Lưới mặc định xếp theo tên, chưa có "hay bán"; F4 (khách) để dành lát 2; in phiếu, lịch sử, hủy là lát 1c.
+
+### 22.3 Đã kiểm trên máy local (Edge ẩn lái bằng script, shop thử `scripts/dev-seed-pos.ts` có dữ liệu rộng: tên 160 ký tự, giá 8 chữ số, mẫu 36 phân loại, tồn âm / 6 chữ số)
+
+- **Co màn:** 2 chế độ × 1280 / 1366×768 / 1440 / 1700 × sáng / tối = 16 tổ hợp: không cuộn ngang, không phần tử lòi khung, không chữ bị cắt mà thiếu `title`, nút Thanh toán + Khách cần trả luôn trong khung, console không lỗi. Cột hóa đơn ở 1366×768 lộ 306 px danh sách ≈ 3,4 dòng hàng (trước khi nén: 235 px ≈ 2,5 dòng); ở 1366×650 (trình duyệt không toàn màn) còn 188 px ≈ 2 dòng — đông hàng thì chuyển Bán nhanh.
+- **Luồng:** bán tiền mặt có tiền thừa + giảm giá · "Sổ không đủ hàng → Vẫn bán" · chuyển khoản (QR đúng số tiền, nội dung "HD" + 8 ký tự) · kết hợp (QR chỉ phần chuyển khoản) · hóa đơn chờ (Alt+N, tải lại trang vẫn còn, × hỏi lại) · F2 / F6 / F9 / Ctrl+↑↓ / + − / ? · Bán nhanh: ô tìm ↑↓ Enter · thu ngân: menu chỉ có "Bán tại quầy", không có nút tài khoản nhận tiền · shop chưa nối sàn: màn nhắc → "Mở Bán tại quầy" → "Bật" → Tổng kho mở được, có dải nhắc.
+- **Giả lập máy quét** (chuỗi phím cách nhau 5–8 ms + Enter): con trỏ ở nền trang → món vào giỏ; con trỏ đang ở ô "Khách đưa" → ô tiền giữ nguyên 20.000.000, mã vẫn được tra.
+- **Lỗi tìm ra và đã sửa trong lượt soi:** dải thông báo hiện / tắt làm lưới thẻ nhảy 37 px (dễ bấm nhầm món) → dải nổi lên trên, lưới đứng yên · khoảng giá trên thẻ bị cắt "389.00…" · phân loại xếp "2XL, 3XL, L, M, S, XL".
+- Test: backend 4 tệp POS xanh (pos-http-db, pos-sale-db, pos-totals, pos-settings), `tsc` hai phía sạch, ESLint sạch, 37 test hàm thuần web xanh.
+
+### 22.5 Lưới ít thẻ (anh chốt 03/12: "Bớt số thẻ hàng")
+
+Anh xem màn trên máy local và nhắn "Để giới hạn nhanh thôi em đừng để nhiều quá". Lưới giờ chỉ là lối tắt cho vài chục món đầu; tìm món là việc của ô tìm / máy quét:
+
+- Mỗi lượt **20 thẻ** (trước 30) — `POS_GROUP_PAGE`.
+- **Không tự tải thêm khi cuộn** (đã gỡ `IntersectionObserver`): thu ngân bấm "Xem thêm" mới có lượt kế; dưới nút có dòng "Đang hiện N mẫu — tìm món khác thì gõ tên / mã hoặc quét mã vạch".
+- Tối đa **100 thẻ** (trước 600) — `POS_GROUP_MAX_OFFSET = 80`; quá thì hiện câu "gõ tên hoặc mã vào ô tìm".
+- 20 và 100 là **mức em tự chọn** (20 thẻ ≈ bốn hàng thẻ ở màn 1366 px), anh chưa nêu con số — muốn ít / nhiều hơn chỉ sửa hai hằng trong `services/pos-catalog.ts`.
+- Đã kiểm local: mở màn 20 thẻ · cuộn tới đáy vẫn 20 · bấm "Xem thêm" → 40 → 54 (hết) · test `pos-http-db` sửa theo và xanh. Ô tìm của Bán nhanh (12 kết quả) không đổi.
+
+### 22.4 CHƯA kiểm — đừng coi là đã chạy
+
+- **Máy quét thật** (3 ngưỡng 6 ký tự / 35 ms / 80 ms là mức tự chọn) và **app ngân hàng thật quét mã QR** (chuỗi VietQR có test CRC nhưng chưa ai quét; hộp cài tài khoản có mã "quét thử 10.000 ₫" để chủ shop tự kiểm).
+- Cỡ điện thoại / máy tính bảng (có bố cục 2 tab "Chọn hàng | Hóa đơn" nhưng chưa soi).
+- Ca lỗi máy chủ thật: giá đổi giữa chừng (hộp "Giá vừa đổi"), mất mạng lúc bấm Thanh toán rồi bấm lại (chống lập trùng có test ở máy chủ, chưa bấm thử trên màn).
+- Prod: chưa có gì lên prod. Rủi ro `FOR UPDATE` ở mục 21.6 vẫn chưa tra log prod.

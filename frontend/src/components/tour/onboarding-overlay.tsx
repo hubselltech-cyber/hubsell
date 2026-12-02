@@ -18,11 +18,17 @@ import { clearToken } from "@/lib/api";
 export function OnboardingOverlay({
   isAdmin,
   onGoConnect,
+  onGoPos,
   onLogout,
 }: {
   isAdmin: boolean;
   /** Đưa người dùng sang trang Kênh bán (/channels) để liên kết shop thật. */
   onGoConnect: () => void;
+  /**
+   * Có khi người này được bán tại quầy: shop chưa nối sàn vẫn bán ở cửa hàng được (anh Trung chốt 03/12/2026) —
+   * hiện một lối phụ sang màn Bán tại quầy. Lối chính vẫn là nối gian.
+   */
+  onGoPos?: () => void;
   onLogout: () => void;
 }) {
   return (
@@ -85,6 +91,14 @@ export function OnboardingOverlay({
                 Liên kết gian hàng ngay
               </Button>
             </div>
+            {onGoPos && (
+              <p className="mt-4 text-sm text-muted-foreground">
+                Chỉ bán tại cửa hàng, chưa bán trên sàn?{" "}
+                <button type="button" onClick={onGoPos} className="font-medium text-foreground underline underline-offset-4 hover:text-primary">
+                  Mở Bán tại quầy
+                </button>
+              </p>
+            )}
           </div>
         ) : (
           // Nhân viên không thể tự kết nối gian hàng
@@ -95,6 +109,14 @@ export function OnboardingOverlay({
               Vui lòng liên hệ Chủ shop để kết nối gian hàng trước khi bắt đầu
               làm việc.
             </p>
+            {onGoPos && (
+              <div className="mt-5 flex justify-center">
+                <Button onClick={onGoPos}>
+                  <Store className="size-4" />
+                  Mở Bán tại quầy
+                </Button>
+              </div>
+            )}
           </div>
         )}
 

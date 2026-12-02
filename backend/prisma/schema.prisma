@@ -454,6 +454,11 @@ model Channel {
   /// / AUTH_REVOKED (sàn từ chối làm mới hoặc báo thu hồi). null = ACTIVE, hoặc dòng cũ trước 07/11
   /// (HQ tự suy từ cột khác). Nối lại → null.
   disconnectReason     String?
+  /// GIAN BÁN TẠI QUẦY (03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 18): gian OFFLINE "Cửa hàng"
+  /// do màn Bán tại quầy tự tạo (services/pos-channel.ts). Mỗi chủ shop tối đa MỘT gian — chỉ mục duy nhất
+  /// một phần chỉ có trong SQL migration 20261203090000_pos_sales: Channel_userId_pos_key (userId) WHERE isPos.
+  /// Gian này KHÔNG ngắt / xóa được (xóa gian là xóa hết hóa đơn), không nhận đơn thử, không tự xuất hóa đơn.
+  isPos                Boolean     @default(false)
 
   // ── Bookkeeping của worker order-auto-sync (nguồn cho cảnh báo "sàn trễ
   // đồng bộ" trên Trung tâm điều hành) ──
@@ -4784,6 +4789,90 @@ model StockVoucher {
   @@index([ownerId, createdAt])
   @@index([ownerId, supplierId, createdAt])
   @@map("stock_vouchers")
+}
+
+/// HÓA ĐƠN BÁN TẠI QUẦY (03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 18.2): phần đầu của một lần
+/// bán, 1–1 với Order (orderId) trên gian quầy. Doanh thu / giá vốn / kho nằm ở Order + OrderItem như mọi đơn;
+/// bảng này giữ thứ chỉ quầy mới có. Cố ý KHÔNG có khóa ngoài (cùng khuôn stock_vouchers) và KHÔNG thêm cột
+/// tiền vào Order: tiền khách đã trả không được lẫn vào actualPayout / isSettled / paymentStatus của sàn.
+model PosSale {
+  orderId       String    @id
+  ownerId       String
+  channelId     String
+  /// Khóa chống bấm đúp / gửi lại khi mạng chập chờn: trình duyệt sinh một lần cho mỗi giỏ.
+  clientSaleId  String
+  /// = Order.orderCode, dạng HD-yyMMdd-XXXXX (lib/pos-totals.ts) — không đếm tuần tự.
+  code          String
+  cashierId     String?
+  /// Tên người bán chụp lúc bán để in lại y nguyên.
+  cashierName   String?
+  /// Khách hàng — để dành cho lát công nợ; lát 1 luôn NULL (khách lẻ).
+  customerId    String?
+  /// Σ số lượng × giá dòng (đ).
+  subtotal      Decimal   @db.Decimal(14, 2)
+  /// Giảm giá cả hóa đơn (đ) = Order.sellerVoucher.
+  discount      Decimal   @default(0) @db.Decimal(14, 2)
+  /// Khách cần trả = subtotal − discount = Order.totalAmount = Order.actualPayout.
+  total         Decimal   @db.Decimal(14, 2)
+  /// Đã thu lúc bán (đ). Lát 1 luôn = total; lát công nợ: total − debtAmount.
+  paidAmount    Decimal   @db.Decimal(14, 2)
+  debtAmount    Decimal   @default(0) @db.Decimal(14, 2)
+  /// Tiền mặt khách đưa và tiền thừa trả lại — chỉ để in phiếu, không phải doanh thu.
+  cashTendered  Decimal   @default(0) @db.Decimal(14, 2)
+  changeDue     Decimal   @default(0) @db.Decimal(14, 2)
+  lineCount     Int
+  totalQuantity Int
+  note          String?
+  /// [{productId, skuCode, listPrice, price}] — dòng thu ngân sửa giá tay, giữ giá niêm yết lúc đó để chủ shop soát.
+  priceEdits    Json      @default("[]")
+  /// [{productId, skuCode, quantity, available}] — dòng bán khi sổ không đủ (thu ngân đã bấm "Vẫn bán").
+  oversold      Json      @default("[]")
+  cancelledAt   DateTime?
+  cancelledById String?
+  cancelReason  String?
+  createdAt     DateTime  @default(now())
+
+  @@unique([ownerId, clientSaleId])
+  @@index([ownerId, createdAt])
+  @@index([ownerId, cashierId, createdAt])
+  @@map("pos_sales")
+}
+
+/// TIỀN VÀO / RA TẠI QUẦY (03/12/2026, mục 18.2): mỗi lần một dòng, số CÓ DẤU, CHỈ THÊM — không sửa, không xóa.
+/// kind: SALE (thu lúc bán) | REFUND (trả lại khi hủy hóa đơn, số âm) | COLLECT (thu nợ — lát công nợ).
+/// method: CASH | TRANSFER. Báo cáo dòng tiền của gian quầy đọc bảng này, không đọc Order.actualPayout.
+model PosPayment {
+  id          String   @id @default(cuid())
+  ownerId     String
+  channelId   String
+  saleOrderId String?
+  customerId  String?
+  kind        String
+  method      String
+  amount      Decimal  @db.Decimal(14, 2)
+  receivedAt  DateTime @default(now())
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([ownerId, receivedAt])
+  @@index([saleOrderId])
+  @@map("pos_payments")
+}
+
+/// CÀI ĐẶT QUẦY của một chủ shop (03/12/2026, lát 1b, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 22) — mỗi shop
+/// một dòng. Hiện chỉ có tài khoản ngân hàng nhận chuyển khoản để màn bán tự vẽ mã QR (chuỗi VietQR dựng ở
+/// trình duyệt). Ba cột ngân hàng cùng có hoặc cùng trống. Không khóa ngoài (cùng khuôn pos_sales).
+model PosSetting {
+  ownerId           String   @id
+  bankBin           String?
+  bankAccountNumber String?
+  bankAccountName   String?
+  updatedById       String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @default(now()) @updatedAt
+
+  @@map("pos_settings")
 }
 
 /// LẦN TRẢ TIỀN NHÀ CUNG CẤP (08/11/2026, mục 8): mỗi lần trả cho MỘT phiếu nhập một dòng (kể cả

@@ -469,6 +469,8 @@ function PermissionDialog({
 }) {
   const [perms, setPerms] = useState<Set<string>>(new Set());
   const [scope, setScope] = useState<Set<string>>(new Set());
+  // Thu ngân chỉ có lá Bán tại quầy: lá này tự là cổng vào gian "Cửa hàng", không cần gán gian sàn.
+  const posOnly = !hqMode && perms.size === 1 && perms.has("warehouse.pos");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -529,10 +531,12 @@ function PermissionDialog({
           </div>
         )}
 
+        {/* Bán tại quầy không đi theo gian sàn (lá warehouse.pos là cổng vào gian "Cửa hàng") — thu ngân chỉ có
+            lá này thì không cần gán gian, không cảnh báo vàng (03/12/2026). */}
         <p
           className={cn(
             "text-xs",
-            perms.size === 0 || (!hqMode && scope.size === 0)
+            perms.size === 0 || (!hqMode && scope.size === 0 && !posOnly)
               ? "text-amber-600"
               : "text-muted-foreground"
           )}
@@ -541,9 +545,13 @@ function PermissionDialog({
             ? "→ Nhân viên này sẽ KHÔNG dùng được tính năng nào."
             : hqMode
               ? `→ Đang bật ${perms.size} khu vực trong Hệ thống Hubsell.`
-              : scope.size === 0 && channels.length > 0
-                ? "→ Có quyền tính năng nhưng CHƯA được gán gian nào — sẽ không thấy dữ liệu."
-                : `→ Đang bật ${perms.size} quyền trên ${scope.size} gian hàng.`}
+              : posOnly && scope.size === 0
+                ? "→ Chỉ bán tại quầy — không cần gán gian hàng nào."
+                : scope.size === 0 && channels.length > 0
+                  ? perms.has("warehouse.pos")
+                    ? "→ CHƯA được gán gian nào — chỉ Bán tại quầy dùng được, các tính năng khác sẽ không thấy dữ liệu."
+                    : "→ Có quyền tính năng nhưng CHƯA được gán gian nào — sẽ không thấy dữ liệu."
+                  : `→ Đang bật ${perms.size} quyền trên ${scope.size} gian hàng.`}
         </p>
 
         <div className="flex justify-end gap-2">

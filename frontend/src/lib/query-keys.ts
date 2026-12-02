@@ -124,4 +124,12 @@ export const qk = {
   packVideosByOrder: (orderId: string) => ["pack-videos", "by-order", orderId] as const,
   /** Khóa theo đúng danh sách id của một trang đơn — id không đổi thì không gọi lại. */
   packVideoOrderFlags: (orderIds: string[]) => ["pack-videos", "order-flags", orderIds] as const,
+
+  // ----- Bán tại quầy (docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) -----
+  posContext: () => ["pos", "context"] as const,
+  posGroups: (q: string) => ["pos", "groups", q] as const,
+  /** Tiền tố: làm tươi lưới mọi ô tìm sau khi bán (số "còn" đổi). */
+  posGroupsAll: () => ["pos", "groups"] as const,
+  posVariants: (key: string) => ["pos", "variants", key] as const,
+  posVariantsAll: () => ["pos", "variants"] as const,
 };

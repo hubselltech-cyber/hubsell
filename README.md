@@ -80,6 +80,7 @@ hubsell/
 │       │   ├── page.tsx · login/ · reset-password/ · guide/
 │       │   ├── orders/ · products/{new,putaway,receive,stocktake} · channels/ · mappings/ · staff/   # products/new = Tạo sản phẩm mới (soạn + đăng lên gian, docs/SAO-CHEP-SAN-PHAM.md mục 30)
 │       │   ├── warehouse/{returns,shipping-alerts,sync}
+│       │   ├── pos/                                 # Bán tại quầy (03/12/2026 lát 1b, mục con của Quản lý Kho, lá quyền warehouse.pos) — màn bán chạy bố cục tập trung trong app-shell (POS_FOCUS_PATH)
 │       │   ├── finance/{analytics,expenses,cost-prices,fee-audit,loss-orders,realized-pnl,shipping-alerts}
 │       │   ├── ads/{shopee,lazada,tiktok}          # Trợ lý quảng cáo đa sàn
 │       │   ├── operations-assistant/{chat,reviews,ai-rules,loss-orders,copy-listing}   # reviews có tab Cấu hình tự động (29/10/2026 gộp từ ai-rules — route cũ chỉ chuyển hướng); copy-listing = Sao chép sản phẩm lên nhiều gian (components/operations/copy-listing/ 16 tệp phẳng: new-copy-step, source/target-picker, batch-view, source/target-editor, image-grid, primitives, shared…)
@@ -88,6 +89,7 @@ hubsell/
 │       │   └── admin/{customers,finance,health,marketing,plans,system}   # HQ điều hành nền tảng
 │       ├── components/                  # Theo TÍNH NĂNG: admin/ (HQ) ads/ assistant/ auth/ channels/ dashboard/ finance/
 │       │   │                            #   invoicing/ koc/ mappings/ operations/ orders/ products/
+│       │   │                            #   pos/ (màn Bán tại quầy: pos-screen điều phối, lưới, giỏ, thanh toán, các hộp hỏi lại)
 │       │   │                            #   settings/ support/ warehouse/
 │       │   ├── shell/                   # Mount MỘT lần: app-shell, query-provider, command-palette,
 │       │   │                            #   notification-bell, plan-quota-guard (cưỡng chế gói),
@@ -103,7 +105,7 @@ hubsell/
 │   │   ├── schema.prisma · seed.ts
 │   │   ├── migrations/                  # Tự áp khi deploy (migrate deploy)
 │   │   └── manual-migrations/           # SQL áp tay (supabase-schema.sql, ads 08/2026, bật RLS 09/2026, dọn pg-boss evt.order 10/2026) — tư liệu
-│   ├── scripts/                         # 64 script chạy tay: dev-payos-mock.mjs (cổng payOS GIẢ LẬP cho dev local — chạy qua cấu hình backend-http-payos trong .claude/launch.json), seed-*, probe-* (probe-listing-adapter = dò adapter đăng SP trên 1 gian; label-delivered-probe = sàn còn trả vận đơn cho đơn đã giao không), bench-*, ledger-backfill, shadow-enroll (rà 21/10/2026: script một lần đã chạy xong thì xóa, git giữ lịch sử)
+│   ├── scripts/                         # 64 script chạy tay: dev-payos-mock.mjs (cổng payOS GIẢ LẬP cho dev local — chạy qua cấu hình backend-http-payos trong .claude/launch.json), dev-seed-pos.ts (shop thử Bán tại quầy cho máy local, từ chối database không phải localhost), seed-*, probe-* (probe-listing-adapter = dò adapter đăng SP trên 1 gian; label-delivered-probe = sàn còn trả vận đơn cho đơn đã giao không), bench-*, ledger-backfill, shadow-enroll (rà 21/10/2026: script một lần đã chạy xong thì xóa, git giữ lịch sử)
 │   └── src/
 │       ├── index.ts                     # Khởi động theo HUBSELL_ROLE=all|web|worker
 │       ├── app.ts                       # Express app: mount 42 tệp route + middleware gác quyền/gói
@@ -178,6 +180,7 @@ Ký hiệu cột **Gác** (middleware trong `backend/src/middleware/auth.ts`):
 | `/api/products` · `/api/inventory` · `/api/stock-locations` | `products`, `inventory`, `stock-locations` | JWT · quyền `warehouse.products` \| `orders` · có gian | hàng hóa, nhập/xuất kho, vị trí chứa hàng |
 | `/api/orders` | `orders` | JWT · quyền `orders` · có gian | đơn hàng, chuẩn bị hàng theo mẻ, in vận đơn |
 | `/api/warehouse` | `warehouse` | JWT · quyền `warehouse.returns` · có gian | hàng hoàn, cảnh báo vận chuyển, đồng bộ kho |
+| `/api/pos` | `pos` | JWT · quyền `warehouse.pos` · KHÔNG gác có gian (shop chưa nối sàn vẫn bán), không lọc phạm vi gian của nhân viên | Bán tại quầy (03/12/2026, lát 1a + 1b — màn `/pos`): bật gian "Cửa hàng" (`POST /enable`), lưới hàng theo mẫu không giá vốn + phân loại, tra mã vạch, tài khoản nhận chuyển khoản của quầy (`pos_settings`), lập / hủy hóa đơn, lịch sử (nhân viên chỉ thấy hóa đơn của mình), tổng kết hôm nay. Nghiệp vụ ở `services/pos-sale.ts` + `services/pos-catalog.ts`; hàm thuần web `lib/pos-cart.ts`, `pos-held-store.ts`, `pos-scan.ts`, `vietqr.ts` — [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) mục 21–22 |
 | `/api/mappings` | `mappings` | JWT · chủ shop · có gian | liên kết SKU sàn ↔ kho |
 | `/api/channels` | `channels` | JWT | xem gian: mọi tài khoản (không gác có gian để onboarding nối được); kết nối / ngắt / danh mục sàn: chủ shop (gác trong router) |
 | `/api/staff` | `staff` | JWT · chủ shop | nhân viên + phân quyền + gian được giao |

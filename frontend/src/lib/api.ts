@@ -65,6 +65,11 @@ export class ApiError extends Error {
   suggestion?: string;
   /** Máy chủ bảo chờ ít nhất ngần này trước khi thử lại (tiêu đề Retry-After của 429 / 503); không có thì bỏ trống. */
   retryAfterMs?: number;
+  /**
+   * Nguyên thân phản hồi lỗi (JSON) khi máy chủ gửi kèm dữ liệu để giao diện dựng hộp hỏi lại — vd Bán tại quầy
+   * trả `changes` (giá vừa đổi) / `lines` (dòng không đủ hàng). Không có thân JSON thì bỏ trống.
+   */
+  body?: Record<string, unknown>;
   constructor(status: number, message: string, code?: string) {
     super(message);
     this.status = status;
@@ -161,8 +166,10 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     let message = `Máy chủ trả về lỗi ${res.status}`;
     let code: string | undefined;
     const detail: { reason?: unknown; suggestion?: unknown } = {};
+    let errorBody: Record<string, unknown> | undefined;
     try {
       const body = await res.json();
+      if (body && typeof body === "object" && !Array.isArray(body)) errorBody = body as Record<string, unknown>;
       if (body?.error) message = body.error;
       if (body?.code) code = body.code;
       detail.reason = body?.reason;
@@ -181,6 +188,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
       window.dispatchEvent(new CustomEvent("hubsell:permission-denied"));
     }
     const apiError = new ApiError(res.status, message, code);
+    if (errorBody) apiError.body = errorBody;
     const retryAfterSec = Number(res.headers.get("Retry-After"));
     if (Number.isFinite(retryAfterSec) && retryAfterSec > 0) apiError.retryAfterMs = retryAfterSec * 1000;
     if (typeof detail.reason === "string") apiError.reason = detail.reason;
@@ -1568,6 +1576,8 @@ export function fetchMe() {
   return apiFetch<{
     user: AuthUser & { createdAt: string };
     hasChannels: boolean;
+    /** Shop có ít nhất một gian SÀN (không tính gian "Cửa hàng" của Bán tại quầy). */
+    hasMarketplaceChannel: boolean;
   }>("/api/auth/me");
 }
 
@@ -10988,4 +10998,179 @@ export async function matchPackVideoTem(code: string, kind: PackVideoKind = "PAC
     `/api/pack-videos/match?code=${encodeURIComponent(code)}&kind=${kind}`,
     { headers: await packSessionHeaders() }
   );
+}
+
+// ============================================================
+// BÁN TẠI QUẦY — /api/pos (lát 1b, 03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 22)
+// ============================================================
+
+/** Một món bán được ở quầy. Không bao giờ có giá vốn. */
+export interface PosProduct {
+  id: string;
+  skuCode: string;
+  barcode: string | null;
+  productName: string;
+  variantName: string | null;
+  imageUrl: string | null;
+  unitName: string | null;
+  /** Giá bán niêm yết (đ). */
+  price: number;
+  /** Sổ còn bán được = tồn − phần đang giữ cho đơn sàn (có thể âm). */
+  available: number;
+}
+
+/** Một thẻ trên lưới: một MẪU hàng (các phân loại gom lại). */
+export interface PosGroup {
+  key: string;
+  name: string;
+  imageUrl: string | null;
+  variantCount: number;
+  minPrice: number;
+  maxPrice: number;
+  available: number;
+  /** Có khi mẫu chỉ một phân loại: bấm thẻ là vào giỏ ngay. */
+  product: PosProduct | null;
+}
+
+/** Tài khoản nhận chuyển khoản của quầy (để vẽ mã VietQR). */
+export interface PosBank {
+  bankBin: string;
+  bankAccountNumber: string;
+  bankAccountName: string;
+}
+
+export interface PosContext {
+  /** Gian "Cửa hàng"; null = shop chưa bật quầy (gian tự sinh ở hóa đơn đầu tiên hoặc khi chủ shop bấm bật). */
+  channel: { id: string; shopName: string | null } | null;
+  cashierName: string | null;
+  isOwner: boolean;
+  hasProducts: boolean;
+  /** Shop đã có ít nhất một gian (sàn hoặc quầy). Chưa có thì Tổng kho còn khóa — chủ shop phải bấm Bật Bán tại quầy. */
+  hasAnyChannel: boolean;
+  bank: PosBank | null;
+}
+
+export function fetchPosContext() {
+  return apiFetch<PosContext>("/api/pos/context");
+}
+
+export function enablePos() {
+  return apiFetch<{ channel: { id: string; shopName: string | null } }>("/api/pos/enable", { method: "POST" });
+}
+
+/** `null` = gỡ tài khoản (quầy thôi hiện mã QR). */
+export function savePosBank(bank: PosBank | null) {
+  return apiFetch<{ bank: PosBank | null }>("/api/pos/settings/bank", {
+    method: "PUT",
+    body: JSON.stringify(bank ?? { clear: true }),
+  });
+}
+
+export function fetchPosGroups(params: { q: string; offset: number }, signal?: AbortSignal) {
+  const qs = new URLSearchParams();
+  if (params.q) qs.set("q", params.q);
+  if (params.offset) qs.set("offset", String(params.offset));
+  const tail = qs.toString();
+  return apiFetch<{ groups: PosGroup[]; nextOffset: number | null; capped: boolean }>(
+    `/api/pos/products${tail ? `?${tail}` : ""}`,
+    { signal }
+  );
+}
+
+export function fetchPosVariants(key: string, signal?: AbortSignal) {
+  return apiFetch<{ products: PosProduct[]; truncated: boolean }>(
+    `/api/pos/products/variants?key=${encodeURIComponent(key)}`,
+    { signal }
+  );
+}
+
+/** Tra ĐÚNG một mã (mã vạch / mã SKU). `inactive` = số món khớp mã nhưng đang tắt bán. */
+export function lookupPosCode(code: string) {
+  return apiFetch<{ matches: PosProduct[]; inactive: number }>(
+    `/api/pos/products/lookup?code=${encodeURIComponent(code)}`
+  );
+}
+
+export interface PosSaleLineInput {
+  productId: string;
+  quantity: number;
+  price: number;
+  /** Thu ngân sửa giá tay (hoặc bấm "Giữ giá cũ") — máy chủ không so với giá niêm yết. */
+  priceEdited: boolean;
+}
+
+export interface PosSaleInput {
+  /** Khóa chống trùng do trình duyệt sinh — gửi lại cùng khóa không tạo hóa đơn thứ hai. */
+  clientSaleId: string;
+  lines: PosSaleLineInput[];
+  discount: number;
+  /** Tiền mặt khách ĐƯA (phần dư là tiền thừa). */
+  cash: number;
+  transfer: number;
+  expectedTotal: number;
+  allowOversell: boolean;
+  note: string | null;
+}
+
+export interface PosSaleLine {
+  productId: string | null;
+  skuCode: string;
+  name: string;
+  variantName: string | null;
+  quantity: number;
+  price: number;
+  amount: number;
+  imageUrl: string | null;
+}
+
+export interface PosSale {
+  orderId: string;
+  code: string;
+  createdAt: string;
+  cashierId: string | null;
+  cashierName: string | null;
+  subtotal: number;
+  discount: number;
+  total: number;
+  paidAmount: number;
+  cashAmount: number;
+  transferAmount: number;
+  cashTendered: number;
+  changeDue: number;
+  lineCount: number;
+  totalQuantity: number;
+  note: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  lines: PosSaleLine[];
+}
+
+/** Dòng "giá vừa đổi" trong lỗi PRICE_CHANGED. */
+export interface PosPriceChange {
+  productId: string;
+  skuCode: string;
+  name: string;
+  cartPrice: number;
+  currentPrice: number;
+}
+
+/** Dòng "sổ không đủ hàng" trong lỗi INSUFFICIENT_STOCK. */
+export interface PosShortLine {
+  productId: string;
+  skuCode: string;
+  name: string;
+  quantity: number;
+  available: number;
+}
+
+/**
+ * Lập hóa đơn. Lỗi nghiệp vụ là ApiError kèm `code` + `body`:
+ * PRICE_CHANGED (body.changes), INSUFFICIENT_STOCK (body.lines), PRODUCT_UNAVAILABLE (body.products),
+ * TOTAL_MISMATCH, PAYMENT_INVALID, BUSY (503 — hóa đơn CHƯA lập, bấm lại an toàn nhờ clientSaleId).
+ */
+export function createPosSale(input: PosSaleInput) {
+  return apiFetch<{ sale: PosSale; replayed: boolean }>("/api/pos/sales", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
 }

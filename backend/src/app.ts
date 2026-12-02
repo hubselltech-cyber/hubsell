@@ -23,6 +23,7 @@ import packingRouter from "./routes/packing";
 import labelTemplateRouter from "./routes/label-template";
 import packVideosRouter from "./routes/pack-videos";
 import warehouseRouter from "./routes/warehouse";
+import posRouter from "./routes/pos";
 import channelsRouter from "./routes/channels";
 import inventoryRouter from "./routes/inventory";
 import stockLocationsRouter from "./routes/stock-locations";
@@ -250,6 +251,9 @@ export function createApp() {
   // Kiem ke theo phien (kho chuan quoc te lat 5, 20/11/2026) - cung quyen voi cac route kho.
   app.use("/api/stocktakes", requireAuth, requirePermission("warehouse.products", "orders"), requireChannel, stocktakesRouter);
   app.use("/api/warehouse", requireAuth, requirePermission("warehouse.returns"), requireChannel, warehouseRouter);
+  // Bán tại quầy (03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md). CỐ Ý không có requireChannel: shop chưa nối
+  // sàn nào vẫn bán tại quầy được. Lá quyền warehouse.pos là cổng vào gian "Cửa hàng" (không lọc theo gian của nhân viên).
+  app.use("/api/pos", requireAuth, requirePermission("warehouse.pos"), posRouter);
   app.use("/api/mappings", requireAuth, adminOnly, requireChannel, mappingsRouter);
 
   // QUẢN TRỊ NỀN TẢNG — chủ nền tảng (cờ isPlatformAdmin) và NHÂN VIÊN ĐIỀU

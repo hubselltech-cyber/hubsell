@@ -30,6 +30,7 @@ import {
 import { isLazadaConfigured } from "../integrations/lazada/config";
 import { syncLazadaOrders } from "../integrations/lazada/service";
 import { isTikTokConfigured } from "../integrations/tiktok/config";
+import { POS_ORDER_LOCKED } from "../services/pos-channel";
 import { syncTiktokOrders } from "../integrations/tiktok/service";
 import {
   syncTiktokReturns,
@@ -599,10 +600,16 @@ router.post("/returns/:id/receive", async (req: AuthRequest, res, next) => {
         orderCode: true,
         returnStatus: true,
         returnRequestedAt: true,
+        channel: { select: { isPos: true } },
       },
     });
     if (!order) {
       res.status(404).json({ error: "Không tìm thấy đơn hàng" });
+      return;
+    }
+    // Hóa đơn bán tại quầy không phải kiện hoàn — quét nhầm mã HD-… ở đây sẽ biến hóa đơn thành đơn hủy.
+    if (order.channel.isPos) {
+      res.status(409).json(POS_ORDER_LOCKED);
       return;
     }
     if (order.returnStatus === ReturnStatus.RECEIVED) {

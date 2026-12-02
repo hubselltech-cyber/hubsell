@@ -60,6 +60,7 @@ import {
   syncShopeeSettlements,
 } from "../integrations/shopee/settlements";
 import { deleteChannelWithin } from "../services/channel-delete";
+import { POS_CHANNEL_LOCKED } from "../services/pos-channel";
 import { syncShopeeAdsSpend } from "../integrations/shopee/ads-spend";
 import { getEscrowDetail } from "../integrations/shopee/client";
 import { getValidShopeeAccessToken } from "../integrations/shopee/service";
@@ -1041,6 +1042,10 @@ router.post("/:id/disconnect", requireAdmin, async (req: AuthRequest, res, next)
       res.status(404).json({ error: "Không tìm thấy kênh" });
       return;
     }
+    if (channel.isPos) {
+      res.status(409).json(POS_CHANNEL_LOCKED);
+      return;
+    }
     const updated = await prisma.channel.update({
       where: { id: channel.id },
       // disconnectedAt mở đồng hồ 30 ngày ẩn gian khỏi bảng Phân bổ dòng tiền.
@@ -1071,6 +1076,11 @@ router.delete("/:id", requireAdmin, async (req: AuthRequest, res, next) => {
     });
     if (!channel) {
       res.status(404).json({ error: "Không tìm thấy kênh" });
+      return;
+    }
+    // Order.channel xóa theo tầng: xóa gian quầy là xóa sạch hóa đơn quầy cùng nhật ký kho của chúng.
+    if (channel.isPos) {
+      res.status(409).json(POS_CHANNEL_LOCKED);
       return;
     }
     if (channel.status === "ACTIVE") {
