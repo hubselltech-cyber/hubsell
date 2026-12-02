@@ -1576,7 +1576,9 @@ export async function ledgerTaxReportTotals(
  *     mà ngày tạo trong kỳ (tạm xếp theo ngày tạo, đếm riêng missingDeliveredAt).
  *     Nhánh theo ngày giao đi bằng chỉ mục (ownerId|channelId, deliveredDate).
  *   - basis "created": mọi đơn không hủy có ngày tạo trong kỳ.
- * Doanh thu tính thuế = Σ max(0, tiền hàng − voucher người bán − hoàn) TỪNG ĐƠN.
+ * Doanh thu tính thuế = Σ max(0, tiền hàng − giảm giá người bán − hoàn) TỪNG ĐƠN.
+ * "Giảm giá người bán" = voucher / xu + combo / mua kèm Shopee (sổ v5, 02/12/2026):
+ * hai khoản cùng là shop tự giảm, tờ khai gộp một cột.
  */
 export async function ledgerDeclarationByChannel(
   scope: ChannelScope,
@@ -1585,7 +1587,7 @@ export async function ledgerDeclarationByChannel(
 ): Promise<{ rows: DeclarationRawRow[]; missingDeliveredAt: number }> {
   const fv = Prisma.sql`"formulaVersion" = ${LEDGER_FORMULA_VERSION}::int`;
   const cols = Prisma.raw(
-    `"channelName", "isSettled", "revenueGross", "sellerVoucher", "refundedAmount", "platformTax"`
+    `"channelName", "isSettled", "revenueGross", "sellerVoucher" + "comboDiscount" AS "sellerVoucher", "refundedAmount", "platformTax"`
   );
   const src =
     basis === "delivered"

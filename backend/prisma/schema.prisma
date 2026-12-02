@@ -2836,6 +2836,8 @@ model OrderLedger {
 
   revenueGross        Decimal @default(0) @db.Decimal(14, 2)
   sellerVoucher       Decimal @default(0) @db.Decimal(14, 2)
+  /// Tiền combo / mua kèm shop chịu (Shopee, từ sao kê) — dòng khấu trừ riêng của thác nước (sổ v5, 02/12/2026).
+  comboDiscount       Decimal @default(0) @db.Decimal(14, 2)
   actualRevenue       Decimal @default(0) @db.Decimal(14, 2)
   platformSubsidy     Decimal @default(0) @db.Decimal(14, 2)
   shippingFeeQuoted   Decimal @default(0) @db.Decimal(14, 2)

@@ -201,6 +201,7 @@ export async function declarationRowsFromOrders(
           isSettled: r.isSettled,
           revenueGross: r.revenueGross,
           sellerVoucher: r.sellerVoucher,
+          comboDiscount: r.comboDiscount,
           refundedAmount: r.refundedAmount,
           platformTax: r.platformTax,
         });

@@ -232,6 +232,40 @@ export function computePnlRow(o: PnlOrder) {
     sellerVoucher = voucher;
   }
 
+  // SHOPEE — ĐƠN CÓ DÒNG HÀNG GIÁ 0 (02/12/2026, anh Trung duyệt — docs/DONG-TIEN-
+  // TONG-GIA-TRI-SAN-PHAM-KHAO-SAT-29-10.md mục 18): API đơn hàng trả
+  // model_discounted_price = 0 cho món trong COMBO và món DEAL MUA KÈM, nên Σ dòng
+  // thiếu cả giá trị các món đó trong khi phí / thuế / tiền về lấy từ sao kê vẫn đủ
+  // → phần thiếu dồn vào "Lệch quyết toán khác" (khách 02/12: 73 đơn, 23 triệu).
+  // Lấy "Giá trị đơn hàng" từ CHÍNH sao kê (3 cột đã lưu từ 29/10, 0 lần gọi sàn):
+  //   giá sau combo  D = order_original_price − order_seller_discount
+  //                    (= order_discounted_price; seller_discount ĐÃ gồm combo)
+  //   tiền combo     B = order_selling_price − order_discounted_price, chỉ nhận > 0
+  //                    (31 đơn / 30 ngày sàn trả selling = 0 → cột âm → coi 0)
+  //   Giá trị đơn hàng = D + B (giá trong giỏ, trước combo); B thành dòng khấu trừ
+  //   "Combo / mua kèm" — cùng vai với voucher / xu (chốt 29/10, docs mục 8).
+  // Đo prod 30 ngày: 844 đơn combo 15,8 → 239,0 triệu, thác nước đóng 838 / 844.
+  // CHỈ áp khi D + B > Σ dòng: đơn quà tặng 0 đ có D = Σ dòng (7.937 / 7.941) nên
+  // không đổi. KHÔNG áp cho đơn hủy và đơn có hoàn tiền — sao kê sau hoàn đổi
+  // nghĩa (giá gốc − giảm giá không còn là giá trong giỏ), giữ Σ dòng như cũ.
+  // ⛔ KHÔNG lấy thẳng order_selling_price: sàn có lúc trả 0 (docs mục 18.2).
+  let comboDiscount = 0;
+  if (
+    o.channel.channelName === ChannelName.SHOPEE &&
+    o.shippingStatus !== ShippingStatus.CANCELLED &&
+    o.shopeeOriginalPrice != null &&
+    Number(o.refundedAmount) <= 0 &&
+    Number(o.platformRefundAmount) <= 0 &&
+    o.items.some((it) => Number(it.price) === 0)
+  ) {
+    const afterCombo = Number(o.shopeeOriginalPrice) - Number(o.shopeeSellerDiscount ?? 0);
+    const combo = Math.max(Number(o.shopeeBundleDiscount ?? 0), 0);
+    if (afterCombo + combo > revenueGross + 0.5) {
+      revenueGross = afterCombo + combo;
+      comboDiscount = combo;
+    }
+  }
+
   // Gộp phí theo bucket cột. CẬP NHẬT QUYẾT ĐỊNH CHỦ SHOP 05/08: bảng Lãi/Lỗ
   // hiển thị REAL-TIME — đơn CHƯA quyết toán dùng SỐ ƯỚC TÍNH CỦA CHÍNH SHOPEE
   // (sync từ get_escrow_detail, xem syncShopeePendingEscrowEstimates), gắn
@@ -258,7 +292,8 @@ export function computePnlRow(o: PnlOrder) {
   // DOANH THU THỰC TẾ = Giá trị đơn hàng − giảm giá bằng xu/voucher của Shop.
   // CHƯA trừ phí/thuế sàn — mạch đọc trên UI: Giá trị đơn hàng → các cột phí &
   // thuế bóc tách → Doanh thu thực tế → Giá vốn → Lợi nhuận thực tế.
-  const actualRevenue = revenueGross - sellerVoucher;
+  // Combo / mua kèm (Shopee, 02/12/2026) cùng vai voucher: shop tự giảm → trừ luôn.
+  const actualRevenue = revenueGross - sellerVoucher - comboDiscount;
 
   /*
    * ---- HOÀN TIỀN / TRẢ HÀNG: 4 KỊCH BẢN, SỐ LẤY THEO SÀN (chốt 19/08) ----
@@ -428,6 +463,8 @@ export function computePnlRow(o: PnlOrder) {
     // Doanh thu & trợ giá
     revenueGross,
     sellerVoucher,
+    // Tiền combo / mua kèm shop chịu (Shopee, từ sao kê) — dòng khấu trừ riêng; sàn khác 0.
+    comboDiscount,
     // Số "trên giỏ" chỉ để hiển thị (lát 3+4, 29/10/2026): null = sàn chưa trả / chưa đọc.
     tiktokVoucherSeller: o.tiktokVoucherSeller == null ? null : Number(o.tiktokVoucherSeller),
     shopeeOriginalPrice: o.shopeeOriginalPrice == null ? null : Number(o.shopeeOriginalPrice),

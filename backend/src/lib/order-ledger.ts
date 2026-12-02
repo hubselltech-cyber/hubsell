@@ -39,11 +39,16 @@ import { toBusinessDateKey } from "./date-range";
  *      tặng 0 đ không còn làm đơn "thiếu giá vốn"); tiền không đổi, chỉ cờ cấp
  *      đơn + cờ chép xuống dòng (docs/TAI-CHINH-GIA-VON-0-ROI-ROAS-KHAO-SAT-02-11.md
  *      mục 8.5). Tính lại nền ~40' giờ thấp điểm, theo dõi Disk IO Supabase.
+ *   v5 02/12/2026 — Shopee đơn có dòng hàng giá 0 (combo / deal mua kèm): "Giá trị
+ *      đơn hàng" lấy từ sao kê (giá gốc − giảm giá SP + combo) thay vì Σ dòng, thêm
+ *      cột `comboDiscount` (dòng khấu trừ "Combo / mua kèm"); actualRevenue trừ thêm
+ *      combo. Tiền về / lợi nhuận đơn đã có sao kê không đổi (docs/DONG-TIEN-TONG-GIA-
+ *      TRI-SAN-PHAM-KHAO-SAT-29-10.md mục 18–19).
  *
  * Đổi số này, cờ missingCostPrice hoặc cách tính profit/actualRevenue: chạy scripts/sql/ads-margin-impact.sql
  * và báo anh bảng kết quả TRƯỚC khi push. Đêm 04/11 v4 đổi cờ mà không đo, Hellokityhh sang "Lỗ sẵn".
  */
-export const LEDGER_FORMULA_VERSION = 4;
+export const LEDGER_FORMULA_VERSION = 5;
 
 /** Đơn kèm quan hệ để ghi sổ = tập PnlOrder + chủ shop của gian. */
 export const LEDGER_INCLUDE = {
@@ -86,6 +91,7 @@ export interface OrderLedgerRow {
   returnedQuantity: number;
   revenueGross: number;
   sellerVoucher: number;
+  comboDiscount: number;
   actualRevenue: number;
   platformSubsidy: number;
   shippingFeeQuoted: number;
@@ -165,6 +171,7 @@ export interface OrderLineLedgerRow {
 export const ORDER_LEDGER_MONEY_COLUMNS = [
   "revenueGross",
   "sellerVoucher",
+  "comboDiscount",
   "actualRevenue",
   "platformSubsidy",
   "shippingFeeQuoted",
@@ -301,6 +308,7 @@ export function buildLedgerRows(o: LedgerOrder): {
     returnedQuantity: r.returnedQuantity,
     revenueGross: round2(r.revenueGross),
     sellerVoucher: round2(r.sellerVoucher),
+    comboDiscount: round2(r.comboDiscount),
     actualRevenue: round2(r.actualRevenue),
     platformSubsidy: round2(r.platformSubsidy),
     shippingFeeQuoted: round2(r.shippingFeeQuoted),

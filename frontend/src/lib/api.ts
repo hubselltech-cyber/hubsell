@@ -817,6 +817,8 @@ export interface PnlDetailRow {
   // Doanh thu & trợ giá
   revenueGross: number;
   sellerVoucher: number;
+  /** Tiền combo / mua kèm shop chịu (Shopee, sổ v5 02/12/2026) — sàn khác 0. */
+  comboDiscount: number;
   /** Số "trên giỏ" chỉ để hiển thị (29/10/2026): null = sàn chưa trả / chưa đọc. */
   tiktokVoucherSeller: number | null;
   shopeeOriginalPrice: number | null;

@@ -40,6 +40,7 @@ export interface GrossDeductionTotals {
   feeAffiliate: number;
   platformTax: number;
   sellerVoucher: number;
+  comboDiscount: number;
   shippingFeeDiff: number;
   adWalletTopup: number;
   platformSubsidy: number;
@@ -55,6 +56,7 @@ export const GROSS_DEDUCTION_COLUMNS = [
   "feeAffiliate",
   "platformTax",
   "sellerVoucher",
+  "comboDiscount",
   "shippingFeeDiff",
   "adWalletTopup",
   "platformSubsidy",
@@ -71,6 +73,8 @@ export const GROSS_DEDUCTION_COLUMNS = [
  *   - "Lệch quyết toán khác": phần dư = (giá trị SP − Σ dòng đã bóc) − Doanh
  *     thu — đơn hoàn quá doanh thu bị kẹp về 0, tiền về ví lệch số ước tính,
  *     khoản sàn chưa bóc cột. Dương = sàn giữ thêm, âm = sàn trả thêm.
+ * Dòng "Combo / mua kèm" (02/12/2026, sổ v5): tiền shop giảm theo combo Shopee —
+ * trước đó đơn combo có Giá trị SP = 0 và cả đơn dồn vào "Lệch quyết toán khác".
  */
 export function computeGrossDeductionsFromTotals(t: GrossDeductionTotals) {
   const grossValue = t.revenueGross;
@@ -80,12 +84,13 @@ export function computeGrossDeductionsFromTotals(t: GrossDeductionTotals) {
   const feeAffiliate = t.feeAffiliate;
   const platformTaxTotal = t.platformTax;
   const feeSellerVoucher = t.sellerVoucher;
+  const feeCombo = t.comboDiscount;
   const feeShippingDiff = t.shippingFeeDiff;
   const adWalletTotal = t.adWalletTopup;
   const platformSubsidyTotal = t.platformSubsidy;
   const feeRefund = t.refundedAmount;
   const named =
-    feePlatform + feeAffiliate + platformTaxTotal + feeSellerVoucher +
+    feePlatform + feeAffiliate + platformTaxTotal + feeSellerVoucher + feeCombo +
     feeShippingDiff + adWalletTotal + feeRefund - platformSubsidyTotal;
   // Tổng khấu trừ = đúng hiệu số hai thẻ → đẳng thức luôn đóng; phần chưa bóc
   // được cột nào nằm ở dòng "Lệch quyết toán khác".
@@ -120,6 +125,13 @@ export function computeGrossDeductionsFromTotals(t: GrossDeductionTotals) {
       hint: "Giảm giá cho khách do shop tự chịu, nằm ngoài giá món hàng trong giỏ. Shopee: voucher + xu shop hoàn; TikTok: voucher của shop (đọc từ chi tiết giá đơn, đơn chưa đọc tạm 0); Lazada: giảm giá từ cửa hàng. Không gồm phần sàn tài trợ.",
       amount: feeSellerVoucher,
       percent: percent(feeSellerVoucher),
+    },
+    {
+      key: "combo",
+      label: "Combo / mua kèm",
+      hint: "Tiền shop giảm cho khách khi mua theo combo khuyến mãi trên Shopee (số từ bản kê của sàn). Giá trị các món trong combo đã nằm đủ trong Tổng giá trị sản phẩm.",
+      amount: feeCombo,
+      percent: percent(feeCombo),
     },
     {
       key: "shipping",
@@ -165,6 +177,7 @@ export function computeGrossDeductionsFromTotals(t: GrossDeductionTotals) {
     feeAffiliate,
     platformTaxTotal,
     feeSellerVoucher,
+    feeCombo,
     feeShippingDiff,
     adWalletTotal,
     platformSubsidyTotal,

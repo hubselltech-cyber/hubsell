@@ -7,7 +7,9 @@
 // trường sang cột, không gọi sàn. Chạy ở bảo trì khởi động của worker sổ cái:
 // theo từng NGÀY tạo đơn (đi chỉ mục createdAt), nghỉ giữa các ngày có dòng để
 // không dồn IO (sự cố Disk IO 28/10). Idempotent: chỉ dòng còn NULL.
-// Ba cột này KHÔNG nằm trong WHEN của trigger sổ cái → UPDATE không đánh bẩn sổ.
+// Từ 02/12/2026 (sổ v5) ba cột này VÀO công thức đơn combo và nằm trong WHEN của
+// trigger sổ cái → dòng được điền sẽ đánh bẩn sổ để tính lại (đúng ý; lượng nhỏ vì
+// chỉ còn dòng NULL). Trước đó chỉ để hiển thị, UPDATE không đánh bẩn sổ.
 // Đơn hủy bỏ qua (escrow đơn hủy rỗng/sai — bảng đọc từ OrderItem.originalPrice).
 // ============================================================
 

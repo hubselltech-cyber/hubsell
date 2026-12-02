@@ -26,6 +26,7 @@ export const OVERVIEW_SUM_COLUMNS = [
   "feeSellerProtection",
   "feeAffiliate",
   "sellerVoucher",
+  "comboDiscount",
   "shippingFeeDiff",
   "adWalletTopup",
   "platformSubsidy",

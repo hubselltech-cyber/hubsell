@@ -189,7 +189,11 @@ router.get("/", async (req: AuthRequest, res, next) => {
       active.feeFixedPayment + active.feeService + active.feeSellerProtection
     );
     const feeAffiliate = fin(active.feeAffiliate);
-    const feeVoucher = fin(active.sellerVoucher);
+    // Voucher / xu + combo / mua kèm Shopee (sổ v5, 02/12/2026): cùng là khuyến mãi
+    // shop tự bỏ. Tổng quan GỘP một bậc "voucher" (web + app mobile đã phát hành vẽ
+    // bậc cố định theo khóa này — thêm khóa mới thì app cũ cộng thiếu); Báo cáo
+    // dòng tiền tách dòng "Combo / mua kèm" riêng (lib/cash-flow-totals.ts).
+    const feeVoucher = fin(active.sellerVoucher + active.comboDiscount);
     const feeShippingDiff = fin(active.shippingFeeDiff);
     const feeAdWallet = fin(active.adWalletTopup);
     const feeSubsidy = fin(active.platformSubsidy);

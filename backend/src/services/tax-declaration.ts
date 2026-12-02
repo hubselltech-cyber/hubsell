@@ -208,6 +208,8 @@ export interface DeclarationInput {
   isSettled: boolean;
   revenueGross: number;
   sellerVoucher: number;
+  /** Combo / mua kèm Shopee (sổ v5) — gộp vào cột "Giảm giá người bán". Bỏ trống = 0. */
+  comboDiscount?: number;
   refundedAmount: number;
   platformTax: number;
 }
@@ -221,10 +223,11 @@ export function aggregateDeclaration(rows: DeclarationInput[]): DeclarationChann
   for (const r of rows) {
     if (r.shippingStatus === ShippingStatus.CANCELLED) continue;
     const row = map.get(r.channelName) ?? emptyRow(r.channelName);
-    const taxable = Math.max(0, r.revenueGross - r.sellerVoucher - r.refundedAmount);
+    const sellerDiscount = r.sellerVoucher + (r.comboDiscount ?? 0);
+    const taxable = Math.max(0, r.revenueGross - sellerDiscount - r.refundedAmount);
     row.orderCount += 1;
     row.grossRevenue += r.revenueGross;
-    row.sellerVoucher += r.sellerVoucher;
+    row.sellerVoucher += sellerDiscount;
     row.refundedAmount += r.refundedAmount;
     row.taxableRevenue += taxable;
     if (r.isSettled) {

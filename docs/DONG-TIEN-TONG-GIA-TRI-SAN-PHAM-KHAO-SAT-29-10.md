@@ -596,3 +596,139 @@ WHERE o."channelId" = '<gian>' AND o."createdAt" >= now() - interval '30 days';
 
 Thứ tự em khuyên: K → S1 → T3 → (S2, T2 chờ anh chốt riêng). S1 đúng hướng anh chốt, 0 lần gọi sàn, sửa khoản thiếu rõ nhất của
 khách đang dùng Thuế bổ sung 1 %. T2 lớn tiền nhất nhưng tốn lượt gọi và đụng làn nhịp gian lớn nên không nên đi trước khi có số đo.
+
+## 17. Khách hỏi "Lệch quyết toán khác" +26,8 tr (02/12) — ĐÃ KIỂM PROD, gốc = đơn combo Shopee (mục 15 điểm 1)
+
+- **Màn khách (mobile, Tài chính):** Tổng giá trị SP 267,9 tr, Doanh thu 209,5 tr, "Lệch quyết toán khác" +26.829.275 đ (−10 %).
+  Các dòng đã bóc cộng 85,2 tr trong khi Tổng giá trị SP − Doanh thu chỉ 58,37 tr → dòng lệch bù −26,8 tr.
+- **SQL prod chỉ đọc (`order_ledger`, 30 ngày, đơn tính doanh thu; kỳ hơi khác màn khách nên tổng −23,9 tr):**
+  - 1.238 đơn Shopee lệch = 0 từng đồng; TikTok không đáng kể.
+  - 54 đơn Shopee Tổng giá trị SP = 0 (mọi dòng `OrderItem.price` = 0) → lệch −17.977.519.
+  - 23 đơn Shopee có một phần dòng giá 0 → lệch −5.960.900.
+  - Đơn mẫu `261108RJUWQ6HH`: 5 dòng, 4 dòng price 0 (originalPrice 235k / 195k / 190k / 99k), 1 dòng 139k; payout thật 601.401.
+- **Kết luận:** đúng lỗi đã biết ở mục 15 điểm 1 + đề xuất S1 mục 16 (combo / mua kèm Shopee trả `model_discounted_price` = 0 → thiếu giá trị SP).
+  Doanh thu (= payout thật) và Lợi nhuận ròng KHÔNG sai; chỉ thẻ Tổng giá trị SP thiếu ~24 tr và các tỷ lệ "% trên giá trị SP" bị đẩy lên.
+  Hệ quả phụ (mục 16): đơn combo vô hình với hòa vốn ads (`lineGross > 0`). Lát S1 vẫn CHỜ ANH DUYỆT — chưa code.
+- **SQL dùng:** `backend/scripts/sql/lech-quyet-toan-khac-theo-nhom.sql` (bảng thật là `order_ledger`, lọc theo `ownerId` = User.id).
+
+## 18. KHẢO SÁT "LẤY LẠI CHO ĐỦ" giá trị đơn combo Shopee (02/12, anh: "Khảo sát để lấy lại cho đủ") — ĐÃ KIỂM PROD, CHƯA code
+
+Thay lượt K1 chưa chạy được ở mục 16. SQL chỉ đọc trên Supabase prod, Shopee, 30 ngày, đơn tính doanh thu.
+
+### 18.1 Số thô sao kê (6 / 6 đơn combo còn snapshot `expectedIncome`)
+
+Ví dụ: `order_original_price` 159.000 · `order_seller_discount` 34.000 · `order_selling_price` 128.000 ·
+`order_discounted_price` 125.000 · `seller_discount` 3.000; hai dòng hàng `price` 0 / `originalPrice` 79.500.
+- `order_original_price − order_seller_discount = order_discounted_price` (giá SAU combo) → **`order_seller_discount` ĐÃ gồm combo** (hết còn là suy luận như 16.1).
+- `order_selling_price − order_discounted_price = seller_discount` (số thô) = tiền combo = cột `shopeeBundleDiscount` đang lưu.
+- → Giá trong giỏ (trước combo) = `shopeeOriginalPrice − shopeeSellerDiscount + shopeeBundleDiscount`. **Ba cột này đã lưu sẵn từ 29/10 — không cần cột mới, không bù dữ liệu, 0 lần gọi sàn.**
+
+### 18.2 ⚠️ Sửa đề xuất S1 (16.1): KHÔNG lấy thẳng `order_selling_price`
+
+31 đơn / 30 ngày có `shopeeBundleDiscount` ÂM, 29 đơn đúng bằng −(giá gốc − giảm giá) → sàn trả `order_selling_price = 0` ở đơn đã quyết toán
+(3 đơn trong đó là combo cả đơn, Tổng giá trị SP đang 0). Lấy thẳng `order_selling_price` thì các đơn này về 0.
+`giá gốc − giảm giá` thì đóng thác nước 31 / 31. → gốc phải là `giá gốc − giảm giá`, cộng combo CHỈ khi cột combo > 0.
+
+### 18.3 Công thức đề xuất (S1 sửa)
+
+```
+Shopee, đơn KHÔNG hủy, refundedAmount = 0, có shopeeOriginalPrice, có ≥ 1 dòng hàng price = 0:
+    D = shopeeOriginalPrice − shopeeSellerDiscount          (giá sau combo)
+    B = max(shopeeBundleDiscount, 0)                         (tiền combo; cột âm = sàn trả selling 0 → coi 0)
+    nếu D + B > Σ price × SL:  Tổng giá trị SP = D + B;  dòng khấu trừ MỚI "Combo / mua kèm" = B
+Còn lại: Σ price × SL như hiện nay.
+```
+
+Kết quả đo (dòng "Lệch quyết toán khác" trước → sau; "đóng" = lệch < 1 đ):
+
+| Nhóm (30 ngày, toàn hệ thống) | Đơn | Tổng giá trị SP trước → sau | Lệch trước → sau | Đóng |
+|---|---|---|---|---|
+| Combo (cột combo > 0), không hoàn | 844 | 15,8 tr → 239,0 tr | −218.653.321 → −47.500 | 838 |
+| Cột combo âm (selling 0), không hoàn | 31 (3 đơn giá trị 0) | +1,57 tr | −1.565.200 → 0 | 31 |
+| Có dòng giá 0, không combo (quà tặng + deal mua kèm), không hoàn | 7.941 | +1,58 tr | −1.805.195 → −224.995 | 7.923 |
+| Không có dòng giá 0 (không đổi theo luật trên) | 46.323 | — | −2.512.010 (giữ) | — |
+
+- Quà tặng: `giá gốc − giảm giá` = Σ dòng ở 7.937 / 7.941 đơn → luật không làm đổi đơn quà tặng.
+- **Deal mua kèm (add-on):** dòng mua kèm cũng `price` 0 nhưng cột combo = 0 (đơn mẫu: 2 dòng 0 / 15.000, thiếu đúng 15.000) → luật `D > Σ dòng` lấy lại luôn.
+- **Khách hỏi 02/12:** 73 đơn combo 4.049.320 → 27.366.339 (+23,3 tr); dòng Combo 415.000; lệch −22.902.019 → **0**. Còn lại sau sửa ≈ −366 nghìn (1 đơn combo có hoàn −240.000; 1 đơn hoàn tiền −126.400).
+
+### 18.4 Chưa lấy lại được bằng luật này
+
+- Đơn combo CÓ hoàn tiền: sao kê sau hoàn đổi nghĩa (toàn hệ thống 11 đơn combo + 105 đơn có dòng 0, lệch −10,2 tr / 30 ngày). Giữ Σ dòng.
+- Đơn chưa có sao kê ước tính / đơn hủy: 3 cột trống → vẫn Σ dòng (15 đơn / 30 ngày đang chờ; thẻ "Đã hủy" thiếu phần combo).
+- **Cấp DÒNG hàng (lát S2) chưa đổi:** `lineGross` đơn combo vẫn 0 → Lãi/Lỗ theo SKU, hòa vốn ads, cờ thiếu giá vốn chưa thấy đơn combo.
+  Nguồn: (a) chia theo `OrderItem.originalPrice × SL` (khách 02/12: Σ = giá gốc sao kê 73 / 73 đơn, 0 dòng thiếu; sai khi đơn combo kèm quà 0 đ);
+  (b) `order_income.items[]` của chính lượt `get_escrow_detail` đang gọi (0 lượt gọi thêm cho đơn mới) — CHƯA kiểm payload thật, hôm nay không
+  đọc lại được docs Shopee (Chrome chờ bấm Allow). Anh phải chốt có cho combo vào hòa vốn ads không.
+
+### 18.5 Việc mã khi anh duyệt (chưa làm)
+
+`computePnlRow` thêm nhánh Shopee + trường `comboDiscount`; cột mới `order_ledger.comboDiscount` + `GROSS_DEDUCTION_COLUMNS` + dòng thác nước
+"Combo / mua kèm" (web + mobile); `LEDGER_FORMULA_VERSION` 4 → 5 (worker tính lại nền ~40'); test đơn mẫu 18.1 + ca cột âm + ca quà tặng + ca add-on.
+Doanh thu / lợi nhuận đơn đã có tiền về KHÔNG đổi (lấy payout). Trước push: `ads-margin-impact.sql` + mô phỏng trợ lý quảng cáo (luật đổi tài chính).
+
+## 19. ĐÃ CODE lát S1 (02/12, anh: "Ok em làm đi" · "commit và push") — sổ v5
+
+### 19.1 Mã đã đổi
+
+| Tệp | Đổi gì |
+|---|---|
+| `backend/src/lib/pnl-formula.ts` | Nhánh Shopee: đơn không hủy, `refundedAmount` ≤ 0, `platformRefundAmount` ≤ 0, có `shopeeOriginalPrice`, có ≥ 1 dòng `price` 0 → `D = giá gốc − giảm giá SP`, `B = max(cột combo, 0)`; nếu `D + B > Σ dòng + 0,5` thì `revenueGross = D + B`, `comboDiscount = B`. `actualRevenue = revenueGross − sellerVoucher − comboDiscount`. Tiền về / lợi nhuận không đụng. |
+| `backend/src/lib/order-ledger.ts` | `LEDGER_FORMULA_VERSION` 4 → **5**; cột tiền mới `comboDiscount`. |
+| `backend/prisma/schema.prisma` + migration `20261202100000_order_ledger_combo_discount` | Cột `order_ledger.comboDiscount DECIMAL(14,2) DEFAULT 0`; trigger `order_ledger_on_order_update` thêm 3 cột sao kê Shopee vào danh sách "đổi là đánh bẩn" (trước đây lượt bù 3 cột không làm sổ tính lại). Khóa bảng có `lock_timeout` 5 s + thử lại 40 lần. |
+| `backend/src/lib/cash-flow-totals.ts` | Dòng thác nước mới **"Combo / mua kèm"** (khóa `combo`), đứng trước "Chênh lệch phí vận chuyển". Web + mobile vẽ danh sách dòng theo máy chủ trả → mobile 1.6.0 đang ở kho thấy dòng mới KHÔNG cần build. |
+| `backend/src/lib/overview-totals.ts`, `routes/analytics.ts` | Trang Tổng quan (ô phí cố định khóa cứng ở web + mobile): combo cộng vào ô "voucher" để tổng các ô vẫn khớp. |
+| `backend/src/services/order-ledger.ts`, `services/tax-declaration.ts` | Tờ khai: combo cộng vào cột "Giảm giá người bán" → doanh thu tính thuế đơn combo = giá sau combo. |
+| `frontend/src/lib/pnl-mappers.ts`, `lib/api.ts` | Bảng Lãi/Lỗ tab Shopee: "Giảm giá SP của shop" = cột sao kê − `comboDiscount` máy chủ đã tách (cột sao kê đã gồm combo; đơn máy chủ không áp luật thì giữ nguyên số sao kê) để `Giá gốc − Giảm giá SP = Tổng giá trị SP`, combo nằm cột kế bên; cột combo âm hiện 0. |
+| `backend/src/lib/__tests__/pnl-formula-shopee-combo.test.ts` | 8 ca từ đơn thật: combo cả đơn, combo một phần, cột combo âm, mua kèm, quà tặng (không đổi), các ca KHÔNG áp, dòng sổ, tờ khai. |
+
+### 19.2 Đã kiểm
+
+- `tsc` backend + frontend sạch, eslint frontend sạch; `vitest run src/lib` 70 tệp / 671 ca qua; `cash-flow-ledger-db`, `tax-ledger-db`, `overview-ledger-db`, `finance-views-ledger-db`, `tax-declaration`, `pnl-returns` qua.
+- 3 ca DB đỏ, **đỏ sẵn**: `order-ledger-db` "xóa chủ shop (cascade)" và `ads-rows-ledger-db` nhóm SKU TikTok đỏ y hệt trên mã gốc `45a3f525` chưa sửa (chạy đối chứng bằng worktree tạm, cùng DB local); `realized-pnl-ledger-db` báo thiếu chỉ mục GIN vì DB local chưa áp migration 30/09 (ca này không chạy đối chứng — lỗi tự nêu nguyên nhân). DB local còn 72.857 dòng sổ mồ côi (đơn đã xóa), không liên quan bản sửa.
+- **Màn local** (4 đơn mẫu `COMBOTHU-*` ở gian thử, số lấy từ đơn thật; tệp seed tạm và đơn mẫu đã xóa sau khi soi): Báo cáo dòng tiền lọc Shopee hiện "Combo / mua kèm − 25.000" (15.000 + 10.000), sáng + tối; bảng Lãi/Lỗ tab Shopee:
+
+| Đơn mẫu | Giá gốc | Giảm giá SP | Combo | Tổng giá trị SP (trước → sau) | Doanh thu ước tính = tiền về |
+|---|---|---|---|---|---|
+| Combo cả đơn 6 × 195.000 | 1.170.000 | 42.000 | 15.000 | 0 → 1.128.000 | 845.745 |
+| Combo một phần (4 dòng 0 + 1 dòng giá) | 858.000 | — | 10.000 | 139.000 → 858.000 | 601.401 |
+| Mua kèm (2 dòng 0) | 620.000 | 15.000 | — | 590.000 → 605.000 | 434.380 |
+| Quà tặng 0 đ | 120.000 | 20.000 | — | 100.000 (giữ) | 78.500 |
+
+- CHƯA kiểm: app mobile thật (chỉ đọc mã `FinancePage.tsx` thấy vẽ theo danh sách máy chủ); xuất Excel Lãi/Lỗ; migration trên prod.
+
+### 19.3 Tác động quảng cáo — ĐÃ ĐO PROD 02/12 (sổ v4, mô phỏng v5, `backend/scripts/sql/ads-margin-impact-shopee-combo-v5.sql`)
+
+358 chiến dịch Shopee đang chạy · 19 chiến dịch có dòng hàng đổi · 13 lệch ≥ 0,5 điểm · **7 lệch ≥ 2 điểm · 0 chiến dịch đổi dấu** (dương → âm 0, âm → dương 0). Lãi dòng không đổi; biên đổi vì dòng có giá của đơn "vừa combo vừa thường" nay gánh cả doanh thu món combo (mẫu số lớn lên) và vài đơn rời rào "giá vốn quà > doanh thu đơn".
+
+| Gian (4 ký tự cuối id) | Chiến dịch | Doanh thu 30 ngày (tr) | Biên cũ → mới | Dòng đổi |
+|---|---|---|---|---|
+| j5bg | tuoir | 3,9 | −29,2 → −56,9 | 1 |
+| bjer | z7phn | 3,6 | 19,8 → 9,2 | 3 |
+| bjer | s8ftz | 3,7 | 19,1 → 9,2 | 1 |
+| 9963 | 8cf1e | 6,0 | 18,6 → 13,1 | 1 |
+| bjer | h79mc | 4,8 | 20,9 → 18,5 | 3 |
+| bjer | ugqnu | 8,5 | 16,8 → 14,6 | 5 |
+| bjer | h262b | 102,8 | 20,9 → 18,8 | 10 |
+| bjer | iyip0 | 4,4 | −6,4 → −4,4 | 11 |
+| bjer | 0dzmb | 9,6 | 25,6 → 24,2 | 3 |
+| bjer | xfzzm | 8,1 | 22,5 → 21,5 | 2 |
+| kbaz | sa4hc | 37,8 | 15,3 → 14,6 | 3 |
+| nvdy | 7bt79 | 14,4 | 29,0 → 28,3 | 1 |
+
+⚠️ Biên mới ở các dòng trên CHƯA phải số đúng: doanh thu món combo dồn hết về dòng có giá trong khi giá vốn món combo vẫn nằm ở dòng giá 0 (đứng ngoài). Sửa tận gốc = lát S2 (chia dòng), chờ anh chốt. Đơn combo MỌI dòng giá 0 vẫn đứng ngoài hòa vốn như trước. Mô phỏng chỉ tính biên lãi nhóm; chưa chạy bóng từng quyết định của trợ lý quảng cáo.
+
+### 19.4 Tác động thuế (phải nói rõ — chưa phải ý kiến cơ quan thuế)
+
+Tờ khai / báo cáo thuế đọc `revenueGross − giảm giá người bán − hoàn`. Trước v5 đơn combo cả đơn vào tờ khai với doanh thu **0**; sau v5 = giá sau combo (khách hỏi 02/12: ≈ +23 tr doanh thu tính thuế / 30 ngày; toàn hệ thống ≈ +220 tr / 30 ngày ở các shop bán combo). Đây là sửa cho ĐÚNG (trước đang khai thiếu), nhưng số trên tờ khai của shop bán combo sẽ tăng kể từ lúc sổ lên v5, kể cả các kỳ cũ khi mở lại. Thuế sàn đã khấu trừ (`platformTax`) không đổi.
+
+### 19.5 Khi push
+
+1. Render chạy migration lúc khởi động: thêm cột có DEFAULT hằng (không viết lại bảng) + thay trigger; cần khóa `Order` + `order_ledger` trong tích tắc, tự thử lại khi bận.
+2. Worker tính lại sổ sang v5 chạy nền (~600 nghìn dòng, lần trước ~25–40 phút); báo cáo đang xem tự tính kỳ của mình ngay (`ensureLedgerFresh`).
+3. Kiểm sau deploy: tài khoản khách 02/12 → dòng "Lệch quyết toán khác" còn ≈ −366 nghìn, có dòng "Combo / mua kèm" ≈ 415 nghìn; chạy lại `lech-quyet-toan-khac-theo-nhom.sql` (đã có cột `comboDiscount`).
+4. Lùi: revert commit (v4 không đọc cột mới; cột thừa vô hại) — sổ tự tính lại về v4.
+
+### 19.6 Còn lại sau lát này
+
+Đơn combo có hoàn tiền (~116 đơn / 30 ngày, lệch ~−10,2 tr); đơn chưa có cột sao kê / đơn hủy; cấp dòng hàng S2 (Lãi/Lỗ theo SKU, hòa vốn ads cho combo) — chờ anh chốt. Hộp "Chi tiết thanh toán" của từng đơn ở trang Đơn hàng (`lib/order-payment-detail.ts`) đọc thẳng dòng hàng, không qua sổ — đơn combo một phần ở hộp đó vẫn hiện tổng tiền hàng thiếu, chưa sửa.

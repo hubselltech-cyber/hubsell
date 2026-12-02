@@ -16,9 +16,9 @@ export interface ShopeeProfitRow {
   // Doanh thu & trợ giá
   /** Giá gốc trước mọi KM (escrow order_original_price; đơn hủy/chưa escrow: Σ giá niêm yết dòng). null = chưa có. */
   originalPrice: number | null;
-  /** Giảm giá sản phẩm của shop (escrow order_seller_discount; dự phòng Σ(niêm yết − giá bán) dòng). */
+  /** Giảm giá sản phẩm của shop, KHÔNG gồm combo (escrow order_seller_discount − combo; dự phòng Σ(niêm yết − giá bán) dòng). */
   sellerDiscountSp: number | null;
-  /** Giảm giá combo / mua kèm (order_selling_price − order_discounted_price). */
+  /** Giảm giá combo / mua kèm (order_selling_price − order_discounted_price, chỉ nhận số dương). */
   bundleDiscount: number | null;
   revenueGross: number;
   shopeeSubsidy: number; // Trợ giá Shopee
@@ -61,13 +61,25 @@ export function toShopeeRow(r: PnlDetailRow): ShopeeProfitRow {
     ? r.items.reduce((s, it) => s + (it.originalPrice ?? 0) * it.quantity, 0)
     : null;
   const originalPrice = r.shopeeOriginalPrice ?? lineOriginal;
+  // Sao kê gộp combo vào order_seller_discount (đo prod 02/12/2026). Đơn mà máy chủ
+  // đã lấy Giá trị đơn hàng từ sao kê (r.comboDiscount > 0, lib/pnl-formula.ts) thì
+  // tách phần combo ra để Giá gốc − Giảm giá SP = Giá trị đơn hàng, combo là cột trừ
+  // kế tiếp; đơn khác giữ nguyên số sao kê. Cột combo âm (sàn trả
+  // order_selling_price = 0) hiện 0. `?? 0`: web lên bản mới trước máy chủ vài
+  // phút, lúc đó câu trả lời chưa có trường comboDiscount.
+  const bundleDiscount =
+    r.shopeeBundleDiscount == null ? null : Math.max(r.shopeeBundleDiscount, 0);
   const sellerDiscountSp =
-    r.shopeeSellerDiscount ?? (lineOriginal == null ? null : lineOriginal - r.revenueGross);
+    r.shopeeSellerDiscount != null
+      ? r.shopeeSellerDiscount - (r.comboDiscount ?? 0)
+      : lineOriginal == null
+        ? null
+        : lineOriginal - r.revenueGross;
   return {
     base: r,
     originalPrice,
     sellerDiscountSp,
-    bundleDiscount: r.shopeeBundleDiscount,
+    bundleDiscount,
     revenueGross: r.revenueGross,
     shopeeSubsidy: r.platformSubsidy,
     shipQuoted: r.shippingFeeQuoted,
