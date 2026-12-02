@@ -788,7 +788,12 @@ export interface AdsCampaignDto {
   /** Lãi ước tính sau quảng cáo — null khi chưa đủ dữ liệu biên lãi. */
   estProfit: number | null;
   assistant: {
-    verdict: AdsVerdict;
+    /**
+     * null = máy chủ KHÔNG đánh giá chiến dịch này: Trợ lý quảng cáo của gian đang tắt, hoặc
+     * chiến dịch không chạy. 02/12/2026: kiểu cũ ghi thiếu null → gian tắt Trợ lý mà còn chiến
+     * dịch đang chạy là thẻ chiến dịch hỏng lúc vẽ và cả app tự tắt.
+     */
+    verdict: AdsVerdict | null;
     reasons: string[];
     /** Dòng kết luận nên làm gì — máy chủ cũ chưa có trường này. */
     recommendation?: string | null;

@@ -121,10 +121,16 @@ const roasTone = (v: number | null, be: number | null): "red" | "amber" | "emera
   return "emerald";
 };
 
+/** Thứ tự nặng → nhẹ của cảnh báo còn hiệu lực; không còn hiệu lực (hoặc không có đánh giá) xếp sau cùng. */
+function flagRank(c: AdsCampaignDto): number {
+  return isFlagged(c) && c.assistant.verdict != null ? FLAGGED.indexOf(c.assistant.verdict) : 9;
+}
+
 /** Cảnh báo còn hiệu lực: máy gắn cờ, chiến dịch đang chạy, chủ shop chưa quyết. */
 function isFlagged(c: AdsCampaignDto): boolean {
   return (
     c.status === "ongoing" &&
+    c.assistant.verdict != null &&
     FLAGGED.includes(c.assistant.verdict) &&
     !c.assistant.decisionActive
   );
@@ -259,8 +265,7 @@ export function AdsPage() {
     .filter(needsAttention)
     .sort(
       (a, b) =>
-        (isFlagged(a) ? FLAGGED.indexOf(a.assistant.verdict) : 9) -
-          (isFlagged(b) ? FLAGGED.indexOf(b.assistant.verdict) : 9) || b.spend - a.spend
+        flagRank(a) - flagRank(b) || b.spend - a.spend
     );
   const listed =
     filter === "ongoing"
@@ -567,8 +572,13 @@ function Tile({
   );
 }
 
-function VerdictChip({ verdict }: { verdict: AdsVerdict }) {
-  const v = VERDICT[verdict];
+/**
+ * Nhãn đánh giá của Trợ lý. Không có đánh giá (Trợ lý tắt → verdict null) hoặc máy chủ trả một
+ * loại app chưa biết thì KHÔNG vẽ nhãn — như web hiện "—", không được làm hỏng thẻ chiến dịch.
+ */
+function VerdictChip({ verdict }: { verdict: AdsVerdict | null }) {
+  const v = verdict ? (VERDICT as Partial<typeof VERDICT>)[verdict] : undefined;
+  if (!v) return null;
   return (
     <View className={`rounded-full px-2 py-0.5 ${v.bg}`}>
       <Text className={`text-[10px] font-bold ${v.text}`}>{v.label}</Text>
@@ -883,7 +893,7 @@ function CampaignSheet({
                           disabled={busy}
                           onPress={() =>
                             void run(() =>
-                              decideAdsCampaign(platform, c.id, d.key, c.assistant.verdict)
+                              decideAdsCampaign(platform, c.id, d.key, c.assistant.verdict ?? "")
                             )
                           }
                         >
