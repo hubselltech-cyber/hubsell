@@ -320,4 +320,131 @@ describe("Qua route HTTP thật", () => {
     expect(again.body.restockedUnits).toBe(0);
     expect((await productOf(p)).quantityInStock).toBe(20);
   });
+
+  // ── 03/12/2026 — app mobile Kho › Đơn hoàn: hai lối ra hàng loạt của đơn "Hàng hỏng · chờ khiếu nại" ──
+  /** Một đơn đã rời kho, sàn hủy (shop chuẩn: chưa cộng sổ), kho báo HỎNG qua route hàng loạt. */
+  const damagedOrder = async (p: string, qty: number) => {
+    const o = await std.createOrder(p, qty);
+    await deduct(o);
+    await ship(o);
+    await cancel(o);
+    const r = await call(std, "POST", `/api/orders/returns/bulk-damaged`, { ids: [o], reason: "Hỏng / vỡ" });
+    expect(r.body.processed).toBe(1);
+    return o;
+  };
+  const returnOf = (id: string) =>
+    prisma.order.findUniqueOrThrow({
+      where: { id },
+      select: { returnStatus: true, returnDamagedAt: true, returnNote: true, compensationAmount: true, stockRestoredAt: true },
+    });
+
+  it("Nhập kho THƯỜNG không đụng đơn đã báo hỏng: bỏ qua, tồn đứng yên", async () => {
+    const p = await std.createProduct(10);
+    const o = await damagedOrder(p, 3);
+    const r = await call(std, "POST", `/api/orders/returns/bulk-inbound`, { ids: [o] });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ processed: 0, restockedUnits: 0, skipped: 1 });
+    expect((await productOf(p)).quantityInStock).toBe(7);
+    expect((await returnOf(o)).returnStatus).toBe(ReturnStatus.DAMAGED);
+  });
+
+  it('Nhập kho LẠI (from: "DAMAGED"): cộng tồn đúng một lần, gỡ mốc báo hỏng, ghi chú giữ lý do cũ + dấu vết', async () => {
+    const p = await std.createProduct(10);
+    const o = await damagedOrder(p, 3);
+    expect((await returnOf(o)).returnDamagedAt).not.toBeNull();
+
+    const r = await call(std, "POST", `/api/orders/returns/bulk-inbound`, { ids: [o], from: "DAMAGED" });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ processed: 1, restockedUnits: 3, skipped: 0, failed: [] });
+    expect(await productOf(p)).toEqual({ quantityInStock: 10, holdQuantity: 0, committedQuantity: 0 });
+    const after = await returnOf(o);
+    expect(after.returnStatus).toBe(ReturnStatus.RECEIVED_INTACT);
+    expect(after.returnDamagedAt).toBeNull();
+    expect(after.returnNote).toBe("Hỏng / vỡ · Nhập kho lại sau khi báo hỏng");
+    expect(after.stockRestoredAt).not.toBeNull();
+
+    // Bấm lại: đơn đã rời trạng thái báo hỏng → bỏ qua, không cộng lần hai.
+    const again = await call(std, "POST", `/api/orders/returns/bulk-inbound`, { ids: [o], from: "DAMAGED" });
+    expect(again.body).toMatchObject({ processed: 0, restockedUnits: 0, skipped: 1 });
+    expect((await productOf(p)).quantityInStock).toBe(10);
+  });
+
+  it('Nhập kho lại chỉ nhận đơn ĐANG báo hỏng: đơn Đã nhận / Chờ hàng về gửi kèm from "DAMAGED" bị bỏ qua', async () => {
+    const p = await std.createProduct(10);
+    const o = await std.createOrder(p, 2);
+    await deduct(o);
+    await ship(o);
+    await cancel(o); // → Chờ hàng về
+    const r = await call(std, "POST", `/api/orders/returns/bulk-inbound`, { ids: [o], from: "DAMAGED" });
+    expect(r.body).toMatchObject({ processed: 0, skipped: 1 });
+    expect((await productOf(p)).quantityInStock).toBe(8);
+    expect((await returnOf(o)).returnStatus).toBe(ReturnStatus.AWAITING);
+  });
+
+  it("Nhập kho lại đơn shop mặc định (đã cộng sổ từ lúc hủy): chỉ đổi trạng thái, KHÔNG cộng thêm", async () => {
+    const p = await legacy.createProduct(10);
+    const o = await legacy.createOrder(p, 4);
+    await deduct(o);
+    await ship(o);
+    await cancel(o); // ON_CANCEL: cộng lại ngay
+    expect((await productOf(p)).quantityInStock).toBe(10);
+    await prisma.order.update({ where: { id: o }, data: { returnStatus: ReturnStatus.DAMAGED, returnDamagedAt: new Date() } });
+    const r = await call(legacy, "POST", `/api/orders/returns/bulk-inbound`, { ids: [o], from: "DAMAGED" });
+    expect(r.body).toMatchObject({ processed: 1, restockedUnits: 0 });
+    expect((await productOf(p)).quantityInStock).toBe(10);
+    expect((await returnOf(o)).returnStatus).toBe(ReturnStatus.RECEIVED_INTACT);
+  });
+
+  it("`from` lạ → 400, không đơn nào bị đụng", async () => {
+    const p = await std.createProduct(10);
+    const o = await damagedOrder(p, 1);
+    const r = await call(std, "POST", `/api/orders/returns/bulk-inbound`, { ids: [o], from: "ALL" });
+    expect(r.status).toBe(400);
+    expect((await returnOf(o)).returnStatus).toBe(ReturnStatus.DAMAGED);
+  });
+
+  it("Chốt hỏng / mất hàng loạt: chỉ đơn đang báo hỏng → xóa sổ, đền bù 0, tồn KHÔNG đổi, mốc báo hỏng giữ nguyên", async () => {
+    const p = await std.createProduct(10);
+    const hong = await damagedOrder(p, 3);
+    const choVe = await std.createOrder(p, 2);
+    await deduct(choVe);
+    await ship(choVe);
+    await cancel(choVe); // Chờ hàng về — không thuộc diện chốt
+    const before = await returnOf(hong);
+
+    const r = await call(std, "POST", `/api/warehouse/returns/bulk-write-off`, { ids: [hong, choVe], note: "sàn từ chối" });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ processed: 1, skipped: 1 });
+    const after = await returnOf(hong);
+    expect(after.returnStatus).toBe(ReturnStatus.WRITTEN_OFF);
+    expect(Number(after.compensationAmount)).toBe(0);
+    expect(after.returnNote).toBe("Hỏng / vỡ · sàn từ chối");
+    // Dòng Thất thu ghi theo ngày kho báo hỏng — chốt không được dời mốc.
+    expect(after.returnDamagedAt).toEqual(before.returnDamagedAt);
+    expect((await returnOf(choVe)).returnStatus).toBe(ReturnStatus.AWAITING);
+    expect((await productOf(p)).quantityInStock).toBe(5);
+
+    // Bấm lại: không còn đơn nào đang báo hỏng. Đơn đã xóa sổ cũng không nhập kho lại được.
+    const again = await call(std, "POST", `/api/warehouse/returns/bulk-write-off`, { ids: [hong] });
+    expect(again.body).toEqual({ processed: 0, skipped: 1 });
+    const reinbound = await call(std, "POST", `/api/orders/returns/bulk-inbound`, { ids: [hong], from: "DAMAGED" });
+    expect(reinbound.body).toMatchObject({ processed: 0, skipped: 1 });
+    expect((await productOf(p)).quantityInStock).toBe(5);
+  });
+
+  it("Chốt hỏng / mất: thiếu danh sách hoặc ghi chú sai dạng → 400", async () => {
+    expect((await call(std, "POST", `/api/warehouse/returns/bulk-write-off`, {})).status).toBe(400);
+    expect((await call(std, "POST", `/api/warehouse/returns/bulk-write-off`, { ids: ["x"], note: 1 })).status).toBe(400);
+  });
+
+  it("đơn của shop KHÁC gửi lẫn vào: không bị đụng ở cả hai đường", async () => {
+    const p = await std.createProduct(10);
+    const o = await damagedOrder(p, 2);
+    const viaInbound = await call(legacy, "POST", `/api/orders/returns/bulk-inbound`, { ids: [o], from: "DAMAGED" });
+    expect(viaInbound.body).toMatchObject({ processed: 0, skipped: 1 });
+    const viaWriteOff = await call(legacy, "POST", `/api/warehouse/returns/bulk-write-off`, { ids: [o] });
+    expect(viaWriteOff.body).toEqual({ processed: 0, skipped: 1 });
+    expect((await returnOf(o)).returnStatus).toBe(ReturnStatus.DAMAGED);
+    expect((await productOf(p)).quantityInStock).toBe(8);
+  });
 });

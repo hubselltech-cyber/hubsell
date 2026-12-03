@@ -49,3 +49,45 @@ export function fetchReturnCarrierStatus(ids: string[]) {
     { method: "POST", body: { ids } }
   );
 }
+
+// ───────── Xử lý đơn hoàn hàng loạt trên app (03/12/2026) — luật + chữ ở lib/return-bulk.ts ─────────
+// Hai đường cộng tồn / báo hỏng nằm dưới /api/orders (nơi duy nhất được cộng kho ở máy chủ, cửa quyền
+// "Đơn hàng"); đường chốt hỏng / mất nằm dưới /api/warehouse (cửa quyền "Đối soát đơn hoàn").
+
+/** Kết quả một lượt nhập kho: đơn lỗi riêng lẻ nằm ở `failed`, các đơn khác vẫn xong. */
+export interface BulkInboundResult {
+  processed: number;
+  /** Số sản phẩm THỰC cộng vào tồn (0 khi đơn đã được cộng từ lúc hủy). */
+  restockedUnits: number;
+  failed: { orderCode: string; error: string }[];
+  /** Đơn được tích nhưng không còn ở trạng thái nhập kho được. */
+  skipped: number;
+}
+
+/**
+ * NHẬP KHO các đơn đang tích (tối đa RETURN_BULK_MAX): cộng lại tồn kho → Đã nhập kho.
+ * `fromDamaged` = nhập kho LẠI đơn đang "Hàng hỏng · chờ khiếu nại" (hàng hóa ra dùng được) — phải nói rõ,
+ * lượt thường máy chủ không bao giờ đụng đơn đã báo hỏng.
+ */
+export function bulkInboundReturns(ids: string[], opts: { fromDamaged?: boolean } = {}) {
+  return api<BulkInboundResult>("/api/orders/returns/bulk-inbound", {
+    method: "POST",
+    body: { ids, ...(opts.fromDamaged ? { from: "DAMAGED" } : {}) },
+  });
+}
+
+/** BÁO HỎNG / MẤT các đơn đang tích — không cộng tồn, giá vốn thành Thất thu hàng mất/hỏng. */
+export function bulkDamagedReturns(ids: string[], reason?: string) {
+  return api<{ processed: number; skipped: number }>("/api/orders/returns/bulk-damaged", {
+    method: "POST",
+    body: { ids, ...(reason ? { reason } : {}) },
+  });
+}
+
+/** CHỐT HỎNG / MẤT các đơn đang chờ khiếu nại (không được đền) — không đụng tồn kho. */
+export function bulkWriteOffReturns(ids: string[]) {
+  return api<{ processed: number; skipped: number }>("/api/warehouse/returns/bulk-write-off", {
+    method: "POST",
+    body: { ids },
+  });
+}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -10,11 +10,9 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, type Href } from "expo-router";
-import { Image } from "expo-image";
 import { fetchReturns } from "@/api/warehouse";
 import { ApiError } from "@/api/client";
 import type {
@@ -23,17 +21,29 @@ import type {
   ReturnShippingFilter,
   ReturnsSummaryResponse,
 } from "@/types/api";
-import { RETURN_STATUS, RETURN_SHIP_RETURNED, CHANNEL_LABEL } from "@/lib/labels";
+import { RETURN_STATUS, CHANNEL_LABEL } from "@/lib/labels";
+import { RETURN_SHIP_FILTERS, RETURN_SHIP_LABEL } from "@/lib/return-shipping";
 import {
-  RETURN_SHIP_FILTERS,
-  RETURN_SHIP_LABEL,
-  returnShipView,
-  type ReturnShipTone,
-} from "@/lib/return-shipping";
+  RETURN_BULK_ACTIONS,
+  RETURN_BULK_MAX,
+  pruneSelection,
+  returnBulkStatusOf,
+  selectAllIds,
+  selectAllState,
+  selectableIds,
+  selectionTotals,
+  toggleSelected,
+  type ReturnBulkAction,
+} from "@/lib/return-bulk";
+import { accessOf } from "@/lib/permissions";
 import { useReturnCarrierStatus } from "@/lib/useReturnCarrierStatus";
 import { fitHint } from "@/lib/fit-hint";
-import { Badge } from "@/components/Badge";
+import { CheckBox } from "@/components/ArrangeSheet";
 import { ActiveChip, PickChip } from "@/components/FilterChips";
+import { OrderDetailSheet } from "@/components/OrderDetailSheet";
+import { ReturnOrderCard } from "@/components/ReturnOrderCard";
+import { ReturnsActionSheet, type ReturnsBulkJob } from "@/components/ReturnsActionSheet";
+import { ReturnsBulkBar } from "@/components/ReturnsBulkBar";
 import { SegmentedTabs } from "@/components/SegmentedTabs";
 import { hapticSelect, hapticTap } from "@/lib/haptics";
 import { Card } from "@/components/Card";
@@ -54,8 +64,12 @@ const RETURN_TABS = [
 ] as const;
 type ReturnTab = (typeof RETURN_TABS)[number]["key"];
 
-// Trạng thái đã xong việc — không còn chờ gì nên ẩn đồng hồ "chờ X ngày"
-const DONE_STATUSES = new Set(["RECEIVED_INTACT", "CLAIM_SETTLED", "WRITTEN_OFF"]);
+/** Cỡ trang thường của danh sách; "Chọn tất cả" tải một trang RETURN_BULK_MAX để mọi đơn được chọn đều nằm trên màn. */
+const PAGE_SIZE = 20;
+/** Lựa chọn rỗng dùng chung — giữ một tham chiếu để không dựng Set mới mỗi lần vẽ. */
+const EMPTY_IDS: ReadonlySet<string> = new Set();
+/** Chỗ thanh thao tác chiếm ở đáy danh sách (hai hàng + khoảng cách) — đệm thêm để dòng cuối không bị che. */
+const BULK_BAR_SPACE = 116;
 
 // Trạng thái chi tiết bên trong tab "Đã nhận hoàn" — cho sheet Bộ lọc
 const SCANNED_DETAIL_KEYS = [
@@ -71,18 +85,16 @@ type ScannedDetail = "" | (typeof SCANNED_DETAIL_KEYS)[number];
 type ShipFilter = "" | ReturnShippingFilter;
 type ShipCounts = NonNullable<ReturnsSummaryResponse["shippingCounts"]>;
 
-/** Màu chấm + chữ của dòng "chặng hoàn" dưới mã vận đơn. */
-const SHIP_TONE: Record<ReturnShipTone, { dot: string; text: string }> = {
-  red: { dot: "bg-red-500", text: "text-red-600 dark:text-red-400" },
-  blue: { dot: "bg-sky-500", text: "text-sky-700 dark:text-sky-300" },
-  amber: { dot: "bg-amber-500", text: "text-amber-700 dark:text-amber-300" },
-  muted: { dot: "bg-slate-400 dark:bg-slate-500", text: "text-slate-500 dark:text-slate-400" },
-};
-
 /**
  * ĐƠN HOÀN — tab con phụ của màn Kho (trước 04/10 là trang 3 của Trang chủ).
  * Số liệu đơn hoàn + nút mở camera + Ô TÌM KIẾM + DANH SÁCH đơn hoàn
- * (đơn chờ lâu nhất lên đầu — backend sắp sẵn). Nhập kho hàng loạt vẫn trên web.
+ * (đơn chờ lâu nhất lên đầu — backend sắp sẵn).
+ *
+ * 03/12/2026 (anh Trung, docs/MOBILE-KHO-DON-HOAN-XU-LY-TREN-APP.md):
+ *   · bấm một đơn → Chi tiết đơn hàng, cùng hộp với tab Đơn hàng;
+ *   · thẻ "Đã nhận · chờ nhập kho" và "Hàng hỏng · chờ khiếu nại sàn" có ô tích + Chọn tất cả + thanh thao tác
+ *     (Nhập kho / Báo hỏng · Nhập kho lại / Chốt hỏng) — khỏi phải vào máy tính. Luật ở lib/return-bulk.ts,
+ *     thẻ đơn / thanh / hộp xác nhận ở components/Return*.tsx; màn này chỉ giữ state.
  */
 export function WarehouseHubPage() {
   const router = useRouter();
@@ -90,6 +102,9 @@ export function WarehouseHubPage() {
   // Quay video KHUI hàng hoàn: chủ shop đã mở Video đóng hàng, hoặc nhân viên có quyền Đối soát đơn hoàn của chủ đó
   // (anh Trung chốt 24/11/2026) — và bản app có phần gốc camera quay video (lib/pack-video-access.ts).
   const canRecordUnbox = packVideoRecordCaps(user).unbox;
+  // Nhập kho / Báo hỏng đi qua /api/orders — cửa quyền "Đơn hàng" ở máy chủ (backend/src/app.ts). Nhân viên chỉ
+  // có Đối soát đơn hoàn vẫn xem danh sách + chi tiết rút gọn, nhưng không có ô tích: không vẽ nút bấm vào là 403.
+  const canProcess = accessOf(user).orders;
   const [summary, setSummary] = useState<ReturnsSummaryResponse["summary"] | null>(null);
   const [items, setItems] = useState<ReturnOrderDto[]>([]);
   const [page, setPage] = useState(1);
@@ -115,6 +130,10 @@ export function WarehouseHubPage() {
   const statusDetailRef = useRef<ScannedDetail>("");
   const shipRef = useRef<ShipFilter>("");
   const overdueRef = useRef(false);
+  const pageSizeRef = useRef(PAGE_SIZE);
+  /** Số thứ tự lượt tải — kết quả của lượt cũ về sau lượt mới thì bỏ, không đè danh sách đang xem. */
+  const loadSeq = useRef(0);
+  const [detailOrder, setDetailOrder] = useState<ReturnOrderDto | null>(null);
   const scrollRef = useRef<ScrollView>(null);
   /** Vị trí hàng tab + danh sách trong vùng cuộn — bấm thẻ số thì cuộn tới đây. */
   const listY = useRef(0);
@@ -140,16 +159,27 @@ export function WarehouseHubPage() {
   // Kiện giao thất bại: hãng đã trả kiện chưa — hỏi cho các dòng đang hiện (đệm 10 phút).
   const carrierById = useReturnCarrierStatus(items, refreshCounts);
 
+  /**
+   * Tải danh sách. `quiet` = thay danh sách tại chỗ, không hiện vòng xoay và không báo lỗi lên màn (tải nốt cho
+   * "Chọn tất cả", làm mới sau một lượt xử lý) — lỗi thì giữ danh sách cũ. Trả các dòng vừa nhận, null khi lỗi
+   * hoặc đã có lượt tải mới hơn.
+   */
   const load = useCallback(
-    async (nextPage: number, append: boolean, asRefresh = false) => {
+    async (
+      nextPage: number,
+      append: boolean,
+      asRefresh = false,
+      quiet = false
+    ): Promise<ReturnOrderDto[] | null> => {
+      const seq = ++loadSeq.current;
       if (append) setLoadingMore(true);
       else if (asRefresh) setRefreshing(true);
-      else setLoading(true);
-      setError("");
+      else if (!quiet) setLoading(true);
+      if (!quiet) setError("");
       try {
         const res = await fetchReturns({
           page: nextPage,
-          pageSize: 20,
+          pageSize: pageSizeRef.current,
           search: searchRef.current || undefined,
           channelName: channelRef.current || undefined,
           // Chọn trạng thái chi tiết trong sheet thì lọc đúng trạng thái đó,
@@ -160,26 +190,35 @@ export function WarehouseHubPage() {
             (overdueRef.current && tabRef.current === "AWAITING" ? "OVERDUE" : tabRef.current),
           ship: shipRef.current || undefined,
         });
+        if (seq !== loadSeq.current) return null;
         setSummary(res.summary);
         setShipCounts(res.shippingCounts ?? {});
         setItems((prev) => (append ? [...prev, ...res.items] : res.items));
         setPage(res.page);
         setPageCount(res.pageCount);
         setTotal(res.total);
+        if (quiet) setError("");
+        return res.items;
       } catch (err) {
+        if (seq !== loadSeq.current || quiet) return null;
         setError(
           err instanceof ApiError ? err.message : "Có lỗi xảy ra, kéo xuống thử lại"
         );
+        return null;
       } finally {
-        setLoading(false);
-        setLoadingMore(false);
-        setRefreshing(false);
+        if (seq === loadSeq.current) {
+          setLoading(false);
+          setLoadingMore(false);
+          setRefreshing(false);
+        }
       }
     },
     []
   );
 
   useEffect(() => {
+    // Đổi bộ lọc là về cỡ trang thường (lượt "Chọn tất cả" trước đó có thể đã nới lên RETURN_BULK_MAX).
+    pageSizeRef.current = PAGE_SIZE;
     channelRef.current = channel;
     tabRef.current = tab;
     statusDetailRef.current = statusDetail;
@@ -195,6 +234,76 @@ export function WarehouseHubPage() {
       searchRef.current = text.trim();
       void load(1, false);
     }, 450);
+  };
+
+  // ── TÍCH ĐƠN + XỬ LÝ HÀNG LOẠT (03/12/2026). Ô tích chỉ có ở hai danh sách một-trạng-thái còn việc (lib/
+  // return-bulk.ts). Lựa chọn gắn với BỘ LỌC lúc tích (như tab Đơn hàng): đổi thẻ / sàn / từ khóa là lựa chọn
+  // hết hiệu lực; mỗi lần danh sách đổi lại lọc bỏ đơn không còn trên màn — không bao giờ làm trên đơn khuất mắt.
+  const bulkStatus = canProcess ? returnBulkStatusOf(tab, statusDetail) : null;
+  const scopeKey = [tab, statusDetail, channel, search.trim()].join("|");
+  const [selection, setSelection] = useState<{ key: string; ids: ReadonlySet<string> }>({
+    key: "",
+    ids: EMPTY_IDS,
+  });
+  const selected = useMemo(
+    () => (selection.key === scopeKey ? pruneSelection(selection.ids, items, bulkStatus) : EMPTY_IDS),
+    [selection, scopeKey, items, bulkStatus]
+  );
+  const clearSelection = () => setSelection({ key: "", ids: EMPTY_IDS });
+  const selectableCount = bulkStatus ? selectableIds(items, bulkStatus).length : 0;
+  const allState = bulkStatus ? selectAllState(items, bulkStatus, selected) : "none";
+  const [selectingAll, setSelectingAll] = useState(false);
+  const [selectNote, setSelectNote] = useState("");
+  const capNote = `Mỗi lượt tối đa ${RETURN_BULK_MAX} đơn — xử lý xong rồi chọn tiếp`;
+  const toggleSelect = (id: string) => {
+    hapticTap();
+    if (!selected.has(id) && selected.size >= RETURN_BULK_MAX) {
+      setSelectNote(capNote);
+      return;
+    }
+    setSelectNote("");
+    setSelection({ key: scopeKey, ids: toggleSelected(selected, id) });
+  };
+  /**
+   * "Chọn tất cả" = mọi đơn của danh sách (tới trần một lượt). Đơn chưa cuộn tới thì TẢI NỐT vào danh sách trước
+   * rồi mới tích — số "Đã chọn" luôn bằng số ô đang tích nhìn thấy được. Bấm lại khi đã tích đủ = bỏ chọn.
+   */
+  const selectAll = async () => {
+    if (!bulkStatus || selectingAll) return;
+    hapticTap();
+    setSelectNote("");
+    if (allState === "all") {
+      clearSelection();
+      return;
+    }
+    const key = scopeKey;
+    let rows = items;
+    if (items.length < Math.min(total, RETURN_BULK_MAX)) {
+      setSelectingAll(true);
+      pageSizeRef.current = RETURN_BULK_MAX;
+      const loaded = await load(1, false, false, true);
+      setSelectingAll(false);
+      if (!loaded) {
+        setSelectNote("Chưa tải được đủ đơn để chọn — thử lại");
+        return;
+      }
+      rows = loaded;
+    }
+    setSelection({ key, ids: selectAllIds(rows, bulkStatus) });
+    if (total > RETURN_BULK_MAX) setSelectNote(capNote);
+  };
+  // Một lượt xử lý = việc + đúng các đơn đang tích lúc bấm nút; hộp xác nhận giữ bản chụp này tới khi đóng.
+  const [job, setJob] = useState<ReturnsBulkJob | null>(null);
+  const jobSeq = useRef(0);
+  const openAction = (action: ReturnBulkAction) => {
+    if (selected.size === 0) return;
+    jobSeq.current += 1;
+    setJob({
+      seq: jobSeq.current,
+      action,
+      ids: [...selected],
+      units: selectionTotals(items, selected).units,
+    });
   };
 
   // BỐN THẺ SỐ = BỘ LỌC BẤM ĐƯỢC (26/11/2026, anh Trung: "khối này click vào chưa ra đơn
@@ -249,10 +358,14 @@ export function WarehouseHubPage() {
     (channel ? 1 : 0) + (statusDetail ? 1 : 0) + (ship ? 1 : 0) + (overdueOnly ? 1 : 0);
 
   return (
+    <View className="flex-1">
     <ScrollView
       ref={scrollRef}
       className="flex-1 bg-slate-50 dark:bg-slate-950"
-      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 32 }}
+      contentContainerStyle={{
+        paddingHorizontal: 16,
+        paddingBottom: 32 + (selected.size > 0 ? BULK_BAR_SPACE : 0),
+      }}
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={() => load(1, false, true)} />
@@ -430,12 +543,39 @@ export function WarehouseHubPage() {
             ) : null}
           </View>
 
-          <View className="mb-2 flex-row items-center justify-between">
-            <Text className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Danh sách đơn hoàn
-            </Text>
+          <View className="mb-2 flex-row items-center justify-between gap-2">
+            {bulkStatus && selectableCount > 0 && !loading && !error ? (
+              // Ô "Chọn tất cả" đứng thẳng cột với ô tích của từng thẻ bên dưới (đệm 12 + viền 1 của thẻ).
+              <Pressable
+                className="flex-row items-center gap-2 py-0.5 pl-[13px] active:opacity-70"
+                onPress={() => void selectAll()}
+                disabled={selectingAll}
+                hitSlop={8}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: allState === "all" ? true : allState === "some" ? "mixed" : false }}
+                accessibilityLabel="Chọn tất cả đơn trong danh sách"
+              >
+                {selectingAll ? (
+                  <View className="h-5 w-5 items-center justify-center">
+                    <ActivityIndicator size="small" color="#64748b" />
+                  </View>
+                ) : (
+                  <CheckBox checked={allState === "all"} partial={allState === "some"} />
+                )}
+                <Text className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {selectingAll ? "Đang chọn…" : "Chọn tất cả"}
+                </Text>
+              </Pressable>
+            ) : (
+              <Text className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Danh sách đơn hoàn
+              </Text>
+            )}
             <Text className="text-[11px] text-slate-400 dark:text-slate-500">{total} đơn</Text>
           </View>
+          {bulkStatus && selectNote ? (
+            <Text className="-mt-1 mb-2 text-[11px] text-amber-700 dark:text-amber-300">{selectNote}</Text>
+          ) : null}
 
           {error ? (
             <Text className="py-6 text-center text-sm text-red-500 dark:text-red-400">{error}</Text>
@@ -458,107 +598,18 @@ export function WarehouseHubPage() {
                       : "Chưa nhận đơn hoàn nào"}
             </Text>
           ) : (
-            items.map((o, idx) => {
-              // Đơn chờ về mà sàn / hãng báo kiện ĐÃ VỀ shop → nhãn "Ship báo đã hoàn"
-              // thay cho "Chờ hàng về"; dòng phụ nói ai báo, lúc nào.
-              const shipView = returnShipView(o, carrierById[o.id]);
-              const ret = shipView?.shipReturned
-                ? RETURN_SHIP_RETURNED
-                : RETURN_STATUS[o.returnStatus];
-              const thumb =
-                o.items
-                  .map((i) => i.imageUrl ?? i.product?.imageUrl)
-                  .find((u) => u) ?? null;
-              const overdue = o.agingLevel === "overdue";
-              return (
-                <Animated.View
-                  key={o.id}
-                  // So le tối đa 6 dòng đầu — dòng tải thêm vào ngay không chờ
-                  entering={FadeInDown.duration(220).delay(Math.min(idx, 6) * 40)}
-                  className="mb-2 flex-row gap-3 rounded-2xl border border-slate-900/5 bg-white p-3 dark:border-white/5 dark:bg-slate-900"
-                  style={{ elevation: 1 }}
-                >
-                  <View className="h-12 w-12 items-center justify-center overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
-                    {thumb ? (
-                      <Image
-                        source={{ uri: thumb }}
-                        style={{ width: 48, height: 48 }}
-                        contentFit="cover"
-                      />
-                    ) : (
-                      <Ionicons name="cube-outline" size={20} color="#94a3b8" />
-                    )}
-                  </View>
-                  <View className="flex-1">
-                    {/* Mã đơn + nhãn trạng thái: vừa một hàng thì mã trái, nhãn phải như cũ; KHÔNG vừa (màn hẹp, cỡ chữ
-                        máy lớn, nhãn dài kiểu "Hàng hỏng · chờ khiếu nại sàn") thì nhãn tự xuống dòng dưới — mã đơn
-                        không bị ép cụt, nhãn không tràn khỏi thẻ. */}
-                    <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                      <Text
-                        className="shrink text-[13px] font-semibold text-slate-900 dark:text-slate-100"
-                        numberOfLines={1}
-                      >
-                        {o.orderCode}
-                      </Text>
-                      <View className="max-w-full shrink">
-                        <Badge label={ret.label} bg={ret.bg} text={ret.text} />
-                      </View>
-                    </View>
-                    <Text className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400" numberOfLines={1}>
-                      {/* Chỉ gọi "VĐ hoàn" khi sàn đã cấp mã hoàn; chưa có thì ghi rõ là
-                          mã vận đơn chiều đi, kho khỏi so nhầm với tem hoàn (rà 26/10). */}
-                      {o.returnTrackingCode
-                        ? `VĐ hoàn: ${o.returnTrackingCode}`
-                        : o.trackingCode
-                          ? `VĐ đi: ${o.trackingCode} · chưa có mã hoàn`
-                          : "Chưa có mã vận đơn hoàn"}
-                    </Text>
-                    {shipView?.line ? (
-                      <View className="mt-0.5 flex-row items-start gap-1.5">
-                        <View
-                          className={`mt-[5px] h-1.5 w-1.5 rounded-full ${SHIP_TONE[shipView.tone].dot}`}
-                        />
-                        <Text
-                          className={`flex-1 text-[11px] ${
-                            shipView.shipReturned ? "font-semibold" : ""
-                          } ${SHIP_TONE[shipView.tone].text}`}
-                          numberOfLines={2}
-                        >
-                          {shipView.line}
-                        </Text>
-                      </View>
-                    ) : null}
-                    <View className="mt-0.5 flex-row items-center justify-between gap-2">
-                      <Text className="min-w-0 flex-1 text-[11px] text-slate-400 dark:text-slate-500" numberOfLines={1}>
-                        {CHANNEL_LABEL[o.channel.channelName] ?? o.channel.channelName}
-                        {" · "}
-                        {o.customerName}
-                      </Text>
-                      {o.daysWaiting !== null &&
-                      !DONE_STATUSES.has(o.returnStatus) ? (
-                        <Text
-                          className={`text-[11px] font-semibold ${
-                            overdue
-                              ? "text-red-500 dark:text-red-400"
-                              : o.agingLevel === "warning"
-                                ? "text-amber-600 dark:text-amber-400"
-                                : "text-slate-400 dark:text-slate-500"
-                          }`}
-                        >
-                          {/* AWAITING: số ngày đang chờ; đã nhận/hỏng: backend trả số
-                              ngày hàng ĐI ĐƯỜNG (requestedAt→returnedAt) — không phải
-                              "chờ" nữa. */}
-                          {overdue ? "⚠ " : ""}
-                          {o.returnStatus === "AWAITING"
-                            ? `chờ ${o.daysWaiting} ngày`
-                            : `về sau ${o.daysWaiting} ngày`}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </View>
-                </Animated.View>
-              );
-            })
+            items.map((o, idx) => (
+              <ReturnOrderCard
+                key={o.id}
+                order={o}
+                carrier={carrierById[o.id]}
+                index={idx}
+                selected={selected.has(o.id)}
+                // Dòng cũ chưa tải lại (đã rời trạng thái của danh sách) thì không có ô tích.
+                onToggle={bulkStatus && o.returnStatus === bulkStatus ? () => toggleSelect(o.id) : undefined}
+                onPress={() => setDetailOrder(o)}
+              />
+            ))
           )}
 
           {!loading && page < pageCount ? (
@@ -579,9 +630,9 @@ export function WarehouseHubPage() {
 
           <View className="mt-3 rounded-2xl bg-slate-100 dark:bg-slate-800 p-4">
             <Text className="text-[11px] leading-4 text-slate-500 dark:text-slate-400">
-              Luồng 2 công đoạn: quét trên điện thoại chỉ ghi nhận ĐÃ NHẬN hàng
-              về tay. Nhập kho (cộng tồn kho) làm trên web — Kho → Đối soát đơn
-              hoàn: tích chọn đơn rồi bấm Nhập kho.
+              {canProcess
+                ? "Luồng 2 công đoạn: quét trên điện thoại ghi nhận ĐÃ NHẬN hàng về tay. Nhập kho (cộng tồn kho): bấm thẻ “Đã nhận · chờ nhập kho”, tích đơn rồi bấm Nhập kho — làm ngay trên app hoặc trên web."
+                : "Luồng 2 công đoạn: quét trên điện thoại chỉ ghi nhận ĐÃ NHẬN hàng về tay. Nhập kho (cộng tồn kho) do người có quyền Đơn hàng làm — trên app hoặc trên web, Kho → Đối soát đơn hoàn."}
             </Text>
           </View>
         </>
@@ -605,6 +656,39 @@ export function WarehouseHubPage() {
         }}
       />
     </ScrollView>
+
+      {/* THANH THAO TÁC nổi ở đáy khi đang tích đơn — vùng ngón cái, như thanh "Xử lý đơn" của tab Đơn hàng. */}
+      {bulkStatus && selected.size > 0 ? (
+        <View pointerEvents="box-none" style={{ position: "absolute", left: 16, right: 16, bottom: 12 }}>
+          <ReturnsBulkBar
+            count={selected.size}
+            actions={RETURN_BULK_ACTIONS[bulkStatus]}
+            onClear={clearSelection}
+            onAction={openAction}
+          />
+        </View>
+      ) : null}
+
+      <ReturnsActionSheet
+        job={job}
+        onClose={() => setJob(null)}
+        onDone={() => {
+          // Máy chủ đã xử lý: bỏ chọn + làm mới tại chỗ (số trên thẻ và danh sách), hộp vẫn mở để đọc kết quả.
+          clearSelection();
+          setSelectNote("");
+          void load(1, false, false, true);
+        }}
+      />
+      <OrderDetailSheet
+        order={detailOrder}
+        onClose={() => setDetailOrder(null)}
+        onChanged={() => {
+          setDetailOrder(null);
+          void load(1, false, false, true);
+        }}
+        basicOnly={!canProcess}
+      />
+    </View>
   );
 }
 

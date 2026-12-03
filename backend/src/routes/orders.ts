@@ -85,9 +85,12 @@ import { syncTiktokOrders } from "../integrations/tiktok/service";
 import { needsReturnRefresh, refreshReturnStateForOrder } from "../integrations/return-refresh";
 import {
   BULK_PROCESS_FROM,
+  REINBOUND_NOTE,
   RETURN_BULK_MAX,
   appendReturnNote,
+  bulkInboundStatuses,
   parseBulkIds,
+  parseBulkInboundFrom,
 } from "../lib/return-bulk";
 import {
   finishStockPush,
@@ -1779,6 +1782,9 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
   }
 });
 
+/** Đơn đã đổi trạng thái hoàn giữa lúc đọc và lúc ghi — lùi giao dịch của riêng đơn đó, tính là "bỏ qua". */
+class StaleReturnStateError extends Error {}
+
 /**
  * POST /api/orders/returns/bulk-inbound — NHẬP KHO CÁC ĐƠN ĐANG TÍCH.
  * Body: { ids: string[] } — các đơn tích trên một trang, tối đa 100 (13/11/2026;
@@ -1790,6 +1796,11 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
  * Mỗi đơn chạy trong MỘT transaction riêng: một đơn lỗi không kéo sập cả lô,
  * các đơn đã nhập xong giữ nguyên kết quả. Chốt chặn stockRestoredAt vẫn áp
  * dụng từng đơn — đơn đã cộng kho lúc hủy chỉ đổi trạng thái, không cộng thêm.
+ *
+ * `from: "DAMAGED"` (03/12/2026, app mobile Kho › Đơn hoàn) = NHẬP KHO LẠI đơn đang
+ * "Hàng hỏng · chờ khiếu nại": hàng hóa ra dùng được → cộng tồn như trên, gỡ mốc báo hỏng
+ * (đơn rời dòng Thất thu hàng mất/hỏng — sổ cái tự tính lại nhờ trigger đổi returnStatus),
+ * nối một dòng vào ghi chú. Phải nói rõ `from`: lượt thường không bao giờ đụng đơn đã báo hỏng.
  */
 router.post("/returns/bulk-inbound", async (req: AuthRequest, res, next) => {
   try {
@@ -1800,6 +1811,12 @@ router.post("/returns/bulk-inbound", async (req: AuthRequest, res, next) => {
       });
       return;
     }
+    const from = parseBulkInboundFrom(req.body?.from);
+    if (!from) {
+      res.status(400).json({ error: "from chỉ nhận DAMAGED (nhập kho lại đơn đang báo hỏng) hoặc bỏ trống" });
+      return;
+    }
+    const fromStatuses = bulkInboundStatuses(from);
     const orders = await prisma.order.findMany({
       where: {
         channel: { userId: req.ownerId! },
@@ -1807,9 +1824,9 @@ router.post("/returns/bulk-inbound", async (req: AuthRequest, res, next) => {
           ? { channelId: { in: req.allowedChannelIds } }
           : {}),
         id: { in: ids },
-        returnStatus: { in: BULK_PROCESS_FROM },
+        returnStatus: { in: fromStatuses },
       },
-      select: { id: true, orderCode: true, stockRestoredAt: true, returnedAt: true },
+      select: { id: true, orderCode: true, stockRestoredAt: true, returnedAt: true, returnNote: true },
       orderBy: { returnedAt: "asc" },
     });
 
@@ -1826,6 +1843,8 @@ router.post("/returns/bulk-inbound", async (req: AuthRequest, res, next) => {
     // Mỗi đơn một giao dịch → mỗi đơn một phiếu "tồn chờ đẩy" lập trong giao dịch
     // của nó (giai đoạn 2 bước 4), chốt cả loạt sau vòng lặp.
     const stockTickets: StockPushTicket[] = [];
+    // Đơn đổi trạng thái giữa lúc đọc danh sách và lúc khóa dòng (người khác vừa xử lý) → bỏ qua, không lỗi.
+    let staleSkipped = 0;
 
     for (const order of orders) {
       try {
@@ -1835,17 +1854,29 @@ router.post("/returns/bulk-inbound", async (req: AuthRequest, res, next) => {
           const { lines } = await restoreReturnedStockTx(
             tx,
             order.id,
-            `Nhập kho hàng hoàn (hàng loạt) — đơn ${order.orderCode}`,
+            from === "DAMAGED"
+              ? `Nhập kho lại hàng hoàn từng báo hỏng — đơn ${order.orderCode}`
+              : `Nhập kho hàng hoàn (hàng loạt) — đơn ${order.orderCode}`,
             req.userId ?? null
           );
-          await tx.order.update({
-            where: { id: order.id },
+          // Điều kiện trạng thái lặp lại ở câu ghi, DƯỚI khóa dòng đơn: đơn vừa bị xử lý ở nơi khác
+          // (chốt khiếu nại, báo hỏng, nhập kho trùng) thì cả giao dịch lùi lại — không cộng tồn, không đè.
+          const written = await tx.order.updateMany({
+            where: { id: order.id, returnStatus: { in: fromStatuses } },
             data: {
               returnStatus: ReturnStatus.RECEIVED_INTACT,
               // Đơn đi tắt từ Chờ hàng về chưa có mốc "đã cầm hàng" → ghi tại đây.
               returnedAt: order.returnedAt ?? new Date(),
+              ...(from === "DAMAGED"
+                ? {
+                    // Gỡ mốc ghi nhận Thất thu (lib/damaged-loss.ts) + để lại dấu vết trong ghi chú.
+                    returnDamagedAt: null,
+                    returnNote: appendReturnNote(order.returnNote, REINBOUND_NOTE),
+                  }
+                : {}),
             },
           });
+          if (written.count === 0) throw new StaleReturnStateError();
           // Hàng hoàn vừa nhập lại kho → dòng chờ đẩy tồn khả dụng mới lên các sàn đã liên kết.
           const ticket = await stageStockPush(
             tx,
@@ -1857,6 +1888,10 @@ router.post("/returns/bulk-inbound", async (req: AuthRequest, res, next) => {
         stockTickets.push(restored.ticket);
         results.push({ orderCode: order.orderCode, restored: restored.lines });
       } catch (err) {
+        if (err instanceof StaleReturnStateError) {
+          staleSkipped++;
+          continue;
+        }
         failed.push({
           orderCode: order.orderCode,
           error: err instanceof Error ? err.message : "Lỗi không xác định",
@@ -1876,7 +1911,7 @@ router.post("/returns/bulk-inbound", async (req: AuthRequest, res, next) => {
       orders: results,
       failed,
       // Đơn được tích nhưng không ở trạng thái nhập kho được (đã xử lý, ngoài phạm vi).
-      skipped: ids.length - orders.length,
+      skipped: ids.length - orders.length + staleSkipped,
     });
   } catch (err) {
     next(err);

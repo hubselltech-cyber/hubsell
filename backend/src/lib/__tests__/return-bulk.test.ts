@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { ReturnStatus } from "@prisma/client";
 import {
+  BULK_DAMAGED_FROM,
   BULK_PROCESS_FROM,
   BULK_RECEIVE_FROM,
   RETURN_BULK_MAX,
   appendReturnNote,
+  bulkInboundStatuses,
   parseBulkIds,
+  parseBulkInboundFrom,
 } from "../return-bulk";
 
 describe("parseBulkIds — danh sách đơn đang tích trên một trang (anh Trung 13/11/2026)", () => {
@@ -60,5 +63,26 @@ describe("appendReturnNote — ghi chú mới nối sau ghi chú cũ", () => {
     expect(appendReturnNote(null, "", "  ", undefined)).toBeNull();
     expect(appendReturnNote(null, "Thiếu hàng")).toBe("Thiếu hàng");
     expect(appendReturnNote("cũ", undefined, " ")).toBe("cũ");
+  });
+});
+
+describe("nguồn của lượt Nhập kho hàng loạt (03/12/2026 — nhập kho lại đơn đang báo hỏng từ app mobile)", () => {
+  it("không gửi `from` = lối thường: Chờ hàng về + Đã nhận, KHÔNG gồm đơn đã báo hỏng", () => {
+    expect(parseBulkInboundFrom(undefined)).toBe("PROCESS");
+    expect(parseBulkInboundFrom(null)).toBe("PROCESS");
+    expect(bulkInboundStatuses("PROCESS")).toEqual(BULK_PROCESS_FROM);
+    expect(bulkInboundStatuses("PROCESS")).not.toContain(ReturnStatus.DAMAGED);
+  });
+
+  it('`from: "DAMAGED"` = chỉ đơn Hàng hỏng · chờ khiếu nại; đơn đã chốt (đền bù / xóa sổ) không lọt', () => {
+    expect(parseBulkInboundFrom("DAMAGED")).toBe("DAMAGED");
+    expect(bulkInboundStatuses("DAMAGED")).toEqual([ReturnStatus.DAMAGED]);
+    expect(BULK_DAMAGED_FROM).toEqual([ReturnStatus.DAMAGED]);
+  });
+
+  it("giá trị lạ → null (route báo 400, không đoán ý khi sắp cộng tồn)", () => {
+    for (const bad of ["", "damaged", "RECEIVED", "WRITTEN_OFF", 1, true, {}, []]) {
+      expect(parseBulkInboundFrom(bad)).toBeNull();
+    }
   });
 });

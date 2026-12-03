@@ -30,6 +30,7 @@ export function OrderDetailPanel({
   payment,
   onCancelDecided,
   loadTracking = true,
+  showTracking = true,
 }: {
   order: OrderDto;
   payment?: OrderPaymentDto;
@@ -38,6 +39,11 @@ export function OrderDetailPanel({
    * dùng vuốt xuống — nhân viên quét liên tục không tốn call.
    */
   loadTracking?: boolean;
+  /**
+   * false = không vẽ khối Hành trình vận chuyển: người xem không có quyền "Đơn hàng" (nhân viên chỉ có Đối
+   * soát đơn hoàn mở chi tiết từ Kho › Đơn hoàn) — đường hỏi hành trình nằm sau cửa quyền đó.
+   */
+  showTracking?: boolean;
   /** Sau khi shop Chấp nhận / Từ chối yêu cầu hủy (dải đỏ đầu panel). */
   onCancelDecided?: () => void;
 }) {
@@ -160,7 +166,7 @@ export function OrderDetailPanel({
         </View>
       </Section>
 
-      <OrderTrackingSection order={order} load={loadTracking} />
+      {showTracking ? <OrderTrackingSection order={order} load={loadTracking} /> : null}
     </View>
   );
 }

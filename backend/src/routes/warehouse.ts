@@ -8,7 +8,13 @@ import { parseDateRange } from "../lib/date-range";
 import { complaintDueOf, complaintDueView } from "../lib/return-complaint-due";
 import { loadComplaintDueSoon } from "../lib/return-complaint-due-sql";
 import { attachItemImages } from "../services/item-images";
-import { BULK_RECEIVE_FROM, RETURN_BULK_MAX, parseBulkIds } from "../lib/return-bulk";
+import {
+  BULK_DAMAGED_FROM,
+  BULK_RECEIVE_FROM,
+  RETURN_BULK_MAX,
+  appendReturnNote,
+  parseBulkIds,
+} from "../lib/return-bulk";
 import {
   RETURN_SHIPPING_FILTERS,
   returnShippingFilterOf,
@@ -699,6 +705,60 @@ router.post("/returns/bulk-receive", async (req: AuthRequest, res, next) => {
       }),
     ]);
     const processed = noMark.count + hasMark.count;
+    res.json({ processed, skipped: ids.length - processed });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/warehouse/returns/bulk-write-off — CHỐT HỎNG / MẤT các đơn đang tích (03/12/2026,
+ * app mobile Kho › Đơn hoàn, thẻ "Hàng hỏng · chờ khiếu nại sàn").
+ * Body: { ids: string[], note?: string } — tối đa 100 đơn.
+ *
+ * Y nhánh REJECTED của route chốt khiếu nại lẻ bên dưới, làm cho nhiều đơn: DAMAGED → WRITTEN_OFF,
+ * tiền đền bù = 0. KHÔNG đụng tồn kho. Dòng Thất thu hàng mất/hỏng không đổi (đã ghi từ lúc kho
+ * báo hỏng, tính cả hai trạng thái — lib/damaged-loss.ts). Đơn ĐƯỢC đền bù cần số tiền riêng từng
+ * đơn nên vẫn chốt lẻ ở route /:id/claim.
+ * Một giao dịch; điều kiện trạng thái lặp lại ở câu ghi để lượt bấm trùng không đè đơn vừa chốt.
+ */
+router.post("/returns/bulk-write-off", async (req: AuthRequest, res, next) => {
+  try {
+    const ids = parseBulkIds(req.body?.ids);
+    if (!ids) {
+      res.status(400).json({
+        error: `Cần danh sách đơn đang tích (1–${RETURN_BULK_MAX} đơn)`,
+      });
+      return;
+    }
+    const note = req.body?.note;
+    if (note !== undefined && typeof note !== "string") {
+      res.status(400).json({ error: "Ghi chú phải là chuỗi" });
+      return;
+    }
+    const orders = await prisma.order.findMany({
+      where: {
+        id: { in: ids },
+        channel: { userId: req.ownerId! },
+        ...(req.allowedChannelIds ? { channelId: { in: req.allowedChannelIds } } : {}),
+        returnStatus: { in: BULK_DAMAGED_FROM },
+      },
+      select: { id: true, returnNote: true },
+    });
+    const written = await prisma.$transaction(
+      orders.map((o) =>
+        prisma.order.updateMany({
+          where: { id: o.id, returnStatus: { in: BULK_DAMAGED_FROM } },
+          data: {
+            returnStatus: ReturnStatus.WRITTEN_OFF,
+            compensationAmount: 0,
+            // Giữ lý do báo hỏng ban đầu, nối ghi chú mới (nếu có) — căn cứ đối soát.
+            returnNote: appendReturnNote(o.returnNote, note),
+          },
+        })
+      )
+    );
+    const processed = written.reduce((n, w) => n + w.count, 0);
     res.json({ processed, skipped: ids.length - processed });
   } catch (err) {
     next(err);

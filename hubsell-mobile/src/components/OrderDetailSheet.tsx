@@ -18,6 +18,7 @@ export function OrderDetailSheet({
   onChanged,
   onArrange,
   onPrint,
+  basicOnly = false,
 }: {
   order: OrderDto | null;
   onClose: () => void;
@@ -29,6 +30,12 @@ export function OrderDetailSheet({
    */
   onArrange?: (order: OrderDto) => void;
   onPrint?: (order: OrderDto) => void;
+  /**
+   * Chỉ hiện những gì dòng đã có, KHÔNG tra phí / doanh thu và không có Hành trình vận chuyển (03/12/2026):
+   * hai đường đó nằm sau cửa quyền "Đơn hàng" ở máy chủ. Kho › Đơn hoàn truyền true cho nhân viên chỉ có
+   * quyền Đối soát đơn hoàn — khỏi hiện một hộp toàn báo lỗi thiếu quyền.
+   */
+  basicOnly?: boolean;
 }) {
   // Đáy hộp chừa phần nút điều hướng / vạch vuốt của máy.
   const insets = useSafeAreaInsets();
@@ -42,7 +49,7 @@ export function OrderDetailSheet({
   const orderId = order?.id;
   const orderCode = order?.orderCode;
   useEffect(() => {
-    if (!orderId || !orderCode) return;
+    if (!orderId || !orderCode || basicOnly) return;
     let cancelled = false;
     lookupOrder(orderCode, { detail: true })
       .then((res) => {
@@ -56,10 +63,10 @@ export function OrderDetailSheet({
     return () => {
       cancelled = true;
     };
-  }, [orderId, orderCode]);
+  }, [orderId, orderCode, basicOnly]);
 
   const detail = result && result.id === orderId ? result : null;
-  const loading = order !== null && detail === null;
+  const loading = order !== null && detail === null && !basicOnly;
 
   // Việc kế tiếp theo trạng thái MỚI NHẤT của đơn (lượt tra chi tiết có thể mới hơn dòng
   // ngoài danh sách). Đơn khách chưa thanh toán: sàn chưa cho chuẩn bị → không hiện nút.
@@ -108,6 +115,7 @@ export function OrderDetailSheet({
                 order={detail?.order ?? order}
                 payment={detail?.payment}
                 onCancelDecided={onChanged}
+                showTracking={!basicOnly}
               />
               {loading ? (
                 <View className="mt-2 flex-row items-center gap-2">

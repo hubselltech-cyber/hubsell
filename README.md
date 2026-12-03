@@ -473,6 +473,8 @@ AWAITING ──quét, hàng nguyên vẹn──▶ RECEIVED_INTACT   (cộng l�
                                       ├─khiếu nại thắng─▶ CLAIM_SETTLED (Đã đền bù)
                                       └─khiếu nại thua──▶ WRITTEN_OFF   (Hao hụt)
 ```
+**Nhập kho lại đơn đang báo hỏng (03/12/2026, code local chưa push):** `DAMAGED ──▶ RECEIVED_INTACT` khi kho báo hỏng nhầm / hàng kiểm lại vẫn bán được — `POST /api/orders/returns/bulk-inbound` với `from: "DAMAGED"` (cộng tồn một lần qua chốt `stockRestoredAt`, gỡ `returnDamagedAt`, nối ghi chú); chốt hỏng hàng loạt không đền bù: `POST /api/warehouse/returns/bulk-write-off`. Hai lối này hiện chỉ app mobile gọi (Kho › Đơn hoàn có ô tích + thanh thao tác) — chi tiết [docs/MOBILE-KHO-DON-HOAN-XU-LY-TREN-APP.md](docs/MOBILE-KHO-DON-HOAN-XU-LY-TREN-APP.md).
+
 ⚠️ **CLAIM_SETTLED và WRITTEN_OFF đều KHÔNG cộng tồn kho.** Hàng hỏng/mất được đền bằng **tiền**, không quay lại kệ — cộng kho ở đây là tạo hàng ma.
 
 **Tiền đền bù:** `Order.compensationAmount` — chỉ > 0 khi `CLAIM_SETTLED`, `WRITTEN_OFF` luôn 0. Backend **chặn** chốt "đã được đền bù" mà không nhập số tiền: một đơn thắng kiện mang 0 đồng nhìn như đòi được nhưng tiền về bằng không, module Tài chính đọc vào sẽ hiểu sai. `GET /returns` trả kèm `totalCompensated` để Tài chính hạch toán sau.
