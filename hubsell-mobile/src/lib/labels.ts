@@ -121,7 +121,8 @@ export const CHANNEL_LABEL: Record<ChannelName, string> = {
   SHOPEE: "Shopee",
   LAZADA: "Lazada",
   TIKTOK: "TikTok",
-  OFFLINE: "Offline",
+  // Gian quầy (Bán tại quầy) — cùng chữ với web từ 03/12/2026; trước đó app còn ghi "Offline".
+  OFFLINE: "Cửa hàng",
 };
 
 /** Nhãn NGẮN của hãng vận chuyển — cho chip lọc chật chỗ trên mobile. */

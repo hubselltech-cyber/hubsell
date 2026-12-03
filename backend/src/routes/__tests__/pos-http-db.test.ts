@@ -18,6 +18,7 @@ import { ShippingStatus } from "@prisma/client";
 import { createApp } from "../../app";
 import { prisma } from "../../lib/prisma";
 import { signToken } from "../../middleware/auth";
+import { posCanOf } from "../../lib/pos-access";
 import { autoIssueCandidateWhere } from "../../workers/invoice-auto-issue";
 
 const dbReady: boolean = await (async () => {
@@ -149,8 +150,21 @@ describe.skipIf(!dbReady)("Bán tại quầy — tầng HTTP", () => {
       expect(await prisma.channel.count({ where: { userId: ownerId } })).toBe(0);
       const ctx = await call(cashierId, "GET", "/api/pos/context");
       expect(ctx.status).toBe(200);
-      expect(ctx.body).toEqual({ channel: null, cashierName: "TEST thu-ngan", isOwner: false, hasProducts: true, hasAnyChannel: false, bank: null, store: { name: null, address: null, phone: null } });
-      expect((await call(ownerId, "GET", "/api/pos/context")).body.isOwner).toBe(true);
+      expect(ctx.body).toEqual({
+        channel: null,
+        cashierName: "TEST thu-ngan",
+        isOwner: false,
+        // Việc người này được làm — app mobile vẽ nút theo khối này (lát A 03/12/2026, lib/pos-access.ts).
+        can: posCanOf({ isOwner: false }),
+        hasProducts: true,
+        hasAnyChannel: false,
+        bank: null,
+        store: { name: null, address: null, phone: null },
+      });
+      expect(ctx.body.can).toMatchObject({ sell: true, cancelAny: false, refundAny: false, viewAllSales: false, settings: false });
+      const ownerCtx = (await call(ownerId, "GET", "/api/pos/context")).body;
+      expect(ownerCtx.isOwner).toBe(true);
+      expect(ownerCtx.can).toEqual(posCanOf({ isOwner: true }));
       expect(await prisma.channel.count({ where: { userId: ownerId } })).toBe(0);
     });
   });

@@ -1,7 +1,7 @@
 // ============================================================
 // BÁN TẠI QUẦY — /api/pos (03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 18 + 19)
 //
-//   GET  /context             gian "Cửa hàng" (nếu đã có), tên người bán, shop đã có hàng chưa, tài khoản nhận chuyển khoản
+//   GET  /context             gian "Cửa hàng" (nếu đã có), tên người bán, việc người này được làm (`can`), shop đã có hàng chưa, tài khoản nhận chuyển khoản
 //   POST /enable              chủ shop bật quầy: tạo gian "Cửa hàng" ngay (shop chưa nối sàn cần gian để tạo sản phẩm)
 //   PUT  /settings/bank       chủ shop cài / gỡ tài khoản nhận chuyển khoản (để màn bán vẽ mã QR)
 //   PUT  /settings/store      chủ shop nhập đầu phiếu thanh toán: tên cửa hàng, địa chỉ, số điện thoại
@@ -31,6 +31,7 @@ import { Role } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
 import { businessDayStart } from "../lib/date-range";
+import { posCanOf } from "../lib/pos-access";
 import { parseCancelReason, parsePosSale } from "../lib/pos-totals";
 import { parsePosReturn } from "../lib/pos-return";
 import { parsePosBank, parsePosStore } from "../lib/pos-settings";
@@ -86,6 +87,8 @@ router.get("/context", async (req: AuthRequest, res, next) => {
       channel,
       cashierName: me?.fullName ?? null,
       isOwner: req.userRole === Role.ADMIN,
+      // Việc người này được làm ở quầy — màn hình vẽ nút theo khối này, không tự suy từ vai (lib/pos-access.ts).
+      can: posCanOf({ isOwner: req.userRole === Role.ADMIN }),
       hasProducts,
       // Shop chưa có gian nào (kể cả gian quầy) thì Tổng kho còn khóa — màn bán mời chủ shop bấm Bật trước.
       hasAnyChannel: anyChannel !== null,

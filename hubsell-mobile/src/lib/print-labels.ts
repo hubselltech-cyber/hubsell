@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import { printNative as native } from "./print-native";
 
 // ============================================================
 // IN TỆP VẬN ĐƠN TRÊN ĐIỆN THOẠI (19/11/2026, docs/MOBILE-CHUAN-BI-HANG-IN-PHIEU.md mục 4)
@@ -13,9 +14,8 @@ import { Platform } from "react-native";
 // ⛔ Hubsell KHÔNG tự nối Bluetooth / LAN tới máy in và KHÔNG làm chọn khổ giấy — khổ A6 / A7
 //    khách cài trong app máy in (anh Trung: "việc gì mình phải gánh phần này").
 //
-// Ba module native (expo-print, expo-sharing, expo-file-system) chỉ có từ bản dựng 1.5.0.
-// Mã JS này có thể tới bản cũ qua OTA nên nạp module bằng require trong try/catch: bản
-// thiếu module thì `printSupport()` báo không in được, màn hình ẩn nút — không văng app.
+// Ba module native (expo-print, expo-sharing, expo-file-system) chỉ có từ bản dựng 1.5.0 — nạp qua
+// lib/print-native.ts: bản thiếu module thì `printSupport()` báo không in được, màn hình ẩn nút.
 // ============================================================
 
 export interface PrintSupport {
@@ -23,33 +23,6 @@ export interface PrintSupport {
   print: boolean;
   /** Mở được bảng chia sẻ tệp. */
   share: boolean;
-}
-
-type PrintModule = typeof import("expo-print");
-type SharingModule = typeof import("expo-sharing");
-type FileSystemModule = typeof import("expo-file-system");
-
-let nativeCache: { print: PrintModule | null; sharing: SharingModule | null; fs: FileSystemModule | null } | null =
-  null;
-
-function native() {
-  if (nativeCache) return nativeCache;
-  const load = <T,>(fn: () => T): T | null => {
-    try {
-      return fn();
-    } catch {
-      return null;
-    }
-  };
-  nativeCache = {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    print: load(() => require("expo-print") as PrintModule),
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    sharing: load(() => require("expo-sharing") as SharingModule),
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    fs: load(() => require("expo-file-system") as FileSystemModule),
-  };
-  return nativeCache;
 }
 
 export function printSupport(): PrintSupport {

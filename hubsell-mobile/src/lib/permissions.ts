@@ -24,6 +24,7 @@ import type { AuthUser } from "../types/api";
  *   orders     tab Đơn hàng + nút QR     /api/orders               → "orders"
  *   stock      Kho → Tồn kho             /api/products, /inventory → "warehouse.products" | "orders"
  *   returns    Kho → Đơn hoàn            /api/warehouse            → "warehouse.returns"
+ *   pos        Kho → Bán tại quầy        /api/pos                  → "warehouse.pos" (LÁ: so đúng chữ)
  *   costPrices màn Giá vốn               /api/finance/sku-products → "finance.cost-prices"
  *   expenses   màn Chi phí vận hành      /api/expenses             → "finance.expenses"
  *
@@ -48,6 +49,11 @@ export interface AppAccess {
   orders: boolean;
   stock: boolean;
   returns: boolean;
+  /**
+   * Bán tại quầy (03/12/2026) — cửa vào tab con của Kho. Việc cụ thể được làm TRONG quầy (xem cả quầy hay chỉ
+   * hóa đơn của mình, hủy, trả hàng…) do máy chủ trả ở GET /api/pos/context → `can`, app không tự suy.
+   */
+  pos: boolean;
   /** Có ít nhất một tab con của Kho → có tab Kho. */
   warehouse: boolean;
   costPrices: boolean;
@@ -79,6 +85,7 @@ export function accessOf(user: Pick<AuthUser, "role" | "permissions"> | null | u
   const orders = can("orders");
   const stock = can("warehouse.products") || orders;
   const returns = can("warehouse.returns");
+  const pos = can("warehouse.pos");
   return {
     owner,
     overview,
@@ -91,7 +98,8 @@ export function accessOf(user: Pick<AuthUser, "role" | "permissions"> | null | u
     orders,
     stock,
     returns,
-    warehouse: stock || returns,
+    pos,
+    warehouse: stock || returns || pos,
     costPrices: can("finance.cost-prices"),
     expenses: can("finance.expenses"),
     notifications: NOTIFICATION_PERMISSION_KEYS.some(can),

@@ -17,6 +17,7 @@ const FULL = [
   "dashboard",
   "orders",
   "warehouse.products",
+  "warehouse.pos",
   "warehouse.returns",
   "warehouse.shipping-alerts",
   "finance.analytics",
@@ -125,6 +126,15 @@ test("từng quyền lẻ mở đúng một chỗ", () => {
   const ord = staff(["orders"]);
   assert.equal(tabsOf(ord), "Đơn hàng · QR · Kho · Cấu hình");
   assert.deepEqual([accessOf(ord).stock, accessOf(ord).returns], [true, false]);
+
+  // Chỉ Bán tại quầy (mẫu "Thu ngân" trên web, 03/12/2026): Kho (tab con Bán tại quầy) — trước đó ra màn chưa có quyền.
+  const cashier = staff(["warehouse.pos"]);
+  assert.equal(tabsOf(cashier), "Kho · Cấu hình");
+  assert.deepEqual([accessOf(cashier).stock, accessOf(cashier).returns, accessOf(cashier).pos], [false, false, true]);
+  assert.equal(homePathFor(cashier), "/(admin)/warehouse");
+  // Quyền quầy không kéo theo tab con nào khác, và quyền kho khác không mở quầy.
+  assert.equal(accessOf(staff(["warehouse.products", "warehouse.returns"])).pos, false);
+  assert.equal(accessOf(staff(["orders"])).pos, false);
 
   // Chỉ một sàn quảng cáo: Trang chủ chỉ có trang Quảng cáo, chip đúng sàn đó.
   const tt = accessOf(staff(["ads.tiktok"]));

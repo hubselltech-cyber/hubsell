@@ -267,7 +267,7 @@ export function OverviewPage({ goWarehouse }: { goWarehouse: () => void }) {
     revenue: byPlatform.get(ch)?.revenue ?? 0,
   }));
   const channelLabel = (ch: string) =>
-    (CHANNEL_LABEL as Record<string, string>)[ch] ?? (ch === "OFFLINE" ? "Offline" : "Khác");
+    (CHANNEL_LABEL as Record<string, string>)[ch] ?? "Khác";
   const channelColor = (ch: string) =>
     (channelColors as Record<string, string | undefined>)[ch] ?? "#94a3b8";
   const returningTotal = (returns?.AWAITING ?? 0) + (returns?.RECEIVED ?? 0);
@@ -321,6 +321,8 @@ export function OverviewPage({ goWarehouse }: { goWarehouse: () => void }) {
     value: string;
     tone: "bad" | "warn" | "muted";
     href: string;
+    /** Đích là một TAB của thanh dưới (không phải màn chồng lên) → chuyển tab, không đẩy thêm màn. */
+    toTab?: boolean;
   }[] = [];
   if (isOwner) {
     setupTiles.push({
@@ -358,6 +360,20 @@ export function OverviewPage({ goWarehouse }: { goWarehouse: () => void }) {
             : "Chưa nhập tháng này",
       tone: "muted",
       href: "/expenses",
+    });
+  }
+  // Lối tắt vào Kho › Bán tại quầy (03/12/2026, anh Trung: "đặt ngay bên dưới mục Giá vốn"). Cửa chính của quầy
+  // là tab Kho — thu ngân không có Tổng quan. Ô này KHÔNG gọi máy chủ: không thêm lượt gọi cho shop không dùng quầy.
+  if (access.pos) {
+    setupTiles.push({
+      key: "pos",
+      short: "Quầy",
+      icon: "cart",
+      label: "Bán tại quầy",
+      value: "Xem hóa đơn",
+      tone: "muted",
+      href: "/(admin)/warehouse?tab=pos",
+      toTab: true,
     });
   }
   const setupRows: (typeof setupTiles)[] = [];
@@ -723,7 +739,7 @@ export function OverviewPage({ goWarehouse }: { goWarehouse: () => void }) {
                     label={t.label}
                     value={t.value}
                     tone={t.tone}
-                    onPress={() => router.push(t.href as Href)}
+                    onPress={() => (t.toTab ? router.navigate(t.href as Href) : router.push(t.href as Href))}
                   />
                 ))}
                 {row.length < 2 ? <View className="flex-1 border border-transparent p-4" /> : null}
