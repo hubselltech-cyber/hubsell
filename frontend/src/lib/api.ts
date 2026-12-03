@@ -11137,11 +11137,16 @@ export interface PosSaleInput {
 }
 
 export interface PosSaleLine {
+  /** Mã dòng hàng của hóa đơn — phiếu trả hàng chỉ đích danh dòng bằng mã này. */
+  orderItemId: string;
   productId: string | null;
   skuCode: string;
+  /** Tên dòng ĐÃ GỒM phân loại ("Tên - Phân loại", cùng khuôn với đơn sàn) — hiện thẳng, đừng nối thêm variantName. */
   name: string;
   variantName: string | null;
   quantity: number;
+  /** Khách đã trả lại bao nhiêu của dòng này (lũy kế các phiếu trả). */
+  returnedQuantity: number;
   price: number;
   amount: number;
   imageUrl: string | null;
@@ -11166,6 +11171,9 @@ export interface PosSale {
   note: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  /** Lũy kế hàng khách đã trả của hóa đơn: giá trị (đ) và số lượng (lát 3). */
+  returnedAmount: number;
+  returnedQuantity: number;
   customerId: string | null;
   customerName: string | null;
   customerPhone: string | null;
@@ -11176,13 +11184,20 @@ export interface PosSale {
   debtCollected: number | null;
   /** Tổng nợ của khách ngay sau hóa đơn này (bản chi tiết của hóa đơn bán nợ). */
   debtBalanceAfter: number | null;
+  /** Bản chi tiết: khách đã THẬT SỰ trả bao nhiêu cho hóa đơn này tới giờ (tiền lúc bán + thu nợ − đã trả lại). */
+  paidNet: number | null;
+  /**
+   * Bản chi tiết: hóa đơn điện tử ĐÃ PHÁT HÀNH cho hóa đơn quầy này (chủ shop xuất tay ở Hóa đơn & Thuế), hoặc null.
+   * Hủy / trả hàng ở quầy không tự lập hóa đơn điều chỉnh — màn hình nhắc người bán.
+   */
+  eInvoice: { invoiceNo: string | null; invoiceSeries: string | null; issuedAt: string | null } | null;
   /** Dòng thu ngân sửa giá tay — chủ shop soát. */
   priceEdits?: { productId: string; skuCode: string; listPrice: number; price: number }[];
   lines: PosSaleLine[];
 }
 
 /** Một dòng của lịch sử hóa đơn (không kèm dòng hàng). */
-export type PosSaleHeader = Omit<PosSale, "lines" | "debtRemaining" | "debtCollected" | "debtBalanceAfter">;
+export type PosSaleHeader = Omit<PosSale, "lines" | "debtRemaining" | "debtCollected" | "debtBalanceAfter" | "paidNet" | "eInvoice">;
 
 /** Dòng "giá vừa đổi" trong lỗi PRICE_CHANGED. */
 export interface PosPriceChange {
@@ -11239,15 +11254,22 @@ export interface PosDaySummary {
   /** Trong cash + transfer có bao nhiêu là tiền thu nợ. */
   collected: number;
   cancelled: { orderId: string; code: string; total: number; cancelReason: string | null; cancelledAt: string | null; cashierName: string | null }[];
+  /** Phiếu trả hàng lập hôm nay (lát 3) — tiền trả lại đã nằm trong cash / transfer ở trên. */
+  returns: { count: number; goodsValue: number; refundCash: number; refundTransfer: number; debtReduced: number };
 }
 
 export function fetchPosSummary() {
   return apiFetch<PosDaySummary>("/api/pos/sales/summary");
 }
 
-/** `cancelDenied`: câu giải thích vì sao tài khoản này KHÔNG hủy được hóa đơn; null = hủy được (hoặc đã hủy rồi). */
+/**
+ * `cancelDenied` / `returnDenied`: câu giải thích vì sao tài khoản này KHÔNG hủy / KHÔNG nhận trả hàng được cho hóa
+ * đơn; null = được (hoặc hóa đơn đã hủy rồi). `returns`: các phiếu trả hàng của hóa đơn, cũ trước.
+ */
 export function fetchPosSale(orderId: string) {
-  return apiFetch<{ sale: PosSale; cancelDenied: string | null }>(`/api/pos/sales/${encodeURIComponent(orderId)}`);
+  return apiFetch<{ sale: PosSale; returns: PosReturn[]; cancelDenied: string | null; returnDenied: string | null }>(
+    `/api/pos/sales/${encodeURIComponent(orderId)}`
+  );
 }
 
 /** Dữ liệu để nạp lại giỏ từ một hóa đơn cũ; `missing` = món đã xóa / tắt bán nên không nạp được. */
@@ -11279,6 +11301,111 @@ export function cancelPosSale(orderId: string, reason: string) {
   );
 }
 
+// ----- Trả hàng theo hóa đơn gốc (lát 3, docs mục 26) -----
+
+export interface PosReturnLine {
+  orderItemId: string;
+  productId: string | null;
+  skuCode: string;
+  name: string;
+  quantity: number;
+  amount: number;
+  /** false = sản phẩm đã bị xóa khỏi Tổng kho nên không cộng tồn được. */
+  restocked: boolean;
+}
+
+/** Một phiếu trả hàng. goodsValue = debtReduced + refundCash + refundTransfer + notRefunded. */
+export interface PosReturn {
+  id: string;
+  code: string;
+  saleOrderId: string;
+  createdAt: string;
+  createdById: string | null;
+  createdByName: string | null;
+  reason: string;
+  totalQuantity: number;
+  goodsValue: number;
+  debtReduced: number;
+  refundCash: number;
+  refundTransfer: number;
+  notRefunded: number;
+  lines: PosReturnLine[];
+}
+
+export interface PosReturnInput {
+  /** Khóa chống bấm đúp: sinh MỘT lần cho mỗi lần mở hộp trả hàng. */
+  clientRef: string;
+  lines: { orderItemId: string; quantity: number }[];
+  reason: string;
+  refundMethod: "CASH" | "TRANSFER";
+  /** Hai số màn hình đang hiện — máy chủ tính lại, lệch thì từ chối (lib/pos-return.ts). */
+  expectedGoodsValue: number;
+  expectedRefund: number;
+}
+
+/**
+ * Lập phiếu trả hàng. Lỗi nghiệp vụ là ApiError kèm `code`: RETURN_FORBIDDEN (403), SALE_CANCELLED, OVER_QUANTITY
+ * (body.maxQuantity), RETURN_VALUE_MISMATCH, REFUND_MISMATCH (409 — mở lại hóa đơn rồi làm lại), BUSY (503 — CHƯA ghi,
+ * bấm lại an toàn nhờ clientRef).
+ */
+export function createPosReturn(orderId: string, input: PosReturnInput) {
+  return apiFetch<{ ret: PosReturn; sale: PosSale; returns: PosReturn[]; replayed: boolean }>(
+    `/api/pos/sales/${encodeURIComponent(orderId)}/returns`,
+    { method: "POST", body: JSON.stringify(input) }
+  );
+}
+
+// ----- Ca bán hàng: mở ca, kết ca + đếm két (lát 3, docs mục 27) -----
+
+/** `closedAt` null = ca đang mở; khi đó các số là số SỐNG tới lúc đọc, chưa có tiền đếm / chênh lệch. */
+export interface PosShift {
+  id: string;
+  cashierId: string;
+  cashierName: string | null;
+  openedAt: string;
+  openingCash: number;
+  closedAt: string | null;
+  closedByName: string | null;
+  cashIn: number;
+  cashRefund: number;
+  transferNet: number;
+  saleCount: number;
+  cashOut: number;
+  expectedCash: number;
+  countedCash: number | null;
+  difference: number | null;
+  note: string | null;
+}
+
+export function fetchPosShiftCurrent() {
+  return apiFetch<{ shift: PosShift | null }>("/api/pos/shifts/current");
+}
+
+export function openPosShift(openingCash: number) {
+  return apiFetch<{ shift: PosShift; alreadyOpen: boolean }>("/api/pos/shifts/open", { method: "POST", body: JSON.stringify({ openingCash }) });
+}
+
+/** Kết ca. Lỗi EXPECTED_CHANGED (409, body.expectedCash): vừa có tiền vào / ra — xem số mới rồi kết lại. */
+export function closePosShift(shiftId: string, input: { countedCash: number; cashOut: number; note: string | null; expectedCash: number }) {
+  return apiFetch<{ shift: PosShift; alreadyClosed: boolean }>(`/api/pos/shifts/${encodeURIComponent(shiftId)}/close`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export interface PosShiftPage {
+  shifts: PosShift[];
+  total: number;
+  totalCapped: boolean;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+}
+
+export function fetchPosShifts(params: { page: number; pageSize: number }, signal?: AbortSignal) {
+  return apiFetch<PosShiftPage>(`/api/pos/shifts?page=${params.page}&pageSize=${params.pageSize}`, { signal });
+}
+
 // ============================================================
 // KHÁCH HÀNG + CÔNG NỢ (lát 2, 03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 24)
 // Thu ngân dùng /api/pos/customers… (lá warehouse.pos); màn Công nợ dùng /api/debts… (lá finance.debts).
@@ -11296,7 +11423,7 @@ export interface DebtCustomer {
 }
 
 export type DebtMethod = "CASH" | "TRANSFER";
-export type DebtEntryKind = "SALE" | "OPENING" | "ADJUST" | "PAYMENT" | "SALE_CANCEL" | "PAYMENT_VOID";
+export type DebtEntryKind = "SALE" | "OPENING" | "ADJUST" | "PAYMENT" | "SALE_CANCEL" | "PAYMENT_VOID" | "SALE_RETURN";
 
 export interface DebtEntry {
   id: string;

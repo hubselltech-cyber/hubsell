@@ -306,6 +306,19 @@ export function cartFromSale(copy: PosSaleCopy, id: string = newCartId(), now: n
 }
 
 /**
+ * "Bán hàng đổi" (lát 3): khách vừa trả hàng và lấy món khác. Sổ sách là HAI chứng từ rời — phiếu trả (tiền ra) rồi
+ * một hóa đơn mới (tiền vào) — nên giỏ này chỉ là một hóa đơn TRỐNG gắn sẵn khách của hóa đơn cũ và ghi chú trỏ về
+ * hai chứng từ đó để sau này tra được. Không chép món, không trừ sẵn tiền: thu ngân tự bù trừ tiền mặt trên tay.
+ */
+export function cartForExchange(
+  from: { saleCode: string; returnCode: string; customer: PosCartCustomer | null },
+  id: string = newCartId(),
+  now: number = Date.now()
+): PosCart {
+  return setNote(setCustomer(newCart(id, now), from.customer), `Đổi hàng từ ${from.saleCode} (phiếu trả ${from.returnCode})`);
+}
+
+/**
  * Máy chủ báo giá niêm yết vừa đổi (PRICE_CHANGED). Hai lối thu ngân chọn:
  *  · "accept" — lấy giá mới cho các dòng đó (dòng trở lại "chưa sửa tay");
  *  · "keep"   — giữ giá đang ở giỏ, đánh dấu sửa tay để máy chủ thôi so (chủ shop soát lại được ở hóa đơn).

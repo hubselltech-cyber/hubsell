@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { QRCodeSVG } from "qrcode.react";
 
 import { tryBuildVietQr } from "@/components/pos/pos-transfer-dialog";
-import type { PosBank, PosDaySummary, PosSale, PosStore } from "@/lib/api";
+import type { PosBank, PosDaySummary, PosReturn, PosSale, PosShift, PosStore } from "@/lib/api";
 import { formatDateTime, formatNumber } from "@/lib/format";
 import { debtTransferContent, POS_PAPERS, type PosPaper } from "@/lib/pos-print";
 import { vietQrBankName } from "@/lib/vietqr";
@@ -102,7 +102,7 @@ export function PosReceiptBody({ sale, store, bank }: { sale: PosSale; store: Po
       <hr className="rule" />
       {sale.lines.map((l, i) => (
         <div className="item" key={`${l.skuCode}-${i}`}>
-          <div className="item-name">{l.variantName ? `${l.name} - ${l.variantName}` : l.name}</div>
+          <div className="item-name">{l.name}</div>
           <div className="row">
             <span>
               {money(l.quantity)} × {money(l.price)}
@@ -194,6 +194,9 @@ export function PosSummaryBody({ summary, store, scopeLabel }: { summary: PosDay
   const rows: [string, string][] = [
     ["Số hóa đơn", money(summary.saleCount)],
     ["Doanh thu bán hàng", money(summary.revenue)],
+    ...(summary.returns.count > 0
+      ? ([[`Khách trả hàng (${money(summary.returns.count)} phiếu)`, `−${money(summary.returns.goodsValue)}`]] as [string, string][])
+      : []),
     ["Trong đó khách ghi nợ", money(summary.debt)],
     ["Chuyển khoản thực nhận", money(summary.transfer)],
     ["Trong tiền thu có tiền thu nợ", money(summary.collected)],
@@ -236,6 +239,138 @@ export function PosSummaryBody({ summary, store, scopeLabel }: { summary: PosDay
           )}
         </>
       )}
+      <hr className="rule" />
+      <div className="row small">
+        <span>Người giao</span>
+        <span>Người nhận</span>
+      </div>
+      <div style={{ height: "14mm" }} />
+    </div>
+  );
+}
+
+/** Thân PHIẾU TRẢ HÀNG (lát 3): khách và người lập cùng ký — chứng từ cho tiền đi RA khỏi két. */
+export function PosReturnBody({ ret, sale, store }: { ret: PosReturn; sale: PosSale; store: PosStore }) {
+  const refund = ret.refundCash + ret.refundTransfer;
+  return (
+    <div className="pos-receipt">
+      <StoreHead store={store} />
+      <div className="c title">PHIẾU TRẢ HÀNG</div>
+      <div className="c small">
+        Số: {ret.code} · {formatDateTime(ret.createdAt)}
+      </div>
+      <div className="c small">Theo hóa đơn {sale.code}</div>
+      <hr className="rule" />
+      {ret.createdByName && (
+        <div className="row">
+          <span>Người lập</span>
+          <span>{ret.createdByName}</span>
+        </div>
+      )}
+      <div className="row">
+        <span>Khách hàng</span>
+        <span>{sale.customerName ? [sale.customerName, sale.customerPhone].filter(Boolean).join(" · ") : "Khách lẻ"}</span>
+      </div>
+      <hr className="rule" />
+      {ret.lines.map((l) => (
+        <div className="item" key={l.orderItemId}>
+          <div className="item-name">{l.name}</div>
+          <div className="row">
+            <span>Trả {money(l.quantity)}</span>
+            <span>{money(l.amount)}</span>
+          </div>
+        </div>
+      ))}
+      <hr className="rule" />
+      <div className="row">
+        <span>Giá trị hàng trả ({money(ret.totalQuantity)} món)</span>
+        <span>{money(ret.goodsValue)}</span>
+      </div>
+      {ret.debtReduced > 0 && (
+        <div className="row">
+          <span>Trừ vào nợ của hóa đơn</span>
+          <span>−{money(ret.debtReduced)}</span>
+        </div>
+      )}
+      {ret.notRefunded > 0 && (
+        <div className="row">
+          <span>Nợ đã điều chỉnh giảm trước đó</span>
+          <span>−{money(ret.notRefunded)}</span>
+        </div>
+      )}
+      <div className="row total">
+        <span>TRẢ LẠI KHÁCH</span>
+        <span>{money(refund)} đ</span>
+      </div>
+      {refund > 0 && (
+        <div className="row">
+          <span>Hình thức</span>
+          <span>{ret.refundTransfer > 0 ? "Chuyển khoản" : "Tiền mặt"}</span>
+        </div>
+      )}
+      <div className="small">Lý do: {ret.reason}</div>
+      <hr className="rule" />
+      <div className="row small">
+        <span>Khách hàng</span>
+        <span>Người lập</span>
+      </div>
+      <div style={{ height: "14mm" }} />
+    </div>
+  );
+}
+
+/** Thân PHIẾU KẾT CA (lát 3): số đã chốt lúc kết ca, in lại bao nhiêu lần cũng y nguyên. */
+export function PosShiftBody({ shift, store }: { shift: PosShift; store: PosStore }) {
+  const diff = shift.difference ?? 0;
+  const rows: [string, string][] = [
+    ["Tiền đầu ca", money(shift.openingCash)],
+    ["Thu tiền mặt (bán + thu nợ)", money(shift.cashIn)],
+    // Không có tiền trả lại / lấy ra thì bỏ dòng — phiếu không in "−0".
+    ...(shift.cashRefund > 0 ? ([["Trả lại khách bằng tiền mặt", `−${money(shift.cashRefund)}`]] as [string, string][]) : []),
+    ...(shift.cashOut > 0 ? ([["Lấy ra khỏi két trong ca", `−${money(shift.cashOut)}`]] as [string, string][]) : []),
+  ];
+  return (
+    <div className="pos-receipt">
+      <StoreHead store={store} />
+      <div className="c title">PHIẾU KẾT CA</div>
+      <div className="c small">{shift.cashierName ?? "Người bán"}</div>
+      <div className="c small">
+        {formatDateTime(shift.openedAt)} → {shift.closedAt ? formatDateTime(shift.closedAt) : "đang mở"}
+      </div>
+      <hr className="rule" />
+      {rows.map(([label, value]) => (
+        <div className="row" key={label}>
+          <span>{label}</span>
+          <span>{value}</span>
+        </div>
+      ))}
+      <div className="row b">
+        <span>Tiền mặt theo sổ</span>
+        <span>{money(shift.expectedCash)}</span>
+      </div>
+      {shift.countedCash !== null && (
+        <>
+          <div className="row total">
+            <span>TIỀN ĐẾM ĐƯỢC</span>
+            <span>{money(shift.countedCash)} đ</span>
+          </div>
+          <div className="row b">
+            <span>{diff === 0 ? "Khớp sổ" : diff > 0 ? "Thừa so với sổ" : "Thiếu so với sổ"}</span>
+            <span>{money(Math.abs(diff))}</span>
+          </div>
+        </>
+      )}
+      <hr className="rule" />
+      <div className="row">
+        <span>Số hóa đơn trong ca</span>
+        <span>{money(shift.saleCount)}</span>
+      </div>
+      <div className="row">
+        <span>Chuyển khoản trong ca</span>
+        <span>{money(shift.transferNet)}</span>
+      </div>
+      {shift.note && <div className="small">Ghi chú: {shift.note}</div>}
+      {shift.closedByName && shift.closedByName !== shift.cashierName && <div className="small">Người kết ca: {shift.closedByName}</div>}
       <hr className="rule" />
       <div className="row small">
         <span>Người giao</span>

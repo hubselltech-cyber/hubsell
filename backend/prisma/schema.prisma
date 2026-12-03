@@ -4833,6 +4833,9 @@ model PosSale {
   cancelledAt   DateTime?
   cancelledById String?
   cancelReason  String?
+  /// Lũy kế hàng khách đã TRẢ của hóa đơn (lát 3): giá trị (đ) và số lượng. > 0 thì hóa đơn không hủy được nữa.
+  returnedAmount   Decimal @default(0) @db.Decimal(14, 2)
+  returnedQuantity Int     @default(0)
   createdAt     DateTime  @default(now())
 
   @@unique([ownerId, clientSaleId])
@@ -4842,7 +4845,7 @@ model PosSale {
 }
 
 /// TIỀN VÀO / RA TẠI QUẦY (03/12/2026, mục 18.2): mỗi lần một dòng, số CÓ DẤU, CHỈ THÊM — không sửa, không xóa.
-/// kind: SALE (thu lúc bán) | REFUND (trả lại khi hủy hóa đơn, số âm) | COLLECT (thu nợ — lát công nợ).
+/// kind: SALE (thu lúc bán) | REFUND (trả lại khi hủy hóa đơn / khách trả hàng, số âm) | COLLECT (thu nợ — lát công nợ).
 /// method: CASH | TRANSFER. Báo cáo dòng tiền của gian quầy đọc bảng này, không đọc Order.actualPayout.
 model PosPayment {
   id          String   @id @default(cuid())
@@ -4863,6 +4866,72 @@ model PosPayment {
   @@index([ownerId, receivedAt])
   @@index([saleOrderId])
   @@map("pos_payments")
+}
+
+/// PHIẾU TRẢ HÀNG TẠI QUẦY (03/12/2026, lát 3, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 26) — CHỈ THÊM.
+/// Một phiếu = một lần khách mang hàng của MỘT hóa đơn quay lại. Luật tiền:
+///   goodsValue = debtReduced (trừ nợ còn lại của chính hóa đơn) + refundCash + refundTransfer.
+/// Hàng về lại đúng vị trí đã trừ; Order / OrderItem mang số mà Lãi/Lỗ cần (returnedQuantity, refundedAmount).
+/// lines: [{orderItemId, productId, skuCode, name, quantity, amount, restocked}] — ảnh chụp để in lại y nguyên.
+/// code: TH-yyMMdd-XXXXX. clientRef: khóa chống bấm đúp do trình duyệt sinh.
+model PosReturn {
+  id             String   @id @default(cuid())
+  ownerId        String
+  channelId      String
+  saleOrderId    String
+  code           String
+  clientRef      String
+  customerId     String?
+  goodsValue     Decimal  @db.Decimal(14, 2)
+  debtReduced    Decimal  @default(0) @db.Decimal(14, 2)
+  refundCash     Decimal  @default(0) @db.Decimal(14, 2)
+  refundTransfer Decimal  @default(0) @db.Decimal(14, 2)
+  totalQuantity  Int
+  reason         String
+  lines          Json     @default("[]")
+  createdById    String?
+  createdByName  String?
+  createdAt      DateTime @default(now())
+
+  @@unique([ownerId, clientRef])
+  @@unique([ownerId, code])
+  @@index([ownerId, createdAt])
+  @@index([saleOrderId])
+  @@map("pos_returns")
+}
+
+/// CA BÁN HÀNG của một người bán (03/12/2026, lát 3, mục 27). Ca KHÔNG chặn việc bán: không mở ca vẫn bán được.
+/// Đang mở: closedAt NULL (mỗi người tối đa một ca — chỉ mục duy nhất một phần pos_shifts_one_open_idx, chỉ có
+/// trong SQL migration 20261203210000_pos_returns_shifts). Các cột số chỉ ghi MỘT LẦN lúc kết ca (ảnh chụp):
+///   expectedCash = openingCash + cashIn − cashRefund − cashOut;  difference = countedCash − expectedCash.
+/// Tiền của ca = pos_payments do chính người bán ghi trong [openedAt, closedAt).
+model PosShift {
+  id           String    @id @default(cuid())
+  ownerId      String
+  cashierId    String
+  cashierName  String?
+  openedAt     DateTime  @default(now())
+  openingCash  Decimal   @default(0) @db.Decimal(14, 2)
+  closedAt     DateTime?
+  closedById   String?
+  closedByName String?
+  /// Tiền mặt thu trong ca (bán + thu nợ) và tiền mặt trả lại khách (hủy hóa đơn, trả hàng, hủy lần thu) — số dương.
+  cashIn       Decimal?  @db.Decimal(14, 2)
+  cashRefund   Decimal?  @db.Decimal(14, 2)
+  /// Chuyển khoản trong ca (đã trừ phần trả lại) — để đối chiếu sao kê, không nằm trong két.
+  transferNet  Decimal?  @db.Decimal(14, 2)
+  saleCount    Int?
+  /// Tiền người bán lấy ra khỏi két trong ca (nộp chủ, chi lặt vặt) — tự khai lúc kết ca.
+  cashOut      Decimal?  @db.Decimal(14, 2)
+  expectedCash Decimal?  @db.Decimal(14, 2)
+  countedCash  Decimal?  @db.Decimal(14, 2)
+  difference   Decimal?  @db.Decimal(14, 2)
+  note         String?
+  createdAt    DateTime  @default(now())
+
+  @@index([ownerId, openedAt])
+  @@index([ownerId, cashierId, openedAt])
+  @@map("pos_shifts")
 }
 
 /// CÀI ĐẶT QUẦY của một chủ shop (03/12/2026, lát 1b, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 22) — mỗi shop
@@ -4908,7 +4977,8 @@ model Customer {
 
 /// SỔ NỢ KHÁCH HÀNG — chỉ thêm, không sửa số tiền, không xóa. kind:
 ///   SALE (bán nợ, +) | OPENING (nợ đầu kỳ, +) | ADJUST (điều chỉnh, + hoặc −) | PAYMENT (thu nợ, −)
-///   | SALE_CANCEL (hủy hóa đơn còn nợ, −) | PAYMENT_VOID (hủy một lần thu nhầm, +).
+///   | SALE_CANCEL (hủy hóa đơn còn nợ, −) | PAYMENT_VOID (hủy một lần thu nhầm, +)
+///   | SALE_RETURN (khách trả hàng của hóa đơn còn nợ, − ; lát 3).
 /// remaining: phần CÒN NỢ của chứng từ dương (SALE / OPENING / ADJUST dương); các loại khác luôn 0.
 /// balanceAfter: số dư của khách ngay sau dòng này (ghi dưới khóa dòng khách) — vẽ sổ không phải cộng dồn.
 /// clientRef: khóa chống bấm đúp do trình duyệt sinh (duy nhất theo chủ shop khi có).

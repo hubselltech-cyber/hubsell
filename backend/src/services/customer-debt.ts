@@ -8,7 +8,8 @@
 // giao dịch với dòng sổ:
 //   · addDebtDocTx     — chứng từ TĂNG nợ (bán nợ, nợ đầu kỳ, điều chỉnh tăng), sinh ra kèm "còn nợ";
 //   · applyDebtCreditTx — GIẢM nợ (thu nợ, điều chỉnh giảm), trừ vào chứng từ cũ trước, ghi bảng phân bổ.
-// Sổ chỉ thêm: sai thì ghi dòng đảo (hủy lần thu = PAYMENT_VOID, hủy hóa đơn = SALE_CANCEL).
+// Sổ chỉ thêm: sai thì ghi dòng đảo (hủy lần thu = PAYMENT_VOID, hủy hóa đơn = SALE_CANCEL); khách trả hàng của
+// hóa đơn còn nợ = SALE_RETURN (returnSaleDebtTx — giảm đúng chứng từ của hóa đơn đó, không phân bổ sang nợ khác).
 //
 // MỘT đường thu nợ (R17): collectDebt. Tiền thu ghi vào pos_payments (kind COLLECT) — Báo cáo dòng tiền
 // đọc ở đó; Lãi/Lỗ KHÔNG đổi khi thu nợ (doanh thu đã ghi lúc bán — NĐ 254 Đ.9 k.1).
@@ -63,6 +64,8 @@ export const DEBT_KIND = {
   PAYMENT: "PAYMENT",
   SALE_CANCEL: "SALE_CANCEL",
   PAYMENT_VOID: "PAYMENT_VOID",
+  /** Khách trả hàng của hóa đơn còn nợ (lát 3): giảm thẳng "còn nợ" của chính hóa đơn đó. */
+  SALE_RETURN: "SALE_RETURN",
 } as const;
 export type DebtKind = (typeof DEBT_KIND)[keyof typeof DEBT_KIND];
 
@@ -413,6 +416,60 @@ export async function cancelSaleDebtTx(
   if (remaining > 0) await tx.customerDebtEntry.update({ where: { id: doc.id }, data: { remaining: 0 } });
   await saveBalanceTx(tx, customer, balance, entry.createdAt);
   return { customerId: customer.id, cleared: remaining, refunds };
+}
+
+/**
+ * KHÁCH TRẢ HÀNG CỦA MỘT HÓA ĐƠN (gọi từ services/pos-return.ts, trong giao dịch trả hàng): giá trị hàng trả trừ
+ * vào phần CÒN NỢ của CHÍNH hóa đơn đó trước (docs mục 15) — không đụng nợ của hóa đơn khác, không đụng các lần
+ * thu nợ đã ghi. Trả về số nợ đã giảm (≤ goodsValue); phần dư là tiền nơi gọi trả lại khách.
+ * Hóa đơn không bán nợ / đã hết nợ → reduced 0, không ghi dòng sổ nào.
+ */
+export async function returnSaleDebtTx(
+  tx: Tx,
+  ownerId: string,
+  saleOrderId: string,
+  goodsValue: number,
+  meta: { saleCode: string; returnCode: string; actorId: string; actorName: string | null; at: Date }
+): Promise<{ customerId: string | null; reduced: number; remainingAfter: number; collected: number }> {
+  const found = await tx.customerDebtEntry.findFirst({
+    where: { ownerId, saleOrderId, kind: DEBT_KIND.SALE },
+    select: { id: true, customerId: true },
+  });
+  if (!found) return { customerId: null, reduced: 0, remainingAfter: 0, collected: 0 };
+  const customer = await lockCustomerTx(tx, ownerId, found.customerId);
+  if (!customer) return { customerId: null, reduced: 0, remainingAfter: 0, collected: 0 };
+  // Đọc lại dưới khóa: một lượt thu nợ vừa chen vào có thể đã đổi "còn nợ".
+  const doc = await tx.customerDebtEntry.findUniqueOrThrow({ where: { id: found.id }, select: { id: true, remaining: true } });
+  const remaining = Number(doc.remaining);
+  // Tiền THU NỢ thật đã trừ vào hóa đơn này (không tính điều chỉnh giảm) — nơi gọi dùng để không trả lại quá số đã thu.
+  const collectedRows = await tx.$queryRaw<{ total: number | null }[]>`
+    SELECT COALESCE(SUM(a."amount"), 0)::float8 AS total
+    FROM "customer_debt_allocations" a
+    JOIN "customer_debt_entries" c ON c."id" = a."creditEntryId"
+    WHERE a."docEntryId" = ${doc.id} AND a."reversedAt" IS NULL AND c."kind" = ${DEBT_KIND.PAYMENT}`;
+  const collected = Math.round(Number(collectedRows[0]?.total ?? 0));
+  const reduced = Math.min(Math.max(0, Math.round(goodsValue)), Math.max(0, remaining));
+  if (reduced <= 0) return { customerId: customer.id, reduced: 0, remainingAfter: remaining, collected };
+
+  const balance = customer.balance - reduced;
+  const entry = await tx.customerDebtEntry.create({
+    data: {
+      ownerId,
+      customerId: customer.id,
+      kind: DEBT_KIND.SALE_RETURN,
+      amount: -reduced,
+      remaining: 0,
+      balanceAfter: balance,
+      saleOrderId,
+      note: `Trả hàng ${meta.returnCode} — hóa đơn ${meta.saleCode}`,
+      occurredAt: meta.at,
+      createdById: meta.actorId,
+      createdByName: meta.actorName,
+    },
+  });
+  await tx.customerDebtEntry.update({ where: { id: doc.id }, data: { remaining: { decrement: reduced } } });
+  await saveBalanceTx(tx, customer, balance, entry.createdAt);
+  return { customerId: customer.id, reduced, remainingAfter: remaining - reduced, collected };
 }
 
 // ------------------------------------------------------------

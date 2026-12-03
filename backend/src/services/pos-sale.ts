@@ -72,11 +72,15 @@ const SALE_ATTEMPTS = 4;
 const SALE_TX_OPTIONS = { timeout: 30_000, maxWait: 10_000 } as const;
 
 export interface PosSaleLineView {
+  /** Mã dòng hàng của hóa đơn — phiếu trả hàng chỉ đích danh dòng bằng mã này. */
+  orderItemId: string;
   productId: string | null;
   skuCode: string;
   name: string;
   variantName: string | null;
   quantity: number;
+  /** Khách đã trả lại bao nhiêu của dòng này (lũy kế các phiếu trả). */
+  returnedQuantity: number;
   price: number;
   amount: number;
   imageUrl: string | null;
@@ -104,6 +108,9 @@ export interface PosSaleView {
   oversold: unknown;
   cancelledAt: Date | null;
   cancelReason: string | null;
+  /** Lũy kế hàng khách đã trả của hóa đơn: giá trị (đ) và số lượng (lát 3). */
+  returnedAmount: number;
+  returnedQuantity: number;
   /** Khách của hóa đơn; null = khách lẻ. Tên + số điện thoại là bản chụp lúc bán. */
   customerId: string | null;
   customerName: string | null;
@@ -118,10 +125,21 @@ export interface PosSaleView {
   debtCollected: number | null;
   /** Tổng nợ của khách NGAY SAU hóa đơn này (in trên phiếu: "Tổng nợ sau hóa đơn"). Chỉ có ở bản chi tiết của hóa đơn bán nợ. */
   debtBalanceAfter: number | null;
+  /**
+   * Chỉ có ở bản CHI TIẾT: khách đã THẬT SỰ trả bao nhiêu tiền cho hóa đơn này tính tới giờ (tiền lúc bán + thu nợ
+   * cho hóa đơn − các lần đã trả lại). Trả hàng không bao giờ trả lại quá số này. Danh sách không tính — null.
+   */
+  paidNet: number | null;
+  /**
+   * Chỉ có ở bản CHI TIẾT: hóa đơn điện tử ĐÃ PHÁT HÀNH cho hóa đơn quầy này (chủ shop xuất tay ở Hóa đơn & Thuế —
+   * worker tự xuất không đụng đơn quầy), hoặc null. Hủy / trả hàng ở quầy KHÔNG tự lập hóa đơn điều chỉnh (lát 4
+   * chưa làm) — màn hình đọc ô này để nhắc người bán. Danh sách không tính — null.
+   */
+  eInvoice: { invoiceNo: string | null; invoiceSeries: string | null; issuedAt: Date | null } | null;
   lines: PosSaleLineView[];
 }
 
-type PosSaleHeader = Omit<PosSaleView, "lines" | "debtRemaining" | "debtCollected" | "debtBalanceAfter">;
+type PosSaleHeader = Omit<PosSaleView, "lines" | "debtRemaining" | "debtCollected" | "debtBalanceAfter" | "paidNet" | "eInvoice">;
 
 type PosSaleRow = Prisma.PosSaleGetPayload<Record<string, never>>;
 
@@ -148,6 +166,8 @@ function headerView(s: PosSaleRow): PosSaleHeader {
     oversold: s.oversold,
     cancelledAt: s.cancelledAt,
     cancelReason: s.cancelReason,
+    returnedAmount: Number(s.returnedAmount),
+    returnedQuantity: s.returnedQuantity,
     customerId: s.customerId,
     customerName: s.customerName,
     customerPhone: s.customerPhone,
@@ -184,12 +204,29 @@ async function saleDebtState(
   };
 }
 
+/** Tiền đã ghi thẳng trên hóa đơn (thu lúc bán − các lần trả lại), chưa gồm thu nợ. Dùng chung cho màn hình và phiếu trả. */
+export async function salePaymentsNet(db: Prisma.TransactionClient | typeof prisma, saleOrderId: string): Promise<number> {
+  const sum = await db.posPayment.aggregate({ where: { saleOrderId }, _sum: { amount: true } });
+  return Math.round(Number(sum._sum.amount ?? 0));
+}
+
 async function withLines(s: PosSaleRow): Promise<PosSaleView> {
-  const debt = await saleDebtState(s);
+  const [debt, direct, eInvoice] = await Promise.all([
+    saleDebtState(s),
+    salePaymentsNet(prisma, s.orderId),
+    // Hóa đơn điện tử gốc đã phát hành (không tính hóa đơn điều chỉnh, không tính lượt lỗi / đã hủy). Đi theo chỉ mục orderId.
+    prisma.invoiceLog.findFirst({
+      where: { orderId: s.orderId, status: "ISSUED", adjustmentForLogId: null },
+      orderBy: { createdAt: "desc" },
+      select: { invoiceNo: true, invoiceSeries: true, issuedAt: true },
+    }),
+  ]);
   const items = await prisma.orderItem.findMany({
     where: { orderId: s.orderId },
     orderBy: { id: "asc" },
     select: {
+      id: true,
+      returnedQuantity: true,
       productId: true,
       channelSku: true,
       productName: true,
@@ -202,7 +239,11 @@ async function withLines(s: PosSaleRow): Promise<PosSaleView> {
   return {
     ...headerView(s),
     ...debt,
+    paidNet: direct + (debt.debtCollected ?? 0),
+    eInvoice,
     lines: items.map((it) => ({
+      orderItemId: it.id,
+      returnedQuantity: it.returnedQuantity,
       productId: it.productId,
       skuCode: it.channelSku,
       name: it.productName,
@@ -216,7 +257,7 @@ async function withLines(s: PosSaleRow): Promise<PosSaleView> {
 }
 
 /** Người bán chỉ thấy hóa đơn của chính mình; chủ shop thấy tất cả (R23). */
-function cashierScope(actor: PosActor): { cashierId?: string } {
+export function cashierScope(actor: PosActor): { cashierId?: string } {
   return actor.isOwner ? {} : { cashierId: actor.userId };
 }
 
@@ -544,6 +585,7 @@ export async function cancelPosSale(
   const denied = cancelDeniedReason(actor, found);
   if (denied) throw new PosError(403, "CANCEL_FORBIDDEN", denied);
   if (found.cancelledAt) return { sale: await withLines(found), alreadyCancelled: true, refunded: null };
+  if (found.returnedQuantity > 0) throw hasReturnsError();
   const canceller = await prisma.user.findUnique({ where: { id: actor.userId }, select: { fullName: true } });
 
   let ticket: StockPushTicket | null = null;
@@ -557,6 +599,8 @@ export async function cancelPosSale(
     );
     const fresh = await tx.posSale.findUniqueOrThrow({ where: { orderId } });
     if (fresh.cancelledAt) return { sale: fresh, alreadyCancelled: true, refunded: null };
+    // Đọc dưới khóa dòng đơn: một phiếu trả hàng vừa chen vào → dừng, giao dịch lùi sạch phần tồn vừa cộng.
+    if (fresh.returnedQuantity > 0) throw hasReturnsError();
 
     const now = new Date();
     // Đưa Order về đúng hình dạng một đơn hủy bình thường (doanh thu 0, không còn "đã quyết toán") để mọi
@@ -644,6 +688,14 @@ export async function cancelPosSale(
 
   await finishStockPush(ticket);
   return { sale: await withLines(result.sale), alreadyCancelled: result.alreadyCancelled, refunded: result.refunded };
+}
+
+/**
+ * Hóa đơn đã có phiếu trả hàng thì không hủy nữa (lát 3): tiền và tồn của phần đã trả đã được xử lý ở phiếu trả,
+ * hủy chồng lên sẽ trả tiền / cộng tồn hai lần. Khách trả nốt → lập phiếu trả phần còn lại.
+ */
+function hasReturnsError(): PosError {
+  return new PosError(409, "HAS_RETURNS", "Hóa đơn này đã có trả hàng nên không hủy được. Khách trả nốt thì bấm Trả hàng cho phần còn lại.");
 }
 
 /** Hủy xong thì đã trả lại khách bao nhiêu (theo phương thức) và xóa bao nhiêu nợ — để màn hình nói thẳng. */

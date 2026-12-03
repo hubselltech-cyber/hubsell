@@ -105,6 +105,8 @@ describe.skipIf(!dbReady)("Bán tại quầy — tầng HTTP", () => {
 
   afterAll(async () => {
     if (ownerId) {
+      await prisma.posShift.deleteMany({ where: { ownerId } });
+      await prisma.posReturn.deleteMany({ where: { ownerId } });
       await prisma.posPayment.deleteMany({ where: { ownerId } });
       await prisma.posSale.deleteMany({ where: { ownerId } });
       await prisma.order.deleteMany({ where: { channel: { userId: ownerId } } });
@@ -131,6 +133,11 @@ describe.skipIf(!dbReady)("Bán tại quầy — tầng HTTP", () => {
         ["GET", "/api/pos/sales/summary"],
         ["GET", "/api/pos/sales/abc"],
         ["POST", "/api/pos/sales/abc/cancel"],
+        ["POST", "/api/pos/sales/abc/returns"],
+        ["GET", "/api/pos/shifts"],
+        ["GET", "/api/pos/shifts/current"],
+        ["POST", "/api/pos/shifts/open"],
+        ["POST", "/api/pos/shifts/abc/close"],
       ];
       for (const [method, path] of routes) {
         const r = await call(noPosStaffId, method, path, method === "GET" ? undefined : {});
@@ -461,6 +468,85 @@ describe.skipIf(!dbReady)("Bán tại quầy — tầng HTTP", () => {
       const cleared = await call(owner2, "PUT", "/api/pos/settings/bank", { clear: true });
       expect(cleared.body.bank).toBeNull();
       expect((await call(owner2, "GET", "/api/pos/context")).body.bank).toBeNull();
+    });
+  });
+
+  describe("trả hàng + ca bán hàng qua HTTP (lát 3)", () => {
+    let returnSaleId = "";
+    let itemId = "";
+
+    it("trả hàng: body sai → 400; người bán khác → 403; đúng → 201 kèm phiếu + hóa đơn mới; gửi lại → 200; xem lại hóa đơn thấy phiếu trả", async () => {
+      const before = await stock();
+      const made = await call(cashierId, "POST", "/api/pos/sales", cart({ lines: [{ productId, quantity: 3, price: 100_000 }], cash: 300_000, expectedTotal: 300_000 }));
+      expect(made.status).toBe(201);
+      returnSaleId = made.body.sale.orderId;
+      itemId = made.body.sale.lines[0].orderItemId;
+      expect(made.body.sale.lines[0]).toMatchObject({ returnedQuantity: 0 });
+
+      const body = { clientRef: randomUUID(), lines: [{ orderItemId: itemId, quantity: 1 }], reason: "Khách đổi ý", refundMethod: "CASH", expectedGoodsValue: 100_000, expectedRefund: 100_000 };
+      expect((await call(cashierId, "POST", `/api/pos/sales/${returnSaleId}/returns`, {})).body.code).toBe("INVALID_INPUT");
+      expect((await call(cashierId, "POST", `/api/pos/sales/${returnSaleId}/returns`, { ...body, reason: "" })).status).toBe(400);
+      const other = await call(cashier2Id, "POST", `/api/pos/sales/${returnSaleId}/returns`, body);
+      expect([other.status, other.body.code]).toEqual([403, "RETURN_FORBIDDEN"]);
+      const wrong = await call(cashierId, "POST", `/api/pos/sales/${returnSaleId}/returns`, { ...body, expectedGoodsValue: 90_000, expectedRefund: 90_000 });
+      expect([wrong.status, wrong.body.code, wrong.body.serverGoodsValue]).toEqual([409, "RETURN_VALUE_MISMATCH", 100_000]);
+      expect(await stock()).toBe(before - 3);
+
+      const ok = await call(cashierId, "POST", `/api/pos/sales/${returnSaleId}/returns`, body);
+      expect(ok.status).toBe(201);
+      expect(ok.body).toMatchObject({
+        replayed: false,
+        ret: { goodsValue: 100_000, refundCash: 100_000, debtReduced: 0, totalQuantity: 1, reason: "Khách đổi ý" },
+        sale: { orderId: returnSaleId, returnedAmount: 100_000, returnedQuantity: 1 },
+      });
+      expect(ok.body.returns).toHaveLength(1);
+      expect(JSON.stringify(ok.body)).not.toMatch(/cost|61234/i);
+      const again = await call(cashierId, "POST", `/api/pos/sales/${returnSaleId}/returns`, body);
+      expect([again.status, again.body.replayed, again.body.ret.id]).toEqual([200, true, ok.body.ret.id]);
+      expect(await stock()).toBe(before - 2);
+
+      const seen = await call(cashierId, "GET", `/api/pos/sales/${returnSaleId}`);
+      expect(seen.body).toMatchObject({ cancelDenied: null, returnDenied: null, sale: { returnedQuantity: 1 } });
+      expect(seen.body.returns.map((r: Body) => r.code)).toEqual([ok.body.ret.code]);
+      expect(seen.body.sale.lines[0]).toMatchObject({ orderItemId: itemId, quantity: 3, returnedQuantity: 1 });
+
+      const over = await call(ownerId, "POST", `/api/pos/sales/${returnSaleId}/returns`, { ...body, clientRef: randomUUID(), lines: [{ orderItemId: itemId, quantity: 3 }], expectedGoodsValue: 300_000, expectedRefund: 300_000 });
+      expect([over.status, over.body.code, over.body.maxQuantity]).toEqual([409, "OVER_QUANTITY", 2]);
+      const cancel = await call(ownerId, "POST", `/api/pos/sales/${returnSaleId}/cancel`, { reason: "thử hủy" });
+      expect([cancel.status, cancel.body.code]).toEqual([409, "HAS_RETURNS"]);
+
+      const summary = (await call(cashierId, "GET", "/api/pos/sales/summary")).body;
+      expect(summary.returns).toEqual({ count: 1, goodsValue: 100_000, refundCash: 100_000, refundTransfer: 0, debtReduced: 0 });
+      expect((await call(cashier2Id, "GET", "/api/pos/sales/summary")).body.returns.count).toBe(0);
+    });
+
+    it("ca: mở → số sống → kết ca lệch số màn hình → 409 kèm số mới → kết đúng; người bán khác không thấy, không kết được", async () => {
+      expect((await call(cashierId, "GET", "/api/pos/shifts/current")).body).toEqual({ shift: null });
+      expect((await call(cashierId, "POST", "/api/pos/shifts/open", { openingCash: -5 })).status).toBe(400);
+      const opened = await call(cashierId, "POST", "/api/pos/shifts/open", { openingCash: 100_000 });
+      expect(opened.status).toBe(201);
+      const shiftId = opened.body.shift.id;
+      expect((await call(cashierId, "POST", "/api/pos/shifts/open", { openingCash: 999 })).body).toMatchObject({ alreadyOpen: true, shift: { id: shiftId, openingCash: 100_000 } });
+
+      await call(cashierId, "POST", "/api/pos/sales", cart());
+      const live = (await call(cashierId, "GET", "/api/pos/shifts/current")).body.shift;
+      expect(live).toMatchObject({ cashIn: 200_000, cashRefund: 0, saleCount: 1, expectedCash: 300_000, closedAt: null });
+
+      expect((await call(cashierId, "POST", `/api/pos/shifts/${shiftId}/close`, {})).status).toBe(400);
+      const forbidden = await call(cashier2Id, "POST", `/api/pos/shifts/${shiftId}/close`, { countedCash: 0, expectedCash: 0 });
+      expect([forbidden.status, forbidden.body.code]).toEqual([403, "SHIFT_FORBIDDEN"]);
+      const stale = await call(cashierId, "POST", `/api/pos/shifts/${shiftId}/close`, { countedCash: 100_000, expectedCash: 100_000 });
+      expect([stale.status, stale.body.code, stale.body.expectedCash]).toEqual([409, "EXPECTED_CHANGED", 300_000]);
+
+      const closed = await call(cashierId, "POST", `/api/pos/shifts/${shiftId}/close`, { countedCash: 305_000, expectedCash: 300_000, note: "thừa 5k" });
+      expect(closed.status).toBe(200);
+      expect(closed.body).toMatchObject({ alreadyClosed: false, shift: { expectedCash: 300_000, countedCash: 305_000, difference: 5_000, note: "thừa 5k" } });
+
+      const mine = await call(cashierId, "GET", "/api/pos/shifts?page=1&pageSize=20");
+      expect(mine.body).toMatchObject({ total: 1, page: 1, pageSize: 20, pageCount: 1, totalCapped: false });
+      expect(mine.body.shifts[0]).toMatchObject({ id: shiftId, difference: 5_000 });
+      expect((await call(cashier2Id, "GET", "/api/pos/shifts")).body.shifts).toEqual([]);
+      expect((await call(ownerId, "GET", "/api/pos/shifts")).body.total).toBe(1);
     });
   });
 });

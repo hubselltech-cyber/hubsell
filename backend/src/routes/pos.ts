@@ -14,6 +14,8 @@
 //   GET  /sales/:id           một hóa đơn kèm dòng hàng (để in lại)
 //   GET  /sales/:id/copy      các món còn bán của hóa đơn + giá, tồn hiện tại — nạp lại giỏ ("Sao chép thành hóa đơn mới")
 //   POST /sales/:id/cancel    { reason } — chủ shop: bất kỳ lúc nào; người bán: hóa đơn của mình, trong ngày
+//   POST /sales/:id/returns   khách trả hàng theo hóa đơn gốc (lát 3) — cùng luật quyền với hủy; chống trùng bằng clientRef
+//   …    /shifts/*            ca bán hàng: mở ca, kết ca + đếm két (lát 3) — routes/pos-shifts.ts
 //   GET  /customers           ?q=   ô chọn khách của màn bán (lát 2)
 //   POST /customers           { name, phone? }   thêm nhanh một khách ngay tại quầy
 //   GET  /customers/:id       một khách + số dư nợ hiện tại
@@ -24,12 +26,13 @@
 // Route chỉ đọc đầu vào rồi gọi service — nghiệp vụ nằm ở services/pos-sale.ts để app mobile dùng lại.
 // ============================================================
 
-import { Router, type NextFunction, type Response } from "express";
+import { Router } from "express";
 import { Role } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
 import { businessDayStart } from "../lib/date-range";
 import { parseCancelReason, parsePosSale } from "../lib/pos-totals";
+import { parsePosReturn } from "../lib/pos-return";
 import { parsePosBank, parsePosStore } from "../lib/pos-settings";
 import { parseCollectInput, parseCustomerInput } from "../lib/customer-debt-input";
 import { ensurePosChannel, findPosChannel } from "../services/pos-channel";
@@ -44,9 +47,11 @@ import {
   savePosBank,
   savePosStore,
 } from "../services/pos-catalog";
-import { DebtError, collectDebt, createCustomer, getCustomer, searchCustomers } from "../services/customer-debt";
+import { collectDebt, createCustomer, getCustomer, searchCustomers } from "../services/customer-debt";
+import { createPosReturn, listSaleReturns, returnDeniedReason, summarizePosReturns } from "../services/pos-return";
+import { posActorOf as actorOf, posFail as fail } from "./pos-helpers";
+import shiftsRouter from "./pos-shifts";
 import {
-  PosError,
   cancelDeniedReason,
   cancelPosSale,
   createPosSale,
@@ -55,7 +60,6 @@ import {
   getPosSaleCopy,
   listPosSales,
   summarizePosSales,
-  type PosActor,
 } from "../services/pos-sale";
 
 const router = Router();
@@ -63,18 +67,7 @@ const router = Router();
 const CODE_MAX = 80;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function actorOf(req: AuthRequest): PosActor {
-  return { userId: req.userId!, ownerId: req.ownerId!, isOwner: req.userRole === Role.ADMIN };
-}
-
-function fail(res: Response, next: NextFunction, err: unknown): void {
-  // DebtError: bán nợ / thu nợ tại quầy đi qua sổ nợ (services/customer-debt.ts) — cùng hình dạng lỗi.
-  if (err instanceof PosError || err instanceof DebtError) {
-    res.status(err.statusCode).json({ error: err.message, code: err.code, ...err.payload });
-    return;
-  }
-  next(err);
-}
+router.use("/shifts", shiftsRouter);
 
 const OWNER_ONLY = { error: "Chỉ chủ shop làm được việc này.", code: "OWNER_ONLY" } as const;
 
@@ -223,8 +216,10 @@ router.get("/sales", async (req: AuthRequest, res, next) => {
 router.get("/sales/summary", async (req: AuthRequest, res, next) => {
   try {
     const from = businessDayStart(new Date());
-    const summary = await summarizePosSales(actorOf(req), from, new Date(from.getTime() + DAY_MS));
-    res.json({ from, ...summary });
+    const to = new Date(from.getTime() + DAY_MS);
+    const actor = actorOf(req);
+    const [summary, returns] = await Promise.all([summarizePosSales(actor, from, to), summarizePosReturns(actor, from, to)]);
+    res.json({ from, ...summary, returns });
   } catch (err) {
     next(err);
   }
@@ -238,8 +233,13 @@ router.get("/sales/:id", async (req: AuthRequest, res, next) => {
       res.status(404).json({ error: "Không tìm thấy hóa đơn.", code: "NOT_FOUND" });
       return;
     }
-    // Luật "ai được hủy" chỉ nằm ở máy chủ — màn lịch sử đọc câu này để ẩn nút Hủy và nói lý do.
-    res.json({ sale, cancelDenied: sale.cancelledAt ? null : cancelDeniedReason(actor, sale) });
+    // Luật "ai được hủy / nhận trả hàng" chỉ nằm ở máy chủ — màn lịch sử đọc hai câu này để ẩn nút và nói lý do.
+    res.json({
+      sale,
+      returns: await listSaleReturns(actor, sale.orderId),
+      cancelDenied: sale.cancelledAt ? null : cancelDeniedReason(actor, sale),
+      returnDenied: sale.cancelledAt ? null : returnDeniedReason(actor, sale),
+    });
   } catch (err) {
     next(err);
   }
@@ -267,6 +267,23 @@ router.post("/sales/:id/cancel", async (req: AuthRequest, res, next) => {
     }
     const result = await cancelPosSale(actorOf(req), String(req.params.id), reason.value);
     res.json(result);
+  } catch (err) {
+    fail(res, next, err);
+  }
+});
+
+router.post("/sales/:id/returns", async (req: AuthRequest, res, next) => {
+  try {
+    const parsed = parsePosReturn(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error, code: "INVALID_INPUT" });
+      return;
+    }
+    const result = await createPosReturn(actorOf(req), String(req.params.id), parsed.value);
+    res.status(result.replayed ? 200 : 201).json({
+      ...result,
+      returns: await listSaleReturns(actorOf(req), result.sale.orderId),
+    });
   } catch (err) {
     fail(res, next, err);
   }

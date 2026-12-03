@@ -188,13 +188,22 @@ const CODE_SUFFIX_LENGTH = 5;
  * ràng buộc duy nhất (channelId, orderCode) bắt và service sinh mã khác rồi thử lại.
  */
 export function newPosCode(at: Date, pick: (max: number) => number = randomInt): string {
+  return dayCode("HD", at, pick);
+}
+
+/** Mã phiếu trả hàng: TH-yyMMdd-XXXXX — cùng cách sinh với mã hóa đơn (lát 3). */
+export function newPosReturnCode(at: Date, pick: (max: number) => number = randomInt): string {
+  return dayCode("TH", at, pick);
+}
+
+function dayCode(prefix: string, at: Date, pick: (max: number) => number): string {
   const vn = new Date(at.getTime() + 7 * 60 * 60 * 1000);
   const yy = String(vn.getUTCFullYear() % 100).padStart(2, "0");
   const mm = String(vn.getUTCMonth() + 1).padStart(2, "0");
   const dd = String(vn.getUTCDate()).padStart(2, "0");
   let suffix = "";
   for (let i = 0; i < CODE_SUFFIX_LENGTH; i++) suffix += CODE_ALPHABET[pick(CODE_ALPHABET.length)];
-  return `HD-${yy}${mm}${dd}-${suffix}`;
+  return `${prefix}-${yy}${mm}${dd}-${suffix}`;
 }
 
 /** Tên dòng hàng ghi vào đơn — cùng khuôn với đơn sàn: "Tên - Tên phân loại". */

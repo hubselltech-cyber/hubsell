@@ -9,6 +9,7 @@ import type { PosProduct, PosSaleCopy } from "../api";
 import {
   addToCart,
   applyPriceChanges,
+  cartForExchange,
   cartFromSale,
   cartPayment,
   cartTotals,
@@ -292,4 +293,22 @@ test("sao chép hóa đơn: giữ giá đã bán (khác niêm yết thì đánh 
   assert.equal(shrunk.discount, 120_000);
   assert.equal(shrunk.customer, null);
   assert.equal(shrunk.note, "");
+});
+
+test("cartForExchange: hóa đơn trống gắn sẵn khách cũ + ghi chú trỏ về hóa đơn và phiếu trả; khách lẻ thì không gắn khách", () => {
+  const lan = { id: "c1", name: "Chị Lan", phone: "0901234567", debtBalance: 250_000 };
+  const cart = cartForExchange({ saleCode: "HD-261203-AB12C", returnCode: "TH-261203-XY34Z", customer: lan }, "cart-doi-hang", 7);
+  assert.equal(cart.id, "cart-doi-hang");
+  assert.equal(cart.createdAt, 7);
+  assert.deepEqual(cart.lines, []);
+  assert.deepEqual(cart.customer, lan);
+  assert.equal(cart.note, "Đổi hàng từ HD-261203-AB12C (phiếu trả TH-261203-XY34Z)");
+  // Không mang sẵn tiền / giảm giá của hóa đơn cũ.
+  assert.equal(cart.discount, 0);
+  assert.equal(cart.cashTendered, null);
+  assert.equal(cart.payMethod, "CASH");
+
+  const walkIn = cartForExchange({ saleCode: "HD-1", returnCode: "TH-1", customer: null });
+  assert.equal(walkIn.customer, null);
+  assert.equal(walkIn.note, "Đổi hàng từ HD-1 (phiếu trả TH-1)");
 });

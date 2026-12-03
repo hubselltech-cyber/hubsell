@@ -31,6 +31,8 @@ function kindLabel(e: DebtEntry): string {
       return e.method ? `Thu nợ (${METHOD_LABEL[e.method]})` : "Thu nợ";
     case "SALE_CANCEL":
       return "Hủy hóa đơn";
+    case "SALE_RETURN":
+      return "Khách trả hàng";
     case "PAYMENT_VOID":
       return "Hủy lần thu";
   }

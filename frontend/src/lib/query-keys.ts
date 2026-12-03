@@ -137,6 +137,11 @@ export const qk = {
   posSalesAll: () => ["pos", "sales"] as const,
   posSummary: () => ["pos", "summary"] as const,
   posSale: (orderId: string) => ["pos", "sale", orderId] as const,
+  // ----- Ca bán hàng (lát 3) -----
+  posShiftCurrent: () => ["pos", "shifts", "current"] as const,
+  posShifts: (page: number, pageSize: number) => ["pos", "shifts", "list", page, pageSize] as const,
+  /** Tiền tố: hóa đơn / hủy / trả hàng / thu nợ đều đổi số của ca. */
+  posShiftsAll: () => ["pos", "shifts"] as const,
   posCustomers: (q: string) => ["pos", "customers", q] as const,
   posCustomersAll: () => ["pos", "customers"] as const,
   /** Một khách (số nợ mới nhất cho dòng khách của hóa đơn). */

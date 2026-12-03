@@ -640,9 +640,9 @@ bất kỳ đâu trên màn". CHƯA vẽ: hộp chọn phân loại, lịch sử
 | 1c ✅ commit cục bộ 03/12 (mục 23), chưa push | In phiếu, lịch sử, hủy, sao chép, "Tổng kết hôm nay", tab "Cửa hàng" ở Lãi/Lỗ, các nhãn V14. **Trang hướng dẫn: CHƯA — anh 03/12: "Trang hướng dẫn thì để sau anh quay video"** | đủ dùng hằng ngày | — |
 | — | **Dừng đo 2–3 tuần**: số shop mở `/pos`, hóa đơn / ngày, số lần sửa giá dòng, số lần bán khi sổ hết | | |
 | 2 ✅ commit cục bộ 03/12 (mục 24 + 25), chưa push — làm liền sau 1c, KHÔNG dừng đo, theo lời anh "Mất công làm thì làm tới lát 2 luôn" | Khách hàng + ghi nợ + thu nợ; mục "Công nợ" (Khách · NCC); nợ đầu kỳ; Báo cáo dòng tiền đọc tiền thu | công nợ | Có (R16–R18) — đã mô phỏng trước / sau, mục 24.4 |
-| 3 | Trả một phần / đổi hàng; kết ca + đếm két | | Có |
-| 4 | Hóa đơn điện tử cho đơn quầy qua MISA (sandbox trước) | | Thuế |
-| 5 | Khi có khách xin: bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng | | |
+| 3 ✅ code local 03/12 (mục 26 + 27), CHƯA commit | Trả một phần / đổi hàng; kết ca + đếm két | trả hàng, đổi hàng, tab "Ca bán hàng" | Có — đã mô phỏng trước / sau, mục 26.4 |
+| 4 ⏸ đã đánh giá 03/12 (mục 28), CHƯA làm — chờ anh chốt 4 điểm + cần chỗ thử không ra hóa đơn thật | Hóa đơn điện tử cho đơn quầy qua MISA (sandbox trước). Đã thêm riêng: lời nhắc ở quầy khi hóa đơn đã xuất hóa đơn điện tử (mục 28.2) | | Thuế |
+| 5 — không khởi động (mục 28.4) | Khi có khách xin: bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng | | |
 
 **✅ 03/12 anh chốt cả 3 điểm theo đề xuất ("Chốt đề xuất. Em làm cẩn thận nhé. Vì code mình nhiều rồi tránh làm lỗi sang các phần khác. Hãy làm như một siêu senior") — đừng hỏi lại:**
 1. **Ai được hủy hóa đơn:** em đề xuất người bán hủy được hóa đơn trong ngày, khác ngày chỉ chủ shop.
@@ -926,3 +926,142 @@ Anh 03/12: **"Mất công làm thì làm tới lát 2 luôn"** → làm liền 1
 
 - Đã: test máy chủ 132 ca ở 8 tệp quầy + công nợ (thêm 7 ca phân trang thuần + 3 ca phân trang trên database: danh sách khách 23 dòng lật 2 trang không trùng, sổ nợ 22 dòng số dư nối liền qua trang, cờ hóa đơn đã hủy) · test web 49 ca (thêm 5 ca `paging`) · kiểm kiểu + eslint sạch · màn local: 44 khách nợ → 20 / 20 / 4, đổi 50 dòng về trang 1 và nhớ, tìm kiếm đếm lại, sổ nợ + tab NCC ở 1280 / 1366 / 1440 / 1700 sáng + tối.
 - Chưa: dữ liệu thật trên prod; shop có hơn 10.000 khách (chưa dựng dữ liệu để nhìn "10.000+"); cỡ điện thoại.
+
+## 26. Lát 3a — trả hàng một phần / đổi hàng (03/12/2026, máy local, CHƯA commit, chưa lên prod — anh Trung: "tiếp tục làm các lát còn lại cho xong luôn phần này. Chú ý giúp anh làm gọn gàng, mô hình tree và test đầy đủ nhé")
+
+### 26.1 Khách gặp gì
+
+- Lịch sử `/pos/sales` → bấm một hóa đơn → nút **Trả hàng** (cạnh Sao chép / In phiếu). Chọn số lượng trả từng món (− / ô số / +, hoặc "Trả hết phần còn lại"), chọn lý do (4 lý do bấm sẵn hoặc gõ), bấm **Ghi phiếu trả**.
+- Trước khi bấm, hộp nói RÕ TỪNG SỐ: giá trị hàng trả (đã chia giảm giá của hóa đơn) · bao nhiêu trừ vào nợ của chính hóa đơn này · bao nhiêu **trả lại khách** và bằng tiền mặt hay chuyển khoản. Nút mang luôn số tiền: "Ghi phiếu trả — trả khách 184.518 ₫".
+- Ghi xong: dải xanh "Đã ghi phiếu trả TH-… — trả khách …" kèm **In phiếu trả** và **Bán hàng đổi**. Hóa đơn hiện "đã trả n" ở từng dòng, dòng "Khách đã trả hàng (n món) − X", "Giá trị hóa đơn sau trả hàng", và danh sách các phiếu trả (mã, giờ, người lập, lý do, tiền đi đâu, in lại được).
+- Trả nhiều lần trên một hóa đơn được, tới khi hết hàng. Bảng lịch sử có nhãn **Trả một phần / Đã trả hết**; dải Tổng kết hôm nay có dòng "Khách trả hàng: −X"; phiếu tổng kết in thêm dòng đó.
+- **Đổi hàng** = phiếu trả + một hóa đơn mới: "Bán hàng đổi" mở màn bán với một hóa đơn trống gắn sẵn khách cũ, ghi chú "Đổi hàng từ HD-… (phiếu trả TH-…)", dải nhắc số tiền vừa ghi trả. Thu ngân tự bù trừ tiền trên tay; sổ sách là hai chứng từ rời (tiền ra rồi tiền vào) nên két, tổng kết, dòng tiền đều đúng mà không cần khái niệm mới.
+
+### 26.2 Sổ sách — một lần trả ghi những gì (một giao dịch database, thử lại khi kẹt khóa)
+
+Thứ tự khóa giữ như mọi đường của quầy: dòng đơn → sản phẩm (mã tăng dần) → dòng khách.
+
+| Ghi vào | Nội dung |
+|---|---|
+| Tồn kho | cộng lại đúng số trả, về đúng vị trí đã trừ lúc bán; nhật ký kho loại `COUNTER_RETURN` ("Khách trả hàng tại quầy"); đẩy tồn lên sàn như mọi biến động |
+| `OrderItem` | `returnedQuantity` lũy kế, `returnRestocked` (chỉ khi sản phẩm còn trong Tổng kho) |
+| `Order` | `refundedAmount` = lũy kế giá trị trả, `actualPayout` = tổng − đã trả. `returnStatus` GIỮ `NONE` → hóa đơn quầy không lọt vào Đối soát đơn hoàn / vòng hỏi sàn |
+| Sổ nợ khách | dòng `SALE_RETURN` ("Khách trả hàng") trừ nợ CÒN LẠI của chính chứng từ bán đó |
+| `pos_payments` | một dòng `REFUND` (âm) theo hình thức trả lại — cùng sổ tiền với bán / hủy / thu nợ nên Tổng kết, Ca, Dòng tiền tự đúng |
+| `pos_returns` (bảng mới, có RLS) | phiếu trả: mã `TH-yyMMdd-XXXXX`, dòng trả, giá trị, trừ nợ, trả tiền mặt / chuyển khoản, lý do, người lập, khóa chống bấm đúp |
+| `pos_sales` | `returnedAmount`, `returnedQuantity` (để bảng lịch sử gắn nhãn không phải đọc thêm) |
+
+**Lãi/Lỗ thực hiện tự hiểu** (không sửa công thức): hóa đơn thành "trả một phần" — doanh thu = tổng − đã trả, giá vốn thu hồi cho đúng số trả; trả hết thì doanh thu / giá vốn / lãi về 0.
+
+### 26.3 Luật em tự chọn — anh cần biết (đổi được, mỗi luật một chỗ)
+
+1. **Ai được nhận trả hàng = đúng luật hủy hóa đơn** — ✅ **anh chốt 03/12: "Giữ như luật hủy"**, đừng hỏi lại: chủ shop bất kỳ lúc nào; người bán chỉ hóa đơn CỦA MÌNH trong ngày. Hệ quả: khách mang hàng tới trả hôm sau thì phải chủ shop bấm. Đây là mức chặt nhất; nới (vd người bán nào cũng nhận trả trong 7 ngày) chỉ sửa `returnDeniedReason` ở `services/pos-return.ts` — chỉ làm khi anh bảo.
+2. **Giá trị một món trả** = đơn giá sau khi chia giảm giá của hóa đơn theo tỉ lệ giá trị từng dòng; làm tròn LŨY KẾ nên trả từng cái cộng lại đúng bằng trả cả dòng, tổng các phiếu trả không bao giờ vượt "Khách cần trả".
+3. **Nợ trước, tiền sau:** trừ nợ còn lại của chính hóa đơn trước, phần dư mới trả lại tiền. **Không bao giờ trả lại quá số khách thật sự đã trả** cho hóa đơn (tiền lúc bán + thu nợ − đã trả lại): nếu nợ của hóa đơn từng được "điều chỉnh giảm" thì phần đó không có tiền để hoàn — hộp và phiếu nói rõ.
+4. **Hàng trả luôn cộng lại tồn.** Hàng hỏng không bán lại được → lập phiếu xuất ở Tổng kho (hộp có dòng nhắc). Không làm ô "không nhập lại kho" để màn trả hàng chỉ có một đường.
+5. **Đã có phiếu trả thì không hủy hóa đơn** (`HAS_RETURNS`) — hủy và trả cùng trả tiền, cùng cộng tồn, chỉ được đi một lối; muốn bỏ hẳn thì trả nốt phần còn lại.
+6. **Không có hạn số ngày được trả** — shop tự quyết với khách; phần mềm không chặn.
+7. **Máy chủ không tin số trên màn hình:** màn gửi kèm "giá trị hàng trả" và "tiền trả lại" nó đang hiện; máy chủ tính lại dưới khóa, lệch (máy khác vừa thu nợ / trả hàng / hủy) thì từ chối và hộp tự đọc lại hóa đơn — thu ngân không bao giờ đưa tiền theo số đã cũ.
+
+### 26.4 Mô phỏng tài chính trước / sau (shop thử, hóa đơn 4 túi 180.000: chuyển khoản 100.000, nợ 80.000 → trả 2 túi = 90.000)
+
+| Số | Trước | Sau | Lệch | Đúng vì |
+|---|---|---|---|---|
+| Phiếu trả | — | trừ nợ 80.000 + trả tiền mặt 10.000 | | nợ trước, tiền sau |
+| Dòng tiền — doanh thu đã về | 93.980.518 | 93.890.518 | −90.000 | = giá trị hàng trả |
+| ↳ thực thu | 51.600.518 | 51.590.518 | −10.000 | tiền trả lại khách |
+| ↳ khách còn nợ | 42.380.000 | 42.300.000 | −80.000 | nợ được trừ |
+| Dòng tiền — chi phí (giá vốn) | 56.336.000 | 56.296.000 | −40.000 | 2 túi × 20.000 về kho |
+| Dòng tiền — lợi nhuận | 37.644.518 | 37.594.518 | −50.000 | 90.000 − 40.000 |
+| Lãi/Lỗ — dòng hóa đơn | DT 180.000 · vốn 80.000 · lãi 100.000 | DT 90.000 · vốn 40.000 · lãi 50.000 · loại "trả một phần" | | |
+| Lãi/Lỗ — tổng lãi | 37.644.518 | 37.594.518 | −50.000 | khớp Dòng tiền |
+| Tổng kết hôm nay — tiền mặt | 1.034.518 | 1.024.518 | −10.000 | |
+| Phải thu khách (màn Công nợ) | 104.330.000 | 104.250.000 | −80.000 | khách đó hết nợ: số khách đang nợ 44 → 43 |
+
+Hệ quả phụ nhìn thấy: **"Tỉ lệ hoàn" ở Lãi/Lỗ có tính cả hóa đơn quầy đã trả hàng** (số đơn hoàn 3 → 4).
+
+### 26.5 Tệp (theo cây mục 19)
+
+- Máy chủ: `prisma/migrations/20261203210000_pos_returns_shifts/` · `lib/pos-return.ts` (thuần: chia giảm giá, giá trị trả, nợ / tiền) · `integrations/order-stock.ts` (`restoreCounterReturnTx`, `allocateCounterReturn`, `lockOrderTx`) · `services/customer-debt.ts` (`returnSaleDebtTx`) · `services/pos-return.ts` · `routes/pos.ts` (`POST /sales/:id/returns`; `GET /sales/:id` trả thêm `returns`, `returnDenied`; `GET /sales/summary` trả thêm `returns`) · `routes/pos-helpers.ts` (phần dùng chung của hai tệp route quầy).
+- Web: `lib/pos-return.ts` (bản thuần phía trình duyệt, cùng bộ số test với máy chủ) · `lib/pos-cart.ts` (`cartForExchange`) · `components/pos/sales/pos-return-form.tsx` · `pos-sale-returns.tsx` · `pos-sale-dialog.tsx` · `pos-day-summary.tsx` (tách khỏi màn) · `components/pos/pos-receipt.tsx` (`PosReturnBody` — phiếu trả hàng, hai chữ ký).
+
+### 26.6 Lỗi có sẵn từ lát 1c, thấy khi soi lát 3 — đã sửa
+
+- **Tên món lặp phân loại** ở hộp chi tiết hóa đơn VÀ trên phiếu in: "Áo thun cotton cổ tròn - Đen · M - Đen · M". Dòng hàng của hóa đơn lưu tên theo khuôn đơn sàn (đã gồm phân loại), màn lại nối phân loại lần nữa. Lát 1c em soi ảnh mà bỏ sót. Đã sửa 3 chỗ (hộp chi tiết, hộp trả hàng, phiếu in) + ghi chú ở kiểu `PosSaleLine`.
+- Hộp chi tiết có thể tràn ngang khi lý do trả / tên món rất dài (khối lưới thiếu chặn bề rộng cột) — đã chặn ở cả 4 khối lưới trong các hộp của quầy.
+- **Giao diện tối:** dải "Hủy lúc… — lý do…" của hộp chi tiết (lát 1c) và dải báo lỗi của màn bán (lát 1b) dùng `text-red-900`; bảng màu tối của app (`globals.css`) chỉ đổi các bậc đỏ 50–300 và 700–800 nên chữ đỏ sẫm nằm trên nền đỏ sẫm, gần như không đọc được. Đổi sang `text-red-800` (hai chỗ duy nhất trong `components/` dùng bậc 900); đo lại ở giao diện tối: chữ `rgb(254, 202, 202)` trên nền `rgb(69, 10, 10)`.
+
+### 26.7 Đã kiểm / chưa kiểm
+
+- Đã: test thuần `lib/pos-return` (20 ca máy chủ: chia giảm giá, trả từng cái, trần tiền trả; bản web cùng bộ số) + 16 ca trên database (`services/__tests__/pos-return-db.test.ts`: tồn về đúng vị trí, Lãi/Lỗ trả một phần / trả hết, gửi lại cùng khóa lần lượt và CÙNG LÚC chỉ ra một phiếu, hai máy cùng trả món cuối, số màn hình lệch → không ghi gì, hủy ↔ trả chặn nhau, quyền, nợ trước tiền sau, thu nợ chen giữa, sản phẩm đã xóa, tổng kết) + 5 ca của `integrations/__tests__/order-stock-counter-return.test.ts` + các ca HTTP trong `routes/__tests__/pos-http-db.test.ts` (cả tệp 18 ca) · mô phỏng tài chính mục 26.4 · màn local bằng Edge ẩn: trả một phần → trả hết → bán hàng đổi → trả hàng hóa đơn bán nợ, 48 lượt đo ở 1280 / 1366 / 1440 / 1700 sáng + tối: không tràn ngang, không chữ bị cắt thiếu `title`, hộp nằm trọn trong màn · phiếu trả hàng soi ở chế độ in. **Toàn bộ bộ test backend chạy lại sau lát 3 (03/12 ~09:58, 341 tệp, 393 giây): 3.487 đạt, 8 bỏ qua, 6 đỏ ở 4 tệp — đúng 6 ca đỏ sẵn từ trước lát 1a** (`realized-pnl-ledger-db`, `ads-rows-ledger-db`, `channel-delete-db` × 3, `order-ledger-db`; do database local lệch migration, không liên quan quầy).
+- Chưa: máy in nhiệt thật · cỡ điện thoại · app mobile (nhật ký kho trên app chưa có nhãn cho `COUNTER_RETURN` — sẽ hiện mã thô; em không đụng `hubsell-mobile`) · `EXPLAIN` trên dữ liệu lớn · Tổng quan, báo cáo tuần, tờ khai thuế với hóa đơn quầy đã trả hàng (chưa mở từng màn; số của chúng đi qua cùng sổ cái với Lãi/Lỗ) · prod.
+
+## 27. Lát 3b — ca bán hàng: mở ca, kết ca + đếm két (03/12/2026, máy local, CHƯA commit, chưa lên prod)
+
+### 27.1 Khách gặp gì
+
+- `/pos/sales` giờ có hai tab: **Hóa đơn** | **Ca bán hàng** (`?tab=shifts`).
+- **Ca của bạn:** chưa mở → một ô "Tiền đầu ca" + nút **Bắt đầu ca**. Đang mở → 6 số sống (đầu ca, thu tiền mặt, trả lại khách, **tiền mặt theo sổ**, chuyển khoản, số hóa đơn) + nút **Kết ca**. Ca mở từ hôm trước chưa kết có dải nhắc.
+- **Hộp Kết ca:** khai "tiền đã lấy ra khỏi két trong ca" (nếu có) và "tiền mặt đếm được"; "tiền mặt theo sổ" và chênh lệch (**Khớp sổ / Thiếu X / Thừa X**) hiện ngay khi gõ; ghi chú tùy ý. Lệch két vẫn kết được — "cảnh báo, không khóa cứng". Kết xong: dải xanh + **In phiếu kết ca**.
+- **Bảng các ca** (mới nhất trước, 20 / 50 / 100 dòng mỗi trang): ca · thu tiền mặt · chuyển khoản · theo sổ · đếm được · chênh lệch · in lại. Người bán chỉ thấy ca của mình; chủ shop thấy mọi ca và **kết hộ** được ca còn mở.
+- **Ca KHÔNG chặn việc bán:** không mở ca vẫn lập hóa đơn như cũ. Shop một người bán không cần biết tới tab này.
+
+### 27.2 Mô hình
+
+- Bảng `pos_shifts` (mới, có RLS). Mỗi người bán tối đa MỘT ca đang mở — chỉ mục duy nhất một phần ở database chặn hai lượt "Bắt đầu ca" cùng lúc.
+- **Tiền của ca không có sổ riêng**: đọc thẳng `pos_payments` do chính người bán ghi trong khoảng [mở ca, kết ca) → một nguồn số với Tổng kết ngày và Dòng tiền, không thể lệch nhau.
+  `Tiền mặt theo sổ = tiền đầu ca + thu tiền mặt (bán + thu nợ) − trả lại khách bằng tiền mặt (hủy, trả hàng) − tiền lấy ra` · `Chênh lệch = đếm được − theo sổ`. Chuyển khoản không nằm trong két, chỉ báo để đối chiếu sao kê.
+- Ca đang mở: số đọc sống. Kết ca: chụp số MỘT lần dưới khóa dòng ca, sau đó không sửa — phiếu kết ca in lại luôn y nguyên. Bấm Kết ca hai lần: lần hai trả ca đã chốt, không ghi đè.
+- Hộp gửi "tiền mặt theo sổ" nó đang hiện; máy chủ tính lại lúc chốt, lệch (vừa có hóa đơn / thu nợ / trả hàng chen vào) → từ chối `EXPECTED_CHANGED`, hộp đọc lại ca, người bán đếm theo số mới.
+- **Kết ca không tạo dòng tiền nào** — "tiền lấy ra" chỉ là số khai để đối chiếu két, không phải khoản chi trong Thu chi vận hành. Dòng tiền, Lãi/Lỗ không đổi một đồng vì ca.
+
+### 27.3 Em tự chọn / giới hạn đã biết
+
+1. Ca theo NGƯỜI, không theo quầy / máy (Hubsell chưa có khái niệm quầy). Hai người chung một két thì mỗi người một ca, tự chia tiền đầu ca.
+2. Trần một ô tiền 99.999.999.999 đ (chặn gõ thừa số 0) — mức tự chọn.
+3. **Khe đã biết:** chủ shop kết HỘ đúng lúc người bán đang bấm Thanh toán thì hóa đơn đó có thể rơi vào khe giữa hai ca (ghi sau khi chụp số, mốc giờ trước giờ kết ca). Người tự kết ca của mình không gặp. Chưa xử lý — hiếm, và tiền vẫn nằm đủ trong Tổng kết ngày.
+4. Chưa có: sổ quỹ thu / chi trong ca (nộp tiền, chi lặt vặt từng lần), báo cáo chênh lệch theo người, ép phải mở ca mới được bán. Chỉ làm khi có khách xin.
+5. Bảng ca không sắp theo cột: chỉ có một thứ tự có nghĩa (giờ mở ca).
+
+### 27.4 Tệp
+
+- Máy chủ: `lib/pos-shift.ts` (thuần) · `services/pos-shift.ts` · `routes/pos-shifts.ts` (gắn vào `/api/pos/shifts`: `GET /current`, `POST /open`, `POST /:id/close`, `GET /`).
+- Web: `lib/pos-shift.ts` (bản thuần, cùng bộ số test) · `components/pos/sales/pos-shifts-tab.tsx` · `pos-shift-close-dialog.tsx` · `pos-receipt.tsx` (`PosShiftBody`) · `pos-sales-screen.tsx` (hai tab theo `PageHeaderBand` + `PageTabs`).
+- Shop thử `backend/scripts/dev-seed-pos.ts`: thêm 4 phiếu trả đủ ca + 26 ca đã kết (khớp / thiếu / thừa, ghi chú dài, số 8 chữ số) + ca của Hùng đang mở.
+
+### 27.5 Đã kiểm / chưa kiểm
+
+- Đã: test thuần (7 ca máy chủ + bản web) + 4 ca trên database (`pos-shift-db.test.ts`: 4 lượt mở ca cùng lúc chỉ ra một ca; tiền của người khác / của trước giờ mở ca không lọt vào; hủy và trả hàng trừ đúng phương thức; số màn hình cũ → từ chối; kết hai lần không ghi đè; quyền; phân trang) + HTTP · màn local: mở ca → kết ca (thừa 90.000 sau khi khai lấy ra 100.000) → dải đã kết → chủ shop mở hộp kết hộ → lật trang 2; 4 cỡ màn sáng + tối không tràn, bảng 7 cột không cuộn ngang từ 1280 · phiếu kết ca soi ở chế độ in.
+- Chưa: máy in nhiệt thật · hai trình duyệt thật cùng thao tác (mới thử bằng test chạy song song) · cỡ điện thoại · prod.
+
+## 28. Lát 4 (hóa đơn điện tử cho đơn quầy) và lát 5 — vì sao CHƯA làm, và một cảnh báo đã thêm (03/12/2026)
+
+> Phần thuế: đọc mã + văn bản ở mục 16, **chưa phải ý kiến cơ quan thuế**. Mức chắc ghi ở từng dòng.
+
+### 28.1 Hiện trạng trong mã (em tự mở tệp 03/12)
+
+| # | Thấy gì | Ở đâu | Mức chắc |
+|---|---|---|---|
+| H1 | Worker tự xuất hóa đơn đã LOẠI đơn quầy (lát 1a) | `workers/invoice-auto-issue.ts:122` | Chắc (có test) |
+| H2 | **Đường xuất TAY vẫn nhận đơn quầy**: hàng "Chờ xuất hóa đơn" của shop thử liệt kê cả 9 hóa đơn quầy (gian `OFFLINE`); `POST /api/tax/invoices` chỉ kiểm phạm vi gian, không loại gian quầy. Tức shop đã nối MISA có thể bấm xuất hóa đơn điện tử (loại kê khai thường) cho từng hóa đơn quầy ngay hôm nay | `routes/tax.ts` (`/invoice-queue`, `POST /invoices`) — gọi thử trên máy local | Chắc về danh sách; CHƯA bấm xuất thử (sẽ sinh hóa đơn thật) |
+| H3 | Hóa đơn quầy đã xuất hóa đơn điện tử rồi bị hủy / trả hàng: **không có gì tự điều chỉnh**. Tự điều chỉnh chỉ chạy theo trạng thái hoàn do SÀN báo; nhãn "Cần điều chỉnh" ở Lịch sử hóa đơn cũng đọc trạng thái sàn | `integrations/invoice/adjust-order.ts:506` (`PLATFORM_RETURN_DONE_STATUSES`, ghi chú dòng 599), `routes/tax.ts:390`, `:503-523` | Chắc (đọc mã) |
+| H4 | Luồng **hóa đơn máy tính tiền** của MISA mới có khung, CHƯA nối: chọn loại này thì nhà cung cấp trả lỗi "chưa được nối API" | `integrations/invoice/misa-provider.ts:180`, `misa-pos.ts` | Chắc |
+| H5 | Mọi lệnh phát hành đi qua chốt `MISA_ALLOW_PUBLISH`; ghi chú trong mã (07/08/2026) nói app Hubsell chưa có môi trường sandbox riêng của MISA — gọi phát hành là ra hóa đơn THẬT có mã cơ quan thuế, không xóa được | `integrations/invoice/misa-safety.ts` | Ghi chú cũ 4 tháng — chưa kiểm lại trên cổng MISA |
+
+### 28.2 Đã làm ngay (nhỏ, không đụng luồng phát hành)
+
+**Lời nhắc ở quầy khi hóa đơn đã xuất hóa đơn điện tử** (vì H2 + H3 mà lát 3 vừa thêm trả hàng): bản chi tiết hóa đơn quầy mang thêm `eInvoice` (ký hiệu, số, ngày — chỉ hóa đơn gốc đã phát hành, không tính lượt lỗi / hóa đơn điều chỉnh). Hộp chi tiết, hộp Hủy và hộp Trả hàng hiện dải vàng: "Hóa đơn này đã xuất hóa đơn điện tử (… số …). Trả hàng ở đây KHÔNG tự điều chỉnh hóa đơn điện tử — chủ shop lập hóa đơn điều chỉnh ở Hóa đơn & Thuế → Lịch sử." Hóa đơn quầy ĐÃ HỦY vẫn hiện dải nhắc ("Hủy ở quầy KHÔNG tự hủy hay điều chỉnh hóa đơn điện tử — nếu chưa làm thì chủ shop lập hóa đơn điều chỉnh…") — hóa đơn điện tử không mất theo, đó là lúc cần nhắc nhất. Chỉ nhắc, không chặn; dải KHÔNG biết chủ shop đã lập hóa đơn điều chỉnh hay chưa (việc của lát 4b). Có test (`pos-return-db.test.ts`). Tệp: `services/pos-sale.ts` (`withLines`), `components/pos/sales/pos-einvoice-note.tsx`. Shop thử (`dev-seed-pos.ts`) có sẵn một hóa đơn như vậy: hóa đơn 91.980.000 ₫ của khách công ty, ghi thẳng một dòng lịch sử hóa đơn — không gọi nhà cung cấp nào.
+
+### 28.3 Vì sao lát 4 dừng ở đây
+
+1. **Không thử được mà không ra hóa đơn thật** (H5). Luật của anh: "hóa đơn: chuẩn hơn nhanh — lát nhỏ, sandbox trước".
+2. **Còn 4 điểm phải anh chốt** (mỗi điểm đổi cả thiết kế):
+   - (a) Loại hóa đơn: kê khai thường (đang chạy được qua đường xuất tay — H2) hay máy tính tiền (H4, phải nối mới). Mục 16 dòng L3: em hiểu máy tính tiền là LỰA CHỌN chứ không bắt buộc khi shop đã đăng ký hóa đơn có mã — mức chắc "vừa", cần kế toán / cơ quan thuế xác nhận.
+   - (b) Lúc nào xuất: nút "Xuất hóa đơn" trên từng hóa đơn quầy (khách lấy mới xuất) hay tự xuất mọi hóa đơn lúc bán. Mục 16 dòng L2 + L4: shop thuộc diện bắt buộc phải lập TỪNG lần bán, không thấy quy định gộp cuối ngày cho bán lẻ hàng hóa — nên "khách lấy mới xuất" chỉ hợp với shop không thuộc diện bắt buộc.
+   - (c) Thông tin người mua lấy hóa đơn công ty (tên, mã số thuế, địa chỉ, email) nhập ở đâu — màn bán hiện chỉ có tên + số điện thoại khách.
+   - (d) Hủy / trả hàng sau khi đã xuất: tự lập hóa đơn điều chỉnh (dùng lại `adjust-order.ts`, đã có nhánh "theo dòng trả") hay chỉ nhắc như 28.2.
+3. Đề xuất của em khi anh muốn làm: lát 4a = nút "Xuất hóa đơn điện tử" ngay trong hộp chi tiết hóa đơn quầy, đi đúng đường xuất tay đang chạy (H2), thêm ô người mua; lát 4b = tự điều chỉnh khi hủy / trả; máy tính tiền để sau khi MISA mở sandbox. Tất cả thử trên tài khoản MISA thử của anh trước.
+
+### 28.4 Lát 5 — không khởi động
+
+Bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng: mục 20 đã ghi "khi có khách xin". Chưa có shop thật nào dùng quầy (chưa lên prod) nên chưa có ai xin; mỗi mục là một mảng riêng (mất mạng anh đã chốt KHÔNG làm). Không viết dòng mã nào.

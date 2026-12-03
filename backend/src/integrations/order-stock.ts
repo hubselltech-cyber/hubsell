@@ -45,6 +45,14 @@ async function lockOrderRow(
   await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
 }
 
+/**
+ * Cùng khóa trên, cho nơi phải ĐỌC dòng hàng của đơn dưới khóa TRƯỚC khi gọi hàm kho (trả hàng tại quầy tính
+ * "còn trả được bao nhiêu" rồi mới cộng sổ). Khóa lặp trong cùng giao dịch không sao — khóa đã giữ sẵn.
+ */
+export async function lockOrderTx(tx: Prisma.TransactionClient, orderId: string): Promise<void> {
+  await lockOrderRow(tx, orderId);
+}
+
 // ---------- GIỮ KHO TẠM (Hold Stock) ----------
 //
 // Đơn sàn mới đổ về nhưng CHƯA chốt (UNPAID/INVOICE_PENDING) chưa được trừ
@@ -460,6 +468,91 @@ export async function restoreCounterSaleTx(
   // Ghi mốc kể cả khi không có dòng nào để cộng: lần gọi sau thấy mốc là dừng.
   await tx.order.update({ where: { id: orderId }, data: { stockRestoredAt: new Date() } });
   return { lines, alreadyRestored: false };
+}
+
+/** Loại dòng Nhật ký kho của hàng khách trả tại quầy (nhãn ở web: components/products/inventory-log-table.tsx). */
+export const COUNTER_RETURN_LOG_KIND = "COUNTER_RETURN";
+
+/**
+ * Chia số lượng trả của MỘT sản phẩm về các vị trí đã trừ lúc bán (hàm thuần — có test).
+ * `moves` = mọi dòng nhật ký của đơn cho sản phẩm đó theo thứ tự ghi: âm = trừ lúc bán, dương = đã cộng lại ở
+ * các lần trả trước. Mỗi vị trí chỉ nhận lại tối đa phần CÒN ĐANG RA của chính nó, theo thứ tự vị trí bị trừ
+ * trước. Phần không còn dòng trừ nào để đối ứng (nhật ký thiếu) → `locationId: undefined` = để sổ kho tự chọn
+ * vị trí mặc định, không làm vỡ giao dịch.
+ */
+export function allocateCounterReturn(
+  moves: readonly { locationId: string | null; changeQuantity: number }[],
+  quantity: number
+): { locationId: string | null | undefined; quantity: number }[] {
+  const out = new Map<string | null, number>();
+  for (const m of moves) out.set(m.locationId, (out.get(m.locationId) ?? 0) - m.changeQuantity);
+  const parts: { locationId: string | null | undefined; quantity: number }[] = [];
+  let left = Math.max(0, Math.trunc(quantity));
+  for (const [locationId, stillOut] of out) {
+    if (left <= 0) break;
+    const take = Math.min(left, Math.max(0, stillOut));
+    if (take <= 0) continue;
+    parts.push({ locationId, quantity: take });
+    left -= take;
+  }
+  if (left > 0) parts.push({ locationId: undefined, quantity: left });
+  return parts;
+}
+
+/**
+ * KHÁCH TRẢ MỘT PHẦN HÀNG CỦA HÓA ĐƠN QUẦY (03/12/2026, lát 3, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 26) →
+ * cộng lại sổ NGAY đúng số lượng trả, về đúng vị trí đã trừ. Khác `restoreCounterSaleTx` (hủy cả hóa đơn):
+ * KHÔNG ghi mốc `stockRestoredAt` — hóa đơn vẫn còn hiệu lực, còn hàng chưa trả; chống lặp là việc của nơi gọi
+ * (khóa chống trùng của phiếu trả + số "đã trả" từng dòng đọc dưới khóa dòng đơn).
+ * Nơi gọi PHẢI đã khóa dòng đơn (`lockOrderTx`) và đã kiểm số lượng. Đơn đã hủy (đã cộng lại toàn bộ) → không cộng.
+ */
+export async function restoreCounterReturnTx(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  wanted: readonly { productId: string; quantity: number }[],
+  reason: string,
+  actorId: string | null = null
+): Promise<{ lines: RestoredLine[]; cancelled: boolean }> {
+  await lockOrderRow(tx, orderId);
+  const order = await tx.order.findUnique({ where: { id: orderId }, select: { stockRestoredAt: true } });
+  if (!order || order.stockRestoredAt) return { lines: [], cancelled: Boolean(order) };
+
+  // Gộp theo sản phẩm, đi theo mã tăng dần — cùng thứ tự khóa với đường bán / hủy.
+  const byProduct = new Map<string, number>();
+  for (const w of wanted) {
+    if (w.quantity > 0) byProduct.set(w.productId, (byProduct.get(w.productId) ?? 0) + w.quantity);
+  }
+  const productIds = [...byProduct.keys()].sort();
+  if (productIds.length === 0) return { lines: [], cancelled: false };
+
+  const logs = await tx.inventoryLog.findMany({
+    where: { orderId, productId: { in: productIds } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { productId: true, locationId: true, changeQuantity: true, product: { select: { productName: true } } },
+  });
+  const lines: RestoredLine[] = [];
+  for (const productId of productIds) {
+    const mine = logs.filter((l) => l.productId === productId);
+    let restored = 0;
+    let newQuantity = 0;
+    for (const part of allocateCounterReturn(mine, byProduct.get(productId)!)) {
+      const written = await applyStockDelta(tx, {
+        productId,
+        delta: part.quantity,
+        type: InventoryLogType.SYNC,
+        reason,
+        orderId,
+        actorId,
+        ...(part.locationId !== undefined ? { locationId: part.locationId } : {}),
+        kind: COUNTER_RETURN_LOG_KIND,
+        logHeldChange: 0,
+      });
+      restored += part.quantity;
+      newQuantity = written.quantityInStock;
+    }
+    lines.push({ productId, productName: mine[0]?.product.productName ?? "", restoredQuantity: restored, newQuantity });
+  }
+  return { lines, cancelled: false };
 }
 
 // ============================================================

@@ -4,14 +4,14 @@ import * as React from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { PosPrintPortal, PosReceiptBody, PosSummaryBody, type PosPrintJob } from "@/components/pos/pos-receipt";
+import { PosPrintPortal, PosReceiptBody, PosReturnBody, PosShiftBody, PosSummaryBody, type PosPrintJob } from "@/components/pos/pos-receipt";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
-import { apiErrorMessage, savePosStore, type PosBank, type PosDaySummary, type PosSale, type PosStore } from "@/lib/api";
+import { apiErrorMessage, savePosStore, type PosBank, type PosDaySummary, type PosReturn, type PosSale, type PosShift, type PosStore } from "@/lib/api";
 import { loadPosPrintPrefs, POS_PAPERS, savePosPrintPrefs, type PosPaper, type PosPrintPrefs } from "@/lib/pos-print";
 import { TEXT_SUB } from "@/lib/typography";
 
@@ -27,7 +27,7 @@ function storage(): Storage | null {
 
 /**
  * Việc in của một màn quầy (màn bán, màn lịch sử): giữ cài đặt in của MÁY này + lượt in đang chạy. Màn gọi
- * `printSale(sale)` / `printSummary(…)` rồi đặt `portal` ở cuối cây — không màn nào tự đụng `window.print`.
+ * `printSale(sale)` / `printSummary(…)` / `printReturn(…)` / `printShift(…)` rồi đặt `portal` ở cuối cây — không màn nào tự đụng `window.print`.
  */
 export function usePosPrint(store: PosStore | undefined, bank: PosBank | null) {
   const [prefs, setPrefs] = React.useState<PosPrintPrefs>({ paper: "K80", autoPrint: false });
@@ -56,8 +56,23 @@ export function usePosPrint(store: PosStore | undefined, bank: PosBank | null) {
     [head]
   );
 
+  const printReturn = React.useCallback(
+    (ret: PosReturn, sale: PosSale) => {
+      tick.current += 1;
+      setJob({ n: tick.current, content: <PosReturnBody ret={ret} sale={sale} store={head} /> });
+    },
+    [head]
+  );
+  const printShift = React.useCallback(
+    (shift: PosShift) => {
+      tick.current += 1;
+      setJob({ n: tick.current, content: <PosShiftBody shift={shift} store={head} /> });
+    },
+    [head]
+  );
+
   const portal = <PosPrintPortal job={job} paper={prefs.paper} onDone={() => setJob(null)} />;
-  return { prefs, updatePrefs, printSale, printSummary, portal };
+  return { prefs, updatePrefs, printSale, printSummary, printReturn, printShift, portal };
 }
 
 /**

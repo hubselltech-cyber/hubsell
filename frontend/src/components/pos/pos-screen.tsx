@@ -441,6 +441,7 @@ export function PosScreen() {
     // Màn Lịch sử (mở ở tab khác hoặc mở ngay sau đây) phải thấy hóa đơn vừa lập.
     void queryClient.invalidateQueries({ queryKey: qk.posSalesAll() });
     void queryClient.invalidateQueries({ queryKey: qk.posSummary() });
+    void queryClient.invalidateQueries({ queryKey: qk.posShiftsAll() });
   }, [queryClient]);
 
   async function submitSale() {
@@ -1056,6 +1057,7 @@ export function PosScreen() {
           syncCustomer(result.customer);
           void queryClient.invalidateQueries({ queryKey: qk.posCustomersAll() });
           void queryClient.invalidateQueries({ queryKey: qk.posSummary() });
+          void queryClient.invalidateQueries({ queryKey: qk.posShiftsAll() });
         }}
       />
       <PosPrintDialog
@@ -1108,7 +1110,7 @@ export function PosScreen() {
 const NOTICE_TONE = {
   ok: { box: "border-emerald-200 bg-emerald-50 text-emerald-900", Icon: CircleCheck },
   warn: { box: "border-amber-200 bg-amber-50 text-amber-900", Icon: TriangleAlert },
-  error: { box: "border-red-200 bg-red-50 text-red-900", Icon: CircleAlert },
+  error: { box: "border-red-200 bg-red-50 text-red-800", Icon: CircleAlert },
 } as const;
 
 /** Dải báo một dòng dưới thanh công cụ — không chắn thao tác, không tự biến mất giữa lúc thu ngân đang đọc. */

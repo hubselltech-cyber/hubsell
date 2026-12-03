@@ -5,6 +5,9 @@
  * tiền mặt có tiền thừa, chuyển khoản, giảm giá, sửa giá tay, bán khi sổ hết ("Vẫn bán"), một hóa đơn đã hủy.
  * Lát 2: khách hàng + sổ nợ đủ ca (bán nợ một phần / nợ cả hóa đơn, thu nợ, hủy lần thu, nợ đầu kỳ, điều chỉnh,
  * 60 khách sỉ để danh sách phải tải trang 2), 3 nhà cung cấp có phiếu nhập còn nợ, và một kế toán chỉ có lá "Công nợ".
+ * Lát 3: phiếu trả hàng đủ ca (trả một phần có chia giảm giá, trả hàng của hóa đơn bán nợ, trả hết) và ca bán hàng
+ * (26 ca đã kết của hai thu ngân — khớp / thiếu / thừa, ghi chú dài, số 8 chữ số — để bảng ca phải lật trang; ca của
+ * Hùng đang mở; Lan và chủ shop chưa mở ca).
  * Hóa đơn lập bằng CHÍNH service của quầy (services/pos-sale.ts) nên đơn, nhật ký kho, sổ tiền giống hệt thật.
  *
  * CHỈ chạy trên database local (từ chối mọi DATABASE_URL không phải localhost). Chạy lại là xóa shop thử cũ rồi
@@ -18,8 +21,11 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "../src/lib/prisma";
 import { signToken } from "../src/middleware/auth";
 import { productGroupKey } from "../src/lib/product-group";
+import { computeReturn, splitReturnMoney } from "../src/lib/pos-return";
 import type { PosSaleInput } from "../src/lib/pos-totals";
-import { cancelPosSale, createPosSale, type PosActor } from "../src/services/pos-sale";
+import { createPosReturn } from "../src/services/pos-return";
+import { cancelPosSale, createPosSale, getPosSale, type PosActor } from "../src/services/pos-sale";
+import { openShift } from "../src/services/pos-shift";
 import { collectDebt, createCustomer, recordDebtDoc, voidDebtPayment, type DebtActor } from "../src/services/customer-debt";
 
 const OWNER_EMAIL = "pos-demo@hubsell.test";
@@ -41,6 +47,8 @@ async function wipe(): Promise<void> {
   await prisma.stockVoucher.deleteMany({ where: { ownerId: old.id } });
   await prisma.supplier.deleteMany({ where: { ownerId: old.id } });
   await prisma.posSetting.deleteMany({ where: { ownerId: old.id } });
+  await prisma.posShift.deleteMany({ where: { ownerId: old.id } });
+  await prisma.posReturn.deleteMany({ where: { ownerId: old.id } });
   await prisma.posPayment.deleteMany({ where: { ownerId: old.id } });
   await prisma.posSale.deleteMany({ where: { ownerId: old.id } });
   await prisma.order.deleteMany({ where: { channel: { userId: old.id } } });
@@ -152,8 +160,11 @@ async function main() {
     };
   };
 
+  // LÁT 3 — ca của Hùng mở TRƯỚC các hóa đơn bên dưới để thẻ ca có số sống; Lan và chủ shop chưa mở ca.
+  await openShift(actor(hung.id), { openingCash: 500_000 });
+
   // 1. Tiền mặt có tiền thừa + giảm giá bớt tiền lẻ.
-  await createPosSale(
+  const first = await createPosSale(
     actor(lan.id),
     sale(
       [
@@ -166,7 +177,7 @@ async function main() {
   // 2. Chuyển khoản đủ.
   await createPosSale(actor(hung.id), sale([{ productId: quan29.id, quantity: 1, price: 320_000 }], { cash: 0, transfer: 320_000 }));
   // 3. Sửa giá tay (bớt cho khách).
-  await createPosSale(actor(lan.id), sale([{ productId: tui.id, quantity: 2, price: 40_000, priceEdited: true }]));
+  const bags = await createPosSale(actor(lan.id), sale([{ productId: tui.id, quantity: 2, price: 40_000, priceEdited: true }]));
   // 4. Bán khi sổ không đủ — thu ngân bấm "Vẫn bán".
   await createPosSale(actor(hung.id), sale([{ productId: mu.id, quantity: 4, price: 99_000 }], { allowOversell: true, cash: 200_000, transfer: 196_000 }));
   // 5. Chủ shop bán món sổ đang 0.
@@ -202,7 +213,7 @@ async function main() {
   await createCustomer(boss, { name: "Em Hoa (khách mới, chưa nợ)", phone: "0909000111", note: null });
 
   // 7. Chị Lan mua 5 áo, trả 300k, nợ phần còn lại.
-  await createPosSale(
+  const lanDebtSale = await createPosSale(
     actor(lan.id),
     sale([{ productId: aoDenM.id, quantity: 5, price: 150_000 }], { cash: 300_000, customerId: chiLan.id, expectedDebt: 450_000, allowOversell: true })
   );
@@ -218,10 +229,26 @@ async function main() {
   );
   // 10. Khách công ty nợ hóa đơn lớn (số 8 chữ số để soi co màn).
   const tv = await prisma.product.findFirstOrThrow({ where: { userId: owner.id, skuCode: "TV-65" } });
-  await createPosSale(
+  const tvSale = await createPosSale(
     actor(owner.id, true),
     sale([{ productId: tv.id, quantity: 2, price: 45_990_000 }], { cash: 0, transfer: 50_000_000, customerId: longCustomer.id, expectedDebt: 41_980_000, allowOversell: true })
   );
+  // Hóa đơn của khách công ty ĐÃ XUẤT hóa đơn điện tử (ghi thẳng một dòng lịch sử — không gọi nhà cung cấp nào):
+  // để soi dải nhắc "hủy / trả hàng ở quầy không tự điều chỉnh hóa đơn điện tử" (docs mục 28.2).
+  await prisma.invoiceLog.create({
+    data: {
+      ownerId: owner.id,
+      orderId: tvSale.sale.orderId,
+      orderCode: tvSale.sale.code,
+      provider: "MISA",
+      status: "ISSUED",
+      invoiceNo: "00000123",
+      invoiceSeries: "1C26TAA",
+      issuedAt: new Date(),
+      totalAmount: 91_980_000,
+      buyerName: longCustomer.name,
+    },
+  });
   // Thu nợ: Chị Lan trả 200k tiền mặt tại quầy (trừ vào hóa đơn cũ nhất).
   await collectDebt(debtActor(lan.id), chiLan.id, { amount: 200_000, method: "CASH", note: null, clientRef: randomUUID() });
   // Anh Tư trả 120k chuyển khoản — ghi nhầm khách nên chủ shop hủy lần thu.
@@ -236,6 +263,69 @@ async function main() {
     clientRef: randomUUID(),
   });
   await recordDebtDoc(boss, coBay.id, { kind: "ADJUST", amount: -50_000, note: "Cộng nhầm một bịch tất", occurredAt: new Date(), clientRef: randomUUID() });
+  // ---------- LÁT 3: TRẢ HÀNG ----------
+  // Tự tính hai số "màn hình đang hiện" bằng đúng thư viện của quầy rồi gọi service thật (máy chủ đối chiếu lại).
+  const giveBack = async (who: PosActor, orderId: string, pick: (lines: { orderItemId: string; skuCode: string }[]) => { orderItemId: string; quantity: number }[], reason: string, refundMethod: "CASH" | "TRANSFER" = "CASH") => {
+    const view = (await getPosSale({ ...who, isOwner: true }, orderId))!;
+    const lines = pick(view.lines);
+    const computed = computeReturn(
+      view.lines.map((l) => ({ orderItemId: l.orderItemId, quantity: l.quantity, returnedQuantity: l.returnedQuantity, price: l.price })),
+      view.discount,
+      lines
+    );
+    if (!computed.ok) throw new Error(computed.error);
+    const money = splitReturnMoney(computed.goodsValue, view.debtRemaining ?? 0, view.paidNet ?? view.paidAmount);
+    await createPosReturn(who, orderId, { clientRef: randomUUID(), lines, reason, refundMethod, expectedGoodsValue: computed.goodsValue, expectedRefund: money.refund });
+  };
+  const bySku = (sku: string, quantity: number) => (lines: { orderItemId: string; skuCode: string }[]) => [{ orderItemId: lines.find((l) => l.skuCode === sku)!.orderItemId, quantity }];
+  // Trả một phần, hóa đơn có giảm giá: 1 áo + 1 đôi tất, trả lại tiền mặt (hai phiếu trả trên một hóa đơn).
+  await giveBack(actor(lan.id), first.sale.orderId, bySku("AO-DEN-M", 1), "Sai cỡ / sai màu");
+  await giveBack(actor(lan.id), first.sale.orderId, bySku("TAT-NGAN", 1), "Hàng lỗi — đường may bung ở gót, khách mang lại sau 2 tiếng, đã kiểm và nhận lại");
+  // Trả hết: 2 túi (giá sửa tay).
+  await giveBack(actor(lan.id), bags.sale.orderId, bySku("TUI-VAI", 2), "Khách đổi ý");
+  // Trả hàng của hóa đơn bán nợ: Chị Lan trả 2 áo (300k) — trừ hết 250k nợ còn lại, dư 50k trả chuyển khoản.
+  await giveBack(actor(owner.id, true), lanDebtSale.sale.orderId, bySku("AO-DEN-M", 2), "Bán nhầm hàng", "TRANSFER");
+
+  // ---------- LÁT 3: CÁC CA ĐÃ KẾT (ghi thẳng — ca cũ không có hóa đơn thật đi kèm, chỉ để soi bảng) ----------
+  const DAY = 86_400_000;
+  const closedShifts: Parameters<typeof prisma.posShift.createMany>[0]["data"] = [];
+  for (let d = 1; d <= 13; d++) {
+    for (const [i, who] of [lan, hung].entries()) {
+      const openedAt = new Date(Date.now() - d * DAY - (i === 0 ? 9 : 3) * 3_600_000);
+      const openingCash = 500_000;
+      const cashIn = d === 4 && i === 0 ? 86_450_000 : 1_200_000 + d * 137_000 + i * 55_000;
+      const cashRefund = d % 4 === 0 ? 150_000 : 0;
+      const cashOut = d % 3 === 0 ? 1_000_000 : 0;
+      const expectedCash = openingCash + cashIn - cashRefund - cashOut;
+      const difference = d % 5 === 0 ? -20_000 * (i + 1) : d % 7 === 0 ? 5_000 : 0;
+      closedShifts.push({
+        ownerId: owner.id,
+        cashierId: who.id,
+        cashierName: who.fullName,
+        openedAt,
+        openingCash,
+        closedAt: new Date(openedAt.getTime() + 6 * 3_600_000),
+        closedById: d === 2 && i === 1 ? owner.id : who.id,
+        closedByName: d === 2 && i === 1 ? owner.fullName : who.fullName,
+        cashIn,
+        cashRefund,
+        transferNet: d === 4 && i === 0 ? 45_990_000 : 800_000 + d * 90_000,
+        saleCount: d === 4 && i === 0 ? 1_284 : 12 + d + i,
+        cashOut,
+        expectedCash,
+        countedCash: expectedCash + difference,
+        difference,
+        note:
+          difference < 0
+            ? "Thiếu tiền lẻ — thối nhầm cho khách mua tất lúc đông khách buổi trưa, đã báo chủ shop và ghi sổ tay ở quầy"
+            : cashOut > 0
+              ? "Đã nộp 1 triệu cho chủ"
+              : null,
+      });
+    }
+  }
+  await prisma.posShift.createMany({ data: closedShifts });
+
   // 60 khách sỉ: 40 người đang nợ → danh sách "Đang nợ" 44 dòng, "Tất cả" phải tải trang 2.
   for (let i = 1; i <= 60; i++) {
     const c = await createCustomer(boss, { name: `Khách sỉ số ${i}`, phone: `09700${String(i).padStart(5, "0")}`, note: null });
