@@ -32,13 +32,17 @@ import { ANNOUNCE_FEATURES, sendAnnounceBatch } from "../services/feature-announ
 // Đợt "mobile-1-4-2" dừng sớm 3 ngày so với hạn 30/11 (worker chỉ chạy MỘT đợt một lúc). Giữ 25 thư / ngày.
 // Hạn 20/12 là SỐ EM TỰ CHỌN: hơn 250 chủ shop / 25 ≈ 11 ngày gửi, cộng dư cho ngày Zoho chặn và khách mới
 // đăng ký trong lúc gửi. Bật tối 27/11 (sau 9h VN) nên 25 thư đầu đi ngay lượt chạy đầu của worker.
+// 03/12/2026 ~23:15 — anh Trung: "Gửi ngay" (thư Bán tại quầy bản web, khóa "pos") → đợt "pack-video" DỪNG SỚM
+// (hạn cũ 20/12; chủ shop chưa nhận thư video thì không nhận nữa trừ khi đổi DRIP về lại). Giữ 25 thư / ngày.
+// Hạn 31/12 là SỐ EM TỰ CHỌN: ~260 chủ shop / 25 ≈ 11 ngày gửi, cộng dư cho ngày Zoho chặn + khách mới đăng ký.
+// Bật sau 9h VN nên 25 thư đầu đi ngay lượt chạy đầu của worker sau deploy.
 export const DRIP = {
-  feature: "pack-video",
+  feature: "pos",
   perDay: 25,
   /** Giờ VN bắt đầu gửi mỗi ngày. */
   fromHourVN: 9,
   /** Quá ngày này (giờ VN) thì thôi hẳn, kể cả còn người chưa nhận. */
-  until: "2026-12-20",
+  until: "2026-12-31",
   pauseMs: 3000,
 } as const;
 

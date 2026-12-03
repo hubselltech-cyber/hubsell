@@ -33,9 +33,9 @@ describe("dripBudget — gửi nốt thư báo tính năng mỗi ngày một lô
     expect(dripBudget({ now: vn(`${DRIP.until}T23:30:00`), sentToday: 0, pausedToday: false })).toBe(DRIP.perDay);
   });
 
-  it("đợt đang chạy phải là một thư có trong ANNOUNCE_FEATURES (27/11: Quay video đóng hàng)", () => {
-    expect(DRIP.feature).toBe("pack-video");
-    expect(ANNOUNCE_FEATURES[DRIP.feature]?.kind).toBe("feature-pack-video");
+  it("đợt đang chạy phải là một thư có trong ANNOUNCE_FEATURES (03/12: Bán tại quầy)", () => {
+    expect(DRIP.feature).toBe("pos");
+    expect(ANNOUNCE_FEATURES[DRIP.feature]?.kind).toBe("feature-pos");
   });
 
   it("dấu nghỉ theo ngày VN, khác kind vé gửi thư", () => {
