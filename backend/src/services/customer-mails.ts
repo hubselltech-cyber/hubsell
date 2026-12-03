@@ -260,7 +260,7 @@ export function featureMobileAppEmailHtml(input: { fullName: string }): string {
       ),
       feature(
         "2. Phiếu nhặt hàng",
-        "Cộng sẵn mỗi sản phẩm, mỗi phân loại cần lấy bao nhiêu cho toàn bộ đơn chờ đóng gói. Cầm điện thoại đi nhặt một vòng là đủ.",
+        "Cộng sẵn mỗi sản phẩm, mỗi phân loại cần lấy bao nhiêu cho toàn bộ đơn đang đóng gói. Cầm điện thoại đi nhặt một vòng là đủ.",
         { file: "mobile-phieu-nhat-hang.png", alt: "Phiếu nhặt hàng: số lượng cần lấy theo sản phẩm" }
       ),
       feature(

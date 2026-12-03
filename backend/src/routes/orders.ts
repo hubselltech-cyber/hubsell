@@ -471,7 +471,7 @@ router.get("/stats", async (req: AuthRequest, res, next) => {
 // GET /api/orders/pick-summary — THỐNG KÊ BỐC HÀNG của trang Đơn hàng web (04/11/2026).
 //
 // Khác /stats (mobile, cố định Chờ xử lý, top 50, trần 20.000 dòng): route này theo
-// ĐÚNG bộ lọc đang xem trên bảng (chip Chờ đóng gói, sàn, hãng, loại đơn, từ khóa) và
+// ĐÚNG bộ lọc đang xem trên bảng (chip Đang đóng gói, sàn, hãng, loại đơn, từ khóa) và
 // trả ĐỦ mọi SKU. Gom bằng SQL nên số dòng về RAM chỉ bằng số SKU, không theo số đơn.
 // ============================================================
 //

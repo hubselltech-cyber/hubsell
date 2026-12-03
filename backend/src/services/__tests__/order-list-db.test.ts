@@ -256,7 +256,7 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
     ] as const) {
       const [all, no, yes, packed] = await Promise.all([ids(chip()), ids(chip("no")), ids(chip("yes")), ids(chip("packed"))]);
       expect(no.length, `${name}: chip Chưa in phải có đơn`).toBeGreaterThan(0);
-      expect(yes.length, `${name}: chip Chờ đóng gói phải có đơn`).toBeGreaterThan(0);
+      expect(yes.length, `${name}: chip Đang đóng gói phải có đơn`).toBeGreaterThan(0);
       expect(packed.length, `${name}: chip Đã đóng gói phải có đơn`).toBeGreaterThan(0);
       const union = [...no, ...yes, ...packed];
       expect(new Set(union).size, `${name}: ba chip không được chồng nhau`).toBe(union.length);

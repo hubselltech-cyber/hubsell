@@ -93,7 +93,7 @@ type PrintedFilter = "" | "no" | "yes" | "packed";
 const PRINTED_FILTERS: { key: PrintedFilter; label: string; countKey: string | null }[] = [
   { key: "", label: "Tất cả đã xử lý", countKey: null },
   { key: "no", label: "Chưa in phiếu", countKey: "PROCESSED_NOT_PRINTED" },
-  { key: "yes", label: "Chờ đóng gói", countKey: "PROCESSED_PRINTED" },
+  { key: "yes", label: "Đang đóng gói", countKey: "PROCESSED_PRINTED" },
   { key: "packed", label: "Đã đóng gói", countKey: "PROCESSED_PACKED" },
 ];
 
@@ -451,7 +451,7 @@ function OrdersScreen() {
   };
 
   // Mở màn Quét đóng gói (route gốc, phủ thanh tab). Quay về thì tải lại danh sách: kiện
-  // vừa quét đã đổi nhóm (Chờ đóng gói → Đã đóng gói), số trên chip cũng đổi.
+  // vừa quét đã đổi nhóm (Đang đóng gói → Đã đóng gói), số trên chip cũng đổi.
   const packScanOpened = useRef(false);
   const openPackScan = () => {
     hapticTap();
@@ -716,7 +716,7 @@ function OrdersScreen() {
               bộ lọc" — trước luôn in tổng mọi trạng thái nên tab Đang giao 37 đơn
               vẫn đề "1.240 đơn" (rà 26/10). */}
           {/* `total` = đúng số đơn của lượt tải đang xem (mọi bộ lọc, kể cả bộ lọc con
-              Chờ đóng gói) — trước đây suy từ bảng đếm theo trạng thái nên bật hai bộ
+              Đang đóng gói) — trước đây suy từ bảng đếm theo trạng thái nên bật hai bộ
               lọc cùng lúc là lệch. */}
           <Text className="text-xs text-slate-500 dark:text-slate-400" style={TABULAR}>
             {groupVN(total)} đơn{activeFilterCount > 0 ? " khớp bộ lọc" : ""}
@@ -844,7 +844,7 @@ function OrdersScreen() {
       </View>
 
       {/* Hai nút thay dãy tab trạng thái cũ: Bộ lọc (gom trạng thái + hãng VC + shop,
-          học Salework) và Thống kê = mở PHIẾU NHẶT HÀNG của nhóm Chờ đóng gói. Chữ trên
+          học Salework) và Thống kê = mở PHIẾU NHẶT HÀNG của nhóm Đang đóng gói. Chữ trên
           nút GIỮ "Thống kê" như web (anh chốt 05/11: khách đã quen). */}
       <View className="mb-2 flex-row gap-2 px-4">
         <Pressable
@@ -1059,7 +1059,7 @@ function OrdersScreen() {
         key={statsSeq}
         visible={statsOpen}
         scope={pickScope}
-        // Đang đứng ở tab / chip con nào thì mở thống kê của nhóm đó; còn lại = Chờ đóng gói.
+        // Đang đứng ở tab / chip con nào thì mở thống kê của nhóm đó; còn lại = Đang đóng gói.
         initialGroup={
           status === "PENDING" || status === "SHIPPING" || status === "DELIVERED"
             ? status

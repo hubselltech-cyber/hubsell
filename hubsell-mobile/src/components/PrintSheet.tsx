@@ -302,7 +302,7 @@ export function PrintSheet({
               <View className="items-center px-4 py-8">
                 <Ionicons name="checkmark-circle-outline" size={32} color="#94a3b8" />
                 <Text className="mt-2 text-center text-sm font-semibold text-slate-600 dark:text-slate-300">
-                  {tab === "PRINT" ? "Không có đơn nào chờ in phiếu" : "Không có đơn đã in nào chờ đóng gói"}
+                  {tab === "PRINT" ? "Không có đơn nào chờ in phiếu" : "Không có đơn đã in nào đang đóng gói"}
                 </Text>
                 <Text className="mt-1 text-center text-xs leading-[18px] text-slate-400 dark:text-slate-500">
                   {tab === "PRINT"
@@ -480,7 +480,7 @@ export function PrintSheet({
               {outcome.marked !== null ? (
                 <Text className="mt-1 text-center text-xs text-slate-500 dark:text-slate-400" style={TABULAR}>
                   {outcome.marked > 0
-                    ? `${groupVN(outcome.marked)} đơn đã sang Chờ đóng gói.`
+                    ? `${groupVN(outcome.marked)} đơn đã sang Đang đóng gói.`
                     : "Các đơn này đã được đánh dấu in từ trước."}
                 </Text>
               ) : null}
@@ -490,7 +490,7 @@ export function PrintSheet({
             {outcome.via === "share" && outcome.marked === null && choice.labels && outcome.printable.length > 0 ? (
               <View className="mb-2 rounded-2xl border border-slate-200 p-3 dark:border-slate-700">
                 <Text className="text-xs leading-[18px] text-slate-600 dark:text-slate-300">
-                  Phiếu ra giấy rồi thì đánh dấu để đơn sang Chờ đóng gói. Chưa in thì cứ để nguyên — đơn vẫn ở
+                  Phiếu ra giấy rồi thì đánh dấu để đơn sang Đang đóng gói. Chưa in thì cứ để nguyên — đơn vẫn ở
                   Chưa in phiếu.
                 </Text>
                 <Pressable

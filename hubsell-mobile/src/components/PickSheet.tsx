@@ -60,12 +60,12 @@ const PICK_GROUPS: {
   },
   {
     key: "PACK",
-    label: "Chờ đóng gói",
+    label: "Đang đóng gói",
     countKey: "PROCESSED_PRINTED",
     title: "Phiếu nhặt hàng",
-    hint: "Đơn CHỜ ĐÓNG GÓI: đã in phiếu, chưa quét đóng gói — hỏa tốc đỏ, nhặt trước",
+    hint: "Đơn ĐANG ĐÓNG GÓI: đã in phiếu, chưa quét đóng gói — hỏa tốc đỏ, nhặt trước",
     verb: "Cần lấy",
-    emptyTitle: "Không có đơn nào chờ đóng gói",
+    emptyTitle: "Không có đơn nào đang đóng gói",
     picking: true,
   },
   {

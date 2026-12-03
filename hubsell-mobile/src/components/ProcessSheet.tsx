@@ -63,8 +63,8 @@ const STEPS: StepDef[] = [
   {
     key: "pack",
     title: "Đóng gói",
-    some: (n) => `${n} đơn chờ đóng gói`,
-    none: "Không có đơn chờ đóng gói",
+    some: (n) => `${n} đơn đang đóng gói`,
+    none: "Không có đơn đang đóng gói",
     action: "Quét",
     icon: "qr-code-outline",
   },

@@ -482,11 +482,15 @@ const TABS: { key: string; label: string; status: string; countKey: string }[] =
   },
 ];
 
-/** Bộ lọc con của tab Đã xử lý: nhãn chip + khóa số đếm (printed=yes là đã in, chưa gói). */
+/**
+ * Bộ lọc con của tab Đã xử lý: nhãn chip + khóa số đếm (printed=yes là đã in, chưa gói).
+ * 03/12/2026 anh Trung đổi tên nhóm printed=yes: "Chờ đóng gói" → "Đang đóng gói" (web + app cùng lúc; chỉ đổi CHỮ,
+ * khóa lọc `yes` / `PROCESSED_PRINTED` giữ nguyên).
+ */
 const PRINTED_FILTERS = [
   { key: "", label: "Tất cả đã xử lý", countKey: null },
   { key: "no", label: "Chưa in phiếu", countKey: "PROCESSED_NOT_PRINTED" },
-  { key: "yes", label: "Chờ đóng gói", countKey: "PROCESSED_PRINTED" },
+  { key: "yes", label: "Đang đóng gói", countKey: "PROCESSED_PRINTED" },
   { key: "packed", label: "Đã đóng gói", countKey: "PROCESSED_PACKED" },
 ] as const;
 
@@ -882,7 +886,7 @@ export default function OrdersPage() {
                 </span>
               )}
               {/* Nhãn đã in phiếu — nhìn là biết đơn nào người khác đang gói.
-                  Đơn còn ở Đã xử lý đọc là "Chờ đóng gói" cho khớp chip (04/11/2026);
+                  Đơn còn ở Đã xử lý đọc là "Đang đóng gói" cho khớp chip (04/11/2026);
                   đơn đã đi giao thì việc gói đã qua nên vẫn ghi đúng dữ kiện "Đã in phiếu". */}
               {o.labelPrintedAt && !o.packingDoneAt && (
                 <span
@@ -893,7 +897,7 @@ export default function OrdersPage() {
                   title={`Đã in phiếu lúc ${formatDateTime(o.labelPrintedAt)}`}
                 >
                   <Printer className="size-3 shrink-0" />
-                  {o.shippingStatus === "PROCESSED" ? "Chờ đóng gói" : "Đã in phiếu"}
+                  {o.shippingStatus === "PROCESSED" ? "Đang đóng gói" : "Đã in phiếu"}
                 </span>
               )}
               {/* Lưu vận đơn đã in (06/11/2026): hãng đã lấy kiện thì sàn không trả phiếu nữa —
@@ -1145,7 +1149,7 @@ export default function OrdersPage() {
               );
             })}
             {/* Hai nút đi thành một cụm: màn hẹp thì cùng xuống dòng, vẫn bám mép phải.
-                CHỈ chip Chờ đóng gói có cụm này (anh chốt 05/11/2026): bốc hàng và quét
+                CHỈ chip Đang đóng gói có cụm này (anh chốt 05/11/2026): bốc hàng và quét
                 kiện là việc của đúng nhóm đơn đã in phiếu, chưa gói. Chip Tất cả / Chưa in
                 phiếu chưa tới bước đó, chip Đã đóng gói thì đã xong (chốt 04/11). */}
             {printedFilter === "yes" && (

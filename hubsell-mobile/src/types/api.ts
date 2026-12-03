@@ -500,7 +500,7 @@ export interface OpsChannelErrorDto {
 /**
  * PHIẾU NHẶT HÀNG — GET /api/orders/pick-summary (chép từ frontend/src/lib/api.ts
  * PickSummary). Trả ĐỦ mọi SKU của bộ lọc gửi lên, hỏa tốc xếp đầu. App luôn gửi
- * shippingStatus=PROCESSED&printed=yes = nhóm Chờ đóng gói (05/11/2026).
+ * shippingStatus=PROCESSED&printed=yes = nhóm Đang đóng gói (05/11/2026).
  */
 export interface PickSummaryRow {
   name: string;

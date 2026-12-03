@@ -51,7 +51,7 @@ export function fetchOrders(params: OrdersFilter & { page?: number; pageSize?: n
  * mới ra / đang giao / thành công):
  *   PENDING     = Chờ xử lý (đơn mới về)
  *   NOT_PRINTED = Chưa in phiếu (đã chuẩn bị hàng, chưa in phiếu trên Hubsell)
- *   PACK        = Chờ đóng gói (đã in phiếu, chưa quét đóng gói) — PHIẾU NHẶT HÀNG
+ *   PACK        = Đang đóng gói (đã in phiếu, chưa quét đóng gói) — PHIẾU NHẶT HÀNG
  *   PACKED      = Đã đóng gói (đã quét, chưa giao cho đơn vị vận chuyển)
  *   SHIPPING    = Đang giao
  *   DELIVERED   = Đã giao thành công TRONG KỲ (bắt buộc có kỳ — không thì là cả lịch sử)
@@ -69,7 +69,7 @@ const PROCESSED_GROUP: Partial<Record<PickGroup, "yes" | "no" | "packed">> = {
 };
 
 /**
- * THỐNG KÊ SẢN PHẨM theo nhóm đơn (05/11/2026 chỉ có Phiếu nhặt hàng của Chờ đóng gói):
+ * THỐNG KÊ SẢN PHẨM theo nhóm đơn (05/11/2026 chỉ có Phiếu nhặt hàng của Đang đóng gói):
  * số lượng theo SKU / sản phẩm, trong phạm vi sàn / gian / hãng / từ khóa đang lọc. Cùng
  * route với popup của web nên hai nơi một số; trả ĐỦ mọi SKU (route cũ /api/orders/stats
  * cắt top 50 — thiếu dòng là kho nhặt thiếu). Trạng thái + printed bị ĐÈ theo `group`,

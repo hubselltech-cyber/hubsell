@@ -36,7 +36,8 @@ export const SHIPPING_STATUS: Record<
  * Nhãn trạng thái của MỘT ĐƠN — dùng chung cho thẻ đơn ngoài danh sách và dòng Trạng
  * thái trong chi tiết đơn (12/11/2026: trước đó thẻ ghi "Chờ đóng gói" mà mở ra lại ghi
  * "Đã xử lý"). Đơn còn ở Đã xử lý thì đọc theo BƯỚC ĐÓNG GÓI (cùng chữ với nhãn phụ ở
- * cột Trạng thái web): Chưa in phiếu → Chờ đóng gói → Đã đóng gói → Đã bàn giao. Đơn
+ * cột Trạng thái web): Chưa in phiếu → Đang đóng gói → Đã đóng gói → Đã bàn giao (03/12/2026 anh Trung
+ * đổi tên bước giữa từ "Chờ đóng gói" sang "Đang đóng gói", web + app cùng lúc). Đơn
  * đã đi giao / đã giao / hủy giữ nhãn vận chuyển — việc gói đã qua.
  */
 export function orderStatusBadge(o: {
@@ -54,7 +55,7 @@ export function orderStatusBadge(o: {
       text: "text-emerald-700 dark:text-emerald-300",
     };
   }
-  if (o.labelPrintedAt) return { ...ship, label: "Chờ đóng gói" };
+  if (o.labelPrintedAt) return { ...ship, label: "Đang đóng gói" };
   return {
     label: "Chưa in phiếu",
     bg: "bg-amber-100 dark:bg-amber-500/15",
