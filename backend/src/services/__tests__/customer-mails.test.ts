@@ -19,7 +19,10 @@ import {
   CONNECT_NUDGE_SUBJECT,
   featurePackVideoEmailHtml,
   FEATURE_PACK_VIDEO_SUBJECT,
+  featurePosEmailHtml,
+  FEATURE_POS_SUBJECT,
 } from "../customer-mails";
+import { ANNOUNCE_FEATURES } from "../feature-announce";
 import { PACK_VIDEO_HOUR_PRICE_VND, PACK_VIDEO_WELCOME_HOURS } from "../../config/pack-video";
 import { RETENTION_DAYS } from "../../lib/pack-video-retention";
 import { vnDayWindow } from "../../workers/subscription-reminder";
@@ -228,6 +231,36 @@ describe("thư thông báo Quay video đóng hàng (27/11/2026)", () => {
     for (const file of ["pack-video-khung-hinh.png", "pack-video-chon-camera.png"]) {
       expect(existsSync(join(__dirname, "../../../../frontend/public/guide-assets", file))).toBe(true);
     }
+  });
+});
+
+describe("thư thông báo Bán tại quầy — bản web (03/12/2026)", () => {
+  const html = featurePosEmailHtml({ fullName: "<b>Lan</b>" });
+
+  it("một nút duy nhất về /pos, tên khách được escape, mời trả lời thư", () => {
+    expect(html).toContain("&lt;b&gt;Lan&lt;/b&gt;");
+    expect(html).not.toContain("<b>Lan</b>");
+    expect(html.match(/<a href=/g)?.length).toBe(1);
+    expect(html).toMatch(/href="[^"]*\/pos"/);
+    expect(html).toContain("trả lời thư này");
+    expect(FEATURE_POS_SUBJECT).toContain("Bán tại quầy");
+  });
+
+  it("chỉ nói điều đang chạy: không mất mạng, không hóa đơn điện tử, không app điện thoại, phiếu không gọi là hóa đơn", () => {
+    expect(html).not.toMatch(/mất mạng|offline|hóa đơn điện tử|hóa đơn VAT|hóa đơn đỏ|App Store|CH Play|điện thoại/i);
+    expect(html).toContain("phiếu thanh toán");
+  });
+
+  it("một ảnh màn bán ở guide-assets, có alt, có tệp thật", () => {
+    const imgs = html.match(/<img [^>]*>/g) ?? [];
+    expect(imgs.length).toBe(1);
+    expect(imgs[0]).toContain("/guide-assets/pos-man-ban.png");
+    expect(imgs[0]).toMatch(/alt="[^"]+"/);
+    expect(existsSync(join(__dirname, "../../../../frontend/public/guide-assets/pos-man-ban.png"))).toBe(true);
+  });
+
+  it("đã có khóa gửi \"pos\" (vé feature-pos)", () => {
+    expect(ANNOUNCE_FEATURES.pos?.kind).toBe("feature-pos");
   });
 });
 

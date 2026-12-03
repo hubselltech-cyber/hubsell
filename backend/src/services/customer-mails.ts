@@ -363,6 +363,64 @@ export async function sendFeaturePackVideoMail(to: string, input: { fullName: st
   });
 }
 
+// ---------------- 1g. Thông báo tính năng Bán tại quầy — bản web (03/12/2026) ----------------
+//
+// Anh Trung 03/12: "Viết cho anh bài đăng zalo, facebook cho vấn đề bán hàng tại quầy phiên bản web kèm theo đó là
+// tạo email gửi khách hàng nhé". Lát 1a → 3 lên prod 03/12 (docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 29).
+// MỘT nút về /pos. Cố ý KHÔNG nói: chạy khi mất mạng (không có), hóa đơn điện tử cho đơn quầy (lát 4 chưa làm),
+// bán trên app điện thoại (chưa duyệt kho). Phiếu in là "phiếu thanh toán", không gọi là hóa đơn.
+// Ảnh: frontend/public/guide-assets/pos-man-ban.png — khối hóa đơn + thanh toán của màn bán thật (máy local, túi ví
+// DarkMan, không dữ liệu khách). Cắt khối phải vì cả màn thu về 528 px thì chữ quá nhỏ.
+// Gửi: feature-announce key "pos" (vé "feature-pos"). Thư có ảnh mới → push ảnh TRƯỚC, chờ 200, rồi mới bật gửi.
+
+export function featurePosEmailHtml(input: { fullName: string }): string {
+  const item = (title: string, text: string) =>
+    `<li style="margin-bottom:8px"><b>${title}</b> ${text}</li>`;
+  return shell({
+    heading: "Bán ở cửa hàng, trừ chung một kho với hàng trên sàn",
+    bodyHtml: [
+      p(`Xin chào ${escapeHtml(input.fullName)},`),
+      p(
+        "Nhiều shop vừa bán online vừa có cửa hàng: đơn sàn thì có app, còn bán ở quầy vẫn ghi sổ tay. Cuối ngày hàng trên kệ một số, Tổng kho một số, khách quen mua nợ ghi vào giấy rồi quên."
+      ),
+      p(
+        "Hubsell vừa mở <b>Bán tại quầy</b> trên bản web, nằm trong <b>Quản lý kho</b>. Bán ở quầy trừ thẳng vào Tổng kho, chung một số tồn với hàng bán trên Shopee, TikTok, Lazada."
+      ),
+      `<p style="text-align:center;margin:16px 0"><img src="${FRONTEND_URL}/guide-assets/pos-man-ban.png" alt="Màn Bán tại quầy: hóa đơn 3 món, khách cần trả, chọn tiền mặt / chuyển khoản, nút Thanh toán" width="400" style="display:inline-block;box-sizing:border-box;width:400px;max-width:100%;height:auto;border:1px solid #e2e8f0;border-radius:12px" /></p>`,
+      `<ul style="color:#444;padding-left:20px;margin:0 0 12px">
+        ${item("Lên hóa đơn nhanh:", "quét mã vạch bằng máy quét, gõ tên / mã SKU, hoặc bấm vào ảnh sản phẩm.")}
+        ${item("Tiền mặt", "tự tính tiền thừa. <b>Chuyển khoản</b> hiện mã QR đúng số tiền của hóa đơn, khách quét là xong.")}
+        ${item("Khách đang chọn thêm", "thì để hóa đơn chờ, bán tiếp cho người sau.")}
+        ${item("In phiếu thanh toán", "khổ K80, K58 hoặc A5 từ máy in đang nối với máy tính.")}
+        ${item("Khách quen mua nợ:", "ghi nợ theo tên, thu nợ ngay tại quầy, xem sổ nợ từng người ở Quản lý tài chính → Công nợ.")}
+        ${item("Trả hàng, đổi hàng, hủy hóa đơn", "đều có phiếu, hàng tự cộng lại kho.")}
+        ${item("Mở ca, kết ca, đếm két:", "biết ngay két khớp sổ hay thiếu bao nhiêu.")}
+        ${item("Lãi lỗ cửa hàng", "tách riêng một tab trong Lãi/Lỗ, tính theo giá vốn từng món.")}
+      </ul>`,
+      p(
+        "Nhân viên thu ngân chỉ cần được bật quyền <b>Bán tại quầy</b> là thấy màn bán, không thấy số liệu khác của shop."
+      ),
+      p(
+        "Bán tại quầy có sẵn trong mọi gói Hubsell, shop chưa bán online vẫn dùng được. Muốn khách chuyển khoản bằng mã QR, lần đầu chọn <b>Chuyển khoản</b> rồi bấm <b>Cài tài khoản nhận tiền</b>, chỉ làm một lần."
+      ),
+    ].join("\n"),
+    cta: { label: "Mở Bán tại quầy", url: `${FRONTEND_URL}/pos` },
+    footnote:
+      "Bán thử thấy chỗ nào vướng, bạn trả lời thư này kèm ảnh màn hình, Hubsell đọc và sửa từng góp ý. Hỗ trợ nhanh qua Zalo 0965863292 (Hiếu — Hubsell). Nếu không muốn nhận thư thông báo nữa, chỉ cần trả lời một chữ \"thôi\".",
+  });
+}
+
+export const FEATURE_POS_SUBJECT = "Hubsell — Bán tại quầy: bán ở cửa hàng, trừ chung một kho với hàng trên sàn";
+
+/** Trả về true khi đã gửi — script một lần dựa vào đây để giữ / nhả vé chống trùng. */
+export async function sendFeaturePosMail(to: string, input: { fullName: string }): Promise<boolean> {
+  return safeSend("feature-pos", to, {
+    role: "noreply",
+    subject: FEATURE_POS_SUBJECT,
+    html: featurePosEmailHtml(input),
+  });
+}
+
 // ---------------- 2. Mật khẩu vừa được đổi ----------------
 
 export function passwordChangedEmailHtml(input: { fullName: string; changedAt: Date }): string {

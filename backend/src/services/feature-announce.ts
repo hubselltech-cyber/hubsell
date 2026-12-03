@@ -18,7 +18,7 @@
 
 import { randomUUID } from "crypto";
 import { prisma } from "../lib/prisma";
-import { sendFeatureMobileAppMail, sendFeaturePackVideoMail } from "./customer-mails";
+import { sendFeatureMobileAppMail, sendFeaturePackVideoMail, sendFeaturePosMail } from "./customer-mails";
 
 export interface AnnounceFeature {
   kind: string;
@@ -37,6 +37,12 @@ export const ANNOUNCE_FEATURES: Record<string, AnnounceFeature> = {
   "pack-video": {
     kind: "feature-pack-video",
     send: (to, fullName) => sendFeaturePackVideoMail(to, { fullName }),
+  },
+  // 03/12/2026: Bán tại quầy bản web (lát 1a → 3 lên prod 03/12). SOẠN SẴN, CHƯA GỬI — worker nhỏ giọt vẫn trỏ
+  // "pack-video" tới 20/12; đổi DRIP.feature sang "pos" chỉ khi anh Trung chốt lịch gửi.
+  pos: {
+    kind: "feature-pos",
+    send: (to, fullName) => sendFeaturePosMail(to, { fullName }),
   },
 };
 
