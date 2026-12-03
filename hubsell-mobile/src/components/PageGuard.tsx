@@ -9,37 +9,60 @@ import {
   parseGuardCount,
 } from "@/lib/crash-guard";
 import { reportClientError } from "@/lib/crash-report";
+import { readPreviousTrace, traceEvent, traceStart } from "@/lib/crash-trace";
 import { ErrorBoundary, PageErrorCard } from "@/components/ErrorBoundary";
 
+type GuardPage = { key: string; label: string };
+
+// Dấu trên máy là chuyện của LẦN MỞ TRƯỚC → mỗi lần chạy app chỉ đọc (và báo) MỘT lần.
+// Trang chủ dựng lại trong cùng lần chạy (đăng xuất → đăng nhập lại) mà đọc lại từ máy thì
+// có thể bắt gặp dấu của chính lần chạy này chưa kịp xóa → báo nhầm "app tắt đột ngột" (03/12/2026).
+let runRead: Promise<void> | null = null;
+const runCounts = new Map<string, number>();
+
+function readOnce(list: readonly GuardPage[]): Promise<void> {
+  runRead ??= Promise.all([
+    Promise.all(list.map((p) => getItem(guardKey(p.key)).then(parseGuardCount, () => 0))),
+    readPreviousTrace(),
+  ])
+    .then(([values, trace]) => {
+      list.forEach((p, i) => runCounts.set(p.key, values[i]));
+      const message = describeCrash(
+        list.map((p, i) => ({ label: p.label, count: values[i] })),
+        trace
+      );
+      if (message) {
+        const error = new Error(message);
+        // Ngăn xếp của lỗi tự tạo này chỉ lặp lại câu báo — bỏ, chừa chỗ cho nội dung.
+        error.stack = "";
+        void reportClientError({
+          where: "Trang chủ (app tắt đột ngột)",
+          error,
+          // Số đếm đổi thì là thông tin mới (thu hẹp được trang gây chết) → báo cáo mới.
+          fingerprint: `guard|${values.join("-")}`,
+        });
+      }
+    })
+    .catch(() => {});
+  return runRead;
+}
+
 /**
- * Đọc số đếm "chết khi đang mở" của một nhóm trang (lib/crash-guard.ts) MỘT lần khi
- * màn dựng, và báo về Hubsell nếu lần mở trước chết giữa chừng. Trả null khi đang đọc.
+ * Số đếm "chết khi đang mở" của một nhóm trang (lib/crash-guard.ts), và báo về Hubsell nếu
+ * lần mở trước chết giữa chừng. Trả null khi đang đọc từ máy.
  */
-export function useCrashCounts(pages: readonly { key: string; label: string }[]): Record<string, number> | null {
+export function useCrashCounts(pages: readonly GuardPage[]): Record<string, number> | null {
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const pagesRef = useRef(pages);
   useEffect(() => {
     let alive = true;
     const list = pagesRef.current;
-    Promise.all(list.map((p) => getItem(guardKey(p.key)).then(parseGuardCount, () => 0)))
-      .then((values) => {
-        if (!alive) return;
-        const next: Record<string, number> = {};
-        list.forEach((p, i) => (next[p.key] = values[i]));
-        setCounts(next);
-        const message = describeCrash(list.map((p, i) => ({ label: p.label, count: values[i] })));
-        if (message) {
-          void reportClientError({
-            where: "Trang chủ (app tắt đột ngột)",
-            error: new Error(message),
-            // Số đếm đổi thì là thông tin mới (thu hẹp được trang gây chết) → báo cáo mới.
-            fingerprint: `guard|${values.join("-")}`,
-          });
-        }
-      })
-      .catch(() => {
-        if (alive) setCounts({});
-      });
+    void readOnce(list).then(() => {
+      if (!alive) return;
+      const next: Record<string, number> = {};
+      list.forEach((p) => (next[p.key] = runCounts.get(p.key) ?? 0));
+      setCounts(next);
+    });
     return () => {
       alive = false;
     };
@@ -70,12 +93,27 @@ export function PageGuard({
   const [mounted, setMounted] = useState(false);
   const arming = useRef(false);
   const armed = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
-  const disarm = useCallback(() => {
-    if (!armed.current) return;
-    armed.current = false;
-    void setItem(guardKey(page), "0").catch(() => {});
-  }, [page]);
+  const disarm = useCallback(
+    (why: string) => {
+      if (!armed.current) return;
+      armed.current = false;
+      runCounts.set(page, 0);
+      traceEvent(why);
+      // Ghi hỏng thì coi như dấu còn đó — lần xóa kế (app lui về nền / gỡ trang) thử lại.
+      void setItem(guardKey(page), "0").catch(() => {
+        armed.current = true;
+      });
+    },
+    [page]
+  );
 
   // Ghi số đếm XUỐNG MÁY xong mới dựng trang — app có chết ngay sau đó thì dấu đã nằm trên máy.
   const arm = useCallback(async () => {
@@ -86,12 +124,20 @@ export function PageGuard({
       try {
         await setItem(guardKey(page), String(crashCount + 1));
         armed.current = true;
+        traceStart();
       } catch {
         // không ghi được thì vẫn dựng trang, chỉ mất lớp bảo vệ lần này
       }
+      // Trong lúc chờ ghi mà trang đã bị gỡ (phiên hết hạn → về màn đăng nhập) hoặc app đã lui
+      // về nền thì không còn ai xóa dấu nữa → xóa ngay, kẻo lần mở sau báo nhầm (03/12/2026).
+      if (!alive.current) {
+        disarm("trang bị gỡ khi đang ghi dấu → xóa dấu");
+        return;
+      }
+      if (AppState.currentState !== "active") disarm("app rời màn hình khi đang ghi dấu → xóa dấu");
     }
     setMounted(true);
-  }, [page, crashCount]);
+  }, [page, crashCount, disarm]);
 
   useEffect(() => {
     if (mounted) return;
@@ -101,14 +147,14 @@ export function PageGuard({
   // Trang sống đủ lâu, app lui về nền, hoặc trang được gỡ bình thường → xóa dấu.
   useEffect(() => {
     if (!mounted) return;
-    const timer = setTimeout(disarm, GUARD_SURVIVE_MS);
+    const timer = setTimeout(() => disarm("trang sống đủ lâu → xóa dấu"), GUARD_SURVIVE_MS);
     const sub = AppState.addEventListener("change", (s) => {
-      if (s !== "active") disarm();
+      if (s !== "active") disarm(`app rời màn hình (${s}) → xóa dấu`);
     });
     return () => {
       clearTimeout(timer);
       sub.remove();
-      disarm();
+      disarm("trang được gỡ → xóa dấu");
     };
   }, [mounted, disarm]);
 

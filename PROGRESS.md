@@ -5,6 +5,20 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 03/12 (chiều, ~16:00) — Mobile: báo cáo "app tắt đột ngột" THỨ HAI (iPhone 14 Pro Max, iOS 26.5, 1.6.0) — vá 2 chỗ báo nhầm + thêm "nhật ký lần mở": ĐÃ COMMIT (cùng commit với mục này), CHƯA push / OTA (anh dán báo cáo, không kèm lời; rồi: "Commit the working tree changes")
+
+- **Đã đo prod (SQL Supabase chỉ đọc, 15:49 03/12):** báo cáo của shop `cmx165lt30ig6n63v4yu2liyf` (khác shop ca Android trưa), gửi 15:37:53 — 4 giây sau khi máy mở app (`push_devices.lastSeenAt` 15:37:49) → lần mở này app sống và gửi được báo cáo; shop chỉ có đúng 1 báo cáo. Máy Android ca trưa mở lại lúc 15:01, vẫn chỉ 1 báo cáo. Toàn hệ thống từ tối 02/12: 3 báo cáo tự động (1 ca `verdict null` đã sửa + 2 ca "tắt đột ngột") trên 60 máy đã mở app (iOS 1.6.0: 25 · 1.5.0: 22 · Android 1.6.0: 11 · 1.5.0: 2). Cả hai ca đều "1 lần liền" cả ba trang, cùng bản cập nhật từ xa 02/12 20:04 (bản đã có sửa `verdict null`).
+- **Kết luận được tới đâu:** không khách nào kẹt ngoài app; KHÔNG biết app chết thật hay dấu bị bỏ quên — báo cáo kiểu này không mang thông tin gì ngoài "có dấu nằm lại". Không tìm thấy chỗ nào trong mã làm app chết; app không tự tải lại gói mã (`reloadAsync` không có).
+- **Đã sửa (4 tệp `hubsell-mobile`, commit cùng mục này — chỉ 4 tệp đó + PROGRESS; Apple IAP, migration chỉ mục, marketing, dung-video vẫn để NGOÀI):**
+  1. `PageGuard`: trang bị gỡ (về màn đăng nhập) hoặc app rời màn hình ĐÚNG lúc đang ghi dấu → xóa dấu ngay (điểm 2 của phiên trưa).
+  2. Số đếm chỉ đọc từ máy MỘT lần mỗi lần chạy app — Trang chủ dựng lại trong cùng lần chạy (đăng xuất → đăng nhập lại) không còn đọc trúng dấu của chính lần chạy này (đường báo nhầm mới thấy hôm nay; trên giả lập web tải lại trang trong 12 giây là dính).
+  3. Xóa dấu ghi hỏng thì thử lại ở lần xóa kế.
+  4. Câu báo: chỉ nói "Đã đóng tạm: …" khi có trang chạm 2 lần; còn lại ghi "Chưa trang nào bị đóng — khách vẫn vào được" (điểm 3 của phiên trưa). Bỏ phần ngăn xếp lặp lại câu báo.
+  5. MỚI — nhật ký lần mở (`lib/crash-trace.ts`, khóa `hubsell_guard_trace`): lúc ghi dấu, mốc "JS còn chạy" ở giây 2 / 5 / 9, việc cuối (xóa dấu vì đâu). Báo cáo lần sau kèm: "Lần mở đó dựng Trang chủ lúc …, trước lần mở này … , JS còn chạy ít nhất N giây. Việc cuối ghi được: …". Chạy bóng: chỉ để đọc, CHƯA dùng để tự bỏ qua báo cáo.
+- **Đã kiểm:** test mobile 227 đạt (crash-guard 12, thêm 4), `tsc` sạch, ESLint 3 tệp sạch. Giả lập web (máy chủ local): dấu ghi "1" → sau 12 giây về "0", nhật ký tới mốc 9 giây; dựng ca dấu 1-1-1 + nhật ký 40 phút trước → app gửi báo cáo, đọc lại nội dung đúng câu mới. CHƯA thử máy thật, CHƯA thử ca đăng xuất → đăng nhập lại bằng tay.
+- **Chưa làm / chờ anh:** push + OTA (anh chốt trưa: gom vào đợt cập nhật app, em không tự đẩy); điểm 1 phiên trưa (phiên đăng nhập sống cứng 7 ngày) chưa đụng, phải hỏi anh cách gia hạn; chưa xin khách iPhone tệp `.ips` (cách duy nhất biết máy có ghi nhận app sập thật không). Khách bật khóa Face ID: hộp Face ID làm app "rời màn hình" ngay lúc mở → dấu bị xóa sớm, bộ ngắt gần như không bảo vệ nhóm này (có từ trước, chưa sửa). Thẻ Supabase "Untitled query" còn mở trong Chrome của anh (trang hỏi lưu / bỏ).
+
+---
 ## Phiên 03/12 (chiều, ~15:40) — Bán tại quầy trên app mobile, LÁT A (móng quyền + xem hóa đơn + gửi / in phiếu): ĐÃ COMMIT `2b02466c`, CHƯA push / OTA; anh xem màn: "Lên đơn vẫn trên web thì chưa ok lắm em nhỉ" → LÁT B1 CHỜ ANH GỌI, không tự làm (anh: "Duyệt lát A", "Commit lát A xong thì nghỉ ngơi, đợi anh yêu cầu thì làm lát B1")
 
 Chi tiết: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) **mục 32**.

@@ -1,7 +1,17 @@
 /// <reference types="node" />
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeCrash, guardKey, guardPlan, parseGuardCount } from "../crash-guard";
+import {
+  GUARD_BEATS_S,
+  GUARD_SURVIVE_MS,
+  GUARD_TRACE_KEY,
+  describeCrash,
+  describeTrace,
+  guardKey,
+  guardPlan,
+  parseGuardCount,
+  parseGuardTrace,
+} from "../crash-guard";
 import {
   REPORT_DAILY_MAX,
   REPORT_MAX,
@@ -118,4 +128,62 @@ test("sổ đã gửi hỏng trên máy thì coi là sổ trống", () => {
   assert.deepEqual(parseSentLog("không phải json"), {});
   assert.deepEqual(parseSentLog("[1,2]"), {});
   assert.deepEqual(parseSentLog('{"a":1,"b":"x","c":null}'), { a: 1 });
+});
+
+// ---------- 03/12/2026: câu báo nói đúng tình trạng + nhật ký lần mở ----------
+
+test("câu báo: chưa trang nào chạm 2 lần thì KHÔNG nói đã đóng tạm", () => {
+  const one = describeCrash([
+    { label: "Tổng quan", count: 1 },
+    { label: "Tài chính", count: 1 },
+    { label: "Quảng cáo", count: 1 },
+  ]);
+  assert.ok(one);
+  assert.ok(!one.includes("Đã đóng tạm"));
+  assert.ok(one.includes("Chưa trang nào bị đóng"));
+
+  const two = describeCrash([
+    { label: "Tổng quan", count: 2 },
+    { label: "Tài chính", count: 1 },
+  ]);
+  assert.ok(two);
+  assert.ok(two.includes("Đã đóng tạm trên máy này: Tổng quan."));
+  assert.ok(!two.includes("Chưa trang nào bị đóng"));
+});
+
+test("nhật ký rác trên máy coi như không có — báo cáo vẫn gửi, chỉ thiếu câu kể", () => {
+  for (const raw of [null, "", "abc", "1", "[]", "{}", '{"at":"x"}', '{"at":-5}', '{"at":null,"alive":3}']) {
+    assert.equal(parseGuardTrace(raw), null, String(raw));
+  }
+  assert.deepEqual(parseGuardTrace('{"at":1000,"alive":"x","last":7}'), { at: 1000, alive: 0, last: "" });
+  assert.deepEqual(parseGuardTrace('{"at":1000,"alive":5,"last":"abc"}'), { at: 1000, alive: 5, last: "abc" });
+  assert.equal(describeTrace(null, Date.now()), "");
+  const msg = describeCrash([{ label: "Tổng quan", count: 1 }], null, 0);
+  assert.ok(msg && !msg.includes("Lần mở đó"));
+});
+
+test("nhật ký: kể được app sống bao lâu, cách lần mở này bao lâu, việc cuối", () => {
+  const at = new Date(2026, 11, 3, 15, 20, 11).getTime();
+  const dead = describeTrace({ at, alive: 0, last: "ghi dấu xong, bắt đầu dựng trang" }, at + 40_000);
+  assert.ok(dead.includes("15:20:11 03/12"));
+  assert.ok(dead.includes("trước lần mở này 40 giây"));
+  assert.ok(dead.includes("chưa ghi được mốc còn sống nào"));
+  assert.ok(dead.includes("Việc cuối ghi được: ghi dấu xong, bắt đầu dựng trang."));
+
+  const lost = describeTrace({ at, alive: 5, last: "app rời màn hình (background) → xóa dấu" }, at + 3 * 3600_000);
+  assert.ok(lost.includes("trước lần mở này 3 giờ"));
+  assert.ok(lost.includes("JS còn chạy ít nhất 5 giây"));
+
+  assert.ok(describeTrace({ at, alive: 9, last: "" }, at + 17 * 60_000).includes("17 phút"));
+  assert.ok(describeTrace({ at, alive: 9, last: "" }, at + 5 * 86400_000).includes("5 ngày"));
+  // Đồng hồ máy bị chỉnh lùi: không ra số âm.
+  assert.ok(describeTrace({ at, alive: 2, last: "" }, at - 60_000).includes("0 giây"));
+
+  const full = describeCrash([{ label: "Tổng quan", count: 1 }], { at, alive: 2, last: "x" }, at + 10_000);
+  assert.ok(full && full.includes("Lần mở đó dựng Trang chủ lúc 15:20:11 03/12"));
+});
+
+test("mốc còn sống nằm trong quãng theo dõi; khóa nhật ký hợp lệ với SecureStore", () => {
+  for (const s of GUARD_BEATS_S) assert.ok(s * 1000 < GUARD_SURVIVE_MS);
+  assert.match(GUARD_TRACE_KEY, /^[\w.-]+$/);
 });
