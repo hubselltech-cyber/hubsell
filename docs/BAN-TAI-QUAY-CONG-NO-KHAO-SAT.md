@@ -1275,7 +1275,7 @@ Cách chia này giữ mọi cửa mở: nếu lát C hỏng hoặc không shop n
 
 ---
 
-## 32. Lát A — quầy trên app: móng quyền + xem hóa đơn + gửi / in phiếu (03/12/2026 chiều, anh Trung: "Duyệt lát A") — ĐÃ COMMIT `2b02466c` 03/12 (anh: "Commit lát A xong thì nghỉ ngơi, đợi anh yêu cầu thì làm lát B1"), CHƯA push / OTA
+## 32. Lát A — quầy trên app: móng quyền + xem hóa đơn + gửi / in phiếu (03/12/2026 chiều, anh Trung: "Duyệt lát A") — ĐÃ COMMIT `2b02466c` 03/12 (anh: "Commit lát A xong thì nghỉ ngơi, đợi anh yêu cầu thì làm lát B1"), ĐÃ PUSH 03/12 tối cùng B1 + B2 (mục 34.6), chưa OTA
 
 Phạm vi đúng dòng A của bảng mục 31.8: **chỉ XEM**. Lên đơn, hủy, trả hàng, ca, thu nợ vẫn trên web (xem 32.7 — anh đã nói chỗ này "chưa ok lắm").
 
@@ -1339,3 +1339,137 @@ Em đồng ý, và đổi lời khuyên ở 31.8 điểm 2 ("lát B chờ hai t�
 - Việc phải quyết trong B1: mã VietQR cho khách chuyển khoản (web đang vẽ; app chưa có bộ vẽ QR).
 - Nếu làm B1: gộp A + B1 ra một lượt, bỏ dòng nhắc "Hóa đơn lập ở màn Bán tại quầy trên bản web".
 - **Anh chốt 03/12 ~16:00:** "Commit lát A xong thì nghỉ ngơi, đợi anh yêu cầu thì làm lát B1" → lát A đã commit `2b02466c` (chưa push, chưa OTA); **lát B1 KHÔNG tự làm, chờ anh gọi.** Lát 4 (hóa đơn điện tử) vẫn theo lịch 08:30 04/12.
+
+## 33. Lát B1 — LÊN ĐƠN trên app: tìm / quét → giỏ → tiền mặt / chuyển khoản → gửi / in phiếu (03/12/2026 tối, anh Trung: "Tiếp tục làm lát B1 em nhé. mục tiêu là phải tạo được đơn hàng trên app") — ĐÃ COMMIT + PUSH `e50d9019` 03/12 tối cùng lát B2 (mục 34), chưa OTA
+
+Phạm vi đúng B1 ở mục 32.6. **Không có trong B1** (để B2 trở đi): chọn khách + bán nợ, sửa giá, giảm giá, ghi chú hóa đơn, hủy / trả hàng, ca bán hàng, in thẳng máy in nhiệt. Hóa đơn B1 luôn là khách lẻ, trả đủ.
+
+### 33.1 Đã làm gì
+
+**Máy chủ không đổi dòng nào** — app gọi đúng các đường web đang dùng (`GET /api/pos/products`, `/products/variants`, `/products/lookup`, `POST /api/pos/sales`). Không migration, không route mới.
+
+| Phía | Tệp | Việc |
+|---|---|---|
+| App — luật thuần | `lib/pos-cart.ts` | Giỏ (thêm / gộp dòng trùng, số lượng, bỏ dòng, trần 200 dòng), tiền (khách đưa, tiền thừa, còn thiếu, gợi ý mệnh giá), `toSaleInput` (thân gửi máy chủ), dòng bán quá sổ, áp giá mới / giữ giá cũ, bỏ món hết bán. Chép luật của `frontend/src/lib/pos-cart.ts`, bản hẹp B1 |
+| App — luật thuần | `lib/pos-sell.ts` | Đọc lỗi `POST /sales` thành việc màn phải làm (`PRICE_CHANGED` · `INSUFFICIENT_STOCK` · `PRODUCT_UNAVAILABLE` · mất kết nối · bận · hết phiên), câu báo của một lượt quét, nhãn giá / tồn |
+| App — luật thuần | `lib/vietqr.ts`, `lib/qr-matrix.ts` | Chuỗi VietQR (chép từ web, cùng CRC) + ma trận QR → đường vẽ SVG (gói thuần JS `toqr@0.1.1`, thêm viền trắng 4 ô) |
+| App — giỏ | `lib/pos-cart-store.ts` | Giỏ nằm ở bộ nhớ của app (không ở màn): lỡ rời màn bán rồi quay lại vẫn còn giỏ + còn khóa chống trùng. Đổi tài khoản là giỏ mới. Tắt hẳn app thì mất giỏ |
+| App — màn | `screens/PosSellScreen.tsx`, `app/pos-sell.tsx` | Màn bán (route riêng, gác lá `warehouse.pos`): hai bước Chọn hàng ↔ Giỏ + màn "Đã lập hóa đơn" + lớp quét |
+| App — mảnh | `components/pos/PosProductPicker.tsx` | Ô tìm (tên / SKU / mã vạch, gõ xong 0,3 giây tự tìm; Enter = tra đúng mã, thêm thẳng), nút Quét, danh sách mẫu 40 dòng mỗi lượt + tự tải tiếp |
+| | `components/pos/PosPickSheets.tsx` | Hộp chọn phân loại (bấm = +1, hộp ở lại để bấm tiếp), hộp "Mã khớp nhiều sản phẩm" |
+| | `components/pos/PosCartView.tsx` | Dòng giỏ (− / gõ số / +, thùng rác, cảnh báo quá sổ), "Khách cần trả", Tiền mặt / Chuyển khoản, ô Khách đưa + gợi ý mệnh giá, tiền thừa / còn thiếu |
+| | `components/pos/PosScanPane.tsx` | Quét LIÊN TỤC bằng camera (dùng lại cổng quét `PackScanGate` + âm + rung + màn báo của Quét đóng gói), đèn pin, ô gõ tay khi mã mờ, giữ màn sáng |
+| | `components/pos/PosPaySheets.tsx`, `QrCode.tsx` | Hộp "Sổ không đủ hàng → Vẫn bán", "Giá bán vừa đổi → Giữ giá cũ / Lấy giá mới", "Khách chuyển khoản" (mã VietQR + số tiền + ngân hàng / số TK / chủ TK / nội dung), "Bỏ giỏ này?" |
+| | `components/pos/PosDoneView.tsx`, `PosReceiptActions.tsx` | Màn xong: mã hóa đơn, ô "Tiền thừa trả khách" to nhất, dòng tiền đúng phiếu, **In phiếu / Gửi phiếu** (tách hai nút lát A ra mảnh dùng chung), "Hóa đơn mới" |
+| App — lối vào | `screens/PosLobbyPage.tsx` | Nút **Bán hàng** ở sảnh quầy (chỉ hiện khi `can.sell`), thay dòng nhắc "Hóa đơn lập ở … bản web" |
+| App — dùng chung | `components/ScanChrome.tsx` | `CameraPermissionPrompt` nhận thêm tiêu đề / lý do riêng (mặc định giữ câu cũ) |
+| Gói | `package.json` | `toqr@0.1.1` — thuần JS, không native → vẫn đi OTA được |
+
+### 33.2 Quyết định thiết kế
+
+- **Chống lập trùng:** mỗi giỏ có một khóa (`clientSaleId`) sinh lúc mở giỏ, giữ nguyên tới khi hóa đơn lập xong. Mạng rớt giữa chừng → câu "chưa rõ đã lưu hay chưa, bấm Thanh toán lại" → bấm lại máy chủ trả đúng hóa đơn cũ, màn ghi "đã lưu từ lượt bấm trước".
+- **Rào "sửa giỏ sau lượt bấm bị rớt mạng":** máy chủ nhận ra khóa giỏ là trả hóa đơn ĐÃ LƯU, kể cả khi giỏ gửi lại đã khác. App so tổng tiền + số món của hóa đơn trả về với giỏ đang gửi; lệch thì màn xong hiện hộp đỏ "Hóa đơn này đã được lưu từ lượt bấm TRƯỚC khi bạn sửa giỏ… thiếu món nào thì lập hóa đơn mới". **Web có cùng hành vi máy chủ nhưng CHƯA có rào này** — em chưa đụng web.
+- **Chuyển khoản LUÔN qua hộp xác nhận** "Đã nhận đủ tiền" — kể cả quầy chưa cài tài khoản nhận tiền (lúc đó hộp không có mã QR, chỉ nhắc cài ở web). Web thì quầy chưa cài tài khoản là lập luôn. Em chọn luôn hỏi vì trên điện thoại bấm nhầm dễ hơn và hóa đơn lập rồi phải hủy trên web.
+- **Mã QR vẽ tại máy** (không gọi dịch vụ ngoài — chuỗi chứa số tài khoản của shop); nền trắng ô đen cả ở giao diện tối.
+- **Quét:** mỗi lượt đưa mã vào khung = +1; muốn +1 nữa cùng mã phải nhấc ra khỏi khung ~2 giây (luật có sẵn của `PackScanGate`). Mã khớp nhiều món → hộp chọn. Mã không có / món đang tắt bán → màn báo đỏ + tiếng lỗi, không thêm gì.
+- **Bán quá sổ hỏi hai tầng như web:** app tự biết (số "sổ còn" lúc thêm) → hỏi "Vẫn bán" trước khi gọi; máy chủ báo `INSUFFICIENT_STOCK` (sổ vừa đổi) → cập nhật số mới vào giỏ rồi hỏi lại. Sửa giỏ sau khi đã đồng ý thì phải đồng ý lại.
+- **Món bị tắt bán / xóa giữa chừng** → tự bỏ khỏi giỏ + câu báo nêu tên, hóa đơn chưa lập, người bán kiểm lại tổng rồi bấm lại.
+- Hai dòng cùng mẫu khác phân loại: phân loại đứng DÒNG RIÊNG dưới tên mẫu (tên dài bị cắt vẫn phân biệt được); câu báo lúc quét đưa phân loại lên trước tên.
+- Vẽ nút theo `can.sell` của máy chủ (móng lát A), không theo vai.
+
+### 33.3 Đã kiểm (03/12 tối, máy local, giả lập web)
+
+- Test thuần: `pos-cart` **28** (giỏ, tiền, thân gửi, đọc lỗi, câu báo, VietQR, ma trận QR so từng ô) + `pos-sales` 21, `permissions` 9, `return-bulk` 20, `return-shipping` 10 — đạt hết. `tsc` sạch, ESLint các tệp mới / sửa 0 lỗi.
+- Mã QR: ma trận app dựng đọc ngược bằng ZXing ra đúng chuỗi VietQR (3 mẫu).
+- **Lên đơn thật qua màn app, đối chiếu DB từng lượt** (tài khoản chủ shop thử, 375 px sáng):
+  - Tiền mặt: 5 món · 585.000, khách đưa 600.000 → thừa 15.000, có dòng quá sổ → "Vẫn bán" → `HD-261203-3S6JK`; tồn trừ đúng (kể cả xuống âm).
+  - Chuyển khoản: hộp QR đúng số tiền / nội dung → "Đã nhận đủ tiền" → hóa đơn ghi chuyển khoản.
+  - Giá vừa đổi (sửa giá trong DB lúc món đã ở giỏ) → hộp "Giá bán vừa đổi" → "Giữ giá cũ" → lập đúng giá cũ.
+  - Món bị tắt bán giữa chừng → tự bỏ khỏi giỏ + câu báo; sổ vừa về 0 → hộp "Sổ không đủ hàng" với số mới → "Vẫn bán".
+  - Mất kết nối (làm rơi câu trả lời): bấm lại → "đã lưu từ lượt bấm trước", DB chỉ MỘT hóa đơn, tồn trừ một lần. Sửa giỏ rồi mới bấm lại → hộp đỏ ở màn xong, DB vẫn một hóa đơn của lượt đầu.
+  - Màn quét (ô gõ tay): thêm, ×2, đang tắt bán, không thấy mã, mã khớp hai món.
+  - Ô tìm: gõ tên, không có kết quả, Enter đúng mã SKU → thêm thẳng; cuộn tải tiếp đủ 58 mẫu (63 sản phẩm); gõ số lượng; "Bỏ giỏ".
+- **Tài khoản thu ngân** (chỉ lá `warehouse.pos`): vào màn bán, lên đơn chuyển khoản 12.373.000 (có món giá 0 và món tên dài) → `HD-261203-DDW7C`, DB ghi đúng người bán là nhân viên.
+- **320 px + giao diện tối:** chọn hàng, hộp phân loại, giỏ, hộp "Sổ không đủ hàng", hộp QR, màn xong, màn quét, hộp "Bỏ giỏ" — không tràn, không cắt số.
+- Về sảnh: tổng kết + danh sách tự tải lại, số khớp tính tay (doanh thu 9.916.838.000 · tiền mặt 3.164.000 · chuyển khoản 2.013.286.000).
+- **Lỗi bắt được khi soi, đã sửa:** đóng màn quét ném lỗi "wake lock" trên web; ô "Tiền thừa trả khách" không lên nền xanh; hai dòng giỏ cùng mẫu trông như nhau; dòng "vừa quét" của ca lỗi không nêu mã; câu nhắc cài tài khoản chỉ sai chỗ; tên chủ tài khoản dài bị cắt ở hộp QR (cho xuống hai dòng).
+
+### 33.4 CHƯA kiểm / giới hạn
+
+- **Chưa chạy trên máy thật** — và đây là phần lớn nhất của B1: camera quét mã thật (giả lập web chỉ có ô gõ tay), hộp xin quyền camera, đèn pin, tiếng + rung; khách quét mã QR bằng app ngân hàng thật (mới đọc ngược bằng thư viện); Gửi phiếu; bàn phím che ô Khách đưa; phím Back của Android; hộp trượt nối tiếp trên iPhone (em chừa 0,38 giây giữa hai hộp — phải nhìn máy thật).
+- Chưa thử cỡ chữ hệ thống lớn.
+- Chọn món trong hộp "Mã khớp nhiều sản phẩm" ở màn quét: món vào giỏ đúng nhưng dòng "vừa quét" không cập nhật (nút "Xong · n món · tổng" thì có).
+- Giỏ không lưu xuống máy: tắt hẳn app là mất giỏ đang dở (hóa đơn đã lập thì không sao).
+- Tìm không dấu ("tui" ra "Túi") theo đúng máy chủ đang có — em không thử riêng.
+- Web chưa có rào "sửa giỏ sau lượt bấm rớt mạng" (33.2).
+- Dữ liệu thử local bị đổi trong lúc thử: quầy thử có tài khoản nhận tiền GIẢ, `SP-THU-01` giá 12.000, thêm 7 hóa đơn thử (tổng 54). Không đụng prod.
+
+### 33.5 Thứ tự phát hành (khi anh bảo)
+
+1. Commit B1 (chỉ `hubsell-mobile`) → push cùng lát A `2b02466c` → backend prod có `can` (B1 không cần gì thêm ở máy chủ).
+2. App: lát A + B1 đều không có gói native mới → đi **OTA** được. Em khuyên thử máy thật bằng bản dev TRƯỚC khi OTA cho khách, vì phần camera chưa chạy lần nào trên máy thật.
+
+## 34. Lát B2 — khách + BÁN NỢ, sửa giá, giảm giá, ghi chú, HỦY hóa đơn trên app (03/12/2026 tối, anh Trung: "Làm nốt lát B2, sau đó dọn dẹp, commit và push lên. Và em cũng build luôn app mobile và đẩy Testfligh cho anh nữa nhé.") — ĐÃ COMMIT + PUSH `e50d9019` (chung commit với B1), chưa OTA
+
+Phạm vi đúng B2 ở mục 32.6. **Vẫn chỉ có trên web:** trả hàng, sao chép hóa đơn, ca bán hàng, thu nợ, cài tài khoản nhận tiền, cách trả "Kết hợp" (tiền mặt + chuyển khoản trong một hóa đơn).
+
+### 34.1 Đã làm gì
+
+**Máy chủ không đổi dòng nào** — app gọi thêm ba đường web đang dùng: `GET /api/pos/customers?q=`, `POST /api/pos/customers`, `POST /api/pos/sales/:id/cancel`; `POST /api/pos/sales` nay gửi thật `discount`, `note`, `customerId`, `expectedDebt`, `priceEdited`.
+
+| Phía | Tệp | Việc |
+|---|---|---|
+| App — luật thuần | `lib/pos-cart.ts` | Giỏ thêm `customer`, `discount`, `transferPaid`, `note`; `setLinePrice` (khác niêm yết = đánh dấu sửa tay, gõ lại đúng niêm yết = bỏ dấu), `setDiscount` (kẹp theo tiền hàng, tự co khi bỏ dòng / giảm số lượng / hạ giá), `setCustomer`, `setTransferPaid`, `setNote` (trần 500 ký tự như máy chủ); `cartPayment` trả thêm `debt` — cùng luật `settlePosPayment` của máy chủ |
+| App — luật thuần | `lib/pos-sell.ts` | Chữ nút Thanh toán (`payLabelOf`), nhãn nợ của khách, đọc lỗi thêm khách (`PHONE_EXISTS` kèm khách đã có), khách vừa bị xóa (`CUSTOMER_NOT_FOUND` → gỡ khách khỏi giỏ + câu báo), hệ quả của việc hủy (`cancelEffects`), câu báo sau hủy, lời nhắc hóa đơn điện tử, lý do hủy gợi sẵn |
+| App — màn | `components/pos/PosCustomerView.tsx` (mới) | Chỗ đứng "Chọn khách" của màn bán: ô tìm tên / số điện thoại (0,3 giây tự tìm; để trống = khách gần đây, máy chủ trả tối đa 12), dòng khách có số đang nợ (đỏ), "Thêm khách mới" (tên bắt buộc, số điện thoại tùy chọn, điền sẵn từ chữ đang tìm), trùng số → thẻ "Chọn khách đã có số này", "Khách lẻ" để gỡ |
+| | `components/pos/PosCartView.tsx` | Thanh KHÁCH đầu giỏ (bấm để chọn / đổi, nút X để gỡ); ô đơn giá gõ được ở từng dòng + "Niêm yết X · bấm để về"; dòng Tiền hàng, ô Giảm giá; Tiền mặt: chip "Nợ hết" + dòng đỏ "Ghi nợ cho <khách>"; Chuyển khoản: ô "Khách chuyển" khi có khách; khách lẻ trả thiếu → lối tắt "Khách muốn nợ phần này? Chọn khách để ghi nợ"; ô Ghi chú |
+| | `screens/PosSellScreen.tsx` | Thêm chỗ đứng `customer`; nút Thanh toán đổi chữ theo số ghi nợ; rào "hóa đơn đã lưu khác giỏ" so thêm số nợ + khách |
+| | `components/pos/PosPaySheets.tsx` | Hộp chuyển khoản thêm dòng đỏ "Còn X ₫ ghi nợ cho <khách>" khi khách chuyển một phần |
+| | `components/pos/PosDoneView.tsx` | Màn xong thêm dòng "Khách: …", dòng "Ghi nợ hóa đơn này" đỏ đậm |
+| | `components/pos/PosSaleSheet.tsx`, `screens/PosLobbyPage.tsx` | **Hủy hóa đơn** ngay trong hộp chi tiết ở sảnh (mục 34.2); hủy xong sảnh tải lại tổng kết + danh sách |
+
+### 34.2 Quyết định thiết kế
+
+- **Bán nợ không có hộp xác nhận riêng** — cùng cách web: hóa đơn CÓ KHÁCH mà tiền trả < số cần trả thì phần thiếu thành nợ; nút đổi thành "Thanh toán · ghi nợ X ₫" và có dòng đỏ "Ghi nợ cho <tên>" ngay trên nút. Khách LẺ trả thiếu vẫn bị chặn ("Còn thiếu X ₫") — máy chủ cũng từ chối.
+- **Không có cách trả "Kết hợp" trên app.** Thay vào đó cả Tiền mặt lẫn Chuyển khoản đều trả thiếu được khi có khách (ô "Khách chuyển" chỉ hiện khi có khách). Khách vừa đưa tiền mặt vừa chuyển khoản trong MỘT hóa đơn → lập trên web. Em chọn vậy để màn điện thoại còn một ô tiền; anh cần thì thêm sau.
+- Gỡ khách khi đang trả thiếu → giỏ về "Còn thiếu", không lặng lẽ bán nợ cho khách lẻ. Đổi cách trả → số tiền đã gõ của cách cũ bị xóa.
+- **Chọn khách là chỗ đứng toàn màn, không phải hộp trượt** — hộp trượt của app là Modal tràn viền, bàn phím không tự đẩy nội dung, ô tìm + danh sách sẽ bị che.
+- **Sửa giá theo `can.editPrice` của máy chủ** (móng lát A): tài khoản không có quyền thì đơn giá chỉ là chữ. Máy chủ vẫn là nơi quyết cuối.
+- **Hủy làm ngay trong hộp chi tiết** (phần đáy đổi thành ô lý do), không mở hộp thứ hai — iOS không mở được hộp trượt khi hộp trước đang trượt xuống. Nói TRƯỚC hệ quả bằng số (cùng các dòng với hộp hủy của web): bao nhiêu món về kho, trả lại khách bao nhiêu tiền mặt / chuyển khoản, xóa bao nhiêu nợ; hóa đơn đã xuất hóa đơn điện tử thì nhắc "hủy ở đây KHÔNG tự điều chỉnh hóa đơn điện tử".
+- **Ai được hủy do máy chủ quyết** (`cancelDenied` ở `GET /sales/:id`): chủ shop mọi hóa đơn; người bán chỉ hóa đơn của mình trong ngày. Không được hủy → app hiện đúng câu của máy chủ thay cho nút. Hóa đơn đã có phiếu trả → "đã có phiếu trả hàng nên không hủy được". Máy chủ cũ chưa trả `cancelDenied` → app không vẽ gì về hủy.
+- Máy chủ từ chối giữa chừng (403 / 409 — vừa hết quyền, vừa có phiếu trả) → hộp về chế độ xem, câu từ chối hiện ở đầu hộp, tải lại chi tiết. Mất mạng → ở lại ô lý do, bấm lại được (hóa đơn chỉ hủy một lần).
+- Lý do hủy gợi sẵn "Khách đổi ý · Lập nhầm món · Nhập sai tiền" là **em tự chọn** (web có danh sách riêng của web); tối thiểu 2 ký tự, tối đa 200 — theo máy chủ.
+
+### 34.3 Đã kiểm (03/12 tối, máy local, giả lập web)
+
+- Test thuần `pos-cart` **38** (thêm 10 cho B2: nợ tiền mặt / chuyển khoản, giảm giá + tự co, sửa giá, ghi chú, thân gửi có khách + nợ, chữ nút, lỗi thêm khách, khách bị xóa, hủy) + `pos-sales` 21, `permissions` 9, `return-bulk` 20, `return-shipping` 10 — đạt hết. `tsc` sạch, ESLint các tệp quầy 0 lỗi.
+- **Qua màn app, đối chiếu DB từng bước** (tài khoản chủ shop thử, 375 px sáng):
+  - Thêm khách trùng số điện thoại → thẻ "Chọn khách đã có số này"; đổi số → lưu, khách gắn vào giỏ.
+  - Sửa giá 45.000 → 40.000 (dòng "Niêm yết 45.000 · bấm để về"), giảm giá 9.000, khách đưa 100.000 / cần trả 125.000 → nút "Thanh toán · ghi nợ 25.000 ₫" → `HD-261203-CKJ2X`: DB ghi tiền hàng 134.000, giảm 9.000, đã trả 100.000, nợ 25.000, ghi chú, dòng sửa giá tay; nợ của khách 0 → 25.000.
+  - **Hủy** hóa đơn đó ở sảnh: hệ quả "3 món quay lại tồn kho · Trả lại khách 100.000 ₫ tiền mặt · Xóa 25.000 ₫ khỏi sổ nợ" → chọn "Lập nhầm món" → DB đã hủy kèm lý do, nợ khách về 0, tồn cộng lại; sảnh tự đổi: doanh thu, "Khách ghi nợ", "Đã hủy 3 hóa đơn", dòng danh sách có nhãn Đã hủy.
+  - Khách lẻ đưa thiếu → "Còn thiếu 44.000 ₫" + lối tắt → chọn khách → thành ghi nợ 44.000.
+  - Chuyển khoản một phần: khách chuyển 50.000 / 94.000 → hộp QR 50.000 + "Còn 44.000 ₫ ghi nợ cho …" → `HD-261203-4KJKM`: chuyển khoản 50.000, nợ 44.000, "Tổng nợ sau hóa đơn 1.344.000".
+  - Hóa đơn 0 đồng: gõ giảm giá 999.999 → kẹp về 228.000, nút "Thanh toán · 0 ₫", có dòng quá sổ → "Vẫn bán" → `HD-261203-V3FME`.
+- **Tài khoản thu ngân:** hóa đơn của mình trong ngày có nút Hủy; lùi ngày lập hóa đơn trong DB khi hộp đang mở rồi bấm hủy → máy chủ trả 403, app về chế độ xem với câu "Hóa đơn của ngày trước chỉ chủ shop hủy được.", DB không đổi.
+- **320 px + giao diện tối:** màn chọn khách, giỏ có khách tên dài + chip Nợ hết + dòng ghi nợ, hộp "Sổ không đủ hàng" — không tràn, không cắt số.
+
+### 34.4 CHƯA kiểm / giới hạn
+
+- **Chưa chạy trên máy thật.** Riêng B2 phải nhìn máy thật: bàn phím có che ô lý do hủy trong hộp trượt không (em đệm đáy theo chiều cao bàn phím bằng `useKeyboardLift`, giả lập web không có bàn phím nên chưa thấy nó chạy), bàn phím số ở ô đơn giá / giảm giá, cuộn giỏ dài khi bàn phím mở.
+- Chưa thử cỡ chữ hệ thống lớn. Hộp hủy ở 320 px + tối chưa soi riêng (mới soi ở 375 px sáng).
+- Hủy hóa đơn đã xuất hóa đơn điện tử: lời nhắc mới qua test thuần, chưa có hóa đơn thử nào để nhìn màn.
+- Giả lập web: khi nội dung hộp chi tiết dài hơn hộp, thanh cuộn của trình duyệt đè mép phải cột số — thanh cuộn của điện thoại nằm nổi nên không có, nhưng chưa nhìn máy thật.
+- Giới hạn cũ của B1 còn nguyên (mục 33.4): dòng "vừa quét" sau hộp "Mã khớp nhiều sản phẩm", giỏ không lưu xuống máy, web chưa có rào "sửa giỏ sau lượt bấm rớt mạng".
+- Dữ liệu thử local bị đổi: thêm khách thử "Anh Ba tạp hóa (thử B2)", 3 hóa đơn thử (tổng 57), nợ của "Chị Hoa" 1.300.000 → 1.344.000. Không đụng prod.
+
+### 34.5 Còn lại của kế hoạch quầy trên app (mục 31.8) — chờ anh gọi
+
+Lát C / D (in thẳng máy in nhiệt K80 — phải có máy in thật), lát E (ca bán hàng, trả hàng, thu nợ trên app). Chưa làm, không tự làm.
+
+
+### 34.6 Phát hành
+
+- **03/12 ~19:15 — push `4a0caf69..e50d9019`** (lát A `2b02466c` + docs `5449f95b` + vá bộ ngắt vòng lặp văng `947f54cd` + B1 / B2 `e50d9019`). Phần Apple IAP "Phí dịch vụ App Store", migration chỉ mục 01/12, `hubsell-marketing/` vẫn để NGOÀI.
+- Backend: lát A cần `can` ở `GET /api/pos/context` (app gặp máy chủ cũ thì tự suy từ `isOwner`); B1 / B2 không cần gì thêm.
+- **App Store Connect 03/12 ~19:20:** iOS **1.6.0 = READY_FOR_SALE** (Apple đã duyệt). Chuỗi 1.6.0 đã đóng → bản TestFlight mới phải mang số lớn hơn 1.6.0; số phiên bản là việc anh chốt.
+- App tới tay khách: chưa OTA. Lát A + B1 + B2 không có gói native mới nên đi OTA được cho khách đang ở 1.6.0 (đặt tạm `version` 1.6.0 khi chạy `ota-update.mjs` nếu app.json đã lên số mới) — em khuyên thử máy thật trước.

@@ -5,6 +5,34 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 03/12 (tối, ~19:30) — Bán tại quầy trên app mobile, LÁT B2 (khách + BÁN NỢ, sửa giá, giảm giá, ghi chú, HỦY hóa đơn): XONG; B1 + B2 ĐÃ COMMIT `e50d9019` + PUSH master (kèm lát A `2b02466c`, vá bộ ngắt vòng lặp văng `947f54cd`); iOS 1.6.0 Apple ĐÃ DUYỆT (READY_FOR_SALE) (anh: "Làm nốt lát B2, sau đó dọn dẹp, commit và push lên. Và em cũng build luôn app mobile và đẩy Testfligh cho anh nữa nhé.")
+
+Chi tiết: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) **mục 34**.
+
+- **Máy chủ không đổi dòng nào** — app gọi thêm `GET / POST /api/pos/customers`, `POST /api/pos/sales/:id/cancel`; `POST /sales` nay gửi thật giảm giá, ghi chú, khách, số nợ, dấu sửa giá tay.
+- **Đã làm:** chỗ đứng "Chọn khách" (tìm tên / số điện thoại, khách gần đây, thêm khách mới, trùng số → mời chọn khách đã có); bán nợ (hóa đơn có khách trả thiếu → phần thiếu ghi nợ, nút "Thanh toán · ghi nợ X ₫", chip "Nợ hết", chuyển khoản một phần có ô "Khách chuyển"; khách lẻ trả thiếu vẫn bị chặn + lối tắt chọn khách); sửa đơn giá từng dòng theo `can.editPrice`; giảm giá cả hóa đơn (kẹp theo tiền hàng, tự co); ghi chú; **hủy hóa đơn** trong hộp chi tiết ở sảnh — nói trước hệ quả bằng số, lý do chọn nhanh / gõ, máy chủ quyết ai được hủy, hủy xong sảnh tự tải lại.
+- **Em tự quyết, anh chưa duyệt:** app KHÔNG có cách trả "Kết hợp" (tiền mặt + chuyển khoản cùng hóa đơn) — thay bằng trả thiếu được ở cả hai cách khi có khách; bán nợ không có hộp xác nhận riêng (như web); ba lý do hủy gợi sẵn là em tự đặt.
+- **Đã kiểm (local, giả lập web, đối chiếu DB):** test `pos-cart` 38 đạt (+10), các bộ khác 60 đạt, `tsc` + ESLint sạch; bán nợ tiền mặt một phần có sửa giá + giảm giá + ghi chú (`HD-261203-CKJ2X`) → hủy → nợ khách về 0, tồn cộng lại, tổng kết sảnh đổi; chuyển khoản một phần ghi nợ (`HD-261203-4KJKM`); hóa đơn 0 đồng + "Vẫn bán" (`HD-261203-V3FME`); thêm khách trùng số; thu ngân hủy hóa đơn hôm trước bị máy chủ từ chối, app báo đúng câu; 320 px + tối.
+- **CHƯA kiểm:** máy thật (camera quét của B1; bàn phím che ô lý do hủy / ô giá trong B2; Gửi phiếu), cỡ chữ lớn, hộp hủy ở 320 px + tối, lời nhắc hóa đơn điện tử khi hủy (chưa có hóa đơn thử).
+- **Phát hành:** push `4a0caf69..e50d9019` lúc ~19:15 03/12. Phần Apple IAP "Phí dịch vụ App Store", migration chỉ mục 01/12, `hubsell-marketing/` vẫn để NGOÀI commit. Build iOS + TestFlight: xem mục 34.6 của docs.
+- **Phát hiện khi chuẩn bị build:** App Store Connect ghi iOS **1.6.0 = READY_FOR_SALE** (Apple đã duyệt, bản có Quay video đóng hàng đã lên kho) → chuỗi 1.6.0 đã đóng, bản TestFlight mới phải mang số lớn hơn 1.6.0.
+
+---
+
+## Phiên 03/12 (tối, ~18:40) — Bán tại quầy trên app mobile, LÁT B1 (LÊN ĐƠN trên app: tìm / quét → giỏ → tiền mặt / chuyển khoản → gửi / in phiếu): ĐÃ CODE + lên đơn thật trên máy local, ĐÃ COMMIT + PUSH `e50d9019` cùng B2 (phiên ~19:30), chưa OTA, CHƯA thử máy thật (anh: "Tiếp tục làm lát B1 em nhé. mục tiêu là phải tạo được đơn hàng trên app")
+
+Chi tiết: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) **mục 33**.
+
+- **Máy chủ không đổi dòng nào** — app gọi đúng các đường web đang dùng (`/api/pos/products`, `/products/variants`, `/products/lookup`, `POST /api/pos/sales`).
+- **App (chỉ `hubsell-mobile`):** nút **Bán hàng** ở sảnh quầy → route `/pos-sell` (`screens/PosSellScreen.tsx`): chọn hàng (ô tìm, Enter đúng mã, danh sách tự tải tiếp, hộp phân loại) · quét LIÊN TỤC bằng camera (dùng lại `PackScanGate`, có ô gõ tay) · giỏ (− / gõ số / +) · Tiền mặt (khách đưa, gợi ý mệnh giá, tiền thừa) / Chuyển khoản (hộp mã VietQR, bấm "Đã nhận đủ tiền" mới lập) · màn "Đã lập hóa đơn" + In phiếu / Gửi phiếu của lát A. Luật thuần: `lib/pos-cart.ts`, `pos-sell.ts`, `vietqr.ts`, `qr-matrix.ts`; giỏ ở bộ nhớ app `lib/pos-cart-store.ts`; mảnh màn `components/pos/{PosProductPicker,PosPickSheets,PosCartView,PosScanPane,PosPaySheets,PosDoneView,PosReceiptActions,QrCode}.tsx`. Gói mới `toqr@0.1.1` (thuần JS, không native → vẫn đi OTA được).
+- **Không có trong B1:** chọn khách + bán nợ, sửa giá, giảm giá, ghi chú, hủy / trả hàng, ca, in thẳng máy in nhiệt.
+- **Quyết định em tự chọn, cần anh biết:** (1) chuyển khoản LUÔN qua hộp xác nhận kể cả quầy chưa cài tài khoản nhận tiền (web thì lập luôn); (2) mạng rớt rồi người bán SỬA giỏ mới bấm lại → máy chủ trả hóa đơn của lượt đầu (đúng luật chống trùng), app hiện hộp đỏ nói rõ phần sửa sau chưa tính — **web chưa có rào này**.
+- **Đã kiểm:** test thuần `pos-cart` 28 + `pos-sales` 21, `permissions` 9, `return-bulk` 20, `return-shipping` 10 đạt; `tsc` sạch; ESLint tệp mới / sửa 0 lỗi; mã QR đọc ngược bằng ZXing ra đúng chuỗi. Lên đơn thật qua màn app trên giả lập web + đối chiếu DB: tiền mặt có tiền thừa + bán quá sổ, chuyển khoản, giá vừa đổi, món bị tắt bán, sổ vừa hết, mất kết nối (DB chỉ một hóa đơn), sửa giỏ sau khi rớt mạng, tài khoản thu ngân, 320 px + giao diện tối; về sảnh số tổng kết khớp tính tay. Sáu lỗi bắt được khi soi đã sửa (docs 33.3).
+- **CHƯA:** máy thật — camera quét mã thật, quyền camera, khách quét mã QR bằng app ngân hàng thật, Gửi phiếu, bàn phím che ô, phím Back Android, hộp trượt nối tiếp trên iPhone; cỡ chữ lớn; commit / push / OTA (chờ anh bảo). Lát A `2b02466c` cũng chưa push.
+- **Dữ liệu thử local đã bị đổi:** quầy thử có tài khoản nhận tiền giả, `SP-THU-01` giá 12.000, thêm 7 hóa đơn thử. Không đụng prod.
+- Vẫn để NGOÀI: Apple IAP "Phí dịch vụ App Store", migration chỉ mục 01/12, marketing, dung-video.
+
+---
 ## Phiên 03/12 (chiều, ~16:00) — Mobile: báo cáo "app tắt đột ngột" THỨ HAI (iPhone 14 Pro Max, iOS 26.5, 1.6.0) — vá 2 chỗ báo nhầm + thêm "nhật ký lần mở": ĐÃ COMMIT (cùng commit với mục này), CHƯA push / OTA (anh dán báo cáo, không kèm lời; rồi: "Commit the working tree changes")
 
 - **Đã đo prod (SQL Supabase chỉ đọc, 15:49 03/12):** báo cáo của shop `cmx165lt30ig6n63v4yu2liyf` (khác shop ca Android trưa), gửi 15:37:53 — 4 giây sau khi máy mở app (`push_devices.lastSeenAt` 15:37:49) → lần mở này app sống và gửi được báo cáo; shop chỉ có đúng 1 báo cáo. Máy Android ca trưa mở lại lúc 15:01, vẫn chỉ 1 báo cáo. Toàn hệ thống từ tối 02/12: 3 báo cáo tự động (1 ca `verdict null` đã sửa + 2 ca "tắt đột ngột") trên 60 máy đã mở app (iOS 1.6.0: 25 · 1.5.0: 22 · Android 1.6.0: 11 · 1.5.0: 2). Cả hai ca đều "1 lần liền" cả ba trang, cùng bản cập nhật từ xa 02/12 20:04 (bản đã có sửa `verdict null`).
