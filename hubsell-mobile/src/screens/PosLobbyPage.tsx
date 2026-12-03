@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { ApiError } from "@/api/client";
 import { fetchPosContext, fetchPosSales, fetchPosSummary } from "@/api/pos";
+import { ActionButton } from "@/components/ActionButton";
 import { Notice } from "@/components/ArrangeSheet";
 import { Card } from "@/components/Card";
 import { PosSaleRow } from "@/components/pos/PosSaleRow";
@@ -44,15 +45,17 @@ const errorText = (err: unknown, fallback: string) => (err instanceof ApiError ?
 
 /**
  * KHO › BÁN TẠI QUẦY — "sảnh" của quầy trên app (lát A, 03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md
- * mục 32). Lát này chỉ XEM: tổng kết hôm nay, danh sách hóa đơn (Hôm nay / Tất cả, tìm theo mã), bấm một hóa đơn
- * để xem chi tiết và gửi / in phiếu. Bán, hủy, trả hàng, ca, thu nợ vẫn làm trên web — các lát sau gắn thêm
- * nút vào đúng ô của `can` (việc được làm do MÁY CHỦ trả, lib/pos-sales.ts → posCanFrom).
+ * mục 32): tổng kết hôm nay, danh sách hóa đơn (Hôm nay / Tất cả, tìm theo mã), bấm một hóa đơn để xem chi tiết
+ * và gửi / in phiếu. Lát B1 (mục 33) thêm nút "Bán hàng" mở màn lập hóa đơn (/pos-sell); quay lại sảnh thì tổng kết
+ * + danh sách tự tải lại (useAutoRefresh). Hủy, trả hàng, ca, thu nợ vẫn làm trên web — các lát sau gắn thêm nút
+ * vào đúng ô của `can` (việc được làm do MÁY CHỦ trả, lib/pos-sales.ts → posCanFrom).
  *
  * Người bán chỉ nhận hóa đơn + tổng kết của mình, chủ shop nhận cả quầy — máy chủ lọc, màn không lọc lại.
  * Danh sách tải theo con trỏ ("Xem thêm"), không đếm tổng. Số tự làm mới khi quay lại màn / mỗi phút, và chỉ
  * khi màn đang được nhìn (không gọi máy chủ từ một tab đang khuất).
  */
 export function PosLobbyPage() {
+  const router = useRouter();
   const [ctx, setCtx] = useState<PosContext | null>(null);
   const [ctxError, setCtxError] = useState("");
   const [summary, setSummary] = useState<PosDaySummary | null>(null);
@@ -235,10 +238,18 @@ export function PosLobbyPage() {
             />
           ) : null}
 
-          <Notice
-            tone="info"
-            text="Hóa đơn lập ở màn Bán tại quầy trên bản web. Trên app: xem hóa đơn, gửi hoặc in phiếu cho khách."
-          />
+          {can.sell ? (
+            <ActionButton
+              className="mb-3"
+              label="Bán hàng"
+              sublabel="Tìm hoặc quét mã, thu tiền, gửi phiếu"
+              icon="cart-outline"
+              onPress={() => {
+                hapticTap();
+                router.push("/pos-sell" as Href);
+              }}
+            />
+          ) : null}
 
           <SegmentedTabs className="mb-2.5 mt-1" options={SCOPES} value={scope} onChange={setScope} />
 
@@ -321,7 +332,16 @@ export function PosLobbyPage() {
         </>
       )}
 
-      <PosSaleSheet sale={open} store={ctx?.store ?? { name: null, address: null, phone: null }} onClose={() => setOpen(null)} />
+      <PosSaleSheet
+        sale={open}
+        store={ctx?.store ?? { name: null, address: null, phone: null }}
+        onClose={() => setOpen(null)}
+        onChanged={() => {
+          // Vừa hủy một hóa đơn: số tổng kết và nhãn của dòng ngoài danh sách phải đổi theo ngay.
+          if (canSummary) void loadSummary();
+          void loadFirstPage("merge", filter);
+        }}
+      />
     </ScrollView>
   );
 }

@@ -65,21 +65,28 @@ export function CircleControl({ children }: { children: React.ReactNode }) {
 export function CameraPermissionPrompt({
   permission,
   onRequest,
+  title = "Quét mã vận đơn bằng camera",
+  reason = "Màn hình này dùng camera để đọc mã trên tem kiện hàng. Ở bước tiếp theo, hệ thống sẽ hỏi bạn có cho phép hay không.",
+  fallback = "Không dùng camera? Vào tab Đơn hàng để tìm đơn theo mã vận đơn / mã đơn.",
 }: {
   permission: PermissionResponse;
   onRequest: () => void;
+  /** Ba câu chữ đổi được cho màn quét KHÔNG phải quét tem kiện (Bán tại quầy quét mã vạch sản phẩm, 03/12/2026). */
+  title?: string;
+  reason?: string;
+  fallback?: string;
 }) {
   const mustOpenSettings = !permission.canAskAgain;
   return (
     <View className="flex-1 items-center justify-center bg-slate-950 px-8">
       <Ionicons name="camera-outline" size={48} color="#64748b" />
       <Text className="mt-4 text-center text-base font-semibold text-white">
-        Quét mã vận đơn bằng camera
+        {title}
       </Text>
       <Text className="mt-2 text-center text-sm text-slate-400 dark:text-slate-500">
         {mustOpenSettings
           ? "Camera đang tắt cho Hubsell. Bạn có thể bật lại trong Cài đặt → Hubsell → Camera."
-          : "Màn hình này dùng camera để đọc mã trên tem kiện hàng. Ở bước tiếp theo, hệ thống sẽ hỏi bạn có cho phép hay không."}
+          : reason}
       </Text>
       <ActionButton
         label={mustOpenSettings ? "Mở Cài đặt" : "Tiếp tục"}
@@ -91,7 +98,7 @@ export function CameraPermissionPrompt({
         }}
       />
       <Text className="mt-6 text-center text-xs text-slate-500">
-        Không dùng camera? Vào tab Đơn hàng để tìm đơn theo mã vận đơn / mã đơn.
+        {fallback}
       </Text>
     </View>
   );

@@ -36,7 +36,86 @@ export interface PosContext {
   can?: PosCan;
   hasProducts: boolean;
   hasAnyChannel: boolean;
+  /** Tài khoản nhận chuyển khoản của quầy; null = chủ shop chưa cài (màn bán không vẽ mã QR). */
+  bank?: PosBank | null;
   store: PosStore;
+}
+
+/** Tài khoản nhận chuyển khoản của quầy (để vẽ mã VietQR). */
+export interface PosBank {
+  bankBin: string;
+  bankAccountNumber: string;
+  bankAccountName: string;
+}
+
+// ───────── Lát B1 (03/12/2026): LẬP HÓA ĐƠN trên app ─────────
+
+/** Một món bán được ở quầy (một phân loại của Tổng kho). */
+export interface PosProduct {
+  id: string;
+  skuCode: string;
+  barcode: string | null;
+  productName: string;
+  variantName: string | null;
+  imageUrl: string | null;
+  unitName: string | null;
+  /** Giá bán niêm yết (đ). */
+  price: number;
+  /** Sổ còn bán được = tồn − phần đang giữ cho đơn sàn (có thể âm). */
+  available: number;
+}
+
+/** Một MẪU hàng trong danh sách chọn (các phân loại gom lại). */
+export interface PosGroup {
+  key: string;
+  name: string;
+  imageUrl: string | null;
+  variantCount: number;
+  minPrice: number;
+  maxPrice: number;
+  available: number;
+  /** Có khi mẫu chỉ một phân loại: bấm là vào giỏ ngay. */
+  product: PosProduct | null;
+}
+
+export interface PosGroupsPage {
+  groups: PosGroup[];
+  nextOffset: number | null;
+  capped: boolean;
+}
+
+/** Thân POST /api/pos/sales — khớp `parsePosSale` (backend/src/lib/pos-totals.ts). */
+export interface PosSaleInput {
+  /** Khóa chống trùng: gửi lại cùng khóa thì máy chủ trả hóa đơn đã lập, không lập cái thứ hai. */
+  clientSaleId: string;
+  lines: { productId: string; quantity: number; price: number; priceEdited: boolean }[];
+  discount: number;
+  /** Tiền mặt khách ĐƯA. */
+  cash: number;
+  transfer: number;
+  expectedTotal: number;
+  allowOversell: boolean;
+  note: string | null;
+  customerId: string | null;
+  expectedDebt: number;
+}
+
+/** Máy chủ báo giá niêm yết vừa đổi (mã PRICE_CHANGED). */
+export interface PosPriceChange {
+  productId: string;
+  skuCode: string;
+  name: string;
+  cartPrice: number;
+  currentPrice: number;
+}
+
+/** Máy chủ báo sổ không đủ hàng (mã INSUFFICIENT_STOCK). */
+export interface PosShortLine {
+  productId: string;
+  skuCode: string;
+  name: string;
+  quantity: number;
+  available: number;
 }
 
 /** Một hóa đơn trong DANH SÁCH. */
@@ -104,6 +183,27 @@ export interface PosReturn {
 export interface PosSaleDetail {
   sale: PosSale;
   returns: PosReturn[];
+  /** null = người này hủy được; chuỗi = lý do KHÔNG hủy được (luật chỉ ở máy chủ). Máy chủ cũ không trả ô này. */
+  cancelDenied?: string | null;
+}
+
+// ───────── Lát B2 (03/12/2026): khách + bán nợ, hủy hóa đơn ─────────
+
+/** Một khách của shop (services/customer-debt.ts → CustomerView). */
+export interface PosCustomer {
+  id: string;
+  name: string;
+  phone: string | null;
+  note: string | null;
+  /** Số khách đang nợ (đ). */
+  debtBalance: number;
+}
+
+/** Tiền phải trả lại khách + nợ đã xóa khi hủy một hóa đơn. */
+export interface PosCancelRefund {
+  cash: number;
+  transfer: number;
+  debtCleared: number;
 }
 
 export interface PosSalesPage {
