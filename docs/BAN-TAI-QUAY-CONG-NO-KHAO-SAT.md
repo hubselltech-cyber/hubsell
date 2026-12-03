@@ -1120,3 +1120,222 @@ Anh Trung: "Em xếp phần tách hóa đơn cửa hàng vào lát 5. lúc đó 
 - Đề xuất "mỗi cửa hàng = một gian quầy riêng" ở 30.3 CHƯA được duyệt — chỉ là một phương án đưa vào lát 5. Không viết mã, không đổi chỉ mục `Channel_userId_pos_key` trước lúc đó.
 - Việc đầu tiên của mục này trong lát 5 là NGHIÊN CỨU LẠI nhu cầu, không phải thiết kế: bao nhiêu shop thật đang bán ở hơn một cửa hàng (đo prod), họ đang phân biệt bằng gì (người bán / vị trí kho), và cột Người bán + vị trí Tổng kho (30.4) đã đủ trả lời "cửa hàng nào bán tốt" chưa. Đủ thì KHÔNG tách.
 - Tab Báo cáo (30.3 điểm 4) đi cùng mục này trong bảng thứ tự lát 5; anh chưa nói gì riêng về nó.
+
+## 31. Đưa Bán tại quầy lên app mobile — PHƯƠNG ÁN, chưa viết dòng mã nào (03/12/2026 chiều)
+
+> Anh Trung: "cần em nghiên cứu phương án đưa phần Bán tại quầy lên app mobile. 1. Theo em thì nên để vào phần nào? Anh nghĩ đặt ngay bên dưới mục Giá vốn ở tab Tổng quan · 2. Cần phải làm trang như thế nào cho hợp lý vì sau này còn phải phân quyền cho nhân viên".
+> Đây là mục "quầy trên app" của lát 5 (mục 20, 28.4). Mọi điều dưới đây là ĐỌC MÃ + đề xuất của em; chưa có gì được anh chốt.
+
+### 31.1 Hiện trạng (em tự mở tệp 03/12)
+
+- **Máy chủ đã đủ cho app:** `routes/pos.ts` (context, tìm hàng, phân loại, tra mã quét, lập hóa đơn có khóa chống trùng `clientSaleId`, lịch sử, tổng kết, hủy, trả hàng, khách + thu nợ) và `routes/pos-shifts.ts` — cổng `/api/pos` chỉ cần lá `warehouse.pos`. Service viết sẵn để "web gọi hôm nay, app gọi sau" (mục 19).
+- **Luật chủ shop / nhân viên đang nằm ở máy chủ, suy từ VAI:** nhân viên chỉ thấy hóa đơn + ca của mình, chỉ hủy hóa đơn của mình trong ngày; bật quầy, tài khoản nhận tiền, đầu phiếu là việc của chủ shop. `GET /context` trả `isOwner`.
+- **App:** `accessOf` (`hubsell-mobile/src/lib/permissions.ts`) không biết khóa `warehouse.pos` → tài khoản preset "Thu ngân" mở app ra màn "chưa có quyền". Tab Kho có hai tab con Tồn kho · Đơn hoàn. Tổng quan có khối "Thiết lập" ở CUỐI trang, lưới hai cột: Gian hàng | Giá vốn / Chi phí vận hành | (ô trống giữ chỗ) — ô trống này nằm đúng "ngay bên dưới Giá vốn".
+- **Thư viện sẵn có, không phải thêm gói native:** quét mã bằng camera (đang dùng cho đóng gói), `expo-print` + `expo-sharing` (đang dùng in phiếu vận đơn qua hộp in của máy), `expo-file-system` / `expo-secure-store` để giữ giỏ. → bản đầu đi được bằng OTA.
+- **Nhãn chưa dọn trên app:** gian quầy còn hiện "Offline" (`labels.ts`), nhật ký kho chưa có nhãn cho nguồn quầy.
+- **Quyền tiền tố:** máy chủ coi `warehouse.pos` là LÁ (so đúng chữ). Muốn tách lá con sau này phải đổi cây quyền hai phía + chuyển quyền của nhân viên đang giữ lá cũ.
+
+### 31.2 Câu 1 — đặt ở đâu
+
+**Em đề xuất: cửa chính ở tab Kho (tab con thứ ba "Bán tại quầy"), ô ở Tổng quan dưới Giá vốn là LỐI TẮT cùng đích.**
+
+Ô ở Tổng quan hợp lý cho chủ shop (lấp đúng ô đang trống, đúng lời anh 12/11 "về sau còn thêm các mục khác bên cạnh"), nhưng không nên là cửa duy nhất:
+
+1. Thu ngân không có Tổng quan (cần quyền `dashboard`, và Tổng quan hiện doanh thu — "doanh thu lộ trên màn nhân viên" là phàn nàn nặng ở đối thủ, mục 12). Chỉ có cửa ở Tổng quan thì đúng người cần bán nhất lại không vào được.
+2. Khối đó tên "Thiết lập" và nằm cuối trang; bán hàng là việc làm hàng chục lần một ngày.
+3. Web đặt "Bán tại quầy" trong nhóm Quản lý Kho, lá quyền nằm dưới `warehouse` — app cùng cây thì hộp tick quyền trên web và thứ nhân viên thấy trên app khớp nhau.
+
+Hệ quả: `accessOf` thêm `pos`, `warehouse = stock || returns || pos`; thu ngân mở app vào thẳng Kho › Bán tại quầy. Không thêm tab thứ sáu ở thanh dưới (màn 320 px đã chật với 5 tab).
+
+### 31.3 Câu 2 — cấu trúc trang để phân quyền về sau
+
+**a) Tab con là "sảnh", màn bán là màn riêng toàn màn hình** — cùng nết với nút "Mở camera quét đơn hoàn" → `/scan-returns`. Màn bán cần hết chiều cao (giỏ + thanh thanh toán) và không được có thanh tab để bấm nhầm là mất mạch (mục 12: "mất giỏ khi bấm sang màn khác").
+
+| Màn | Đường | Nội dung | Cổng |
+|---|---|---|---|
+| Sảnh | Kho › Bán tại quầy | nút lớn "Bán hàng" · hóa đơn đang chờ · hôm nay (số hóa đơn, tiền) · lối vào Lịch sử, Ca bán hàng · Cài đặt quầy | `warehouse.pos`; từng khối theo "việc được làm" |
+| Bán | `/pos` | Chọn hàng (tìm / quét camera / lưới) ↔ Hóa đơn → hộp Thanh toán (tiền mặt · chuyển khoản QR · ghi nợ) → Xong (gửi / in phiếu, hóa đơn mới) | bán |
+| Lịch sử | `/pos-sales` | danh sách, chi tiết, gửi lại phiếu, hủy, trả hàng | xem của mình / của mọi người; hủy; trả |
+| Ca | `/pos-shift` | mở ca, kết ca + đếm két | ca |
+| Cài đặt quầy | trong sảnh | tài khoản nhận tiền, đầu phiếu | chủ shop |
+
+**b) Quyền: app vẽ theo danh sách "việc được làm" do MÁY CHỦ trả, không tự suy từ vai.** Mở rộng `GET /api/pos/context` trả thêm một khối, ví dụ `can: { sell, editPrice, cancelOwnToday, cancelAny, refund, viewAllSales, viewSummary, shift, collectDebt, settings }`. Hôm nay máy chủ tính khối này từ đúng luật đang chạy (chủ shop / nhân viên). Sau này anh tách lá quyền con thì chỉ đổi cách máy chủ tính + hộp tick quyền trên web; **app không phải build lại hay chờ duyệt kho**. Mỗi khối trên sảnh và mỗi nút trong màn gắn đúng một việc, ẩn một việc không làm xô lệch phần còn lại. Máy chủ vẫn là nơi chặn thật (app chỉ là phần nhìn thấy).
+
+**c) Cây tệp** (theo luật đặt tệp): `hubsell-mobile/src/lib/pos-*.ts` luật thuần + test (tính giỏ, chép từ `frontend/src/lib/pos-cart.ts` theo quy ước chép tay giữa các gói), `api/pos.ts`, `components/pos/` nhóm mới, `screens/Pos*.tsx`, route mỏng ở `app/`.
+
+**d) Lá quyền con — nên chốt danh sách SỚM** (trước khi nhiều shop cấp lá `warehouse.pos`, vì tách sau phải chuyển quyền của nhân viên đang giữ lá cũ). Gợi ý: bán · sửa giá dòng · hủy hóa đơn · trả hàng · xem hóa đơn của người khác · xem tổng kết ngày · ca · thu nợ. Chưa làm, chưa có lời anh.
+
+### 31.4 Giới hạn anh cần biết trước khi quyết làm
+
+- **In phiếu:** app chỉ in qua hộp in của máy (AirPrint / dịch vụ in Android) hoặc gửi ảnh phiếu (Zalo…). Không in thẳng máy in nhiệt Bluetooth (anh đã chốt không làm, 19/11). Quầy cần phiếu giấy liên tục vẫn hợp máy tính hơn; điện thoại hợp bán lưu động, hội chợ, chủ shop bán khi rời bàn.
+- **Mất mạng:** đã chốt không làm. Điện thoại hay rớt 4G hơn máy quầy → giỏ lưu trên máy sau mỗi thay đổi; bấm thanh toán lại không ra hóa đơn đúp (khóa `clientSaleId` có sẵn).
+- **Thời điểm (em phản biện):** quầy web mới lên prod sáng 03/12, chưa có shop thật nào dùng; mục 20 xếp "quầy trên app" vào nhóm "khi có khách xin" và có bước "dừng đo 2–3 tuần". Nếu làm ngay thì bản đầu nên hẹp: bán + thanh toán + gửi phiếu + lịch sử / hủy hóa đơn của mình; trả hàng, ca, thu nợ, cài đặt quầy để lát sau.
+- **Việc dọn đi kèm lát đầu:** nhãn "Offline" → "Cửa hàng" trên app; tài khoản chỉ có quyền quầy hết bị màn "chưa có quyền".
+
+### 31.5 Chờ anh chốt
+
+1. Cửa chính ở tab Kho + ô lối tắt ở Tổng quan (đề xuất của em), hay chỉ ô ở Tổng quan như anh nêu.
+2. Phạm vi bản đầu (hẹp như 31.4) và làm trước hay sau lát 4.
+3. Danh sách lá quyền con ở 31.3 d.
+
+### 31.6 Anh hỏi tiếp 03/12 — in phiếu, quét mã vạch, có cần khảo sát không
+
+> Anh: "phần in phiếu này hơi lấn cấn… mình không có phương thức kết nối máy in wifi thì trên app có ý nghĩa gì? Vẫn mất 1 máy tính để in đơn thì dùng web còn hơn" · "khách cầm sản phẩm ra thì mình lấy điện thoại quét luôn mã vạch để trên app tính tiền luôn thì làm thế nào?" · "Có cần khảo sát các bên làm phần này thế nào không?"
+
+**In phiếu — anh nói đúng, đây là điểm quyết định có nên làm quầy trên app hay không.**
+
+- Chỉ có hộp in của máy (`expo-print`: AirPrint / dịch vụ in Android) thì quầy cố định in phiếu cho từng khách vẫn phải dùng máy tính → dùng web hơn. App khi đó chỉ có nghĩa với shop KHÔNG in phiếu giấy (gửi ảnh phiếu, bán lưu động).
+- Muốn app thành quầy thật (điện thoại + máy in, không cần máy tính) thì phải in thẳng ra máy in phiếu nhiệt K80 / K58. Đã có kết luận kỹ thuật từ đợt in vận đơn 19/11 (`docs/MOBILE-CHUAN-BI-HANG-IN-PHIEU.md` mục 1.2), vẫn đúng ở đây:
+  - **Wi-Fi / LAN cổng 9100:** chạy như nhau trên iPhone và Android, không dính MFi; cần thêm module native (→ phải build kho, không đi OTA được) + quyền Local Network trên iPhone + màn khai máy in.
+  - **Bluetooth:** iPhone chỉ cho Bluetooth Classic với máy có chứng nhận MFi; máy rẻ ở VN là loại nào thì nguồn mâu thuẫn — phải thử máy thật.
+- **Khác vận đơn ở một điểm có lợi:** phiếu thanh toán là nội dung của MÌNH (không phải tệp PDF của sàn), nên máy chủ dựng thẳng ảnh phiếu đúng khổ, không phải chuyển PDF → ảnh. Chữ có dấu in bằng ảnh, không lệ thuộc bảng mã của máy in. [Suy luận của em, chưa thử máy thật.]
+- **Điều kiện trước khi viết mã:** phải có một máy in phiếu Wi-Fi / LAN thật để thử (hiện chưa có) — đúng kết luận 19/11 "phải mượn máy thật thử trước khi code".
+- **Em đề xuất:** chỉ làm quầy trên app nếu in thẳng qua Wi-Fi / LAN nằm trong kế hoạch; thử in trên máy thật TRƯỚC, in được rồi mới dựng màn bán. Không có in thẳng thì hoãn cả mảng này.
+
+**Quét mã vạch — làm được ngay bằng những thứ đã có (đã đọc mã):**
+
+- Mỗi sản phẩm Tổng kho có một mã vạch 13 số tự sinh, sửa tay được thành mã nhà sản xuất in sẵn trên bao bì; không trùng trong một shop. Web có trang in tem mã vạch (`/print/product-labels`) cho hàng chưa có mã.
+- Máy chủ có `GET /api/pos/products/lookup?code=` khớp đúng mã vạch hoặc mã SKU (~1 ms / lần trên shop 44 nghìn SKU).
+- App đã quét được EAN-13 bằng camera (đang dùng ở màn quét đóng gói).
+- Luồng đề xuất: màn bán có dải camera luôn bật ở phần trên, giỏ ở dưới → đưa mã vào khung → kêu bíp + rung, dòng hàng vào giỏ (quét lại cùng mã = +1) → Thanh toán. Ca phải xử lý: mã không có trong kho (báo đỏ + mời tìm tay) · món đang tắt bán · một mã khớp nhiều món (hỏi chọn) · hết tồn (cảnh báo + "Vẫn bán") · chống bắn lặp một mã trong ~1 giây (dùng lại luật của màn quét đóng gói).
+- Điều kiện ở phía shop: hàng phải CÓ mã vạch — nhập mã nhà sản xuất vào sản phẩm, hoặc in tem Hubsell dán lên hàng. Shop chưa làm bước này thì quét không ra gì; lỗi này sẽ bị đổ cho app.
+
+**Khảo sát — có, nhưng HẸP (không khảo sát lại quầy):** hai lần khảo sát trước nhìn quầy trên WEB; đợt 19/11 nhìn app in VẬN ĐƠN (ShipXanh / BigSeller thực tế in qua app của hãng máy in). Chưa ai nhìn ba câu này: (1) app KiotViet / Sapo / MISA eShop / Loyverse nối máy in phiếu bằng gì — Wi-Fi/LAN, Bluetooth, khác nhau thế nào giữa iPhone và Android, dòng máy nào; (2) quét bằng camera điện thoại để bán — quét liên tục hay từng lần, khung quét nằm đâu; (3) người dùng chê gì về in trong app (dùng lại bộ đánh giá App Store ở mục 12). Kết quả quyết định: có làm in thẳng không, và nối kiểu nào trước. ✅ Anh gật 03/12 ("Khảo sát đi") — kết quả ở mục 31.7.
+
+### 31.7 Kết quả khảo sát hẹp — in phiếu từ app + quét camera (03/12/2026 chiều)
+
+> Anh: "Khảo sát đi". Chỉ đọc tài liệu công khai, KHÔNG cài app đối thủ, không viết mã.
+> Mức chắc: **[NV]** em (qua công cụ đọc trang) đọc nguyên văn trang chính thức · **[TT]** chỉ có bản tóm tắt do công cụ rút từ trang, chưa thấy nguyên văn · **[B3]** nguồn bên thứ ba · **[KTĐ]** không tìm được · **[SL]** suy luận của em.
+
+**a) Nối máy in phiếu từ app điện thoại**
+
+| Bên | Wi-Fi / LAN theo IP | Bluetooth | Dòng máy nêu tên | Điều kiện / giới hạn họ tự ghi |
+|---|---|---|---|---|
+| KiotViet (bán lẻ) | Có [NV]: Nhiều hơn → Ứng dụng & thiết bị → Cài đặt máy in hóa đơn → Thêm mới → chọn dòng máy → **"Quét IP"** tự dò | Trang bán lẻ không nêu. Trang app FnB [TT]: phần Android có "Scan ip" + "Dò tìm bluetooth", phần iOS chỉ có nhập IP + tên máy | KV804 (chọn BP-T3), ZY307, khổ K80 [NV] | Máy in phải đặt **IP cố định**, cùng dải mạng với điện thoại [NV] |
+| Sapo (app Sapo 6870) | Có [NV]: Cài đặt → In hóa đơn → Máy in → Kết nối; nhập khổ giấy, tên, **IP gõ tay** (lấy IP bằng cách giữ nút FEED lúc bật nguồn để máy in trang tự kiểm) | Có trang hướng dẫn [NV]: In Bluetooth → Dò tìm thiết bị; mỗi lần chỉ nối một máy; hỏi quyền "thiết bị ở gần". Trang KHÔNG nói iPhone hay Android (quyền này là tên quyền của Android [SL]) | "Sapo Printer, Xprinter" [NV]; máy khác: "kiểm tra với nhà cung cấp trước khi sử dụng" | Cùng một mạng Wi-Fi/LAN là **bắt buộc**; đổi modem thì IP máy in đổi, phải khai lại [NV] |
+| Sapo Phục vụ (FnB) | Có [NV]: có nút **"Tìm IP máy in"**; cổng "nhập 9100 hoặc bỏ trống"; khổ K80 / K58 | — | — | iPhone phải bật quyền "Mạng cục bộ"; khác dải mạng là không in [NV] |
+| Loyverse | Có [NV]: gõ IP, chọn dòng máy hoặc "Other model" + khổ giấy, nút In thử; cổng 9100 | iPhone: Bluetooth / USB **chỉ với các máy trong danh sách khuyến nghị** (Star, Epson TM-P20…) [NV]; máy khác trên iPhone chỉ đi Ethernet [NV] | Android: Star, Epson, Xprinter XP-Q200 / Q800, Gprinter…; iOS: gần như chỉ Star + Epson [NV] | "not every printer may work"; điện thoại và máy in phải cùng 3 nhóm số đầu của IP [NV] |
+| MISA eShop | [KTĐ] hướng dẫn chính thức cho app | [KTĐ] | — | Bài 28/05/2026 trên trang MISA eShop (bài kiến thức chung, không phải hướng dẫn app) ghi: iPhone không in thẳng ra máy in nhiệt qua AirPrint; ghép đôi Bluetooth xong chưa chắc app đã thấy máy in [NV] |
+
+- Bằng chứng phụ [B3]: trên App Store có app tiện ích "GPTV - Bluetooth IP App" — nhận lệnh in mạng rồi chuyển sang máy in Bluetooth; mô tả ghi một số app iOS "chỉ in được trên máy in mạng", kể tên Giao hàng tiết kiệm, Sapo, Loyverse. Tức trên iPhone, đường in mà các app bán hàng làm chắc tay là **mạng**, tới mức có người viết app cầu nối cho máy Bluetooth.
+- **Rút ra:** cả bốn bên ĐỀU cho in thẳng từ app — đây là mức sàn của ngành, không phải tính năng thêm. Mẫu số chung và là đường duy nhất chạy như nhau trên iPhone + Android: **Wi-Fi / LAN theo IP, cổng 9100, khổ K80**. Bluetooth: Android rộng, iPhone chỉ máy đắt tiền trong danh sách — khớp kết luận kỹ thuật 19/11, không có gì bác lại.
+- Không trang nào nói họ in bằng ảnh hay bằng chữ, cũng không nói gì về chữ có dấu → vẫn là điểm phải thử máy thật.
+
+**b) Quét mã vạch bằng camera để bán**
+
+- **Loyverse [NV]:** bật một lần ở Cài đặt; ở màn bán bấm biểu tượng camera; **màn quét GIỮ MỞ** — quét tiếp món sau, vẫn sửa món / thêm khách / lưu phiếu ngay trong lúc quét; món quét xong hiện trong phiếu. Đọc được UPC-A, UPC-E, EAN-13, EAN-8, Code 39 / 93 / 128, QR. Máy quét rời (Bluetooth / cáp) chạy ở chế độ bàn phím; quét lại cùng mã thì số lượng +1. Không ghi gì về ca mã không có trong danh mục.
+- **Sapo:** trang giới thiệu app có nêu quét mã vạch bằng camera để tạo đơn [TT]; quét liên tục hay từng lần: [KTĐ]. Trang cập nhật 29/04/2025 [NV] cho thấy thứ họ đang đầu tư cho quầy trên app: **tự in hóa đơn sau khi tạo đơn** (iOS), **mã QR thanh toán in trên hóa đơn + tự cập nhật đã trả** (iOS), lưới chọn hàng có ảnh + mã vạch. Trang 01/07/2025 [NV]: phát hành hóa đơn điện tử ngay khi tạo đơn quầy, in công nợ khách từ điện thoại.
+- **KiotViet:** có quét camera [B3]; hướng dẫn chính thức từng bước: [KTĐ]. Mô tả App Store của họ nhấn "quản lý bán hàng ở bất kì đâu", không nêu quét hay in [NV].
+- **Rút ra:** luồng đề xuất ở 31.6 (khung quét giữ mở, quét liên tục, quét lại = +1) trùng cách Loyverse làm — giữ nguyên. Hai thứ nên có ngay từ bản đầu vì chính người dùng đối thủ chê thiếu (mục c): **tiếng bíp khi quét trúng** và **nút quét đủ to**.
+
+**c) Người dùng chê gì — MẪU RẤT MỎNG, không đủ để nói tần suất**
+
+- Nguồn đánh giá công khai dạng RSS của App Store nay trả về rỗng cho mọi app (em thử cả app nước ngoài) → chỉ đọc được **10 đánh giá đang hiện trên trang** của mỗi app, không lọc theo từ khóa được. Google Play không đọc được. Bộ đánh giá ở mục 12 không còn lưu trong repo.
+- KiotViet (2 / 10 đánh giá nhắc tới): in bill lâu; **quét mã vạch không có tiếng, nút mã vạch quá nhỏ** (05/05/2025); cài đặt kết nối máy in và mẫu in không đồng bộ.
+- Sapo (1 / 10): máy in "lúc có in, lúc không"; không in lại được tem.
+- Sapo 6870, MISA eShop: 0 / 10 nhắc tới in hay quét. Loyverse (Mỹ): không có lời chê nào về nối máy in trong 10 đánh giá hiện ra.
+- Khớp với trang xử lý lỗi của chính Sapo và Loyverse: nguyên nhân họ tự liệt kê đều là **mạng** — chưa khai máy in, sai IP, điện thoại và máy in khác mạng / khác dải, sai cổng, máy không tương thích.
+
+**d) Khuyến nghị của em (anh chưa chốt)**
+
+1. **Có làm in thẳng** nếu làm quầy trên app — không có thì app quầy đứng dưới mức sàn của cả bốn bên, đúng điều anh lấn cấn.
+2. **Nối kiểu nào trước: Wi-Fi / LAN theo IP, cổng 9100, khổ K80** — một đường cho cả iPhone lẫn Android. Bluetooth KHÔNG làm ở bản đầu; nếu sau này làm thì chỉ Android. Bluetooth cho iPhone: không làm.
+3. **Màn khai máy in bản đầu:** tên · IP gõ tay · khổ giấy · nút "In thử"; lỗi phải nói đúng nguyên nhân (khác mạng Wi-Fi / sai IP / chưa cấp quyền Mạng cục bộ trên iPhone). Tự dò IP là lớp sau — KiotViet và Sapo Phục vụ đều đã có, tức gõ IP tay là chỗ người dùng hay vấp [SL].
+4. **Phải có máy thật trước khi viết mã:** một máy in nhiệt K80 có cổng LAN. Xprinter là dòng được cả Sapo lẫn Loyverse nêu tên; em chưa tra giá, chưa chọn model. Việc đầu tiên là bản thử chỉ có một nút "In thử" để trả lời ba câu: iPhone + Android có in được không · chữ có dấu ra đúng không (in bằng ảnh) · tốc độ. In được mới dựng màn bán.
+5. **Hệ quả lịch:** in thẳng cần gói native → phải đi BẢN BUILD KHO, không OTA. Bản kho kế tiếp (đơn hoàn + hiển thị mua gói Apple) chưa build; in thẳng không có máy thử thì KHÔNG nên nhét vào bản đó.
+6. **Quét:** giữ luồng 31.6 + tiếng bíp + nút quét to. Máy quét rời kiểu bàn phím: để sau.
+
+**Chưa kiểm / chưa làm:** chưa tự tay dùng app đối thủ (mọi thứ ở trên là đọc tài liệu) · MISA eShop gần như trắng · phần KiotViet FnB + máy POS Android chỉ có bản tóm tắt · chưa rà gói native nào hợp Expo 57 để mở cổng 9100 (phải đọc tài liệu đúng phiên bản trước khi viết mã) · chưa biết khách Hubsell đang dùng máy in phiếu loại gì (quầy web mới lên prod sáng 03/12, chưa có shop thật dùng).
+
+### 31.8 Chưa có máy in K80 — chia lát thế nào (lời khuyên của em 03/12; anh DUYỆT LÁT A → mục 32; lát B: anh nói lên đơn trên web "chưa ok lắm" → em đổi lời khuyên ở mục 32.6)
+
+> Anh: "Hiện tại thì anh chưa có máy in K80 nào để thử. Nhưng nếu chia ra để làm thì anh cần một lời khuyên từ em."
+
+Nguyên tắc chia: tách phần KHÔNG phụ thuộc máy in (đi OTA, có giá trị riêng) khỏi phần phụ thuộc máy in (gói native, build kho). Không viết dòng mã in thẳng nào khi chưa có máy thử.
+
+| Lát | Nội dung | Cần máy in | Đường phát hành | Giá trị nếu các lát sau không bao giờ làm |
+|---|---|---|---|---|
+| **A — Móng + xem quầy** | `accessOf` biết quyền quầy · khối "việc được làm" từ máy chủ (`GET /api/pos/context`) · tab con "Bán tại quầy" ở Kho: Tổng kết hôm nay, danh sách + chi tiết hóa đơn, gửi ảnh phiếu | Không | OTA | Chủ shop xem quầy bán được gì khi không đứng ở cửa hàng; tài khoản "Thu ngân" hết bị đẩy ra màn "chưa có quyền" |
+| **B — Bán bằng quét camera, chưa in thẳng** | Màn bán toàn màn hình: quét liên tục + bíp, giỏ, thanh toán tiền mặt / chuyển khoản / nợ, gửi ảnh phiếu | Không | OTA | Shop không in giấy, bán lưu động, hội chợ. Màn này dùng lại nguyên khi có in thẳng (in chỉ là một nút ở cuối) |
+| **C — Thử in** | Bản thử một nút "In thử" trên iPhone + Android | **Có** | Bản dev, không phát hành | Trả lời dứt khoát có làm D hay không |
+| **D — In thẳng** | Màn khai máy in + in phiếu sau thanh toán | Có | **Build kho** | — |
+| E — Phần còn lại | Ca, trả hàng, thu nợ, lá quyền con | Không | OTA | Xếp sau, theo nhu cầu thật |
+
+**Em khuyên:**
+
+1. **Làm lát A trước, sau lát 4 (hóa đơn điện tử).** Nhỏ, không rủi ro, không lệ thuộc máy in, có ích ngay cả khi mọi lát sau bị hoãn. KiotViet cũng định vị app điện thoại là "quản lý bán hàng ở bất kì đâu" chứ không phải máy tính tiền (mục 31.7 b).
+2. **Lát B chưa làm ngay — chờ hai tín hiệu:** (a) có shop thật dùng quầy web (quầy mới lên prod sáng 03/12, chưa có ai dùng; lát A cho mình nhìn thấy điều này), (b) kết quả lát C. B là phần tốn công nhất; làm khi chưa biết có ai cần thì dễ thành mã chết.
+3. **Mua một máy in K80 cổng LAN, không gắn với quyết định làm app.** Quầy WEB đang chạy prod mà phiếu K80 chưa từng in trên máy thật (mục 20, 26, 27, 29 đều ghi "chưa: máy in nhiệt thật" — lề, cắt giấy, phông chưa biết); máy quét thật và VietQR cũng chưa thử. Máy đó trả nợ kiểm thử cho web trước, rồi mới tới lát C. Giá em CHƯA tra.
+4. **Không làm:** viết sẵn mã in thẳng "để đó" khi chưa có máy; in thẳng qua Bluetooth; nhét lát D vào bản build kho kế tiếp.
+
+Cách chia này giữ mọi cửa mở: nếu lát C hỏng hoặc không shop nào dùng quầy, mình dừng ở A mà không mất gì.
+
+**Nguồn đã đọc:** kiotviet.vn/huong-dan-su-dung-kiotviet/retail-thiet-bi-phan-cung/may-in-hoa-don/ · kiotviet.vn/cai-dat-may-in-fnb-man-mobile/ · kiotviet.vn/…/may-pos-android/ + may-pos-android-new/ · help.sapo.vn/ket-noi-may-in-wifi-lan-tren-ung-dung-sapo-6870 · help.sapo.vn/ket-noi-may-in-bluetooth-tren-ung-dung-sapo-6870 · help.sapo.vn/tong-quan-ve-cach-cai-dat-may-in-hoa-don · help.sapo.vn/xu-ly-loi-khong-in-duoc-qua-app-sapo · help.sapo.vn/giai-phap-tim-kiem-ip-tu-dong-trai-nghiem-ket-noi-may-in · sapo.vn/cap-nhat-tinh-nang/ban-hang-tai-quay-muot-ma-voi-4-tinh-nang-moi-tren-app-sapo · sapo.vn/cap-nhat-tinh-nang/toi-uu-trai-nghiem-ban-tai-quay-voi-bo-tinh-nang-nang-cap · help.loyverse.com/help/supported-printers · /how-set-other-printers-iOS · /how-ethernet-printer · /bluetooth-receipt-printer · /troubleshooting-when-setting · /barcodes-scanning-built-device · /how-sell-items-using-barcode · misaeshop.vn/?p=42013 · apps.apple.com (trang app + trang đánh giá KiotViet id1146695068, Sapo id979090133, Sapo 6870 id6747013574, MISA eShop id6740070373, Loyverse id1070865387, GPTV id1564783774). Không đọc được: sapogo.com (lỗi chứng chỉ), Google Play (trang rỗng).
+
+
+---
+
+## 32. Lát A — quầy trên app: móng quyền + xem hóa đơn + gửi / in phiếu (03/12/2026 chiều, anh Trung: "Duyệt lát A") — ĐÃ COMMIT `2b02466c` 03/12 (anh: "Commit lát A xong thì nghỉ ngơi, đợi anh yêu cầu thì làm lát B1"), CHƯA push / OTA
+
+Phạm vi đúng dòng A của bảng mục 31.8: **chỉ XEM**. Lên đơn, hủy, trả hàng, ca, thu nợ vẫn trên web (xem 32.7 — anh đã nói chỗ này "chưa ok lắm").
+
+### 32.1 Đã làm gì
+
+| Phía | Tệp | Việc |
+|---|---|---|
+| Máy chủ | `backend/src/lib/pos-access.ts` (mới) + test 4 ca | `posCanOf({ isOwner })` → 11 ô "việc được làm": `sell`, `editPrice`, `cancelOwnToday`, `cancelAny`, `refundOwnToday`, `refundAny`, `viewAllSales`, `viewSummary`, `shift`, `collectDebt`, `settings`. Người bán: `cancelAny` / `refundAny` / `viewAllSales` / `settings` = false. Test ghim khối này khớp ba luật đang chạy (`cashierScope`, `cancelDeniedReason`, `returnDeniedReason`) |
+| Máy chủ | `backend/src/routes/pos.ts` | `GET /api/pos/context` trả thêm `can`. Không route mới, không migration, không đổi luật nào — `can` chỉ là cách NÓI RA luật đã có. Test `pos-http-db.test.ts` ca `/context` cập nhật theo |
+| App — quyền | `lib/permissions.ts` + test | `AppAccess.pos` (lá `warehouse.pos`); có quầy là có tab Kho. Tài khoản mẫu "Thu ngân" (chỉ lá này) hết bị đẩy ra màn "chưa có quyền": thanh dưới còn Kho · Cấu hình, mở app vào thẳng quầy |
+| App — luật thuần | `lib/pos-sales.ts`, `lib/pos-receipt.ts` + 21 test | Nhãn tình trạng, sáu số tổng kết, các dòng tiền (chép đúng phiếu web), câu chữ ca rỗng, ghép trang; HTML phiếu thanh toán (mọi chữ người dùng gõ đi qua `esc`), khổ trang PDF, tên tệp |
+| App — in / gửi | `lib/print-native.ts` (tách từ `print-labels.ts`, hành vi cũ giữ nguyên), `lib/print-html.ts` | `printHtml` (hộp in của máy), `shareHtmlAsPdf` (dựng PDF → bảng chia sẻ). Không thêm gói native → đi OTA được. Tệp phiếu nằm ở bộ nhớ đệm của app, dọn sau 1 giờ |
+| App — màn | `screens/PosLobbyPage.tsx`, `components/pos/{PosSummaryCard,PosSaleRow,PosSaleSheet}.tsx`, `api/pos.ts`, `types/pos.ts` | Tab con thứ ba của Kho: thẻ Tổng kết hôm nay · bộ lọc Hôm nay / Tất cả · ô tìm mã (đang tìm thì tìm mọi ngày) · danh sách 30 dòng mỗi lượt + "Xem thêm" · bấm hóa đơn ra hộp chi tiết (dòng hàng, dòng tiền, ghi chú, phiếu trả hàng, nút In phiếu / Gửi phiếu) |
+| App — lối vào | `screens/KhoScreen.tsx`, `screens/OverviewPage.tsx` | Tab con "Bán tại quầy"; ô "Bán tại quầy" ở khối Thiết lập của Tổng quan, nằm ngay dưới ô Giá vốn như anh nghĩ, bấm là sang Kho › Bán tại quầy |
+| App — nhãn | `lib/labels.ts` | Kênh `OFFLINE` hiện "Cửa hàng" (trước là chữ "Offline") — đơn quầy giờ lọt vào thẻ doanh thu theo kênh ở Tổng quan |
+
+### 32.2 Quyết định thiết kế (kèm chỗ lệch so với mô tả ở 31.8)
+
+- **"Gửi phiếu" là tệp PDF, không phải ảnh** (31.8 ghi "gửi ảnh phiếu"). Dựng ảnh cần thêm gói native → phải build kho; PDF dùng `expo-print` + `expo-sharing` app đã có. Zalo / Messenger nhận tệp PDF bình thường.
+- **Phiếu gửi từ app chưa có mã QR trả nợ** (phiếu web có). App chưa có bộ vẽ QR; phiếu vẫn in số còn nợ bằng chữ.
+- **Ô ở Tổng quan không gọi máy chủ** (chỉ là lối tắt, chữ "Xem hóa đơn"): không thêm một lượt gọi mỗi lần mở Tổng quan cho hàng nghìn shop không dùng quầy.
+- **App vẽ theo `can`, không theo vai.** `posCanFrom(ctx)`: máy chủ cũ chưa trả `can` thì suy từ `isOwner` — OTA tới trước backend cũng không vỡ. Lát sau thêm nút (bán, hủy, trả hàng…) chỉ việc gắn vào đúng ô; tách lá quyền con sau này chỉ sửa `posCanOf`, không build lại app.
+- **Web chưa đổi sang `can`** (vẫn dùng `isOwner`) — không đụng mã web đang chạy prod trong lát này.
+- **Tài khoản chỉ có quầy:** không có thanh chọn tab con nên tiêu đề màn ghi "Bán tại quầy" thay cho "Kho".
+- Danh sách không đếm tổng (con trỏ + "Xem thêm"); tự làm mới khi quay lại màn / mỗi phút và CHỈ khi màn đang được nhìn; lượt làm mới nền ghép trang đầu lên trước, không làm co danh sách đang đọc.
+- Người bán chỉ nhận hóa đơn + tổng kết của mình — MÁY CHỦ lọc, app không lọc lại.
+
+### 32.3 Đã kiểm (03/12 chiều, máy local)
+
+- Test: app `pos-sales` 21, `permissions` 9, `return-bulk` 20, `return-shipping` 10 — đạt hết; máy chủ `pos-access` 4 + cả nhóm test quầy 137 — đạt. Toàn bộ bộ test máy chủ: 3.502 đạt, 6 đỏ ở 4 tệp — đúng số 6 ca đỏ có từ trước trên DB máy này (lần chạy trưa 03/12: realized-pnl-ledger / ads-rows-ledger / channel-delete / order-ledger); lần này đầu ra bị cắt nên em chỉ đọc được tên một ca (realized-pnl-ledger, thiếu chỉ mục trigram trên DB local), không ca nào thuộc quầy. `tsc` hai gói sạch. ESLint các tệp MỚI sạch; còn 2 lỗi `react-hooks/set-state-in-effect` ở `KhoScreen.tsx` và `OverviewPage.tsx` là mẫu tải dữ liệu có từ trước lát này (đã so với bản chưa sửa), em không đụng.
+- Soi màn trên giả lập web, dữ liệu seed qua API thật của quầy (47 hóa đơn: 11 hôm nay — thường, giảm giá + tiền thừa, chuyển khoản, bán nợ một phần, hóa đơn 9,9 tỷ tên hàng / tên khách / ghi chú dài, 2 hủy, trả một phần, trả hết — và 36 hóa đơn các ngày trước):
+  - 375 px sáng + 320 px tối: thẻ tổng kết, danh sách, hộp chi tiết, hộp "Đã hủy" kèm lý do — không tràn, không cắt số.
+  - Số tổng kết khớp tính tay: doanh thu 9.903.487.000 · tiền mặt 2.244.000 · chuyển khoản 2.000.855.000 · ghi nợ 7.899.980.000 · khách trả hàng −408.000.
+  - "Tất cả" → 30 dòng → "Xem thêm" → đủ 47, không trùng, nút tự ẩn. Tìm mã không phân biệt hoa thường.
+  - Ca rỗng (shop chưa có hóa đơn, chưa bật quầy): số 0 + câu "Hôm nay chưa có hóa đơn nào".
+  - Mất mạng (giả lập) lúc đổi bộ lọc: hộp lỗi + "Tải lại", không hiện dòng của bộ lọc cũ; có mạng lại thì tự hồi.
+  - Tài khoản thu ngân chỉ lá `warehouse.pos`: vào thẳng quầy, thanh dưới còn Kho · Cấu hình, tổng kết ghi "Hóa đơn của <tên>", chỉ thấy hóa đơn của mình (3 hôm nay, 12 mọi ngày), không lộ tên người bán khác.
+  - Ô ở Tổng quan nằm dưới Giá vốn, bấm sang đúng tab.
+- **Hai lỗi bắt được khi soi, đã sửa:** (1) phiếu in — tên khách 80 ký tự làm nhãn "Khách hàng" dựng dọc từng chữ và tên tràn khỏi khổ giấy → dòng thông tin cho giá trị xuống dòng, khổ trang PDF tính thêm dòng cho tên khách / tên cửa hàng / địa chỉ dài (có test); (2) màn 320 px — tiêu đề "Tổng kết hôm nay" rớt hai dòng khi tên người bán dài → tiêu đề giữ một dòng, tên bị cắt "…".
+
+### 32.4 CHƯA kiểm / giới hạn
+
+- **Chưa chạy trên máy thật** (iPhone / Android): "Gửi phiếu" (dựng PDF + bảng chia sẻ) chỉ chạy trên máy thật — giả lập web không có; "In phiếu" trên giả lập em chặn hộp in và chỉ soi nội dung phiếu ở bề ngang 300. Chiều cao trang PDF là ước lượng: ước thiếu thì phiếu sang trang hai, ước dư thì thừa khoảng trắng cuối — phải nhìn tệp thật mới biết.
+- Chưa thử cỡ chữ hệ thống lớn, chưa thử máy chủ cũ (không có `can`) bằng tay — đường này chỉ có test thuần.
+- Trần tiền một hóa đơn của quầy là 9.999.999.999 ₫ (`POS_MAX_AMOUNT`) — số lớn nhất em soi là 9,9 tỷ.
+- Nhãn sổ kho `COUNTER_RETURN` (trả hàng tại quầy) trên app chưa thêm.
+- Dữ liệu thử local: `seed-pos.ts` trong thư mục nháp của phiên, tài khoản thử `thu-don-hoan@hubsell.local` + nhân viên `thungan01`. Không đụng prod.
+
+### 32.5 Thứ tự phát hành (khi anh bảo)
+
+1. Commit + push → backend prod có `can` (thêm trường, web cũ không đọc nên không ảnh hưởng).
+2. App: OTA (lát A không có gói native mới). Em khuyên **chưa OTA riêng lát A** nếu làm tiếp lát B — xem 32.6.
+
+### 32.6 Anh xem màn local: "Lên đơn vẫn trên web thì chưa ok lắm em nhỉ" (03/12 ~15:35)
+
+Em đồng ý, và đổi lời khuyên ở 31.8 điểm 2 ("lát B chờ hai tín hiệu"):
+
+- Lý do em từng khuyên chờ là sợ mã chết khi chưa shop nào dùng quầy. Nhưng nhìn màn thật thì thấy rõ: một tài khoản "Thu ngân" mở app ra chỉ xem được hóa đơn của chính mình rồi phải quay về máy tính để bán — nửa tính năng. Ra mắt như vậy còn tệ hơn chưa có.
+- Lát B **không lệ thuộc máy in**: bán xong thì Gửi phiếu / In phiếu qua đúng hai nút lát A vừa làm. In thẳng máy in nhiệt (C / D) vẫn chờ có máy — không đổi.
+- **Em đề xuất chia B làm hai:** **B1** — tìm / quét mã bằng camera → giỏ → thu tiền mặt / chuyển khoản → xong → gửi / in phiếu (đường bán ngắn nhất, không thêm gói native nếu bộ quét sẵn có của app dùng lại được — phải mở mã kiểm trước khi hứa OTA); **B2** — chọn khách + bán nợ, sửa giá, giảm giá, hủy hóa đơn trong ngày.
+- Việc phải quyết trong B1: mã VietQR cho khách chuyển khoản (web đang vẽ; app chưa có bộ vẽ QR).
+- Nếu làm B1: gộp A + B1 ra một lượt, bỏ dòng nhắc "Hóa đơn lập ở màn Bán tại quầy trên bản web".
+- **Anh chốt 03/12 ~16:00:** "Commit lát A xong thì nghỉ ngơi, đợi anh yêu cầu thì làm lát B1" → lát A đã commit `2b02466c` (chưa push, chưa OTA); **lát B1 KHÔNG tự làm, chờ anh gọi.** Lát 4 (hóa đơn điện tử) vẫn theo lịch 08:30 04/12.
