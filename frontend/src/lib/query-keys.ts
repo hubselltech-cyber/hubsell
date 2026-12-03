@@ -132,4 +132,19 @@ export const qk = {
   posGroupsAll: () => ["pos", "groups"] as const,
   posVariants: (key: string) => ["pos", "variants", key] as const,
   posVariantsAll: () => ["pos", "variants"] as const,
+  posSales: (today: boolean, code: string) => ["pos", "sales", today ? "today" : "all", code] as const,
+  /** Tiền tố: làm tươi lịch sử + tổng kết sau khi bán / hủy. */
+  posSalesAll: () => ["pos", "sales"] as const,
+  posSummary: () => ["pos", "summary"] as const,
+  posSale: (orderId: string) => ["pos", "sale", orderId] as const,
+  posCustomers: (q: string) => ["pos", "customers", q] as const,
+  posCustomersAll: () => ["pos", "customers"] as const,
+  /** Một khách (số nợ mới nhất cho dòng khách của hóa đơn). */
+  posCustomer: (id: string) => ["pos", "customer", id] as const,
+  // ----- Công nợ (lát 2) -----
+  debtCustomers: (filter: string, q: string, page: number, pageSize: number) => ["debts", "customers", filter, q, page, pageSize] as const,
+  debtCustomersAll: () => ["debts", "customers"] as const,
+  debtEntries: (customerId: string) => ["debts", "entries", customerId] as const,
+  debtEntriesPage: (customerId: string, page: number, pageSize: number) => ["debts", "entries", customerId, page, pageSize] as const,
+  // Tab Nhà cung cấp của màn Công nợ dùng lại khóa của Tổng kho (suppliers / stockVouchers) để hộp trả tiền làm tươi cả hai nơi.
 };

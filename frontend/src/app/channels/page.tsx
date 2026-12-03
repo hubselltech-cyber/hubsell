@@ -1331,15 +1331,18 @@ export default function ChannelsPage() {
                                     Kết nối lại
                                   </Button>
                                 )}
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="text-rose-700"
-                                  onClick={() => handleDisconnect(c)}
-                                >
-                                  <Unplug className="size-3.5" />
-                                  Ngắt kết nối
-                                </Button>
+                                {/* Gian Bán tại quầy: không có kết nối nào để ngắt (máy chủ cũng chặn — 409). */}
+                                {!c.isPos && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="text-rose-700"
+                                    onClick={() => handleDisconnect(c)}
+                                  >
+                                    <Unplug className="size-3.5" />
+                                    Ngắt kết nối
+                                  </Button>
+                                )}
                               </>
                             ) : (
                               <>
@@ -1368,7 +1371,12 @@ export default function ChannelsPage() {
                             )}
                           </div>
 
-                          {active && !c.apiToken && (
+                          {c.isPos && (
+                            <p className={cn(TEXT_SUB, "w-full")}>
+                              Gian của màn Bán tại quầy — hóa đơn bán tại quầy nằm ở đây, không nối với sàn nào.
+                            </p>
+                          )}
+                          {active && !c.apiToken && !c.isPos && (
                             <p className="w-full text-xs text-amber-600">
                               Gian hàng cũ chưa có API Token — hãy “Ngắt kết nối”
                               rồi “Kết nối lại” để được cấp token.

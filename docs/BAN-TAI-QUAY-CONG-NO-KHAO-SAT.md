@@ -636,10 +636,10 @@ bất kỳ đâu trên màn". CHƯA vẽ: hộp chọn phân loại, lịch sử
 |---|---|---|---|
 | 0 | ✅ Đo prod (mục 10) + đọc mã (mục 13, 14) | — | — |
 | 1a ✅ code local 03/12 (mục 21), chưa commit | Móng máy chủ: bảng `pos_sales` / `pos_payments`, service bán + hủy, gian "Cửa hàng", nguồn `COUNTER`, lá quyền, toàn bộ chốt chặn R1–R7, R10–R12, R22, cột tìm kiếm + chỉ mục trigram, test DB | chưa thấy gì | Có — đo Lãi/Lỗ, Dòng tiền, tờ khai trước / sau trên shop mẫu |
-| 1b | Màn `/pos`: tìm / quét, lưới + Bán nhanh, giỏ, tiền mặt / chuyển khoản (QR tự sinh), hóa đơn chờ, phím tắt; mục sidebar | bán được, trả đủ | — |
-| 1c | In phiếu, lịch sử, hủy, sao chép, "Tổng kết hôm nay", lọc "Cửa hàng" ở Lãi/Lỗ, các nhãn V14, hướng dẫn | đủ dùng hằng ngày | — |
+| 1b ✅ commit cục bộ 03/12 (mục 22), chưa push | Màn `/pos`: tìm / quét, lưới + Bán nhanh, giỏ, tiền mặt / chuyển khoản (QR tự sinh), hóa đơn chờ, phím tắt; mục sidebar | bán được, trả đủ | — |
+| 1c ✅ commit cục bộ 03/12 (mục 23), chưa push | In phiếu, lịch sử, hủy, sao chép, "Tổng kết hôm nay", tab "Cửa hàng" ở Lãi/Lỗ, các nhãn V14. **Trang hướng dẫn: CHƯA — anh 03/12: "Trang hướng dẫn thì để sau anh quay video"** | đủ dùng hằng ngày | — |
 | — | **Dừng đo 2–3 tuần**: số shop mở `/pos`, hóa đơn / ngày, số lần sửa giá dòng, số lần bán khi sổ hết | | |
-| 2 | Khách hàng + ghi nợ + thu nợ; mục "Công nợ" (Khách · NCC); nợ đầu kỳ; Báo cáo dòng tiền đọc tiền thu | công nợ | Có (R16–R18) |
+| 2 ✅ commit cục bộ 03/12 (mục 24 + 25), chưa push — làm liền sau 1c, KHÔNG dừng đo, theo lời anh "Mất công làm thì làm tới lát 2 luôn" | Khách hàng + ghi nợ + thu nợ; mục "Công nợ" (Khách · NCC); nợ đầu kỳ; Báo cáo dòng tiền đọc tiền thu | công nợ | Có (R16–R18) — đã mô phỏng trước / sau, mục 24.4 |
 | 3 | Trả một phần / đổi hàng; kết ca + đếm két | | Có |
 | 4 | Hóa đơn điện tử cho đơn quầy qua MISA (sandbox trước) | | Thuế |
 | 5 | Khi có khách xin: bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng | | |
@@ -777,3 +777,152 @@ Anh xem màn trên máy local và nhắn "Để giới hạn nhanh thôi em đ�
 - Cỡ điện thoại / máy tính bảng (có bố cục 2 tab "Chọn hàng | Hóa đơn" nhưng chưa soi).
 - Ca lỗi máy chủ thật: giá đổi giữa chừng (hộp "Giá vừa đổi"), mất mạng lúc bấm Thanh toán rồi bấm lại (chống lập trùng có test ở máy chủ, chưa bấm thử trên màn).
 - Prod: chưa có gì lên prod. Rủi ro `FOR UPDATE` ở mục 21.6 vẫn chưa tra log prod.
+
+## 23. Lát 1c — in phiếu, lịch sử, hủy, sao chép, tổng kết (03/12/2026, máy local, commit cục bộ cùng lát 2, CHƯA push, chưa lên prod)
+
+Anh 03/12: **"Mất công làm thì làm tới lát 2 luôn"** → làm liền 1c + 2 trong một lượt (lát 2 ở mục 24). Giữa lượt anh nhắn **"Trang hướng dẫn thì để sau anh quay video"** → KHÔNG thêm mục hướng dẫn cho Bán tại quầy / Công nợ ở lượt này; ⏳ chờ anh quay video rồi gắn (`GuideVideoLink`).
+
+### 23.1 Đã làm
+
+| Phần | Tệp | Việc |
+|---|---|---|
+| Máy chủ | `services/pos-sale.ts`, `routes/pos.ts`, `lib/pos-settings.ts` | `GET /sales` (con trỏ, mới nhất trước, lọc hôm nay / tìm mã mọi ngày), `GET /sales/summary`, `GET /sales/:id` trả kèm `cancelDenied` (lý do KHÔNG được hủy — màn không phải đoán luật), `GET /sales/:id/copy` (giá + tồn hiện tại của từng món), `POST /sales/:id/cancel` trả `refunded {cash, transfer, debtCleared}`, `PUT /settings/store` (tên / địa chỉ / điện thoại in trên phiếu) |
+| In | `components/pos/pos-receipt.tsx`, `pos-print-dialog.tsx`, `lib/pos-print.ts` | In NGAY TRONG TRANG: phiếu dựng vào một cổng dưới `<body>`, CSS `@media print` ẩn mọi thứ khác — không gọi máy chủ, không mở tab mới. Khổ K80 (72 mm) / K58 (48 mm) / A5 nhớ THEO MÁY (`localStorage hubsell-pos-print`); tự in sau khi bán mặc định TẮT. Phiếu ghi "Phiếu thanh toán — không phải hóa đơn." (mục 16). Mã VietQR CHỈ in khi hóa đơn còn nợ (số tiền = phần còn nợ, nội dung `TRA NO <mã>`) |
+| Lịch sử | `app/pos/sales/page.tsx`, `components/pos/sales/pos-sales-screen.tsx`, `pos-sale-dialog.tsx` | Khối "Tổng kết hôm nay" (hóa đơn · doanh thu · thu tiền mặt · thu chuyển khoản · khách ghi nợ · đã hủy) + "In tổng kết"; bảng Hôm nay / Tất cả, tìm mã; bấm dòng → chi tiết, In phiếu, Sao chép thành hóa đơn mới, Hủy. Hộp hủy LIỆT KÊ đúng hậu quả trước khi bấm ("2 món quay lại tồn kho · Hoàn cho khách … · Xóa … khỏi sổ nợ của …") + lý do (4 gợi ý, bắt buộc ≥ 2 ký tự) |
+| Màn bán | `components/pos/pos-screen.tsx` | Nút "Lịch sử", nút cài đặt in, dải báo sau khi bán có nút "In phiếu"; sao chép → mở hóa đơn mới ở màn bán kèm dải "Đã sao chép từ HD-… — giữ đúng giá đã bán" |
+| Lãi/Lỗ | `app/finance/realized-pnl/page.tsx`, `components/finance/realized-pnl/CounterProfitTable.tsx` | Tab **"Cửa hàng"** — chỉ hiện khi shop có gian ngoài sàn. Bảng 6 cột đúng phép tính của quầy (Tiền hàng − giảm giá = Doanh thu; − Giá vốn = Lợi nhuận), không có cột phí sàn / ship / thuế sàn; lọc trạng thái chỉ còn Tất cả · Đã hủy |
+| Nhãn màn cũ (V14) | `lib/channel-meta.ts`, `lib/excel.ts`, `routes/finance.ts`, `routes/orders.ts`, `app/orders/page.tsx`, `app/channels/page.tsx`, `components/products/inventory-log-table.tsx`, `integrations/order-stock.ts` | Sàn OFFLINE hiển thị **"Cửa hàng"** thay "Offline" (web + Excel + 2 bảng nhãn máy chủ) · đơn quầy ở trang Đơn hàng: bỏ nút "Cập nhật", thay bằng link "Xem ở quầy" · gian quầy ở Kênh bán: bỏ nút "Ngắt kết nối" + dòng nhắc API Token, thêm dòng "Gian của màn Bán tại quầy" · Nhật ký kho: dòng cộng lại khi hủy hóa đơn mang loại riêng `COUNTER_CANCEL` → nhãn "Hủy hóa đơn quầy" (trước là "Nhận hàng hoàn") · bảng "Phân bổ dòng tiền theo gian hàng" không còn dòng gian quầy (bảng đó nói tiền đang nằm ở SÀN nào) |
+
+### 23.2 Em tự quyết — anh cần biết
+
+1. **Bảng lịch sử KHÔNG sắp xếp theo cột** (lệch điểm 9 của "bảng số liệu chuẩn"): bảng đọc theo con trỏ, mới nhất trước; sắp theo cột ở trình duyệt chỉ xếp được phần đã tải nên dễ hiểu sai.
+2. **Hủy hóa đơn đã thu tiền = ghi dòng trả lại đúng số đã thu theo từng cách trả** (không có "hủy nhưng giữ tiền"). Chuyển khoản thì shop tự chuyển lại — màn nói rõ câu này.
+3. Sao chép dùng **giá ĐÃ BÁN** của hóa đơn cũ (đánh dấu "giá sửa tay" nếu khác giá hiện tại); món đã xóa khỏi kho thì bỏ qua và báo.
+4. `COUNTER_CANCEL`: dòng nhật ký ghi TRƯỚC lượt này vẫn mang nhãn "Nhận hàng hoàn" (không bù lại). Loại mới KHÔNG nằm trong vị từ của `restockedNotBackYet` (`stock-awaiting-ship.ts` chỉ đếm `RETURN` / null) — đúng ý, vì hóa đơn hủy tại quầy không phải "kiện đang trên đường về"; trước đó cũng không bị đếm vì đơn quầy không có `returnStatus = AWAITING`.
+5. **App mobile CHƯA đổi nhãn** "Offline" → "Cửa hàng" (`hubsell-mobile/src/lib/labels.ts`) — không đụng mobile ở lượt này.
+6. Xuất Excel ở tab "Cửa hàng" dùng chung mẫu cột Shopee (nhiều cột phí để trống) — chưa làm mẫu riêng.
+
+### 23.3 Đã kiểm trên máy local (Edge ẩn, shop thử)
+
+- Luồng theo thứ tự khách gặp: F4 chọn khách → bán → **In phiếu** (đếm 1 lần gọi in; ở chế độ in chỉ còn phiếu, bề ngang 72 mm không tràn) → Lịch sử → mở chi tiết → Hủy (hậu quả đúng số) → tổng kết đổi đúng (10 → 9 hóa đơn, Đã hủy 1 → 2) → Sao chép → về màn bán đúng món, đúng khách. Console không lỗi, không request lỗi.
+- Co màn 1280 / 1366 / 1440 / 1700 × sáng / tối: Lịch sử, hộp cài đặt in sạch. **Lỗi tìm ra và đã sửa:** nhãn "Chuyển khoản nhận được" bị cắt ở 1280 → "Thu chuyển khoản" · mã hóa đơn bị cắt khi có nhãn "Đã hủy" → nhãn sang cột giờ · bảng "Cửa hàng" bản đầu 10 cột rộng 1.370 px, cột Lợi nhuận trượt khỏi khung → gộp còn 6 cột, vừa khung từ 1366 px (1280 px còn dư 64 px, có ghim cột trái).
+- Test máy chủ: `pos-sale-db`, `pos-http-db`, `pos-totals`, `pos-settings` xanh; thêm ca "dòng cộng lại mang loại COUNTER_CANCEL".
+
+### 23.4 CHƯA kiểm
+
+- **Máy in nhiệt thật** (K80 / K58): mới soi bản xem trước của trình duyệt — lề, cắt giấy, phông trên máy in thật chưa biết.
+- Quét mã VietQR trên phiếu bằng app ngân hàng thật.
+- Cỡ điện thoại; prod.
+
+## 24. Lát 2 — khách hàng, bán nợ, thu nợ, màn Công nợ (03/12/2026, máy local, commit cục bộ cùng lát 1c, CHƯA push, chưa lên prod)
+
+### 24.1 Sổ nợ khách — mô hình
+
+- Ba bảng mới (migration `20261203180000_customer_debts`, đủ RLS): `customers` (tên, số điện thoại duy nhất trong một shop, `debtBalance`), `customer_debt_entries` (sổ CHỈ GHI THÊM), `customer_debt_allocations` (lần thu nào gạt chứng từ nào). `pos_sales` thêm tên / số khách tại thời điểm bán; `pos_payments` thêm `debtEntryId`; `pos_settings` thêm tên / địa chỉ / điện thoại cửa hàng.
+- **Luật:** `customers.debtBalance = Σ entries.amount` (có hàm soát `auditCustomerDebt` + test). Loại dòng: `SALE` (bán nợ) · `OPENING` (nợ đầu kỳ) · `ADJUST` (điều chỉnh ±, bắt buộc ghi chú) · `PAYMENT` (thu nợ) · `SALE_CANCEL` · `PAYMENT_VOID`. Chứng từ dương mang `remaining`; tiền thu **tự gạt chứng từ CŨ NHẤT trước** (theo ngày phát sinh). Sai thì ghi dòng đảo, không sửa / xóa dòng cũ.
+- **Chống ghi hai lần (R17):** mỗi lần mở hộp thu / ghi nợ sinh một `clientRef`, khóa duy nhất `(ownerId, clientRef)` → bấm đúp / gửi lại trả đúng kết quả lần đầu (`replayed`). Hai quầy thu cùng lúc: khóa dòng khách, lượt sau đọc số mới.
+- **Không có "khách trả trước":** thu quá số nợ → 409 `OVER_BALANCE {maxAmount}`; hộp thu mặc định điền đủ số nợ, gõ quá thì nút mờ.
+- **Bán nợ:** phải CHỌN KHÁCH (khách lẻ trả thiếu → nút Thanh toán mờ + link "Chọn khách để ghi nợ (F4)"). Máy chủ tự tính phần nợ và so với số màn gửi (`expectedDebt`) — lệch → 409 `DEBT_MISMATCH`, không lập hóa đơn.
+- **Doanh thu (R3):** hóa đơn bán nợ vẫn tính ĐỦ doanh thu lúc giao hàng; tiền thật nằm ở `pos_payments`, phần chưa thu nằm ở sổ nợ.
+
+### 24.2 Tệp
+
+| Phần | Tệp |
+|---|---|
+| Máy chủ | `services/customer-debt.ts`, `lib/customer-debt-input.ts`, `lib/tx-retry.ts`, `routes/debts.ts` (8 route `/api/debts`, lá `finance.debts`), `routes/pos.ts` (+4 route `/api/pos/customers*` cho thu ngân), `lib/supplier-debt-gate.ts` (lá `finance.debts` được gọi ĐÚNG 6 route nợ NCC của `/api/inventory`, không mở cả Tổng kho), `services/pos-cashflow.ts`, `config/permission-registry.ts` |
+| Hàm thuần web | `lib/pos-cart.ts` (khách của giỏ, `debt`, `cartFromSale`), `lib/pos-held-store.ts` |
+| Màn bán | `components/pos/pos-customer-bar.tsx`, `pos-customer-dialog.tsx`, `pos-confirm-dialogs.tsx` (`PosDebtConfirmDialog`), `pos-payment-panel.tsx`, `pos-screen.tsx` |
+| Màn Công nợ | `app/finance/debts/page.tsx`, `components/finance/debts/` (6 tệp: trang, tab Khách, sổ nợ một khách, tab NCC, hộp thu nợ dùng chung với quầy, 3 hộp thêm / sửa khách · ghi nợ đầu kỳ · điều chỉnh · hủy lần thu) |
+| Vỏ app | `shell/app-shell.tsx` (mục con "Công nợ" trong Quản lý Tài chính, sau Thu chi vận hành), `lib/permission-registry.ts`, `lib/query-keys.ts`, `lib/api.ts` |
+
+### 24.3 Màn — khách gặp gì
+
+1. **Màn bán:** dòng khách 36 px ngay dưới tab hóa đơn ("Khách lẻ · F4" / tên + "Đang nợ … · Thu nợ"). F4 mở hộp tìm theo tên / số điện thoại (↑↓ Enter), thêm khách ngay trong hộp; trùng số → mời dùng khách đã có.
+2. Có khách + đưa thiếu → dòng đỏ "Ghi nợ cho <tên>", nút đổi chữ **"Thanh toán · ghi nợ X"**, phím nhanh "Nợ lại" (tiền mặt = 0). Bấm → MỘT hộp hỏi lại (cần trả · trả lần này · ghi nợ hóa đơn này · nợ cũ · tổng nợ sau hóa đơn).
+3. **Thu nợ ngay tại quầy** (nút trên dòng khách): mặc định đủ số nợ, tiền mặt / chuyển khoản (có QR khi shop đã cài tài khoản).
+4. **Quản lý Tài chính › Công nợ** (`/finance/debts`): tab **Khách hàng nợ** — Tổng phải thu, số khách đang nợ, lọc Đang nợ / Tất cả, tìm, "Thu nợ" trên từng dòng; bấm dòng → **sổ nợ của khách** (Ngày · Loại · Chứng từ · Tăng nợ · Giảm nợ · Số dư nợ, hủy lần thu ghi nhầm, Ghi nợ đầu kỳ, Điều chỉnh). Tab **Nợ nhà cung cấp** — KHÔNG có sổ mới: đọc lại "Còn nợ" trên phiếu nhập của Tổng kho, mỗi NCC một dòng, mở ra các phiếu còn nợ, "Trả tiền" bằng chính hộp của Tổng kho. Tab và khách đang mở nằm trên địa chỉ (`?tab=suppliers`, `?customer=<id>`).
+
+### 24.4 Báo cáo dòng tiền (R16) — đã mô phỏng trước / sau
+
+**Vấn đề:** đơn quầy sinh ra đã "quyết toán" với tiền về = giá trị đơn → bán nợ mà thẻ Doanh thu vẫn ghi "Hoàn thành" đủ số dù tiền chưa về.
+
+**Cách làm (`services/pos-cashflow.ts` + `GET /api/finance/analytics`):** KHÔNG đụng sổ cái đơn. Tách dòng "Hoàn thành" của thẻ Doanh thu thành **"Hoàn thành"** + **"Khách còn nợ"** (= phần còn nợ hiện tại của các hóa đơn quầy LẬP TRONG KỲ; chỉ hiện khi > 0). Khách trả tới đâu, tiền chuyển sang "Hoàn thành" tới đó. Dưới 4 thẻ thêm dải một dòng **"Bán tại quầy"**: thực thu trong kỳ theo NGÀY NHẬN TIỀN (tiền mặt · chuyển khoản · trong đó thu nợ) + khách đang nợ lúc này + link Công nợ. Shop không bán quầy, hoặc đang lọc sàn / gian khác → không thêm câu hỏi nào ngoài một lượt tìm gian quầy, mọi số y như cũ.
+
+**Mô phỏng trên shop thử (4 bộ lọc: tất cả · hôm nay · sàn Cửa hàng · sàn Shopee):**
+
+| Số | Trước | Sau |
+|---|---|---|
+| Doanh thu (tổng thẻ) | 94.526.000 | 94.526.000 |
+| "Hoàn thành" | 94.526.000 (9 đơn) | 51.896.000 (9 đơn) |
+| "Khách còn nợ" | — | 42.630.000 (4 hóa đơn) |
+| Hoàn thành + Khách còn nợ | 94.526.000 | 94.526.000 |
+| Chi phí · Lợi nhuận ròng tạm tính | 56.655.000 · 37.871.000 | 56.655.000 · 37.871.000 |
+| Tiền mặt + chuyển khoản thực thu | — | 1.280.000 + 50.616.000 = 51.896.000 (khớp "Hoàn thành") |
+| Lọc sàn Shopee | toàn 0 | toàn 0, không có dải quầy |
+
+**Nợ đầu kỳ / điều chỉnh KHÔNG phải doanh thu của kỳ nào** — chỉ xuất hiện ở "Khách đang nợ" và ở "thực thu" khi thu được. **Trả tiền NCC vẫn KHÔNG vào Báo cáo dòng tiền** (anh chốt 08/11: đã nằm trong giá vốn).
+
+**Bẫy bắt được nhờ test:** câu SQL thô so `pos_sales.createdAt` (cột `timestamp` không múi giờ) với tham số Date bị lệch 7 giờ → dùng `timestampConst` của `order-ledger.ts` (cùng bẫy đã ghi ở hạn khiếu nại đơn hoàn).
+
+### 24.5 Giới hạn / khác thiết kế — cần anh biết
+
+1. **Gạt nợ CHỈ tự động (cũ nhất trước)** — không chọn tay "lần thu này trả cho hóa đơn nào".
+2. **Không xóa / gộp khách** (chỉ sửa tên, số, ghi chú).
+3. **Thu ngân không hủy được lần thu nợ** — chỉ người có lá `finance.debts` hủy ở màn Công nợ.
+4. Hộp thu nợ ở màn Công nợ **không có mã QR** (tài khoản nhận tiền nằm sau lá `warehouse.pos`); thu tại quầy thì có.
+5. **Chưa in phiếu thu nợ** (chỉ in phiếu bán + tổng kết).
+6. Bảng khách nợ / sổ nợ đọc theo con trỏ, không sắp xếp theo cột (Đang nợ: nợ nhiều nhất trước).
+7. Tab "Cửa hàng" ở Lãi/Lỗ tính đủ doanh thu của hóa đơn bán nợ (đúng R3) — cột tiền đã thu / còn nợ không có ở đó, xem Công nợ.
+8. **Nhân viên đang có quyền tùy chỉnh KHÔNG tự có lá `finance.debts`** — chủ shop phải tích thêm; mẫu "Kế toán" có sẵn.
+9. Dòng khách trên màn bán: khách ĐANG NỢ thì ẩn số điện thoại (dòng 36 px không đủ chỗ, tên bị cắt) — số vẫn ở tooltip và hộp chọn khách.
+
+### 24.6 Đã kiểm / chưa kiểm
+
+- **Test máy chủ (DB dev):** 7 tệp quầy + công nợ **113 ca xanh** (`customer-debt-db`, `debts-http-db`, `customer-debt-input`, `pos-cashflow-db` 15 ca, `pos-sale-db`, `pos-http-db`, `pos-totals`) + `pos-settings`, `cash-flow-ledger-db`, `cash-flow-totals`, `finance-views-ledger-db` xanh. Web: 44 test hàm thuần xanh. `tsc` hai phía sạch, ESLint sạch trên tệp mới / đổi. CHƯA chạy lại toàn bộ bộ test backend (lượt 1a: 6 ca đỏ có sẵn do database local lệch migration).
+- **Soi màn (Edge ẩn, 1280 / 1366 / 1440 / 1700 × sáng / tối, đo tràn bằng JS):** màn bán có khách, Công nợ (tab Khách, sổ nợ khách tên dài 115 ký tự, tab NCC mở phiếu), hộp thu nợ, Dòng tiền — sạch. Luồng bán nợ 23.000 ₫ → nợ 330.000 → 353.000 → thu 100.000 → 253.000 → hủy hóa đơn → 230.000: đúng từng bước. Tài khoản chỉ có lá `finance.debts`: sidebar chỉ có "Công nợ", vào `/pos` bị chặn, tab NCC + hộp trả tiền mở được.
+- **CHƯA kiểm:** prod (chưa có gì) · `EXPLAIN` trên dữ liệu lớn cho câu tìm khách và câu "khách còn nợ" · mobile (đã grep: app không đọc `revenue.items` / `settledPayout` nên không vỡ, nhưng chưa mở app) · thẻ Tổng quan, báo cáo tuần, tờ khai thuế với hóa đơn bán nợ · cỡ điện thoại.
+- **Thấy khi soi, có từ trước, CHƯA sửa:** thẻ "Chi phí" ở Báo cáo dòng tiền 1366 px — dòng "trên doanh thu" đè lên số tổng khi số 8 chữ số; thông báo nổi góc phải che nút "Lịch sử" vài giây trên màn bán.
+
+### 24.7 Trước khi lên prod
+
+1. **Chính sách bảo mật / Điều khoản** phải nói tới dữ liệu khách mua tại quầy (tên, số điện thoại, công nợ) — mục 16 điểm 5; chưa sửa.
+2. Push = Render chạy thêm migration `20261203180000_customer_debts` (3 bảng + 6 cột + chỉ mục, toàn `IF NOT EXISTS`, bảng mới nên không khóa bảng đang dùng).
+3. Trang hướng dẫn: ⏳ chờ anh quay video.
+
+## 25. Phân trang màn Công nợ + bố cục màn bán theo tỉ lệ màn (03/12/2026, anh Trung xem local: "Phần công nợ em để phân trang chưa? Và tổng thể phải xem tỉ lệ màn hình nữa. Đối với các màn hình nhỏ thì cắt bớt cột sản phẩm ở Bán tại quầy để có không gian bên phần thanh toán")
+
+### 25.1 Phân trang (thay nút "Xem thêm" của mục 24)
+
+- **Trước:** tab Khách và sổ nợ một khách tải 50 dòng mỗi lượt, bấm "Xem thêm"; tab Nhà cung cấp hiện cả danh sách. Không có tổng số dòng, không biết đang ở đâu.
+- **Nay:** cả ba bảng theo chuẩn bảng số liệu của app — chọn **20 / 50 / 100 dòng mỗi trang** (nhớ theo trình duyệt), "N khách · trang x/y", "Trang trước / Trang sau". Bảng không quá 20 dòng thì không bày chân bảng.
+- **Máy chủ** (`GET /api/debts/customers`, `GET /api/debts/customers/:id/entries`): nhận `?page=&pageSize=`, trả `total`, `totalCapped`, `page`, `pageSize`, `pageCount`. Đếm trước rồi mới lấy trang; trang xin vượt quá trang cuối (vừa thu hết nợ của khách ở trang cuối) được kéo về trang cuối thay vì trả bảng rỗng. Hai số đầu màn đi kèm mọi trang.
+- **Trần lật trang 10.000 dòng** mỗi bộ lọc (mức tự chọn, cùng số với nhật ký kho): câu đếm và `OFFSET` luôn có chặn trên; quá trần màn hiện "10.000+" và nhắc dùng ô tìm.
+- **Tab Nhà cung cấp** vẫn đọc đường sẵn có của Tổng kho (trả cả danh sách một lần) → cắt trang ngay trên trình duyệt, không đổi máy chủ.
+- **Sửa kèm:** nhãn "hóa đơn đã hủy" ở sổ nợ trước đây dò dòng hủy trong các dòng ĐÃ TẢI — phân trang thì dòng hủy có thể nằm ở trang khác → máy chủ gắn cờ `saleCancelled` cho từng dòng.
+- **Tệp:** `backend/src/lib/customer-debt-input.ts` (`parseDebtPaging`, `debtPageWindow` — thuần, có test) · `services/customer-debt.ts` (`listCustomers`, `listDebtEntries`) · `routes/debts.ts` · web `lib/paging.ts` (thuần, có test) · `components/shared/table-pager.tsx` (chân bảng dùng chung + nhớ số dòng) · ba bảng trong `components/finance/debts/`.
+- **Chưa đổi:** Lịch sử hóa đơn ở quầy (`/pos/sales`) vẫn "Xem thêm" theo con trỏ — cố ý từ lát 1c (không đếm tổng trên bảng có thể tới hàng triệu hóa đơn); bảng tab "Cửa hàng" ở Lãi/Lỗ đã có phân trang sẵn của trang đó.
+
+### 25.2 Bố cục màn bán theo tỉ lệ
+
+- **Trước:** cột Hóa đơn cố định 27rem (màn ≥ 1024) / 30rem (màn ≥ 1280) — màn 1366 lưới hàng 5 cột còn hóa đơn + thanh toán chỉ 480 px.
+- **Nay:** cột Hóa đơn = **45 % bề ngang**, chặn dưới 27rem, chặn trên 38rem; lưới hàng tự bớt cột theo chỗ còn lại. Chế độ Bán nhanh: cột Thanh toán = 38 %, chặn 24rem – 32rem. Hai hằng `BILL_COLUMN_WIDTH` / `PAY_COLUMN_WIDTH` đầu `components/pos/pos-screen.tsx` — muốn đổi tỉ lệ chỉ sửa một dòng. 45 % / 38 % và các mốc chặn là mức tự chọn sau khi đo.
+
+| Màn | Trước: cột hàng · hóa đơn | Nay: cột hàng · hóa đơn |
+|---|---|---|
+| 1024 × 768 | 3 · 432 px | 3 · 461 px |
+| 1152 × 720 | 3 · 432 px | 3 · 518 px |
+| 1280 × 720 | 4 · 480 px | 4 · 576 px |
+| 1366 × 768 | 5 · 480 px | 4 · 608 px |
+| 1440 × 900 | 5 · 480 px | 4 · 608 px |
+| 1536 × 864 | 6 · 480 px | 5 · 608 px |
+| 1700 × 950 | 7 · 480 px | 6 · 608 px |
+| 1920 × 1080 | 8 · 480 px | 8 · 608 px |
+
+(Cột "Trước" tính từ bề rộng cũ với thẻ tối thiểu 9,25rem; cột "Nay" đo thật bằng Edge ẩn.) Nút Thanh toán thấy không cần cuộn ở cả 8 cỡ, sáng + tối, không tràn ngang, không chữ bị cắt thiếu `title`.
+
+- **Em cân nhắc mà KHÔNG làm:** ép 1280 xuống 3 cột hàng (phải nâng bề rộng thẻ tối thiểu → màn 720 px cao chỉ còn thấy ~6 món, thu ngân cuộn nhiều hơn). Nếu anh muốn hẹp nữa thì tăng 45 % lên 50 %.
+
+### 25.3 Đã kiểm / chưa kiểm
+
+- Đã: test máy chủ 132 ca ở 8 tệp quầy + công nợ (thêm 7 ca phân trang thuần + 3 ca phân trang trên database: danh sách khách 23 dòng lật 2 trang không trùng, sổ nợ 22 dòng số dư nối liền qua trang, cờ hóa đơn đã hủy) · test web 49 ca (thêm 5 ca `paging`) · kiểm kiểu + eslint sạch · màn local: 44 khách nợ → 20 / 20 / 4, đổi 50 dòng về trang 1 và nhớ, tìm kiếm đếm lại, sổ nợ + tab NCC ở 1280 / 1366 / 1440 / 1700 sáng + tối.
+- Chưa: dữ liệu thật trên prod; shop có hơn 10.000 khách (chưa dựng dữ liệu để nhìn "10.000+"); cỡ điện thoại.

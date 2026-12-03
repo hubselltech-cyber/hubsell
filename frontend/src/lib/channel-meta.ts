@@ -18,7 +18,7 @@ export const CHANNEL_META: Record<
     className: "bg-zinc-900 text-white border-zinc-900",
   },
   OFFLINE: {
-    label: "Offline",
+    label: "Cửa hàng",
     className: "bg-zinc-50 text-zinc-700 border-zinc-200",
   },
 };

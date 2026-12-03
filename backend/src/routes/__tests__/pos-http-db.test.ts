@@ -142,7 +142,7 @@ describe.skipIf(!dbReady)("Bán tại quầy — tầng HTTP", () => {
       expect(await prisma.channel.count({ where: { userId: ownerId } })).toBe(0);
       const ctx = await call(cashierId, "GET", "/api/pos/context");
       expect(ctx.status).toBe(200);
-      expect(ctx.body).toEqual({ channel: null, cashierName: "TEST thu-ngan", isOwner: false, hasProducts: true, hasAnyChannel: false, bank: null });
+      expect(ctx.body).toEqual({ channel: null, cashierName: "TEST thu-ngan", isOwner: false, hasProducts: true, hasAnyChannel: false, bank: null, store: { name: null, address: null, phone: null } });
       expect((await call(ownerId, "GET", "/api/pos/context")).body.isOwner).toBe(true);
       expect(await prisma.channel.count({ where: { userId: ownerId } })).toBe(0);
     });

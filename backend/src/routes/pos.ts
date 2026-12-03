@@ -4,14 +4,20 @@
 //   GET  /context             gian "Cửa hàng" (nếu đã có), tên người bán, shop đã có hàng chưa, tài khoản nhận chuyển khoản
 //   POST /enable              chủ shop bật quầy: tạo gian "Cửa hàng" ngay (shop chưa nối sàn cần gian để tạo sản phẩm)
 //   PUT  /settings/bank       chủ shop cài / gỡ tài khoản nhận chuyển khoản (để màn bán vẽ mã QR)
+//   PUT  /settings/store      chủ shop nhập đầu phiếu thanh toán: tên cửa hàng, địa chỉ, số điện thoại
 //   GET  /products            ?q=&offset=  lưới: mỗi MẪU hàng một thẻ, KHÔNG có giá vốn, mỗi lượt một trang nhỏ
 //   GET  /products/variants   ?key=        các phân loại của một mẫu (gọi khi bấm thẻ)
 //   GET  /products/lookup     ?code=       quét mã vạch / gõ đúng mã SKU → các phân loại khớp CHÍNH XÁC
 //   POST /sales               lập hóa đơn (chống trùng bằng clientSaleId)
-//   GET  /sales               ?cursor=&code=  lịch sử — người bán chỉ thấy hóa đơn của mình
+//   GET  /sales               ?cursor=&code=&day=today  lịch sử — người bán chỉ thấy hóa đơn của mình
 //   GET  /sales/summary       tổng kết hôm nay (giờ Việt Nam)
 //   GET  /sales/:id           một hóa đơn kèm dòng hàng (để in lại)
+//   GET  /sales/:id/copy      các món còn bán của hóa đơn + giá, tồn hiện tại — nạp lại giỏ ("Sao chép thành hóa đơn mới")
 //   POST /sales/:id/cancel    { reason } — chủ shop: bất kỳ lúc nào; người bán: hóa đơn của mình, trong ngày
+//   GET  /customers           ?q=   ô chọn khách của màn bán (lát 2)
+//   POST /customers           { name, phone? }   thêm nhanh một khách ngay tại quầy
+//   GET  /customers/:id       một khách + số dư nợ hiện tại
+//   POST /customers/:id/collect   thu nợ ngay tại quầy — cùng service với màn Công nợ (một đường thu, R17)
 //
 // Mount: requireAuth + requirePermission("warehouse.pos"). CỐ Ý không có requireChannel (shop chưa nối sàn
 // vẫn bán tại quầy được) và không lọc theo phạm vi gian của nhân viên: lá quyền chính là cổng vào gian quầy.
@@ -24,23 +30,29 @@ import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
 import { businessDayStart } from "../lib/date-range";
 import { parseCancelReason, parsePosSale } from "../lib/pos-totals";
-import { parsePosBank } from "../lib/pos-settings";
+import { parsePosBank, parsePosStore } from "../lib/pos-settings";
+import { parseCollectInput, parseCustomerInput } from "../lib/customer-debt-input";
 import { ensurePosChannel, findPosChannel } from "../services/pos-channel";
 import {
   getPosBank,
+  getPosStore,
   hasPosProducts,
   listPosGroups,
   listPosVariants,
   lookupPosCode,
   parsePosOffset,
   savePosBank,
+  savePosStore,
 } from "../services/pos-catalog";
+import { DebtError, collectDebt, createCustomer, getCustomer, searchCustomers } from "../services/customer-debt";
 import {
   PosError,
+  cancelDeniedReason,
   cancelPosSale,
   createPosSale,
   decodePosCursor,
   getPosSale,
+  getPosSaleCopy,
   listPosSales,
   summarizePosSales,
   type PosActor,
@@ -56,7 +68,8 @@ function actorOf(req: AuthRequest): PosActor {
 }
 
 function fail(res: Response, next: NextFunction, err: unknown): void {
-  if (err instanceof PosError) {
+  // DebtError: bán nợ / thu nợ tại quầy đi qua sổ nợ (services/customer-debt.ts) — cùng hình dạng lỗi.
+  if (err instanceof PosError || err instanceof DebtError) {
     res.status(err.statusCode).json({ error: err.message, code: err.code, ...err.payload });
     return;
   }
@@ -68,12 +81,13 @@ const OWNER_ONLY = { error: "Chỉ chủ shop làm được việc này.", code:
 router.get("/context", async (req: AuthRequest, res, next) => {
   try {
     const ownerId = req.ownerId!;
-    const [channel, me, hasProducts, bank, anyChannel] = await Promise.all([
+    const [channel, me, hasProducts, bank, anyChannel, store] = await Promise.all([
       findPosChannel(ownerId),
       prisma.user.findUnique({ where: { id: req.userId! }, select: { fullName: true } }),
       hasPosProducts(ownerId),
       getPosBank(ownerId),
       prisma.channel.findFirst({ where: { userId: ownerId }, select: { id: true } }),
+      getPosStore(ownerId),
     ]);
     res.json({
       channel,
@@ -84,6 +98,8 @@ router.get("/context", async (req: AuthRequest, res, next) => {
       hasAnyChannel: anyChannel !== null,
       // Thu ngân cũng nhận: màn bán cần số tài khoản để vẽ mã QR cho khách quét.
       bank,
+      // Đầu phiếu thanh toán (tên cửa hàng, địa chỉ, số điện thoại) — thu ngân cần để in.
+      store,
     });
   } catch (err) {
     next(err);
@@ -116,6 +132,23 @@ router.put("/settings/bank", async (req: AuthRequest, res, next) => {
       return;
     }
     res.json({ bank: await savePosBank(req.ownerId!, req.userId!, parsed.value) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/settings/store", async (req: AuthRequest, res, next) => {
+  try {
+    if (req.userRole !== Role.ADMIN) {
+      res.status(403).json(OWNER_ONLY);
+      return;
+    }
+    const parsed = parsePosStore(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error, code: "INVALID_INPUT" });
+      return;
+    }
+    res.json({ store: await savePosStore(req.ownerId!, req.userId!, parsed.value) });
   } catch (err) {
     next(err);
   }
@@ -173,9 +206,12 @@ router.post("/sales", async (req: AuthRequest, res, next) => {
 router.get("/sales", async (req: AuthRequest, res, next) => {
   try {
     const code = typeof req.query.code === "string" ? req.query.code.trim().slice(0, 40) : "";
+    const from = req.query.day === "today" ? businessDayStart(new Date()) : null;
     const result = await listPosSales(actorOf(req), {
       cursor: decodePosCursor(req.query.cursor),
       code: code || null,
+      from,
+      to: from ? new Date(from.getTime() + DAY_MS) : null,
     });
     res.json(result);
   } catch (err) {
@@ -196,12 +232,27 @@ router.get("/sales/summary", async (req: AuthRequest, res, next) => {
 
 router.get("/sales/:id", async (req: AuthRequest, res, next) => {
   try {
-    const sale = await getPosSale(actorOf(req), String(req.params.id));
+    const actor = actorOf(req);
+    const sale = await getPosSale(actor, String(req.params.id));
     if (!sale) {
       res.status(404).json({ error: "Không tìm thấy hóa đơn.", code: "NOT_FOUND" });
       return;
     }
-    res.json({ sale });
+    // Luật "ai được hủy" chỉ nằm ở máy chủ — màn lịch sử đọc câu này để ẩn nút Hủy và nói lý do.
+    res.json({ sale, cancelDenied: sale.cancelledAt ? null : cancelDeniedReason(actor, sale) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/sales/:id/copy", async (req: AuthRequest, res, next) => {
+  try {
+    const copy = await getPosSaleCopy(actorOf(req), String(req.params.id));
+    if (!copy) {
+      res.status(404).json({ error: "Không tìm thấy hóa đơn.", code: "NOT_FOUND" });
+      return;
+    }
+    res.json(copy);
   } catch (err) {
     next(err);
   }
@@ -216,6 +267,62 @@ router.post("/sales/:id/cancel", async (req: AuthRequest, res, next) => {
     }
     const result = await cancelPosSale(actorOf(req), String(req.params.id), reason.value);
     res.json(result);
+  } catch (err) {
+    fail(res, next, err);
+  }
+});
+
+// ------------------------------------------------------------
+// KHÁCH HÀNG + THU NỢ TẠI QUẦY (lát 2). Thu ngân tìm được khách và thấy số nợ của khách (cần để bán nợ, thu nợ)
+// nhưng KHÔNG có danh sách công nợ cả shop, nợ đầu kỳ, điều chỉnh — các việc đó ở /api/debts (lá finance.debts).
+// ------------------------------------------------------------
+
+function debtActor(req: AuthRequest) {
+  return { userId: req.userId!, ownerId: req.ownerId!, isOwner: req.userRole === Role.ADMIN };
+}
+
+router.get("/customers", async (req: AuthRequest, res, next) => {
+  try {
+    res.json({ customers: await searchCustomers(req.ownerId!, req.query.q) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/customers", async (req: AuthRequest, res, next) => {
+  try {
+    const parsed = parseCustomerInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error, code: "INVALID_INPUT" });
+      return;
+    }
+    res.status(201).json({ customer: await createCustomer(debtActor(req), parsed.value) });
+  } catch (err) {
+    fail(res, next, err);
+  }
+});
+
+router.get("/customers/:id", async (req: AuthRequest, res, next) => {
+  try {
+    const customer = await getCustomer(req.ownerId!, String(req.params.id));
+    if (!customer) {
+      res.status(404).json({ error: "Không tìm thấy khách hàng.", code: "NOT_FOUND" });
+      return;
+    }
+    res.json({ customer });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/customers/:id/collect", async (req: AuthRequest, res, next) => {
+  try {
+    const parsed = parseCollectInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error, code: "INVALID_INPUT" });
+      return;
+    }
+    res.status(201).json(await collectDebt(debtActor(req), String(req.params.id), parsed.value));
   } catch (err) {
     fail(res, next, err);
   }

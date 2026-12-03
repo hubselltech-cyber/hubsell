@@ -641,7 +641,7 @@ export interface Order {
   stockRestoredAt: string | null;
   createdAt: string;
   /** labelArchiveEnabledAt: mốc gian bật Lưu vận đơn đã in (06/11/2026); null/thiếu = tắt. */
-  channel: { channelName: ChannelName; shopName: string; labelArchiveEnabledAt?: string | null };
+  channel: { channelName: ChannelName; shopName: string; labelArchiveEnabledAt?: string | null; isPos?: boolean };
   items?: OrderItemLine[];
 }
 
@@ -2925,6 +2925,11 @@ export interface FinanceAnalytics {
   settledPayout: number; // tiền thực tế đã quyết toán
   pendingOrderCount: number;
   settledOrderCount: number;
+  /**
+   * Bán tại quầy (03/12/2026): tiền THỰC vào quầy trong kỳ theo ngày nhận (`collected` = phần thu nợ nằm trong
+   * cash + transfer) + khách đang nợ lúc này. null / thiếu = shop chưa bán tại quầy hoặc bộ lọc không gồm gian quầy.
+   */
+  counter?: { cash: number; transfer: number; collected: number; receivableNow: number; owingCount: number } | null;
   breakdown: FinanceBreakdown;
   grossProfit: number;
   totalOperatingExpense: number;
@@ -3851,6 +3856,8 @@ export interface Channel {
   id: string;
   channelName: ChannelName; // sàn: SHOPEE / LAZADA / TIKTOK / OFFLINE
   shopName: string; // tên gian hàng — thứ phân biệt 2 shop cùng sàn
+  /** true = gian "Cửa hàng" của Bán tại quầy (03/12/2026) — không nối sàn, không ngắt / xóa được. */
+  isPos?: boolean;
   externalShopId: string | null;
   /** Tên gian phía sàn trả về (TikTok) — chỉ có khi nối qua API thật. */
   externalShopName?: string | null;
@@ -11048,6 +11055,19 @@ export interface PosContext {
   /** Shop đã có ít nhất một gian (sàn hoặc quầy). Chưa có thì Tổng kho còn khóa — chủ shop phải bấm Bật Bán tại quầy. */
   hasAnyChannel: boolean;
   bank: PosBank | null;
+  /** Đầu phiếu thanh toán (mọi trường có thể trống). */
+  store: PosStore;
+}
+
+/** Đầu phiếu thanh toán của quầy — chủ shop nhập, thu ngân chỉ đọc để in. */
+export interface PosStore {
+  name: string | null;
+  address: string | null;
+  phone: string | null;
+}
+
+export function savePosStore(store: PosStore) {
+  return apiFetch<{ store: PosStore }>("/api/pos/settings/store", { method: "PUT", body: JSON.stringify(store) });
 }
 
 export function fetchPosContext() {
@@ -11110,6 +11130,10 @@ export interface PosSaleInput {
   expectedTotal: number;
   allowOversell: boolean;
   note: string | null;
+  /** Khách của hóa đơn; null = khách lẻ. Trả thiếu (ghi nợ) bắt buộc có khách. */
+  customerId: string | null;
+  /** Số ghi nợ màn hình đang hiện — máy chủ tính lại và từ chối khi lệch (DEBT_MISMATCH). */
+  expectedDebt: number;
 }
 
 export interface PosSaleLine {
@@ -11142,8 +11166,23 @@ export interface PosSale {
   note: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  /** Phần ghi nợ lúc bán (0 = trả đủ). */
+  debtAmount: number;
+  /** Chỉ có ở bản chi tiết của hóa đơn bán nợ: hiện còn nợ / đã thu nợ cho hóa đơn này. */
+  debtRemaining: number | null;
+  debtCollected: number | null;
+  /** Tổng nợ của khách ngay sau hóa đơn này (bản chi tiết của hóa đơn bán nợ). */
+  debtBalanceAfter: number | null;
+  /** Dòng thu ngân sửa giá tay — chủ shop soát. */
+  priceEdits?: { productId: string; skuCode: string; listPrice: number; price: number }[];
   lines: PosSaleLine[];
 }
+
+/** Một dòng của lịch sử hóa đơn (không kèm dòng hàng). */
+export type PosSaleHeader = Omit<PosSale, "lines" | "debtRemaining" | "debtCollected" | "debtBalanceAfter">;
 
 /** Dòng "giá vừa đổi" trong lỗi PRICE_CHANGED. */
 export interface PosPriceChange {
@@ -11172,5 +11211,219 @@ export function createPosSale(input: PosSaleInput) {
   return apiFetch<{ sale: PosSale; replayed: boolean }>("/api/pos/sales", {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+// ----- Lịch sử, tổng kết, hủy, sao chép (lát 1c) -----
+
+/** Lịch sử hóa đơn, mới nhất trước. Người bán chỉ thấy hóa đơn của mình. */
+export function fetchPosSales(params: { cursor?: string | null; code?: string; today?: boolean }, signal?: AbortSignal) {
+  const qs = new URLSearchParams();
+  if (params.cursor) qs.set("cursor", params.cursor);
+  if (params.code) qs.set("code", params.code);
+  if (params.today) qs.set("day", "today");
+  const tail = qs.toString();
+  return apiFetch<{ sales: PosSaleHeader[]; nextCursor: string | null }>(`/api/pos/sales${tail ? `?${tail}` : ""}`, { signal });
+}
+
+/** Tổng kết hôm nay (giờ Việt Nam). `cash` / `transfer` là tiền THỰC vào, gồm thu nợ, đã trừ tiền trả lại do hủy. */
+export interface PosDaySummary {
+  from: string;
+  saleCount: number;
+  cancelledCount: number;
+  revenue: number;
+  cash: number;
+  transfer: number;
+  /** Phần ghi nợ của các hóa đơn còn hiệu lực hôm nay. */
+  debt: number;
+  /** Trong cash + transfer có bao nhiêu là tiền thu nợ. */
+  collected: number;
+  cancelled: { orderId: string; code: string; total: number; cancelReason: string | null; cancelledAt: string | null; cashierName: string | null }[];
+}
+
+export function fetchPosSummary() {
+  return apiFetch<PosDaySummary>("/api/pos/sales/summary");
+}
+
+/** `cancelDenied`: câu giải thích vì sao tài khoản này KHÔNG hủy được hóa đơn; null = hủy được (hoặc đã hủy rồi). */
+export function fetchPosSale(orderId: string) {
+  return apiFetch<{ sale: PosSale; cancelDenied: string | null }>(`/api/pos/sales/${encodeURIComponent(orderId)}`);
+}
+
+/** Dữ liệu để nạp lại giỏ từ một hóa đơn cũ; `missing` = món đã xóa / tắt bán nên không nạp được. */
+export interface PosSaleCopy {
+  code: string;
+  lines: { product: PosProduct; quantity: number; price: number }[];
+  missing: { name: string; skuCode: string }[];
+  discount: number;
+  note: string | null;
+  customer: { id: string; name: string; phone: string | null; debtBalance: number } | null;
+}
+
+export function fetchPosSaleCopy(orderId: string) {
+  return apiFetch<PosSaleCopy>(`/api/pos/sales/${encodeURIComponent(orderId)}/copy`);
+}
+
+/** Hủy xong thì đã trả lại khách bao nhiêu theo từng phương thức và xóa bao nhiêu nợ. */
+export interface PosCancelRefund {
+  cash: number;
+  transfer: number;
+  debtCleared: number;
+}
+
+/** Hủy hóa đơn (bắt buộc lý do). Lỗi: CANCEL_FORBIDDEN (403), BUSY (503 — chưa hủy, bấm lại an toàn). */
+export function cancelPosSale(orderId: string, reason: string) {
+  return apiFetch<{ sale: PosSale; alreadyCancelled: boolean; refunded: PosCancelRefund | null }>(
+    `/api/pos/sales/${encodeURIComponent(orderId)}/cancel`,
+    { method: "POST", body: JSON.stringify({ reason }) }
+  );
+}
+
+// ============================================================
+// KHÁCH HÀNG + CÔNG NỢ (lát 2, 03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 24)
+// Thu ngân dùng /api/pos/customers… (lá warehouse.pos); màn Công nợ dùng /api/debts… (lá finance.debts).
+// ============================================================
+
+export interface DebtCustomer {
+  id: string;
+  name: string;
+  phone: string | null;
+  note: string | null;
+  /** Số dư nợ hiện tại (đ) — luôn bằng tổng các dòng sổ nợ của khách. */
+  debtBalance: number;
+  lastActivityAt: string | null;
+  createdAt: string;
+}
+
+export type DebtMethod = "CASH" | "TRANSFER";
+export type DebtEntryKind = "SALE" | "OPENING" | "ADJUST" | "PAYMENT" | "SALE_CANCEL" | "PAYMENT_VOID";
+
+export interface DebtEntry {
+  id: string;
+  kind: DebtEntryKind;
+  /** Có dấu: dương = tăng nợ. */
+  amount: number;
+  /** Còn nợ của chứng từ dương (bán nợ / đầu kỳ / điều chỉnh tăng); loại khác = 0. */
+  remaining: number;
+  balanceAfter: number;
+  saleOrderId: string | null;
+  saleCode: string | null;
+  /** Hóa đơn của dòng này đã bị hủy. Chỉ đúng ở đường đọc sổ (fetchDebtEntries). */
+  saleCancelled: boolean;
+  method: DebtMethod | null;
+  note: string | null;
+  occurredAt: string;
+  createdAt: string;
+  createdById: string | null;
+  createdByName: string | null;
+  voidedAt: string | null;
+}
+
+export interface DebtWriteResult {
+  entry: DebtEntry;
+  customer: DebtCustomer;
+  /** true = lần bấm trước đã ghi rồi, lượt này không ghi thêm. */
+  replayed: boolean;
+}
+
+export interface DebtCollectInput {
+  amount: number;
+  method: DebtMethod;
+  note?: string | null;
+  /** Khóa chống bấm đúp do trình duyệt sinh. */
+  clientRef: string;
+}
+
+/** Ô chọn khách ở màn bán: không gõ gì → khách giao dịch gần đây. */
+export function searchPosCustomers(q: string, signal?: AbortSignal) {
+  return apiFetch<{ customers: DebtCustomer[] }>(`/api/pos/customers${q ? `?q=${encodeURIComponent(q)}` : ""}`, { signal });
+}
+
+/** Thêm nhanh một khách tại quầy. Trùng số điện thoại → ApiError PHONE_EXISTS, `body.customer` là khách cũ. */
+export function createPosCustomer(input: { name: string; phone?: string | null }) {
+  return apiFetch<{ customer: DebtCustomer }>("/api/pos/customers", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function fetchPosCustomer(id: string) {
+  return apiFetch<{ customer: DebtCustomer }>(`/api/pos/customers/${encodeURIComponent(id)}`);
+}
+
+/** Thu nợ tại quầy. Lỗi: OVER_BALANCE (body.maxAmount = số nợ còn lại), BUSY. */
+export function collectPosDebt(customerId: string, input: DebtCollectInput) {
+  return apiFetch<DebtWriteResult>(`/api/pos/customers/${encodeURIComponent(customerId)}/collect`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Khung trang của hai bảng màn Công nợ. Máy chủ kéo `page` về trang cuối khi trang xin vượt quá. */
+export interface DebtPageInfo {
+  /** Số dòng của bộ lọc, đã chặn ở trần lật trang (10.000). */
+  total: number;
+  totalCapped: boolean;
+  page: number;
+  pageSize: number;
+  pageCount: number;
+}
+
+export interface DebtCustomerList extends DebtPageInfo {
+  customers: DebtCustomer[];
+  totals: { owingCount: number; totalDebt: number; customerCount: number };
+}
+
+export function fetchDebtCustomers(params: { q?: string; filter: "owing" | "all"; page: number; pageSize: number }, signal?: AbortSignal) {
+  const qs = new URLSearchParams({ filter: params.filter, page: String(params.page), pageSize: String(params.pageSize) });
+  if (params.q) qs.set("q", params.q);
+  return apiFetch<DebtCustomerList>(`/api/debts/customers?${qs.toString()}`, { signal });
+}
+
+export interface DebtCustomerInput {
+  name: string;
+  phone?: string | null;
+  note?: string | null;
+}
+
+export function createDebtCustomer(input: DebtCustomerInput) {
+  return apiFetch<{ customer: DebtCustomer }>("/api/debts/customers", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateDebtCustomer(id: string, input: DebtCustomerInput) {
+  return apiFetch<{ customer: DebtCustomer }>(`/api/debts/customers/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Sổ nợ của một khách, mới nhất trước. */
+export function fetchDebtEntries(customerId: string, params: { page: number; pageSize: number }, signal?: AbortSignal) {
+  return apiFetch<{ customer: DebtCustomer; entries: DebtEntry[] } & DebtPageInfo>(
+    `/api/debts/customers/${encodeURIComponent(customerId)}/entries?page=${params.page}&pageSize=${params.pageSize}`,
+    { signal }
+  );
+}
+
+/** Nợ đầu kỳ (OPENING) hoặc điều chỉnh (ADJUST, UP tăng / DOWN giảm — bắt buộc lý do). `date` dạng yyyy-MM-dd. */
+export function recordDebtDoc(
+  customerId: string,
+  input: { kind: "OPENING" | "ADJUST"; amount: number; direction?: "UP" | "DOWN"; date?: string; note?: string | null; clientRef: string }
+) {
+  return apiFetch<DebtWriteResult>(`/api/debts/customers/${encodeURIComponent(customerId)}/entries`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function collectDebt(customerId: string, input: DebtCollectInput) {
+  return apiFetch<DebtWriteResult>(`/api/debts/customers/${encodeURIComponent(customerId)}/collect`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Hủy một lần thu nhầm. Lỗi: VOID_FORBIDDEN (403), NOTHING_TO_VOID (409). */
+export function voidDebtPayment(entryId: string, reason: string) {
+  return apiFetch<DebtWriteResult>(`/api/debts/entries/${encodeURIComponent(entryId)}/void`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
   });
 }

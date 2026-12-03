@@ -94,6 +94,8 @@ describe.skipIf(!dbReady)("Bán tại quầy — service", () => {
       expectedTotal: total,
       allowOversell: false,
       note: null,
+      customerId: null,
+      expectedDebt: 0,
       ...over,
     };
   };
@@ -374,6 +376,11 @@ describe.skipIf(!dbReady)("Bán tại quầy — service", () => {
       expect(order.stockRestoredAt).not.toBeNull();
       expect(Number(order.actualPayout)).toBe(0);
 
+      // Dòng cộng lại trên Nhật ký kho mang loại RIÊNG của quầy — không lẫn với "Nhận hàng hoàn" của đơn sàn, và
+      // không lọt vào số "đã cộng sổ mà kho chưa nhận kiện" (stock-awaiting-ship.ts chỉ đếm kind RETURN / null).
+      const back = await prisma.inventoryLog.findMany({ where: { orderId: sale.orderId, changeQuantity: { gt: 0 } } });
+      expect(back.map((l) => [l.kind, l.changeQuantity])).toEqual([["COUNTER_CANCEL", 4]]);
+
       const pays = await prisma.posPayment.findMany({ where: { saleOrderId: sale.orderId } });
       expect(pays.map((x) => [x.kind, x.method, Number(x.amount)]).sort()).toEqual(
         [
@@ -530,13 +537,18 @@ describe.skipIf(!dbReady)("Bán tại quầy — service", () => {
       await cancelPosSale(c, gone.sale.orderId, "nhập nhầm");
       const to = new Date(Date.now() + 60_000);
 
-      expect(await summarizePosSales(c, from, to)).toEqual({
+      const mine = await summarizePosSales(c, from, to);
+      expect(mine).toMatchObject({
         saleCount: 2,
         cancelledCount: 1,
         revenue: 300_000,
         cash: 200_000,
         transfer: 100_000,
+        debt: 0,
+        collected: 0,
       });
+      // Hóa đơn đã hủy liệt kê kèm lý do (docs mục 18.4 điểm 22).
+      expect(mine.cancelled.map((x) => [x.orderId, x.total, x.cancelReason])).toEqual([[gone.sale.orderId, 300_000, "nhập nhầm"]]);
       const whole = await summarizePosSales(owner, from, to);
       expect(whole.revenue).toBeGreaterThanOrEqual(300_000);
       expect(await summarizePosSales(staffB, new Date(Date.now() + 3_600_000), new Date(Date.now() + 7_200_000))).toEqual({
@@ -545,6 +557,9 @@ describe.skipIf(!dbReady)("Bán tại quầy — service", () => {
         revenue: 0,
         cash: 0,
         transfer: 0,
+        debt: 0,
+        collected: 0,
+        cancelled: [],
       });
     });
   });

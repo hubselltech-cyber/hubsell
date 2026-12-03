@@ -43,6 +43,36 @@ export function parsePosBank(body: unknown): Parsed<PosBank | null> {
   return { ok: true, value: { bankBin, bankAccountNumber, bankAccountName } };
 }
 
+/** Đầu phiếu thanh toán: tên cửa hàng, địa chỉ, số điện thoại — đều tùy chọn (trống thì phiếu không in dòng đó). */
+export interface PosStore {
+  name: string | null;
+  address: string | null;
+  phone: string | null;
+}
+
+export const POS_STORE_NAME_MAX = 80;
+export const POS_STORE_ADDRESS_MAX = 160;
+export const POS_STORE_PHONE_MAX = 30;
+
+/** Đọc body của PUT /api/pos/settings/store. Chữ in lên phiếu giấy hẹp nên có trần độ dài. */
+export function parsePosStore(body: unknown): Parsed<PosStore> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const text = (v: unknown, max: number, label: string): Parsed<string | null> => {
+    if (v === undefined || v === null) return { ok: true, value: null };
+    if (typeof v !== "string") return { ok: false, error: `${label} phải là chữ.` };
+    const s = v.replace(/\s+/g, " ").trim();
+    if (s.length > max) return { ok: false, error: `${label} tối đa ${max} ký tự.` };
+    return { ok: true, value: s || null };
+  };
+  const name = text(b.name, POS_STORE_NAME_MAX, "Tên cửa hàng");
+  if (!name.ok) return name;
+  const address = text(b.address, POS_STORE_ADDRESS_MAX, "Địa chỉ");
+  if (!address.ok) return address;
+  const phone = text(b.phone, POS_STORE_PHONE_MAX, "Số điện thoại");
+  if (!phone.ok) return phone;
+  return { ok: true, value: { name: name.value, address: address.value, phone: phone.value } };
+}
+
 /** Số từ tối đa của một lượt tìm — mỗi từ thêm một điều kiện ILIKE trên 4 cột; mức tự chọn. */
 export const POS_SEARCH_MAX_TOKENS = 5;
 export const POS_SEARCH_MAX_LENGTH = 80;

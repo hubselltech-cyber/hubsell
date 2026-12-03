@@ -35,7 +35,8 @@ export const POS_DISCOUNT_INPUT_ID = "pos-discount";
 /**
  * KHỐI THANH TOÁN — chân cố định của cột hóa đơn (docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 5, 15 điểm 15–17):
  * số món + Ghi chú · Giảm giá (F6) · KHÁCH CẦN TRẢ · phương thức · Khách đưa (F2) + gợi ý mệnh giá · Tiền thừa /
- * Còn thiếu · nút Thanh toán (F9). Không làm tròn tự động; lát 1 chưa có công nợ nên đưa thiếu thì nút mờ.
+ * Còn thiếu · nút Thanh toán (F9). Không làm tròn tự động. Khách lẻ đưa thiếu thì nút mờ (kèm lối "Chọn khách để
+ * ghi nợ"); hóa đơn CÓ KHÁCH đưa thiếu thì phần thiếu thành "Ghi nợ" và nút đổi chữ nói rõ số nợ (lát 2).
  * Khối này chỉ HIỆN và báo thay đổi lên — mọi phép tính nằm ở lib/pos-cart.
  *
  * CHIỀU CAO là thứ quý nhất ở đây: khối này đứng dưới danh sách hàng của hóa đơn, cao thêm 30 px là mất một phần
@@ -56,6 +57,7 @@ export function PosPaymentPanel({
   onNote,
   onPay,
   onOpenBank,
+  onChooseCustomer,
 }: {
   cart: PosCart;
   totals: PosCartTotals;
@@ -70,6 +72,8 @@ export function PosPaymentPanel({
   onNote: (note: string) => void;
   onPay: () => void;
   onOpenBank: () => void;
+  /** Mở hộp chọn khách (khách lẻ đang trả thiếu → chọn khách để ghi nợ). */
+  onChooseCustomer: () => void;
 }) {
   const [noteOpen, setNoteOpen] = React.useState(false);
   // Chuyển sang hóa đơn khác: ô ghi chú mở sẵn nếu hóa đơn đó đã có ghi chú.
@@ -83,13 +87,25 @@ export function PosPaymentPanel({
   let result: React.ReactNode = null;
   if (!empty) {
     if (payment.issue === "SHORT") {
-      result = <ResultRow label="Còn thiếu" value={formatVND(payment.shortBy)} tone="bad" />;
+      result = (
+        <div>
+          <ResultRow label="Còn thiếu" value={formatVND(payment.shortBy)} tone="bad" />
+          <p className={cn(TEXT_SUB, "text-right")}>
+            Khách muốn nợ phần này?{" "}
+            <button type="button" onClick={onChooseCustomer} className="font-medium text-slate-900 underline underline-offset-4">
+              Chọn khách để ghi nợ (F4)
+            </button>
+          </p>
+        </div>
+      );
     } else if (payment.issue === "TRANSFER_OVER") {
       result = <p className="text-sm text-red-500">Phần chuyển khoản đang lớn hơn số khách cần trả.</p>;
     } else if (payment.issue === "TOO_LARGE") {
       result = <p className="text-sm text-red-500">Tổng tiền hàng vượt mức một hóa đơn ghi được — tách thành nhiều hóa đơn.</p>;
     } else if (payment.issue === "MIXED_ONE_SIDED") {
       result = <p className={TEXT_SUB}>Nhập phần khách chuyển khoản (nhỏ hơn số cần trả) — phần còn lại thu tiền mặt.</p>;
+    } else if (payment.debt > 0 && payment.issue === null) {
+      result = <ResultRow label={`Ghi nợ cho ${cart.customer?.name ?? "khách"}`} value={formatVND(payment.debt)} tone="bad" />;
     } else if (takesCash) {
       result = <ResultRow label="Tiền thừa trả khách" value={formatVND(payment.change)} tone={payment.change > 0 ? "good" : "idle"} />;
     }
@@ -215,8 +231,21 @@ export function PosPaymentPanel({
               className={MONEY_INPUT}
             />
           </div>
-          {suggestions.length > 0 && (
+          {(suggestions.length > 0 || (cart.customer !== null && !empty && payment.cashNeeded > 0)) && (
             <div className="flex flex-wrap justify-end gap-1.5" aria-label="Gợi ý tiền khách đưa">
+              {cart.customer !== null && !empty && payment.cashNeeded > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onCash(0)}
+                  title="Khách chưa trả phần tiền mặt — ghi nợ"
+                  className={cn(
+                    "h-7 rounded-md border px-2 text-xs outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50",
+                    cart.cashTendered === 0 ? "border-red-500 bg-red-500 text-white" : "bg-background text-slate-700 hover:bg-muted"
+                  )}
+                >
+                  Nợ lại
+                </button>
+              )}
               {suggestions.map((v) => (
                 <button
                   key={v}
@@ -245,7 +274,7 @@ export function PosPaymentPanel({
         data-testid="pos-pay"
       >
         {submitting && <Loader2 className="size-5 animate-spin" />}
-        Thanh toán
+        <span className="min-w-0 truncate">{payment.debt > 0 && payment.issue === null ? `Thanh toán · ghi nợ ${formatVND(payment.debt)}` : "Thanh toán"}</span>
         <kbd className="rounded border border-primary-foreground/30 px-1.5 py-px font-mono text-xs font-normal opacity-80">F9</kbd>
       </Button>
     </div>
@@ -255,10 +284,13 @@ export function PosPaymentPanel({
 function ResultRow({ label, value, tone }: { label: string; value: string; tone: "good" | "bad" | "idle" }) {
   return (
     <div className="flex items-baseline justify-between gap-3">
-      <span className={cn("text-sm", tone === "bad" ? "font-medium text-red-500" : "text-slate-700")}>{label}</span>
+      <span className={cn("min-w-0 truncate text-sm", tone === "bad" ? "font-medium text-red-500" : "text-slate-700")} title={label}>
+        {label}
+      </span>
       <span
+        data-testid="pos-result"
         className={cn(
-          "text-xl font-bold tabular-nums",
+          "shrink-0 text-xl font-bold tabular-nums",
           tone === "good" && "text-emerald-500",
           tone === "bad" && "text-red-500",
           tone === "idle" && "text-slate-500"

@@ -32,8 +32,19 @@ describe("parsePosSale", () => {
         expectedTotal: 300_000,
         allowOversell: false,
         note: null,
+        customerId: null,
+        expectedDebt: 0,
       },
     });
+  });
+
+  it("khách + số ghi nợ: nhận mã khách hợp lệ, từ chối mã lạ / số nợ âm", () => {
+    const ok = parsePosSale({ ...base, customerId: "cmabc123", expectedDebt: 50_000 });
+    expect(ok.ok && ok.value.customerId).toBe("cmabc123");
+    expect(ok.ok && ok.value.expectedDebt).toBe(50_000);
+    expect(parsePosSale({ ...base, customerId: "a b" }).ok).toBe(false);
+    expect(parsePosSale({ ...base, customerId: 5 }).ok).toBe(false);
+    expect(parsePosSale({ ...base, expectedDebt: -1 }).ok).toBe(false);
   });
 
   it("thiếu / sai mã chống trùng → từ chối", () => {
@@ -114,28 +125,49 @@ describe("settlePosPayment", () => {
   it("tiền mặt dư → tiền thừa", () => {
     expect(settlePosPayment(350_000, { cash: 500_000, transfer: 0 })).toEqual({
       ok: true,
-      value: { cashApplied: 350_000, transfer: 0, change: 150_000 },
+      value: { cashApplied: 350_000, transfer: 0, change: 150_000, debt: 0 },
     });
   });
 
   it("chuyển khoản đủ, không tiền mặt", () => {
     expect(settlePosPayment(350_000, { cash: 0, transfer: 350_000 })).toEqual({
       ok: true,
-      value: { cashApplied: 0, transfer: 350_000, change: 0 },
+      value: { cashApplied: 0, transfer: 350_000, change: 0, debt: 0 },
     });
   });
 
   it("vừa chuyển khoản vừa tiền mặt: tiền thừa chỉ tính trên tiền mặt", () => {
     expect(settlePosPayment(350_000, { cash: 200_000, transfer: 200_000 })).toEqual({
       ok: true,
-      value: { cashApplied: 150_000, transfer: 200_000, change: 50_000 },
+      value: { cashApplied: 150_000, transfer: 200_000, change: 50_000, debt: 0 },
     });
   });
 
-  it("trả thiếu → lỗi kèm số còn thiếu", () => {
+  it("khách lẻ trả thiếu → lỗi kèm số còn thiếu", () => {
     const r = settlePosPayment(350_000, { cash: 100_000, transfer: 200_000 });
     expect(r.ok).toBe(false);
     expect(!r.ok && r.shortBy).toBe(50_000);
+  });
+
+  it("hóa đơn có khách trả thiếu → phần thiếu thành ghi nợ, không có tiền thừa", () => {
+    expect(settlePosPayment(350_000, { cash: 100_000, transfer: 200_000 }, { allowDebt: true })).toEqual({
+      ok: true,
+      value: { cashApplied: 100_000, transfer: 200_000, change: 0, debt: 50_000 },
+    });
+  });
+
+  it("có khách, không đưa đồng nào → nợ cả hóa đơn", () => {
+    expect(settlePosPayment(350_000, { cash: 0, transfer: 0 }, { allowDebt: true })).toEqual({
+      ok: true,
+      value: { cashApplied: 0, transfer: 0, change: 0, debt: 350_000 },
+    });
+  });
+
+  it("có khách nhưng trả đủ → không ghi nợ, tiền thừa như thường", () => {
+    expect(settlePosPayment(350_000, { cash: 400_000, transfer: 0 }, { allowDebt: true })).toEqual({
+      ok: true,
+      value: { cashApplied: 350_000, transfer: 0, change: 50_000, debt: 0 },
+    });
   });
 
   it("chuyển khoản vượt số cần trả → lỗi", () => {
@@ -143,7 +175,7 @@ describe("settlePosPayment", () => {
   });
 
   it("hóa đơn 0 đồng không cần đưa tiền", () => {
-    expect(settlePosPayment(0, { cash: 0, transfer: 0 })).toEqual({ ok: true, value: { cashApplied: 0, transfer: 0, change: 0 } });
+    expect(settlePosPayment(0, { cash: 0, transfer: 0 })).toEqual({ ok: true, value: { cashApplied: 0, transfer: 0, change: 0, debt: 0 } });
   });
 });
 

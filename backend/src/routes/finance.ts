@@ -90,6 +90,7 @@ import {
   manualTxnScope as manualTxnScopeOf,
   type ChannelScope,
 } from "../lib/channel-filter";
+import { loadPosCashflow, splitSettledRevenue } from "../services/pos-cashflow";
 import {
   additionalTaxOn,
   getShopTaxConfig,
@@ -863,6 +864,9 @@ router.get("/cash-flow", async (req: AuthRequest, res, next) => {
           where: {
             AND: [
               scope,
+              // Gian BÁN TẠI QUẦY không vào bảng này (03/12/2026): bảng trả lời "tiền đang nằm ở SÀN nào" — quầy thu
+              // tiền tận tay, không có sàn giữ hộ, không có ví. Tiền quầy xem ở dải "Bán tại quầy" phía trên bảng.
+              { isPos: false },
               {
                 OR: [
                   { status: { not: "DISCONNECTED" } },
@@ -2821,7 +2825,7 @@ router.get("/analytics", async (req: AuthRequest, res, next) => {
 
     // NGUỒN SỐ: sổ cái đơn (SUM trong database — docs/SO-CAI-DON.md). Cùng tập
     // đơn + cùng công thức với trang Lãi/Lỗ Thực Hiện (tab "Tất cả", đọc ĐỦ kỳ).
-    const [{ totals, truncated, ledgerPending }, offOrder, taxCfg] = await Promise.all([
+    const [{ totals, truncated, ledgerPending }, offOrder, taxCfg, counter] = await Promise.all([
       loadCashFlowTotals(scope, range),
       // CHI PHÍ NGOÀI ĐƠN — quảng cáo sàn (AdSpend) + thu/chi vận hành nhập tay
       // (services/off-order-costs.ts). Tổng quan Lợi nhuận của trang Lãi/Lỗ đọc
@@ -2829,6 +2833,9 @@ router.get("/analytics", async (req: AuthRequest, res, next) => {
       loadOffOrderCostInputs({ ownerId, scope, manualTxnScope, range }),
       // Cấu hình thuế của shop (trang "Thuế bổ sung") — dùng ở khối THUẾ dưới cùng.
       getShopTaxConfig(ownerId),
+      // BÁN TẠI QUẦY (03/12/2026, services/pos-cashflow.ts): phần khách còn nợ của hóa đơn quầy trong kỳ + tiền
+      // thực vào quầy. null khi shop chưa bật quầy hoặc bộ lọc không gồm gian quầy → mọi số bên dưới y như cũ.
+      loadPosCashflow(scope, range),
     ]);
     const { expenses, operatingIncomeTotal } = offOrder;
     // THẤT THU HÀNG MẤT/HỎNG (13/11/2026, lib/damaged-loss.ts) — kỳ ghi nhận là
@@ -2865,6 +2872,9 @@ router.get("/analytics", async (req: AuthRequest, res, next) => {
     const platformTaxEstimated = pending.platformTax;
     const platformTaxTotal = platformTaxActual + platformTaxEstimated;
     const settledActualRevenue = settled.platformRevenue;
+    // Hóa đơn quầy bán NỢ nằm trong nhóm "đã quyết toán" với đủ giá trị đơn → tách phần khách chưa trả ra dòng
+    // riêng "Khách còn nợ". CHỈ tách dòng của thẻ Doanh thu: tổng doanh thu, lợi nhuận, thuế không đổi một đồng.
+    const revenueSplit = splitSettledRevenue(settledActualRevenue, counter?.outstanding.amount ?? 0);
     const pendingActualRevenue = pending.platformRevenue;
     const cancelledValue = cancelled.revenueGross;
     const cancelRate = pct(cancelled.count, totals.orderCount);
@@ -2914,7 +2924,7 @@ router.get("/analytics", async (req: AuthRequest, res, next) => {
       SHOPEE: "Shopee",
       LAZADA: "Lazada",
       TIKTOK: "TikTok",
-      OFFLINE: "Offline",
+      OFFLINE: "Cửa hàng",
     };
     const EXPENSE_CATEGORY_VI: Record<string, string> = {
       RENT: "Mặt bằng",
@@ -3086,6 +3096,16 @@ router.get("/analytics", async (req: AuthRequest, res, next) => {
       settledPayout, // tiền thực tế đã quyết toán về ví
       pendingOrderCount: pending.count,
       settledOrderCount: settled.count,
+      // Tiền thực vào quầy trong kỳ + khách đang nợ lúc này — dải "Bán tại quầy" của trang; null = không hiện.
+      counter: counter
+        ? {
+            cash: counter.received.cash,
+            transfer: counter.received.transfer,
+            collected: counter.received.collected,
+            receivableNow: counter.receivable.total,
+            owingCount: counter.receivable.customers,
+          }
+        : null,
 
       // ===== BÓC TÁCH DÒNG TIỀN 4 CỘT =====
       breakdown: {
@@ -3107,10 +3127,24 @@ router.get("/analytics", async (req: AuthRequest, res, next) => {
               key: "completed",
               label: "Hoàn thành",
               hint: "Tiền các đơn sàn đã đối soát xong và trả về ví — số thật, đã trừ hết phí.",
-              amount: settledActualRevenue,
-              percent: pct(settledActualRevenue, actualRevenueTotal),
+              amount: revenueSplit.completed,
+              percent: pct(revenueSplit.completed, actualRevenueTotal),
               count: settled.count,
             },
+            // Chỉ có khi shop bán nợ tại quầy và còn hóa đơn chưa thu đủ. `count` = số hóa đơn còn nợ (các hóa
+            // đơn này vẫn được đếm ở "Hoàn thành" vì phần đã trả của chúng nằm ở đó).
+            ...(revenueSplit.customerDebt > 0
+              ? [
+                  {
+                    key: "customerDebt",
+                    label: "Khách còn nợ",
+                    hint: "Phần chưa thu của các hóa đơn bán nợ tại quầy lập trong kỳ — đã tính vào doanh thu nhưng tiền chưa về. Khách trả tới đâu, số này chuyển sang Hoàn thành tới đó. Thu nợ ở mục Công nợ.",
+                    amount: revenueSplit.customerDebt,
+                    percent: pct(revenueSplit.customerDebt, actualRevenueTotal),
+                    count: counter?.outstanding.count ?? 0,
+                  },
+                ]
+              : []),
             {
               key: "pending",
               label: "Chờ xử lý",

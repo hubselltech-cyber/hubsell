@@ -963,6 +963,15 @@ export default function OrdersPage() {
               <AlertTriangle className="size-3.5" />
               Trả lời sàn
             </Button>
+          ) : row.original.channel.isPos ? (
+            // Hóa đơn Bán tại quầy: tiền và tồn đi theo sổ của quầy → xem / hủy ở Lịch sử hóa đơn, không sửa tay ở đây.
+            <Link
+              href="/pos/sales"
+              className="text-sm font-medium text-slate-700 underline underline-offset-4 hover:text-slate-900"
+              title="Hóa đơn bán tại quầy — xem, in lại hoặc hủy ở Lịch sử hóa đơn"
+            >
+              Xem ở quầy
+            </Link>
           ) : (
             <Button
               variant="outline"

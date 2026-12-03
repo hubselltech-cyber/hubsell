@@ -5,12 +5,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 /**
  * BẢNG PHÍM TẮT DUY NHẤT của màn Bán tại quầy (docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 15 điểm 24: chốt một lần,
  * đổi phải có lý do rất nặng — thu ngân quen tay). Thêm / đổi phím ở pos-screen.tsx thì sửa bảng này cùng lúc.
- * F4 (chọn khách) để dành cho lát Công nợ.
  */
 export const POS_SHORTCUTS: readonly { keys: string[]; label: string }[] = [
   { keys: ["F3"], label: "Về ô tìm hàng" },
   { keys: ["Enter"], label: "Ở ô tìm: thêm món có đúng mã vừa gõ (hoặc món duy nhất đang hiện)" },
   { keys: ["F2"], label: "Nhập tiền khách đưa" },
+  { keys: ["F4"], label: "Chọn khách (để ghi nợ / thu nợ)" },
   { keys: ["F6"], label: "Nhập giảm giá" },
   { keys: ["F9"], label: "Thanh toán" },
   { keys: ["Alt", "N"], label: "Hóa đơn mới (giữ hóa đơn đang dở làm hóa đơn chờ)" },

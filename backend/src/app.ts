@@ -24,6 +24,8 @@ import labelTemplateRouter from "./routes/label-template";
 import packVideosRouter from "./routes/pack-videos";
 import warehouseRouter from "./routes/warehouse";
 import posRouter from "./routes/pos";
+import debtsRouter from "./routes/debts";
+import { supplierDebtGate } from "./lib/supplier-debt-gate";
 import channelsRouter from "./routes/channels";
 import inventoryRouter from "./routes/inventory";
 import stockLocationsRouter from "./routes/stock-locations";
@@ -245,7 +247,15 @@ export function createApp() {
   // 26/11/2026 (M2.1): cửa hai lối — đường nóng của màn quay có vé phiên quay thì không đọc database để xác thực;
   // còn lại vẫn requireAuth → requirePackVideo (middleware/pack-session.ts).
   app.use("/api/pack-videos", packVideoGateway, packVideosRouter);
-  app.use("/api/inventory", requireAuth, requirePermission("warehouse.products", "orders"), requireChannel, inventoryRouter);
+  // 03/12/2026: màn Công nợ (lá finance.debts) đọc + trả nợ NHÀ CUNG CẤP bằng chính các đường sẵn có của kho —
+  // supplierDebtGate chỉ mở thêm đúng các đường đó cho người có lá finance.debts, mọi đường kho khác giữ nguyên cổng.
+  app.use(
+    "/api/inventory",
+    requireAuth,
+    supplierDebtGate(requirePermission("warehouse.products", "orders"), requirePermission("warehouse.products", "orders", "finance.debts")),
+    requireChannel,
+    inventoryRouter
+  );
   // Vị trí chứa hàng (đợt B 24/09) — cùng quyền với Hàng hóa.
   app.use("/api/stock-locations", requireAuth, requirePermission("warehouse.products", "orders"), requireChannel, stockLocationsRouter);
   // Kiem ke theo phien (kho chuan quoc te lat 5, 20/11/2026) - cung quyen voi cac route kho.
@@ -254,6 +264,8 @@ export function createApp() {
   // Bán tại quầy (03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md). CỐ Ý không có requireChannel: shop chưa nối
   // sàn nào vẫn bán tại quầy được. Lá quyền warehouse.pos là cổng vào gian "Cửa hàng" (không lọc theo gian của nhân viên).
   app.use("/api/pos", requireAuth, requirePermission("warehouse.pos"), posRouter);
+  // Công nợ khách hàng (lát 2). Không requireChannel / requirePlanUnlocked — đi cùng Bán tại quầy (mọi gói, shop chưa nối sàn).
+  app.use("/api/debts", requireAuth, requirePermission("finance.debts"), debtsRouter);
   app.use("/api/mappings", requireAuth, adminOnly, requireChannel, mappingsRouter);
 
   // QUẢN TRỊ NỀN TẢNG — chủ nền tảng (cờ isPlatformAdmin) và NHÂN VIÊN ĐIỀU

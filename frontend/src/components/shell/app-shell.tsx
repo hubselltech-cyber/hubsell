@@ -221,6 +221,9 @@ const NAV_ITEMS: NavItem[] = [
       // lời "sàn có trừ sai/thiếu đồng nào không".
       { href: "/finance/fee-audit", label: "Kiểm toán phí sàn", perm: "finance.fee-audit" },
       { href: "/finance/expenses", label: "Thu chi vận hành", perm: "finance.expenses" },
+      // Công nợ (03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 24): khách nợ shop (từ Bán tại quầy) + shop nợ
+      // nhà cung cấp (đọc lại phiếu nhập của Tổng kho) — hai tab trong một trang.
+      { href: "/finance/debts", label: "Công nợ", perm: "finance.debts" },
       { href: "/finance/cost-prices", label: "Cấu hình Giá vốn", perm: "finance.cost-prices" },
     ],
   },
@@ -438,6 +441,7 @@ const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/finance/realized-pnl", title: "Lãi/Lỗ Thực Hiện" },
   { prefix: "/finance/fee-audit", title: "Kiểm toán phí sàn" },
   { prefix: "/finance/expenses", title: "Thu chi vận hành" },
+  { prefix: "/finance/debts", title: "Công nợ" },
   { prefix: "/operations-assistant/loss-orders", title: "Cảnh báo & P&L Sản phẩm" },
   { prefix: "/finance/cost-prices", title: "Cấu hình Giá vốn" },
   { prefix: "/warehouse/shipping-alerts", title: "Đối soát phí vận chuyển" },

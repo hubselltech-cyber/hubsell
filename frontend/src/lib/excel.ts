@@ -54,7 +54,7 @@ const CHANNEL_LABEL: Record<string, string> = {
   SHOPEE: "Shopee",
   LAZADA: "Lazada",
   TIKTOK: "TikTok",
-  OFFLINE: "Offline",
+  OFFLINE: "Cửa hàng",
 };
 const PAYMENT_LABEL: Record<string, string> = {
   PAID: "Đã thanh toán",

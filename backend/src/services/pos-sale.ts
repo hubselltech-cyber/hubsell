@@ -29,7 +29,12 @@ import {
 } from "../lib/pos-totals";
 import { deductStockTx, restoreCounterSaleTx, type ShipSource } from "../integrations/order-stock";
 import { finishStockPush, stageStockPush, type StockPushTicket } from "../integrations/inventory-push";
+import { isTxConflict, isUniqueViolation, txBackoff as backoff } from "../lib/tx-retry";
 import { ensurePosChannel } from "./pos-channel";
+import { getPosProductsByIds, type PosProductView } from "./pos-catalog";
+import { DEBT_KIND, addDebtDocTx, cancelSaleDebtTx, lockCustomerTx } from "./customer-debt";
+
+export { isTxConflict };
 
 /** Lỗi nghiệp vụ của quầy — route đổi thẳng thành HTTP `statusCode` + `{ error, code, ...payload }`. */
 export class PosError extends Error {
@@ -99,12 +104,28 @@ export interface PosSaleView {
   oversold: unknown;
   cancelledAt: Date | null;
   cancelReason: string | null;
+  /** Khách của hóa đơn; null = khách lẻ. Tên + số điện thoại là bản chụp lúc bán. */
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  /** Phần ghi nợ lúc bán (0 = trả đủ). */
+  debtAmount: number;
+  /**
+   * Chỉ có ở bản CHI TIẾT của hóa đơn bán nợ: hiện còn nợ bao nhiêu, đã thu nợ bao nhiêu cho hóa đơn này
+   * (để hộp Hủy nói đúng số tiền sẽ trả lại khách). Danh sách không tính — null.
+   */
+  debtRemaining: number | null;
+  debtCollected: number | null;
+  /** Tổng nợ của khách NGAY SAU hóa đơn này (in trên phiếu: "Tổng nợ sau hóa đơn"). Chỉ có ở bản chi tiết của hóa đơn bán nợ. */
+  debtBalanceAfter: number | null;
   lines: PosSaleLineView[];
 }
 
+type PosSaleHeader = Omit<PosSaleView, "lines" | "debtRemaining" | "debtCollected" | "debtBalanceAfter">;
+
 type PosSaleRow = Prisma.PosSaleGetPayload<Record<string, never>>;
 
-function headerView(s: PosSaleRow): Omit<PosSaleView, "lines"> {
+function headerView(s: PosSaleRow): PosSaleHeader {
   const cashAmount = Number(s.cashTendered) - Number(s.changeDue);
   return {
     orderId: s.orderId,
@@ -127,10 +148,44 @@ function headerView(s: PosSaleRow): Omit<PosSaleView, "lines"> {
     oversold: s.oversold,
     cancelledAt: s.cancelledAt,
     cancelReason: s.cancelReason,
+    customerId: s.customerId,
+    customerName: s.customerName,
+    customerPhone: s.customerPhone,
+    debtAmount: Number(s.debtAmount),
+  };
+}
+
+/** Tình trạng nợ hiện tại của một hóa đơn bán nợ: còn nợ + đã thu nợ (phần thu chưa bị hoàn). */
+async function saleDebtState(
+  s: PosSaleRow
+): Promise<{ debtRemaining: number | null; debtCollected: number | null; debtBalanceAfter: number | null }> {
+  const none = { debtRemaining: null, debtCollected: null, debtBalanceAfter: null };
+  if (Number(s.debtAmount) <= 0) return none;
+  const doc = await prisma.customerDebtEntry.findFirst({
+    where: { ownerId: s.ownerId, saleOrderId: s.orderId, kind: DEBT_KIND.SALE },
+    select: { id: true, remaining: true, balanceAfter: true },
+  });
+  if (!doc) return none;
+  const allocations = await prisma.customerDebtAllocation.findMany({
+    where: { docEntryId: doc.id, reversedAt: null },
+    select: { creditEntryId: true, amount: true },
+  });
+  const payments = allocations.length
+    ? await prisma.customerDebtEntry.findMany({
+        where: { id: { in: [...new Set(allocations.map((a) => a.creditEntryId))] }, kind: DEBT_KIND.PAYMENT },
+        select: { id: true },
+      })
+    : [];
+  const paid = new Set(payments.map((p) => p.id));
+  return {
+    debtRemaining: Number(doc.remaining),
+    debtBalanceAfter: Number(doc.balanceAfter),
+    debtCollected: allocations.filter((a) => paid.has(a.creditEntryId)).reduce((sum, a) => sum + Number(a.amount), 0),
   };
 }
 
 async function withLines(s: PosSaleRow): Promise<PosSaleView> {
+  const debt = await saleDebtState(s);
   const items = await prisma.orderItem.findMany({
     where: { orderId: s.orderId },
     orderBy: { id: "asc" },
@@ -146,6 +201,7 @@ async function withLines(s: PosSaleRow): Promise<PosSaleView> {
   });
   return {
     ...headerView(s),
+    ...debt,
     lines: items.map((it) => ({
       productId: it.productId,
       skuCode: it.channelSku,
@@ -157,26 +213,6 @@ async function withLines(s: PosSaleRow): Promise<PosSaleView> {
       imageUrl: it.imageUrl,
     })),
   };
-}
-
-/** Database hủy giao dịch vì khóa chéo / xung đột ghi (Postgres 40P01, 40001; Prisma P2034). */
-export function isTxConflict(err: unknown): boolean {
-  if (err instanceof Prisma.PrismaClientKnownRequestError) {
-    if (err.code === "P2034") return true;
-    const pg = (err.meta as { code?: unknown } | undefined)?.code;
-    if (pg === "40P01" || pg === "40001") return true;
-  }
-  const message = err instanceof Error ? err.message : "";
-  return /\b(40P01|40001)\b|deadlock detected/i.test(message);
-}
-
-/** Nghỉ ngắn, lệch ngẫu nhiên, để hai bên vừa khóa chéo không lao vào nhau lần nữa. */
-function backoff(attempt: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 40 * (attempt + 1) + Math.floor(Math.random() * 60)));
-}
-
-function isUniqueViolation(err: unknown): boolean {
-  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
 
 /** Người bán chỉ thấy hóa đơn của chính mình; chủ shop thấy tất cả (R23). */
@@ -267,11 +303,24 @@ export async function createPosSale(
       clientTotal: input.expectedTotal,
     });
   }
-  const settled = settlePosPayment(total, { cash: input.cash, transfer: input.transfer });
+  // Khách của hóa đơn (tùy chọn). Trả thiếu chỉ thành GHI NỢ khi có khách; khách lẻ trả thiếu là lỗi.
+  const customer = input.customerId
+    ? await prisma.customer.findFirst({ where: { id: input.customerId, ownerId }, select: { id: true, name: true, phone: true } })
+    : null;
+  if (input.customerId && !customer) {
+    throw new PosError(409, "CUSTOMER_NOT_FOUND", "Khách hàng đã chọn không còn trong danh sách. Chọn lại khách rồi thanh toán.");
+  }
+  const settled = settlePosPayment(total, { cash: input.cash, transfer: input.transfer }, { allowDebt: customer !== null });
   if (!settled.ok) {
     throw new PosError(400, "PAYMENT_INVALID", settled.error, settled.shortBy !== undefined ? { shortBy: settled.shortBy } : {});
   }
-  const { cashApplied, transfer, change } = settled.value;
+  const { cashApplied, transfer, change, debt } = settled.value;
+  if (debt !== input.expectedDebt) {
+    throw new PosError(409, "DEBT_MISMATCH", "Số ghi nợ trên màn hình khác số máy chủ tính. Kiểm lại tiền khách trả rồi thanh toán lại.", {
+      serverDebt: debt,
+      clientDebt: input.expectedDebt,
+    });
+  }
 
   const shortOf = (
     rows: { id: string; quantityInStock: number; holdQuantity: number }[],
@@ -325,14 +374,16 @@ export async function createPosSale(
           data: {
             channelId: channel.id,
             orderCode: code,
-            customerName: POS_WALK_IN_CUSTOMER,
+            customerName: customer?.name ?? POS_WALK_IN_CUSTOMER,
             totalAmount: total,
             itemCount: input.lines.length,
             paymentStatus: "PAID",
             shippingStatus: ShippingStatus.DELIVERED,
             createdAt: now,
             deliveredAt: now,
-            // Tiền đã nằm trong tay shop ngay tại quầy → coi như quyết toán xong: không vào "chờ sàn trả tiền".
+            // Hàng đã trao + doanh thu đã phát sinh ngay tại quầy → coi như quyết toán xong: không vào "chờ sàn trả
+            // tiền". Bán nợ cũng vậy (doanh thu tính lúc giao hàng — NĐ 254 Đ.9 k.1): actualPayout = giá trị đơn,
+            // KHÔNG phải tiền đã thu; phần còn nợ nằm ở sổ nợ khách, tiền thật nằm ở pos_payments (R3).
             isSettled: true,
             settledAt: now,
             actualPayout: total,
@@ -385,11 +436,14 @@ export async function createPosSale(
             code,
             cashierId: actor.userId,
             cashierName: cashier?.fullName ?? null,
+            customerId: customer?.id ?? null,
+            customerName: customer?.name ?? null,
+            customerPhone: customer?.phone ?? null,
             subtotal,
             discount,
             total,
-            paidAmount: total,
-            debtAmount: 0,
+            paidAmount: total - debt,
+            debtAmount: debt,
             cashTendered: input.cash,
             changeDue: change,
             lineCount: input.lines.length,
@@ -411,6 +465,7 @@ export async function createPosSale(
               ownerId,
               channelId: channel.id,
               saleOrderId: order.id,
+              customerId: customer?.id ?? null,
               kind: POS_PAYMENT_KIND.SALE,
               method: p.method,
               amount: p.amount,
@@ -418,6 +473,22 @@ export async function createPosSale(
               createdById: actor.userId,
             })),
           });
+        }
+
+        // Sổ nợ ghi SAU CÙNG: dòng khách là khóa cuối của mọi đường (bán, hủy, thu nợ) → không khóa chéo.
+        if (customer && debt > 0) {
+          const locked = await lockCustomerTx(tx, ownerId, customer.id);
+          if (!locked) throw new PosError(409, "CUSTOMER_NOT_FOUND", "Khách hàng đã chọn không còn trong danh sách. Chọn lại khách rồi thanh toán.");
+          await addDebtDocTx(tx, locked, DEBT_KIND.SALE, debt, {
+            note: `Bán nợ — hóa đơn ${code}`,
+            occurredAt: now,
+            clientRef: null,
+            actorId: actor.userId,
+            actorName: cashier?.fullName ?? null,
+            saleOrderId: order.id,
+          });
+        } else if (customer) {
+          await tx.customer.update({ where: { id: customer.id }, data: { lastActivityAt: now } });
         }
 
         ticket = await stageStockPush(tx, ids, { source: `bán tại quầy ${code}` });
@@ -466,13 +537,14 @@ export async function cancelPosSale(
   actor: PosActor,
   orderId: string,
   reason: string
-): Promise<{ sale: PosSaleView; alreadyCancelled: boolean }> {
+): Promise<{ sale: PosSaleView; alreadyCancelled: boolean; refunded: PosCancelRefund | null }> {
   const { ownerId } = actor;
   const found = await prisma.posSale.findFirst({ where: { orderId, ownerId } });
   if (!found) throw new PosError(404, "NOT_FOUND", "Không tìm thấy hóa đơn.");
   const denied = cancelDeniedReason(actor, found);
   if (denied) throw new PosError(403, "CANCEL_FORBIDDEN", denied);
-  if (found.cancelledAt) return { sale: await withLines(found), alreadyCancelled: true };
+  if (found.cancelledAt) return { sale: await withLines(found), alreadyCancelled: true, refunded: null };
+  const canceller = await prisma.user.findUnique({ where: { id: actor.userId }, select: { fullName: true } });
 
   let ticket: StockPushTicket | null = null;
   const run = () => prisma.$transaction(async (tx) => {
@@ -484,7 +556,7 @@ export async function cancelPosSale(
       actor.userId
     );
     const fresh = await tx.posSale.findUniqueOrThrow({ where: { orderId } });
-    if (fresh.cancelledAt) return { sale: fresh, alreadyCancelled: true };
+    if (fresh.cancelledAt) return { sale: fresh, alreadyCancelled: true, refunded: null };
 
     const now = new Date();
     // Đưa Order về đúng hình dạng một đơn hủy bình thường (doanh thu 0, không còn "đã quyết toán") để mọi
@@ -507,15 +579,28 @@ export async function cancelPosSale(
       where: { saleOrderId: orderId },
       _sum: { amount: true },
     });
-    const refunds = collected
-      .map((c) => ({ method: c.method, amount: Number(c._sum.amount ?? 0) }))
+    const refunds: { method: string; amount: number; debtEntryId: string | null }[] = collected
+      .map((c) => ({ method: c.method, amount: Number(c._sum.amount ?? 0), debtEntryId: null }))
       .filter((c) => c.amount > 0);
+
+    // Hóa đơn bán nợ: xóa phần còn nợ; tiền ĐÃ THU NỢ cho chính hóa đơn này cũng trả lại khách (một thao tác,
+    // không để lại "khách trả trước"). Khóa dòng khách ở đây — sau đơn và sau sản phẩm.
+    const debt = await cancelSaleDebtTx(tx, ownerId, orderId, {
+      saleCode: found.code,
+      actorId: actor.userId,
+      actorName: canceller?.fullName ?? null,
+      at: now,
+    });
+    if (debt) refunds.push(...debt.refunds);
+
     if (refunds.length > 0) {
       await tx.posPayment.createMany({
         data: refunds.map((r) => ({
           ownerId,
           channelId: fresh.channelId,
           saleOrderId: orderId,
+          customerId: fresh.customerId,
+          debtEntryId: r.debtEntryId,
           kind: POS_PAYMENT_KIND.REFUND,
           method: r.method,
           amount: -r.amount,
@@ -525,6 +610,12 @@ export async function cancelPosSale(
         })),
       });
     }
+    const sumOf = (method: string) => refunds.filter((r) => r.method === method).reduce((s, r) => s + r.amount, 0);
+    const refunded: PosCancelRefund = {
+      cash: sumOf(POS_PAYMENT_METHOD.CASH),
+      transfer: sumOf(POS_PAYMENT_METHOD.TRANSFER),
+      debtCleared: debt?.cleared ?? 0,
+    };
 
     const sale = await tx.posSale.update({
       where: { orderId },
@@ -535,7 +626,7 @@ export async function cancelPosSale(
       restored.lines.map((l) => l.productId),
       { source: `hủy hóa đơn quầy ${found.code}` }
     );
-    return { sale, alreadyCancelled: false };
+    return { sale, alreadyCancelled: false, refunded };
   }, SALE_TX_OPTIONS);
 
   // Hủy tự chống lặp (mốc stockRestoredAt + cancelledAt đọc dưới khóa dòng đơn) nên chạy lại khi database báo
@@ -552,7 +643,14 @@ export async function cancelPosSale(
   if (!result) throw new PosError(503, "BUSY", "Hệ thống đang bận, hóa đơn CHƯA được hủy. Bấm Hủy lại.");
 
   await finishStockPush(ticket);
-  return { sale: await withLines(result.sale), alreadyCancelled: result.alreadyCancelled };
+  return { sale: await withLines(result.sale), alreadyCancelled: result.alreadyCancelled, refunded: result.refunded };
+}
+
+/** Hủy xong thì đã trả lại khách bao nhiêu (theo phương thức) và xóa bao nhiêu nợ — để màn hình nói thẳng. */
+export interface PosCancelRefund {
+  cash: number;
+  transfer: number;
+  debtCleared: number;
 }
 
 // ------------------------------------------------------------
@@ -572,15 +670,29 @@ export const POS_LIST_PAGE = 30;
  */
 export async function listPosSales(
   actor: PosActor,
-  opts: { cursor?: { createdAt: Date; orderId: string } | null; limit?: number; code?: string | null } = {}
-): Promise<{ sales: Omit<PosSaleView, "lines">[]; nextCursor: string | null }> {
+  opts: {
+    cursor?: { createdAt: Date; orderId: string } | null;
+    limit?: number;
+    code?: string | null;
+    /** Chỉ hóa đơn lập trong khoảng [from, to) — "Hôm nay" của màn lịch sử. */
+    from?: Date | null;
+    to?: Date | null;
+  } = {}
+): Promise<{ sales: PosSaleHeader[]; nextCursor: string | null }> {
   const limit = Math.min(Math.max(opts.limit ?? POS_LIST_PAGE, 1), 100);
   const where: Prisma.PosSaleWhereInput = { ownerId: actor.ownerId, ...cashierScope(actor) };
   if (opts.code) where.code = { contains: opts.code, mode: "insensitive" };
+  if (opts.from || opts.to) {
+    where.createdAt = { ...(opts.from ? { gte: opts.from } : {}), ...(opts.to ? { lt: opts.to } : {}) };
+  }
   if (opts.cursor) {
-    where.OR = [
-      { createdAt: { lt: opts.cursor.createdAt } },
-      { createdAt: opts.cursor.createdAt, orderId: { lt: opts.cursor.orderId } },
+    where.AND = [
+      {
+        OR: [
+          { createdAt: { lt: opts.cursor.createdAt } },
+          { createdAt: opts.cursor.createdAt, orderId: { lt: opts.cursor.orderId } },
+        ],
+      },
     ];
   }
   const rows = await prisma.posSale.findMany({
@@ -610,45 +722,109 @@ export function decodePosCursor(v: unknown): { createdAt: Date; orderId: string 
   return { createdAt: new Date(ms), orderId };
 }
 
+/**
+ * "SAO CHÉP THÀNH HÓA ĐƠN MỚI" (docs mục 15: sửa hóa đơn = hủy + sao chép). Trả các món CÒN BÁN của hóa đơn kèm
+ * giá + tồn hiện tại, số lượng và đơn giá đã bán; món đã xóa / tắt bán nằm ở `missing` để màn hình nói rõ.
+ */
+export async function getPosSaleCopy(
+  actor: PosActor,
+  orderId: string
+): Promise<{
+  code: string;
+  lines: { product: PosProductView; quantity: number; price: number }[];
+  missing: { name: string; skuCode: string }[];
+  discount: number;
+  note: string | null;
+  customer: { id: string; name: string; phone: string | null; debtBalance: number } | null;
+} | null> {
+  const sale = await getPosSale(actor, orderId);
+  if (!sale) return null;
+  const ids = sale.lines.map((l) => l.productId).filter((v): v is string => v !== null);
+  const [products, customer] = await Promise.all([
+    getPosProductsByIds(actor.ownerId, ids),
+    sale.customerId
+      ? prisma.customer.findFirst({
+          where: { id: sale.customerId, ownerId: actor.ownerId },
+          select: { id: true, name: true, phone: true, debtBalance: true },
+        })
+      : null,
+  ]);
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const lines: { product: PosProductView; quantity: number; price: number }[] = [];
+  const missing: { name: string; skuCode: string }[] = [];
+  for (const l of sale.lines) {
+    const product = l.productId ? byId.get(l.productId) : undefined;
+    if (product) lines.push({ product, quantity: l.quantity, price: l.price });
+    else missing.push({ name: l.name, skuCode: l.skuCode });
+  }
+  return {
+    code: sale.code,
+    lines,
+    missing,
+    discount: sale.discount,
+    note: sale.note,
+    customer: customer ? { ...customer, debtBalance: Number(customer.debtBalance) } : null,
+  };
+}
+
+/** Số hóa đơn đã hủy liệt kê kèm lý do trong tổng kết (đủ cho một ngày bán bình thường; mức tự chọn). */
+const SUMMARY_CANCELLED_MAX = 20;
+
 export interface PosDaySummary {
   /** Số hóa đơn lập trong khoảng, không tính hóa đơn đã hủy. */
   saleCount: number;
   cancelledCount: number;
-  /** Doanh thu các hóa đơn còn hiệu lực lập trong khoảng. */
+  /** Doanh thu các hóa đơn còn hiệu lực lập trong khoảng (gồm cả phần bán nợ). */
   revenue: number;
-  /** Tiền thực vào / ra trong khoảng theo phương thức — đã trừ tiền trả lại do hủy (kể cả hủy hóa đơn ngày trước). */
+  /** Tiền thực vào / ra trong khoảng theo phương thức — gồm thu nợ, đã trừ tiền trả lại do hủy (kể cả hủy hóa đơn ngày trước). */
   cash: number;
   transfer: number;
+  /** Phần GHI NỢ của các hóa đơn còn hiệu lực lập trong khoảng. */
+  debt: number;
+  /** Trong cash + transfer có bao nhiêu là tiền THU NỢ (đã trừ các lần thu bị hủy). */
+  collected: number;
+  /** Các hóa đơn lập trong khoảng đã bị hủy, mới nhất trước, kèm lý do. */
+  cancelled: { orderId: string; code: string; total: number; cancelReason: string | null; cancelledAt: Date | null; cashierName: string | null }[];
 }
 
 /** Tổng kết một khoảng thời gian [from, to). Người bán chỉ thấy phần của mình. */
 export async function summarizePosSales(actor: PosActor, from: Date, to: Date): Promise<PosDaySummary> {
   const scope = cashierScope(actor);
-  const [sales, cancelled, money] = await Promise.all([
+  const cancelledWhere = { ownerId: actor.ownerId, ...scope, createdAt: { gte: from, lt: to }, cancelledAt: { not: null } };
+  const moneyWhere = {
+    ownerId: actor.ownerId,
+    receivedAt: { gte: from, lt: to },
+    ...(actor.isOwner ? {} : { createdById: actor.userId }),
+  };
+  const [sales, cancelledCount, cancelled, money, debtMoney] = await Promise.all([
     prisma.posSale.aggregate({
       where: { ownerId: actor.ownerId, ...scope, createdAt: { gte: from, lt: to }, cancelledAt: null },
       _count: { _all: true },
-      _sum: { total: true },
+      _sum: { total: true, debtAmount: true },
     }),
-    prisma.posSale.count({
-      where: { ownerId: actor.ownerId, ...scope, createdAt: { gte: from, lt: to }, cancelledAt: { not: null } },
+    prisma.posSale.count({ where: cancelledWhere }),
+    prisma.posSale.findMany({
+      where: cancelledWhere,
+      orderBy: [{ cancelledAt: "desc" }, { orderId: "desc" }],
+      take: SUMMARY_CANCELLED_MAX,
+      select: { orderId: true, code: true, total: true, cancelReason: true, cancelledAt: true, cashierName: true },
     }),
-    prisma.posPayment.groupBy({
-      by: ["method"],
-      where: {
-        ownerId: actor.ownerId,
-        receivedAt: { gte: from, lt: to },
-        ...(actor.isOwner ? {} : { createdById: actor.userId }),
-      },
+    prisma.posPayment.groupBy({ by: ["method"], where: moneyWhere, _sum: { amount: true } }),
+    // Tiền thu nợ = dòng COLLECT, trừ các dòng hoàn của chính sổ nợ (hủy lần thu / hủy hóa đơn đã thu nợ).
+    prisma.posPayment.aggregate({
+      where: { ...moneyWhere, OR: [{ kind: POS_PAYMENT_KIND.COLLECT }, { kind: POS_PAYMENT_KIND.REFUND, debtEntryId: { not: null } }] },
       _sum: { amount: true },
     }),
   ]);
   const byMethod = new Map(money.map((m) => [m.method, Number(m._sum.amount ?? 0)]));
   return {
     saleCount: sales._count._all,
-    cancelledCount: cancelled,
+    cancelledCount,
     revenue: Number(sales._sum.total ?? 0),
     cash: byMethod.get(POS_PAYMENT_METHOD.CASH) ?? 0,
     transfer: byMethod.get(POS_PAYMENT_METHOD.TRANSFER) ?? 0,
+    debt: Number(sales._sum.debtAmount ?? 0),
+    collected: Number(debtMoney._sum.amount ?? 0),
+    cancelled: cancelled.map((c) => ({ ...c, total: Number(c.total) })),
   };
 }

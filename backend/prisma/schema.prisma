@@ -4806,8 +4806,11 @@ model PosSale {
   cashierId     String?
   /// Tên người bán chụp lúc bán để in lại y nguyên.
   cashierName   String?
-  /// Khách hàng — để dành cho lát công nợ; lát 1 luôn NULL (khách lẻ).
+  /// Khách hàng (customers.id); NULL = khách lẻ. Bán nợ bắt buộc có khách.
   customerId    String?
+  /// Tên + số điện thoại khách chụp lúc bán để in lại y nguyên (khách đổi tên sau này không đổi phiếu cũ).
+  customerName  String?
+  customerPhone String?
   /// Σ số lượng × giá dòng (đ).
   subtotal      Decimal   @db.Decimal(14, 2)
   /// Giảm giá cả hóa đơn (đ) = Order.sellerVoucher.
@@ -4847,6 +4850,8 @@ model PosPayment {
   channelId   String
   saleOrderId String?
   customerId  String?
+  /// Dòng sổ nợ (customer_debt_entries.id) sinh ra dòng tiền này — thu nợ / hoàn thu nợ.
+  debtEntryId String?
   kind        String
   method      String
   amount      Decimal  @db.Decimal(14, 2)
@@ -4868,11 +4873,88 @@ model PosSetting {
   bankBin           String?
   bankAccountNumber String?
   bankAccountName   String?
+  /// Đầu phiếu thanh toán (lát 1c): tên cửa hàng, địa chỉ, số điện thoại — chủ shop tự nhập, đều tùy chọn.
+  storeName         String?
+  storeAddress      String?
+  storePhone        String?
   updatedById       String?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @default(now()) @updatedAt
 
   @@map("pos_settings")
+}
+
+/// KHÁCH HÀNG của shop (03/12/2026, lát 2, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 18.2 + 24).
+/// debtBalance CHỈ được sửa trong services/customer-debt.ts, dưới khóa dòng khách, cùng giao dịch với dòng sổ nợ:
+/// debtBalance = Σ customer_debt_entries.amount = Σ remaining của các chứng từ dương — không có nguồn số thứ hai.
+/// phone đã chuẩn hóa (chỉ chữ số, đầu 0); duy nhất trong một shop khi có nhập (NULL thì không ràng buộc).
+/// Chỉ mục một phần "đang nợ" chỉ có trong SQL migration 20261203180000_customer_debts: customers_owing_idx.
+model Customer {
+  id             String    @id @default(cuid())
+  ownerId        String
+  name           String
+  phone          String?
+  note           String?
+  debtBalance    Decimal   @default(0) @db.Decimal(14, 2)
+  lastActivityAt DateTime?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@unique([ownerId, phone])
+  @@index([ownerId, createdAt])
+  @@map("customers")
+}
+
+/// SỔ NỢ KHÁCH HÀNG — chỉ thêm, không sửa số tiền, không xóa. kind:
+///   SALE (bán nợ, +) | OPENING (nợ đầu kỳ, +) | ADJUST (điều chỉnh, + hoặc −) | PAYMENT (thu nợ, −)
+///   | SALE_CANCEL (hủy hóa đơn còn nợ, −) | PAYMENT_VOID (hủy một lần thu nhầm, +).
+/// remaining: phần CÒN NỢ của chứng từ dương (SALE / OPENING / ADJUST dương); các loại khác luôn 0.
+/// balanceAfter: số dư của khách ngay sau dòng này (ghi dưới khóa dòng khách) — vẽ sổ không phải cộng dồn.
+/// clientRef: khóa chống bấm đúp do trình duyệt sinh (duy nhất theo chủ shop khi có).
+model CustomerDebtEntry {
+  id            String    @id @default(cuid())
+  ownerId       String
+  customerId    String
+  kind          String
+  amount        Decimal   @db.Decimal(14, 2)
+  remaining     Decimal   @default(0) @db.Decimal(14, 2)
+  balanceAfter  Decimal   @db.Decimal(14, 2)
+  saleOrderId   String?
+  /// PAYMENT: CASH | TRANSFER.
+  method        String?
+  note          String?
+  /// Ngày của chứng từ (nợ đầu kỳ / điều chỉnh nhập lùi ngày được); thứ tự sổ vẫn theo createdAt.
+  occurredAt    DateTime  @default(now())
+  clientRef     String?
+  /// PAYMENT đã bị hủy (thu nhầm) — dòng PAYMENT_VOID đi kèm mang số đảo.
+  voidedAt      DateTime?
+  voidedById    String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime  @default(now())
+
+  @@unique([ownerId, clientRef])
+  @@index([ownerId, customerId, createdAt])
+  @@index([saleOrderId])
+  @@map("customer_debt_entries")
+}
+
+/// PHÂN BỔ GIẢM NỢ: một dòng giảm nợ (PAYMENT / ADJUST âm) trừ vào chứng từ nào, bao nhiêu — cũ trước.
+/// reversedAt: phần này đã được hoàn lại (hủy lần thu, hoặc hủy hóa đơn gốc → trả tiền khách).
+model CustomerDebtAllocation {
+  id            String    @id @default(cuid())
+  ownerId       String
+  customerId    String
+  creditEntryId String
+  docEntryId    String
+  amount        Decimal   @db.Decimal(14, 2)
+  reversedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([creditEntryId])
+  @@index([docEntryId])
+  @@map("customer_debt_allocations")
 }
 
 /// LẦN TRẢ TIỀN NHÀ CUNG CẤP (08/11/2026, mục 8): mỗi lần trả cho MỘT phiếu nhập một dòng (kể cả

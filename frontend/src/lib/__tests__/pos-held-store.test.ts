@@ -6,13 +6,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { PosProduct } from "../api";
-import { addToCart, newCart, type PosCart } from "../pos-cart";
+import { addToCart, newCart, setCustomer, type PosCart } from "../pos-cart";
 import {
   activeCart,
   closeCart,
   freshCartsState,
   loadPosCarts,
   loadPosView,
+  openCartWith,
   openNewCart,
   POS_MAX_CARTS,
   posCartsKey,
@@ -156,4 +157,52 @@ test("chế độ màn bán nhớ theo máy, mặc định Lưới ảnh", () =>
   savePosView(storage, "quick");
   assert.equal(loadPosView(storage), "quick");
   assert.equal(loadPosView(null), "grid");
+});
+
+// ----- Lát 1c + 2 -----
+
+const filled = (id: string): PosCart => withLine(newCart(id, 0), "x1");
+
+test("khách của giỏ được lưu và đọc lại; giỏ lưu từ trước lát 2 (không có ô khách) vẫn mở được là khách lẻ", () => {
+  const store = memoryStorage();
+  const cart = setCustomer(filled("cart-aaaa1"), { id: "cus_1", name: "Anh Tư", phone: null, debtBalance: 250_000 });
+  savePosCarts(store, "u1", { carts: [cart], activeId: cart.id });
+  assert.deepEqual(activeCart(loadPosCarts(store, "u1")).customer, { id: "cus_1", name: "Anh Tư", phone: null, debtBalance: 250_000 });
+
+  const old = JSON.parse(store.data.get(posCartsKey("u1"))!) as { carts: Record<string, unknown>[] };
+  delete old.carts[0].customer;
+  store.data.set(posCartsKey("u1"), JSON.stringify(old));
+  const loaded = activeCart(loadPosCarts(store, "u1"));
+  assert.equal(loaded.customer, null);
+  assert.equal(loaded.lines.length, 1);
+
+  // Ô khách hỏng → khách lẻ, giỏ giữ nguyên.
+  old.carts[0].customer = { id: "", name: 5 };
+  store.data.set(posCartsKey("u1"), JSON.stringify(old));
+  assert.equal(activeCart(loadPosCarts(store, "u1")).customer, null);
+});
+
+test("mở giỏ dựng sẵn (sao chép): thế chỗ giỏ trống; không có giỏ trống thì thêm tab; đủ trần thì từ chối", () => {
+  const copied = filled("cart-copy1");
+  const fresh = freshCartsState();
+  const a = openCartWith(fresh, copied)!;
+  assert.deepEqual(a.carts.map((c) => c.id), ["cart-copy1"]);
+  assert.equal(a.activeId, "cart-copy1");
+
+  // Giỏ đang mở có hàng, có một giỏ trống ở chỗ khác → thế chỗ giỏ trống.
+  const busy: PosCartsState = { carts: [filled("cart-busy1"), newCart("cart-blank", 0)], activeId: "cart-busy1" };
+  const b = openCartWith(busy, copied)!;
+  assert.deepEqual(b.carts.map((c) => c.id), ["cart-busy1", "cart-copy1"]);
+  assert.equal(b.activeId, "cart-copy1");
+
+  // Giỏ không món nhưng ĐÃ chọn khách thì không bị thế chỗ.
+  const withCustomer = setCustomer(newCart("cart-cust1", 0), { id: "cus_1", name: "Anh Tư", phone: null, debtBalance: 0 });
+  const c = openCartWith({ carts: [withCustomer], activeId: withCustomer.id }, copied)!;
+  assert.deepEqual(c.carts.map((x) => x.id), ["cart-cust1", "cart-copy1"]);
+
+  const full: PosCartsState = { carts: Array.from({ length: POS_MAX_CARTS }, (_, i) => filled(`cart-full${i}0`)), activeId: "cart-full00" };
+  assert.equal(openCartWith(full, copied), null);
+
+  // Bấm sao chép hai lần cùng một giỏ → chỉ chuyển sang, không nhân đôi.
+  assert.equal(openCartWith(a, copied)!.carts.length, 1);
 });

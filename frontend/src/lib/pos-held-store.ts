@@ -12,7 +12,16 @@
 // Tệp này không biết React. `storage` truyền vào để kiểm thử bằng node:test.
 // ============================================================
 
-import { newCart, POS_MAX_AMOUNT, POS_MAX_LINES, POS_MAX_QUANTITY, type PosCart, type PosCartLine, type PosPayMethod } from "./pos-cart";
+import {
+  newCart,
+  POS_MAX_AMOUNT,
+  POS_MAX_LINES,
+  POS_MAX_QUANTITY,
+  type PosCart,
+  type PosCartCustomer,
+  type PosCartLine,
+  type PosPayMethod,
+} from "./pos-cart";
 
 /** Số hóa đơn mở cùng lúc (đang bán + chờ). Quầy thật hiếm khi treo quá vài khách; mức tự chọn. */
 export const POS_MAX_CARTS = 10;
@@ -62,6 +71,20 @@ function reviveLine(raw: unknown): PosCartLine | null {
   };
 }
 
+/** Khách của giỏ. Giỏ lưu từ trước lát 2 không có ô này → khách lẻ (không cần đổi VERSION, không mất giỏ đang chờ). */
+function reviveCustomer(raw: unknown): PosCartCustomer | null {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw as Record<string, unknown>;
+  if (typeof c.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(c.id)) return null;
+  if (typeof c.name !== "string" || !c.name.trim()) return null;
+  return {
+    id: c.id,
+    name: c.name,
+    phone: strOrNull(c.phone),
+    debtBalance: typeof c.debtBalance === "number" && Number.isFinite(c.debtBalance) ? c.debtBalance : 0,
+  };
+}
+
 function reviveCart(raw: unknown): PosCart | null {
   const c = (raw ?? {}) as Record<string, unknown>;
   if (typeof c.id !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(c.id)) return null;
@@ -78,6 +101,7 @@ function reviveCart(raw: unknown): PosCart | null {
   const payMethod: PosPayMethod = c.payMethod === "TRANSFER" || c.payMethod === "MIXED" ? c.payMethod : "CASH";
   return {
     id: c.id,
+    customer: reviveCustomer(c.customer),
     lines,
     discount: isInt(c.discount, 0, POS_MAX_AMOUNT) ? c.discount : 0,
     payMethod,
@@ -146,6 +170,38 @@ export function savePosView(storage: StorageLike | null, mode: PosViewMode): voi
   }
 }
 
+// ----- Lời nhắn một lần gửi sang màn bán (vd từ màn Lịch sử sau khi sao chép hóa đơn) -----
+
+const FLASH_KEY = "hubsell-pos-flash";
+
+export interface PosFlash {
+  tone: "ok" | "warn";
+  text: string;
+}
+
+/** Để lại một lời nhắn cho lần mở `/pos` kế tiếp của tab này (sessionStorage). */
+export function pushPosFlash(storage: StorageLike | null, flash: PosFlash): void {
+  try {
+    storage?.setItem(FLASH_KEY, JSON.stringify(flash));
+  } catch {
+    // không để lại được lời nhắn thì thôi — giỏ vẫn đã mở đúng
+  }
+}
+
+/** Lấy lời nhắn (nếu có) và xóa luôn — chỉ hiện một lần. */
+export function takePosFlash(storage: StorageLike | null): PosFlash | null {
+  try {
+    const raw = storage?.getItem(FLASH_KEY);
+    if (!raw) return null;
+    storage?.removeItem(FLASH_KEY);
+    const f = JSON.parse(raw) as { tone?: unknown; text?: unknown };
+    if (typeof f.text !== "string" || !f.text) return null;
+    return { tone: f.tone === "warn" ? "warn" : "ok", text: f.text.slice(0, 400) };
+  } catch {
+    return null;
+  }
+}
+
 // ----- Thao tác trên tập giỏ (thuần) -----
 
 export function activeCart(state: PosCartsState): PosCart {
@@ -166,6 +222,24 @@ export function openNewCart(state: PosCartsState): PosCartsState | null {
   if (empty) return { ...state, activeId: empty.id };
   if (state.carts.length >= POS_MAX_CARTS) return null;
   const cart = newCart();
+  return { carts: [...state.carts, cart], activeId: cart.id };
+}
+
+/** Một giỏ chưa có gì đáng giữ: không món, không khách. */
+function isBlank(cart: PosCart): boolean {
+  return cart.lines.length === 0 && cart.customer === null;
+}
+
+/**
+ * Mở một giỏ DỰNG SẴN (sao chép từ hóa đơn cũ) và chuyển sang nó. Giỏ trống đang có thì thế chỗ giỏ trống đó
+ * (không sinh tab rỗng); hết chỗ → null, màn báo thu ngân thanh toán / bỏ bớt hóa đơn chờ.
+ */
+export function openCartWith(state: PosCartsState, cart: PosCart): PosCartsState | null {
+  if (state.carts.some((c) => c.id === cart.id)) return { ...state, activeId: cart.id };
+  const current = activeCart(state);
+  const blank = isBlank(current) ? current : state.carts.find(isBlank);
+  if (blank) return { carts: state.carts.map((c) => (c.id === blank.id ? cart : c)), activeId: cart.id };
+  if (state.carts.length >= POS_MAX_CARTS) return null;
   return { carts: [...state.carts, cart], activeId: cart.id };
 }
 

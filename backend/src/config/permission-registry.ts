@@ -55,6 +55,8 @@ export const PERMISSION_TREE: PermissionNode[] = [
       { key: "finance.realized-pnl", label: "Lãi/Lỗ Thực Hiện" },
       { key: "finance.fee-audit", label: "Kiểm toán phí sàn" },
       { key: "finance.expenses", label: "Thu chi vận hành" },
+      // 03/12/2026: công nợ khách hàng + công nợ nhà cung cấp (docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 24).
+      { key: "finance.debts", label: "Công nợ" },
       { key: "finance.cost-prices", label: "Cấu hình Giá vốn" },
     ],
   },
@@ -166,6 +168,7 @@ export const PERMISSION_PRESETS: {
       "finance.realized-pnl",
       "finance.fee-audit",
       "finance.expenses",
+      "finance.debts",
       "finance.cost-prices",
       "invoicing",
     ],

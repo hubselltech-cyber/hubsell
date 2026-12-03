@@ -38,6 +38,7 @@ import {
 } from "@/lib/date-range";
 import { BreakdownCard } from "@/components/finance/breakdown-card";
 import { CashFlowTable } from "@/components/finance/cash-flow-table";
+import { CounterCashflowStrip } from "@/components/finance/counter-cashflow-strip";
 import { MissingCostNote, missingCostHref } from "@/components/finance/missing-cost-note";
 import { MissingCostPrompt } from "@/components/finance/missing-cost-prompt";
 import { LedgerPendingNotice, TruncatedNotice } from "@/components/finance/truncated-notice";
@@ -237,6 +238,8 @@ export default function FinanceAnalyticsPage() {
               </Refreshing>
             );
           })()}
+
+        <CounterCashflowStrip counter={data?.counter} canDebts={can(getStoredUser(), "finance.debts")} />
 
         <TruncatedNotice show={data?.truncated} />
         <LedgerPendingNotice count={data?.ledgerPending} />

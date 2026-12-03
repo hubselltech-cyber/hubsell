@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -23,11 +24,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { NativeSelect } from "@/components/ui/native-select";
 import { PageHeaderBand, PageTabs } from "@/components/ui/page-tabs";
 import { OverviewDashboard } from "@/components/finance/realized-pnl/OverviewDashboard";
+import { CounterProfitTable } from "@/components/finance/realized-pnl/CounterProfitTable";
 import { LazadaProfitTable } from "@/components/finance/realized-pnl/LazadaProfitTable";
 import { ShopeeProfitTable } from "@/components/finance/realized-pnl/ShopeeProfitTable";
 import { TiktokProfitTable } from "@/components/finance/realized-pnl/TiktokProfitTable";
 import { LedgerPendingNotice, TruncatedNotice } from "@/components/finance/truncated-notice";
 import {
+  fetchChannels,
   fetchRealizedPnl,
   fetchRealizedPnlInsights,
   getStoredUser,
@@ -45,14 +48,19 @@ import { exportPnlRows, exportRealizedPnl } from "@/lib/excel";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-type PnlTab = "overview" | "shopee" | "tiktok" | "lazada";
+type PnlTab = "overview" | "shopee" | "tiktok" | "lazada" | "counter";
 
 const TABS: { key: PnlTab; label: string; platform: ChannelName | "ALL" }[] = [
   { key: "overview", label: "Tổng quan Lợi nhuận", platform: "ALL" },
   { key: "shopee", label: "Shopee", platform: "SHOPEE" },
   { key: "tiktok", label: "TikTok Shop", platform: "TIKTOK" },
   { key: "lazada", label: "Lazada", platform: "LAZADA" },
+  // Hóa đơn Bán tại quầy (gian "Cửa hàng", 03/12/2026) — tab CHỈ hiện khi shop có gian ngoài sàn (xem visibleTabs).
+  { key: "counter", label: "Cửa hàng", platform: "OFFLINE" },
 ];
+
+/** Tab Cửa hàng: hóa đơn quầy không đi giao, không đối soát → chỉ còn hai lọc có nghĩa. */
+const COUNTER_STATUS_KEYS: ReconciliationStatus[] = ["all", "cancelled"];
 
 const STATUS_TABS: { key: ReconciliationStatus; label: string }[] = [
   { key: "all", label: "Tất cả" },
@@ -89,6 +97,13 @@ export default function RealizedPnlPage() {
 
   const platform = TABS.find((t) => t.key === tab)!.platform;
   const allowed = can(getStoredUser(), "finance.realized-pnl");
+
+  // Tab "Cửa hàng" chỉ hiện với shop có gian ngoài sàn (đã bật Bán tại quầy) — shop chỉ bán sàn không thấy tab rỗng.
+  // Cùng ô cache 5 phút với bộ lọc gian hàng (components/shared/channel-filter.tsx); lỗi thì coi như không có.
+  const channelsQ = useQuery({ queryKey: qk.channels(), queryFn: () => fetchChannels(), staleTime: 5 * 60_000, retry: false, enabled: allowed });
+  const hasCounter = (channelsQ.data ?? []).some((c) => c.channelName === "OFFLINE");
+  const visibleTabs = useMemo(() => TABS.filter((t) => t.key !== "counter" || hasCounter), [hasCounter]);
+  const statusTabs = tab === "counter" ? STATUS_TABS.filter((s) => COUNTER_STATUS_KEYS.includes(s.key)) : STATUS_TABS;
 
   useEffect(() => {
     if (!getToken()) router.replace("/login");
@@ -165,6 +180,8 @@ export default function RealizedPnlPage() {
     setTab(t);
     setPage(1);
     setSelected(new Map());
+    // Sang tab Cửa hàng mà đang lọc "Đang vận chuyển"… (không có ở quầy) → về "Tất cả" để không ra bảng rỗng khó hiểu.
+    if (t === "counter" && !COUNTER_STATUS_KEYS.includes(status)) setStatus("all");
   }
   function changeStatus(s: ReconciliationStatus) {
     setStatus(s);
@@ -272,7 +289,7 @@ export default function RealizedPnlPage() {
           <PageTabs
             ariaLabel="Lãi/Lỗ thực hiện theo sàn"
             className="mt-2 border-b-0"
-            tabs={TABS.map((t) => ({
+            tabs={visibleTabs.map((t) => ({
               key: t.key,
               label: t.label,
               count: summary && tab === t.key ? summary.count : undefined,
@@ -302,7 +319,7 @@ export default function RealizedPnlPage() {
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {STATUS_TABS.map((s) => {
+              {statusTabs.map((s) => {
                 const active = status === s.key;
                 return (
                   <button
@@ -412,6 +429,8 @@ export default function RealizedPnlPage() {
                     <ShopeeProfitTable rows={rows} {...selectionProps} />
                   ) : tab === "tiktok" ? (
                     <TiktokProfitTable rows={rows} {...selectionProps} />
+                  ) : tab === "counter" ? (
+                    <CounterProfitTable rows={rows} {...selectionProps} />
                   ) : (
                     <LazadaProfitTable rows={rows} {...selectionProps} />
                   )}

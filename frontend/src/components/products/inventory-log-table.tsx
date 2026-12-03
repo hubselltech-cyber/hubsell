@@ -65,6 +65,8 @@ const LOG_KIND_META: Record<string, { label: string; className: string }> = {
   RECEIVED: { label: "Nhập hàng", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
   RETURN_RESTOCK: { label: "Hàng hoàn nhập lại", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
   OFFLINE_SALE: { label: "Bán ngoài sàn", className: "border-rose-200 bg-rose-50 text-rose-700" },
+  // Hủy hóa đơn Bán tại quầy → hàng quay lại kho (03/12/2026). Dòng cũ ghi trước đó mang nhãn "Nhận hàng hoàn".
+  COUNTER_CANCEL: { label: "Hủy hóa đơn quầy", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
   DAMAGED: { label: "Hỏng", className: "border-rose-200 bg-rose-50 text-rose-700" },
   LOST: { label: "Mất / thất lạc", className: "border-rose-200 bg-rose-50 text-rose-700" },
   GIFT: { label: "Tặng / nội bộ", className: "border-rose-200 bg-rose-50 text-rose-700" },

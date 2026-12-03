@@ -270,7 +270,8 @@ async function restoreDeductionsTx(
   opts: {
     reason: string;
     actorId?: string | null;
-    kind: "RELEASE" | "RETURN";
+    /** COUNTER_CANCEL (03/12/2026): hủy hóa đơn bán tại quầy — nhãn riêng trên Nhật ký kho, không lẫn với hàng hoàn của sàn. */
+    kind: "RELEASE" | "RETURN" | "COUNTER_CANCEL";
     /** Đơn vừa được nhả khỏi bộ đếm giữ ở giao dịch này → dòng nhật ký ghi Đang giữ −n. */
     heldReleased: boolean;
     useReturnDefault?: boolean;
@@ -455,7 +456,7 @@ export async function restoreCounterSaleTx(
   if (!order) return { lines: [], alreadyRestored: false };
   if (order.stockRestoredAt) return { lines: [], alreadyRestored: true };
   // Đơn quầy không bao giờ nằm trong bộ đếm "đang giữ" (deductStockTx { reserve: false }) → không có gì để nhả.
-  const lines = await restoreDeductionsTx(tx, orderId, { reason, actorId, kind: "RETURN", heldReleased: false });
+  const lines = await restoreDeductionsTx(tx, orderId, { reason, actorId, kind: "COUNTER_CANCEL", heldReleased: false });
   // Ghi mốc kể cả khi không có dòng nào để cộng: lần gọi sau thấy mốc là dừng.
   await tx.order.update({ where: { id: orderId }, data: { stockRestoredAt: new Date() } });
   return { lines, alreadyRestored: false };

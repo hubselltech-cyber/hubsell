@@ -153,7 +153,8 @@ router.get("/", async (req: AuthRequest, res, next) => {
     const restWhere = restOrderWhere(where);
     const listInclude = {
       // labelArchiveEnabledAt (06/11/2026): để bảng biết đơn nào có bản lưu vận đơn → nút "In lại phiếu".
-      channel: { select: { channelName: true, shopName: true, labelArchiveEnabledAt: true } },
+      // isPos (03/12/2026): hóa đơn Bán tại quầy — bảng đơn ẩn nút "Cập nhật" (chỉ hủy được ở màn Bán tại quầy).
+      channel: { select: { channelName: true, shopName: true, labelArchiveEnabledAt: true, isPos: true } },
       // Kèm dòng hàng để bảng hiện được tên + SKU + số lượng sản phẩm
       items: {
         select: {
@@ -875,7 +876,7 @@ const CHANNEL_LABEL: Record<ChannelName, string> = {
   SHOPEE: "Shopee",
   LAZADA: "Lazada",
   TIKTOK: "TikTok",
-  OFFLINE: "Offline",
+  OFFLINE: "Cửa hàng",
 };
 
 function toFulfillRef(o: {

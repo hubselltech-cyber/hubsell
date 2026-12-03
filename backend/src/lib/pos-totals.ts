@@ -42,6 +42,10 @@ export interface PosSaleInput {
   /** Thu ngân đã bấm "Vẫn bán" ở hộp cảnh báo sổ không đủ hàng. */
   allowOversell: boolean;
   note: string | null;
+  /** Khách hàng đã chọn (customers.id); null = khách lẻ. Trả thiếu thì bắt buộc có khách (lát 2). */
+  customerId: string | null;
+  /** Số GHI NỢ trình duyệt đang hiện — lệch với số máy chủ tính thì từ chối, không âm thầm ghi nợ khác đi. */
+  expectedDebt: number;
 }
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -97,9 +101,26 @@ export function parsePosSale(body: unknown): Parsed<PosSaleInput> {
     return { ok: false, error: "Ghi chú phải là chữ." };
   }
   const note = typeof b.note === "string" && b.note.trim() ? b.note.trim().slice(0, POS_NOTE_MAX) : null;
+  if (b.customerId !== undefined && b.customerId !== null && (typeof b.customerId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(b.customerId))) {
+    return { ok: false, error: "Khách hàng không hợp lệ." };
+  }
+  const customerId = typeof b.customerId === "string" ? b.customerId : null;
+  const expectedDebt = b.expectedDebt === undefined || b.expectedDebt === null ? 0 : wholeAmount(b.expectedDebt);
+  if (expectedDebt === null) return { ok: false, error: "Số ghi nợ không hợp lệ." };
   return {
     ok: true,
-    value: { clientSaleId, lines, discount, cash, transfer, expectedTotal, allowOversell: b.allowOversell === true, note },
+    value: {
+      clientSaleId,
+      lines,
+      discount,
+      cash,
+      transfer,
+      expectedTotal,
+      allowOversell: b.allowOversell === true,
+      note,
+      customerId,
+      expectedDebt,
+    },
   };
 }
 
@@ -131,15 +152,19 @@ export interface PosSettlement {
   transfer: number;
   /** Tiền thừa trả lại khách. */
   change: number;
+  /** Phần ghi nợ (chỉ khác 0 khi hóa đơn có khách và khách trả thiếu). */
+  debt: number;
 }
 
 /**
- * Khớp tiền khách trả với số cần trả. Lát 1 CHƯA có công nợ nên trả thiếu là lỗi (`shortBy` = số
- * còn thiếu để giao diện nói rõ). Chuyển khoản không được vượt số cần trả.
+ * Khớp tiền khách trả với số cần trả. Chuyển khoản không được vượt số cần trả. Trả thiếu:
+ *  · hóa đơn CÓ khách (`allowDebt`) → phần thiếu thành ghi nợ;
+ *  · khách lẻ → lỗi kèm `shortBy` (ghi nợ bắt buộc chọn khách — docs mục 15).
  */
 export function settlePosPayment(
   total: number,
-  pay: { cash: number; transfer: number }
+  pay: { cash: number; transfer: number },
+  opts: { allowDebt?: boolean } = {}
 ): { ok: true; value: PosSettlement } | { ok: false; error: string; shortBy?: number } {
   if (pay.transfer > total) {
     return { ok: false, error: "Tiền chuyển khoản không được lớn hơn số khách cần trả." };
@@ -147,9 +172,10 @@ export function settlePosPayment(
   const cashNeeded = total - pay.transfer;
   if (pay.cash < cashNeeded) {
     const shortBy = cashNeeded - pay.cash;
-    return { ok: false, error: `Khách còn thiếu ${shortBy.toLocaleString("vi-VN")} đ.`, shortBy };
+    if (opts.allowDebt) return { ok: true, value: { cashApplied: pay.cash, transfer: pay.transfer, change: 0, debt: shortBy } };
+    return { ok: false, error: `Khách còn thiếu ${shortBy.toLocaleString("vi-VN")} đ — chọn khách hàng để ghi nợ.`, shortBy };
   }
-  return { ok: true, value: { cashApplied: cashNeeded, transfer: pay.transfer, change: pay.cash - cashNeeded } };
+  return { ok: true, value: { cashApplied: cashNeeded, transfer: pay.transfer, change: pay.cash - cashNeeded, debt: 0 } };
 }
 
 // Bảng chữ không có I, L, O, U và số 0 / 1 — đọc qua điện thoại không nhầm.

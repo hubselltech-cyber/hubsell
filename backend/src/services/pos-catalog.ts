@@ -12,7 +12,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
-import { comparePosVariantNames, likeContains, posSearchTokens, type PosBank } from "../lib/pos-settings";
+import { comparePosVariantNames, likeContains, posSearchTokens, type PosBank, type PosStore } from "../lib/pos-settings";
 
 /**
  * Số thẻ mỗi lượt của lưới. Anh Trung 03/12/2026 xem màn: "Để giới hạn nhanh thôi em đừng để nhiều quá" → "Bớt số
@@ -216,6 +216,19 @@ export async function lookupPosCode(ownerId: string, code: string): Promise<{ ma
   };
 }
 
+/**
+ * Các món ĐANG BÁN theo id — để "Sao chép thành hóa đơn mới" nạp lại giỏ với giá + tồn hiện tại.
+ * Món đã xóa / tắt bán không có trong kết quả (nơi gọi báo cho thu ngân biết món nào bị bỏ).
+ */
+export async function getPosProductsByIds(ownerId: string, ids: readonly string[]): Promise<PosProductView[]> {
+  if (ids.length === 0) return [];
+  const rows = await prisma.product.findMany({
+    where: { userId: ownerId, id: { in: [...ids] }, isActive: true },
+    select: POS_PRODUCT_SELECT,
+  });
+  return rows.map(productView);
+}
+
 /** Shop đã có ít nhất một sản phẩm đang bán chưa — màn bán dùng để hiện lời mời thêm hàng thay cho lưới trống. */
 export async function hasPosProducts(ownerId: string): Promise<boolean> {
   const one = await prisma.product.findFirst({ where: { userId: ownerId, isActive: true }, select: { id: true } });
@@ -230,6 +243,21 @@ export async function getPosBank(ownerId: string): Promise<PosBank | null> {
   });
   if (!row?.bankBin || !row.bankAccountNumber || !row.bankAccountName) return null;
   return { bankBin: row.bankBin, bankAccountNumber: row.bankAccountNumber, bankAccountName: row.bankAccountName };
+}
+
+/** Đầu phiếu thanh toán của quầy (mọi trường có thể trống). */
+export async function getPosStore(ownerId: string): Promise<PosStore> {
+  const row = await prisma.posSetting.findUnique({
+    where: { ownerId },
+    select: { storeName: true, storeAddress: true, storePhone: true },
+  });
+  return { name: row?.storeName ?? null, address: row?.storeAddress ?? null, phone: row?.storePhone ?? null };
+}
+
+export async function savePosStore(ownerId: string, actorId: string, store: PosStore): Promise<PosStore> {
+  const data = { storeName: store.name, storeAddress: store.address, storePhone: store.phone, updatedById: actorId };
+  await prisma.posSetting.upsert({ where: { ownerId }, create: { ownerId, ...data }, update: data });
+  return store;
 }
 
 /** Lưu (hoặc gỡ, khi `bank` = null) tài khoản nhận chuyển khoản. */

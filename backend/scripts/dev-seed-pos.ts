@@ -3,6 +3,8 @@
  *
  * Dựng lại từ đầu một shop thử chưa nối sàn nào, có 2 thu ngân, 8 sản phẩm và vài hóa đơn quầy đủ ca:
  * tiền mặt có tiền thừa, chuyển khoản, giảm giá, sửa giá tay, bán khi sổ hết ("Vẫn bán"), một hóa đơn đã hủy.
+ * Lát 2: khách hàng + sổ nợ đủ ca (bán nợ một phần / nợ cả hóa đơn, thu nợ, hủy lần thu, nợ đầu kỳ, điều chỉnh,
+ * 60 khách sỉ để danh sách phải tải trang 2), 3 nhà cung cấp có phiếu nhập còn nợ, và một kế toán chỉ có lá "Công nợ".
  * Hóa đơn lập bằng CHÍNH service của quầy (services/pos-sale.ts) nên đơn, nhật ký kho, sổ tiền giống hệt thật.
  *
  * CHỈ chạy trên database local (từ chối mọi DATABASE_URL không phải localhost). Chạy lại là xóa shop thử cũ rồi
@@ -18,6 +20,7 @@ import { signToken } from "../src/middleware/auth";
 import { productGroupKey } from "../src/lib/product-group";
 import type { PosSaleInput } from "../src/lib/pos-totals";
 import { cancelPosSale, createPosSale, type PosActor } from "../src/services/pos-sale";
+import { collectDebt, createCustomer, recordDebtDoc, voidDebtPayment, type DebtActor } from "../src/services/customer-debt";
 
 const OWNER_EMAIL = "pos-demo@hubsell.test";
 
@@ -31,6 +34,13 @@ function assertLocal(): void {
 async function wipe(): Promise<void> {
   const old = await prisma.user.findUnique({ where: { email: OWNER_EMAIL }, select: { id: true } });
   if (!old) return;
+  await prisma.customerDebtAllocation.deleteMany({ where: { ownerId: old.id } });
+  await prisma.customerDebtEntry.deleteMany({ where: { ownerId: old.id } });
+  await prisma.customer.deleteMany({ where: { ownerId: old.id } });
+  await prisma.supplierPayment.deleteMany({ where: { ownerId: old.id } });
+  await prisma.stockVoucher.deleteMany({ where: { ownerId: old.id } });
+  await prisma.supplier.deleteMany({ where: { ownerId: old.id } });
+  await prisma.posSetting.deleteMany({ where: { ownerId: old.id } });
   await prisma.posPayment.deleteMany({ where: { ownerId: old.id } });
   await prisma.posSale.deleteMany({ where: { ownerId: old.id } });
   await prisma.order.deleteMany({ where: { channel: { userId: old.id } } });
@@ -136,6 +146,8 @@ async function main() {
       expectedTotal: total,
       allowOversell: false,
       note: null,
+      customerId: null,
+      expectedDebt: 0,
       ...over,
     };
   };
@@ -163,11 +175,133 @@ async function main() {
   const gone = await createPosSale(actor(lan.id), sale([{ productId: tat.id, quantity: 10, price: 19_500 }]));
   await cancelPosSale(actor(lan.id), gone.sale.orderId, "Khách đổi ý, trả lại ngay");
 
+  // Đầu phiếu + tài khoản nhận tiền (số tài khoản giả) để phiếu in và mã QR có đủ thứ cần soi.
+  await prisma.posSetting.create({
+    data: {
+      ownerId: owner.id,
+      bankBin: "970422",
+      bankAccountNumber: "0123456789",
+      bankAccountName: "NGUYEN VAN A",
+      storeName: "Cửa hàng thời trang Hubsell Demo",
+      storeAddress: "12 Nguyễn Trãi, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh",
+      storePhone: "028 3811 2233",
+    },
+  });
+
+  // ---------- LÁT 2: KHÁCH HÀNG + SỔ NỢ ----------
+  const debtActor = (userId: string, isOwner = false): DebtActor => ({ userId, ownerId: owner.id, isOwner });
+  const boss = debtActor(owner.id, true);
+  const chiLan = await createCustomer(boss, { name: "Chị Lan tạp hóa", phone: "0912345678", note: "Lấy sỉ, trả cuối tháng" });
+  const anhTu = await createCustomer(boss, { name: "Anh Tư sửa xe", phone: "0987654321", note: null });
+  const coBay = await createCustomer(boss, { name: "Cô Bảy", phone: null, note: null });
+  const longCustomer = await createCustomer(boss, {
+    name: "Công ty TNHH Thương mại Dịch vụ Xuất nhập khẩu Thời trang Phương Nam — chi nhánh Bình Thạnh (anh Quốc phòng mua hàng)",
+    phone: "02838123456",
+    note: "Xuất hóa đơn công ty; giao hàng giờ hành chính; liên hệ trước khi giao 30 phút",
+  });
+  await createCustomer(boss, { name: "Em Hoa (khách mới, chưa nợ)", phone: "0909000111", note: null });
+
+  // 7. Chị Lan mua 5 áo, trả 300k, nợ phần còn lại.
+  await createPosSale(
+    actor(lan.id),
+    sale([{ productId: aoDenM.id, quantity: 5, price: 150_000 }], { cash: 300_000, customerId: chiLan.id, expectedDebt: 450_000, allowOversell: true })
+  );
+  // 8. Anh Tư nợ cả hóa đơn.
+  await createPosSale(
+    actor(hung.id),
+    sale([{ productId: quan29.id, quantity: 1, price: 320_000 }], { cash: 0, customerId: anhTu.id, expectedDebt: 320_000 })
+  );
+  // 9. Chị Lan mua thêm, chuyển khoản một phần + nợ.
+  await createPosSale(
+    actor(lan.id),
+    sale([{ productId: tui.id, quantity: 4, price: 45_000 }], { cash: 0, transfer: 100_000, customerId: chiLan.id, expectedDebt: 80_000 })
+  );
+  // 10. Khách công ty nợ hóa đơn lớn (số 8 chữ số để soi co màn).
+  const tv = await prisma.product.findFirstOrThrow({ where: { userId: owner.id, skuCode: "TV-65" } });
+  await createPosSale(
+    actor(owner.id, true),
+    sale([{ productId: tv.id, quantity: 2, price: 45_990_000 }], { cash: 0, transfer: 50_000_000, customerId: longCustomer.id, expectedDebt: 41_980_000, allowOversell: true })
+  );
+  // Thu nợ: Chị Lan trả 200k tiền mặt tại quầy (trừ vào hóa đơn cũ nhất).
+  await collectDebt(debtActor(lan.id), chiLan.id, { amount: 200_000, method: "CASH", note: null, clientRef: randomUUID() });
+  // Anh Tư trả 120k chuyển khoản — ghi nhầm khách nên chủ shop hủy lần thu.
+  const wrong = await collectDebt(boss, anhTu.id, { amount: 120_000, method: "TRANSFER", note: "CK MB", clientRef: randomUUID() });
+  await voidDebtPayment(boss, wrong.entry.id, "Ghi nhầm khách — tiền của anh Tư khác");
+  // Cô Bảy: nợ đầu kỳ từ sổ giấy + một lần điều chỉnh giảm.
+  await recordDebtDoc(boss, coBay.id, {
+    kind: "OPENING",
+    amount: 2_000_000,
+    note: "Nợ từ sổ giấy tháng 11",
+    occurredAt: new Date("2026-11-15T05:00:00.000Z"),
+    clientRef: randomUUID(),
+  });
+  await recordDebtDoc(boss, coBay.id, { kind: "ADJUST", amount: -50_000, note: "Cộng nhầm một bịch tất", occurredAt: new Date(), clientRef: randomUUID() });
+  // 60 khách sỉ: 40 người đang nợ → danh sách "Đang nợ" 44 dòng, "Tất cả" phải tải trang 2.
+  for (let i = 1; i <= 60; i++) {
+    const c = await createCustomer(boss, { name: `Khách sỉ số ${i}`, phone: `09700${String(i).padStart(5, "0")}`, note: null });
+    if (i % 3 !== 0) {
+      await recordDebtDoc(boss, c.id, { kind: "OPENING", amount: 50_000 * i, note: null, occurredAt: new Date(), clientRef: randomUUID() });
+    }
+  }
+
+  // ---------- NHÀ CUNG CẤP CÒN NỢ (đọc lại ở tab Nhà cung cấp của màn Công nợ) ----------
+  const mkSupplier = (name: string, phone: string | null) => prisma.supplier.create({ data: { ownerId: owner.id, name, phone } });
+  const xuong = await mkSupplier("Xưởng may Tân Bình", "0283811222");
+  const kho = await mkSupplier("Kho sỉ phụ kiện Chợ Lớn — chị Mai (giao hàng thứ 3, thứ 6 hằng tuần, nhận chuyển khoản)", null);
+  await mkSupplier("Nhà cung cấp đã trả đủ", "0901000222");
+  let voucherNo = 0;
+  const mkVoucher = async (supplier: { id: string; name: string }, quantity: number, unitCost: number, paid: number, daysAgo: number) => {
+    voucherNo += 1;
+    const id = randomUUID();
+    const total = quantity * unitCost;
+    const createdAt = new Date(Date.now() - daysAgo * 86_400_000);
+    await prisma.stockVoucher.create({
+      data: {
+        id,
+        ownerId: owner.id,
+        code: `PN-2612${String(voucherNo).padStart(2, "0")}-${id.slice(-4).toUpperCase()}`,
+        type: "IMPORT",
+        reason: "Nhập hàng từ nhà cung cấp",
+        lineCount: 1,
+        totalQuantity: quantity,
+        totalCost: total,
+        lines: [{ productId: aoDenM.id, skuCode: aoDenM.skuCode, productName: aoDenM.productName, variantName: aoDenM.variantName, quantity, unitCost, balanceAfter: quantity }],
+        createdById: owner.id,
+        createdAt,
+        supplierId: supplier.id,
+        supplierName: supplier.name,
+        paidAmount: paid,
+        debtAmount: total - paid,
+      },
+    });
+    if (paid > 0) {
+      await prisma.supplierPayment.create({
+        data: { ownerId: owner.id, voucherId: id, supplierId: supplier.id, amount: paid, paidAt: createdAt, note: "Trả một phần khi nhập hàng", createdById: owner.id },
+      });
+    }
+  };
+  await mkVoucher(xuong, 100, 90_000, 4_000_000, 12);
+  await mkVoucher(xuong, 60, 90_000, 0, 3);
+  await mkVoucher(kho, 500, 21_000, 10_000_000, 20);
+
+  // Kế toán: chỉ có lá "Công nợ" — vào được /finance/debts (cả tab Nhà cung cấp), không vào được màn bán.
+  const ketoan = await prisma.user.create({
+    data: {
+      email: "pos-demo-ketoan@hubsell.test",
+      passwordHash: "x",
+      fullName: "Ngân (kế toán)",
+      role: "SALES",
+      ownerId: owner.id,
+      staffUsername: "ketoan",
+      permissions: ["finance.debts"],
+    },
+  });
+
   const login = (u: { id: string; email: string | null; fullName: string; role: string; permissions: string[] }) => ({
     token: signToken(u.id),
     user: { id: u.id, email: u.email, fullName: u.fullName, role: u.role, permissions: u.permissions },
   });
-  console.log(JSON.stringify({ owner: login(owner), cashier: login(lan) }));
+  console.log(JSON.stringify({ owner: login(owner), cashier: login(lan), accountant: login(ketoan) }));
   // Sau mỗi hóa đơn có một lượt kiểm "sắp hết hàng" chạy trễ ở nền — chờ nó xong rồi mới đóng kết nối.
   await new Promise((resolve) => setTimeout(resolve, 2_000));
 }

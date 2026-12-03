@@ -7,7 +7,7 @@
 // Luật tính tiền ở đây phải khớp máy chủ (backend/src/lib/pos-totals.ts): máy chủ tính lại và từ chối khi lệch.
 // ============================================================
 
-import type { PosPriceChange, PosProduct, PosSaleInput } from "./api";
+import type { PosPriceChange, PosProduct, PosSaleCopy, PosSaleInput } from "./api";
 
 /** Khớp trần của máy chủ (pos-totals.ts). */
 export const POS_MAX_LINES = 200;
@@ -35,9 +35,19 @@ export interface PosCartLine {
   available: number;
 }
 
+/** Khách gắn vào hóa đơn (lát 2). `debtBalance` là số nợ LÚC CHỌN — màn bán đọc số mới từ máy chủ khi cần hiện. */
+export interface PosCartCustomer {
+  id: string;
+  name: string;
+  phone: string | null;
+  debtBalance: number;
+}
+
 export interface PosCart {
   /** Khóa chống trùng gửi máy chủ (clientSaleId) — một giỏ một khóa, bấm Thanh toán lại không sinh hóa đơn thứ hai. */
   id: string;
+  /** null = khách lẻ (không ghi nợ được). */
+  customer: PosCartCustomer | null;
   /** Dòng mới nhất đứng ĐẦU. */
   lines: PosCartLine[];
   discount: number;
@@ -59,7 +69,7 @@ export function newCartId(): string {
 }
 
 export function newCart(id: string = newCartId(), now: number = Date.now()): PosCart {
-  return { id, lines: [], discount: 0, payMethod: "CASH", cashTendered: null, transferPart: 0, note: "", createdAt: now };
+  return { id, customer: null, lines: [], discount: 0, payMethod: "CASH", cashTendered: null, transferPart: 0, note: "", createdAt: now };
 }
 
 function clampQuantity(n: number): number {
@@ -182,6 +192,12 @@ export function setNote(cart: PosCart, note: string): PosCart {
   return { ...cart, note: note.slice(0, POS_NOTE_MAX) };
 }
 
+/** Gắn / gỡ khách. Số tiền đã gõ giữ nguyên: gỡ khách mà đang trả thiếu thì giỏ tự về "Còn thiếu" (không bán nợ cho khách lẻ). */
+export function setCustomer(cart: PosCart, customer: PosCartCustomer | null): PosCart {
+  if (customer === null) return cart.customer === null ? cart : { ...cart, customer: null };
+  return { ...cart, customer: { id: customer.id, name: customer.name, phone: customer.phone, debtBalance: customer.debtBalance } };
+}
+
 export type PosPaymentIssue =
   /** Giỏ trống. */
   | "EMPTY"
@@ -205,13 +221,15 @@ export interface PosPaymentView {
   /** Tiền thừa trả khách. */
   change: number;
   shortBy: number;
+  /** Phần GHI NỢ: hóa đơn có khách mà trả thiếu thì phần thiếu thành nợ (không còn là lỗi SHORT). */
+  debt: number;
   issue: PosPaymentIssue | null;
 }
 
 /** Khớp tiền khách trả với số cần trả — cùng luật `settlePosPayment` của máy chủ. */
 export function cartPayment(cart: PosCart): PosPaymentView {
   const { subtotal, total, lineCount } = cartTotals(cart);
-  const base = { total, cash: 0, transfer: 0, cashNeeded: 0, change: 0, shortBy: 0 };
+  const base = { total, cash: 0, transfer: 0, cashNeeded: 0, change: 0, shortBy: 0, debt: 0 };
   if (lineCount === 0) return { ...base, issue: "EMPTY" };
   if (subtotal > POS_MAX_AMOUNT) return { ...base, issue: "TOO_LARGE" };
 
@@ -222,7 +240,12 @@ export function cartPayment(cart: PosCart): PosPaymentView {
   const cashNeeded = total - transfer;
   const cash = cart.cashTendered ?? cashNeeded;
   const view = { ...base, transfer, cashNeeded, cash };
-  if (cash < cashNeeded) return { ...view, shortBy: cashNeeded - cash, issue: "SHORT" };
+  if (cash < cashNeeded) {
+    // Khách lẻ trả thiếu → chưa bán được. Có khách → phần thiếu ghi nợ (máy chủ: settlePosPayment allowDebt).
+    if (cart.customer === null) return { ...view, shortBy: cashNeeded - cash, issue: "SHORT" };
+    if (cart.payMethod === "MIXED" && transfer === 0) return { ...view, debt: cashNeeded - cash, issue: "MIXED_ONE_SIDED" };
+    return { ...view, debt: cashNeeded - cash, issue: null };
+  }
   if (cart.payMethod === "MIXED" && total > 0 && (transfer === 0 || cashNeeded === 0)) {
     return { ...view, change: cash - cashNeeded, issue: "MIXED_ONE_SIDED" };
   }
@@ -242,7 +265,44 @@ export function toSaleInput(cart: PosCart, opts: { allowOversell?: boolean } = {
     expectedTotal: total,
     allowOversell: opts.allowOversell === true,
     note: cart.note.trim() ? cart.note.trim() : null,
+    customerId: cart.customer?.id ?? null,
+    expectedDebt: pay.debt,
   };
+}
+
+/**
+ * "Sao chép thành hóa đơn mới" (lát 1c): dựng giỏ từ một hóa đơn cũ. GIỮ đơn giá đã bán — khác giá niêm yết hiện tại
+ * thì dòng mang dấu "sửa tay" (máy chủ thôi so giá, chủ shop soát được). Món đã xóa / tắt bán không có trong
+ * `copy.lines` (máy chủ trả ở `copy.missing` để màn báo). Tiền khách trả KHÔNG chép: hóa đơn mới thu lại từ đầu.
+ */
+export function cartFromSale(copy: PosSaleCopy, id: string = newCartId(), now: number = Date.now()): PosCart {
+  const seen = new Set<string>();
+  const lines: PosCartLine[] = [];
+  for (const row of copy.lines) {
+    if (seen.has(row.product.id) || lines.length >= POS_MAX_LINES) continue;
+    seen.add(row.product.id);
+    const price = clampAmount(row.price);
+    lines.push({
+      productId: row.product.id,
+      skuCode: row.product.skuCode,
+      productName: row.product.productName,
+      variantName: row.product.variantName,
+      imageUrl: row.product.imageUrl,
+      unitName: row.product.unitName,
+      listPrice: row.product.price,
+      price,
+      priceEdited: price !== row.product.price,
+      quantity: clampQuantity(row.quantity),
+      available: row.product.available,
+    });
+  }
+  return clampDiscount({
+    ...newCart(id, now),
+    lines,
+    discount: clampAmount(copy.discount),
+    note: (copy.note ?? "").slice(0, POS_NOTE_MAX),
+    customer: copy.customer ? { id: copy.customer.id, name: copy.customer.name, phone: copy.customer.phone, debtBalance: copy.customer.debtBalance } : null,
+  });
 }
 
 /**

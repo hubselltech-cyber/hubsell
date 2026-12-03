@@ -5,10 +5,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { PosProduct } from "../api";
+import type { PosProduct, PosSaleCopy } from "../api";
 import {
   addToCart,
   applyPriceChanges,
+  cartFromSale,
   cartPayment,
   cartTotals,
   cashSuggestions,
@@ -19,6 +20,7 @@ import {
   removeLine,
   removeUnavailable,
   setCashTendered,
+  setCustomer,
   setDiscount,
   setLinePrice,
   setLineQuantity,
@@ -103,7 +105,7 @@ test("tổng tiền: Σ SL × giá − giảm giá; giảm giá co theo khi bỏ
 
 test("tiền mặt: bỏ trống = đưa đủ; đưa dư ra tiền thừa; đưa thiếu báo còn thiếu", () => {
   let cart = add(empty(), product(), 2);
-  assert.deepEqual(cartPayment(cart), { total: 186_000, cash: 186_000, transfer: 0, cashNeeded: 186_000, change: 0, shortBy: 0, issue: null });
+  assert.deepEqual(cartPayment(cart), { total: 186_000, cash: 186_000, transfer: 0, cashNeeded: 186_000, change: 0, shortBy: 0, debt: 0, issue: null });
 
   cart = setCashTendered(cart, 200_000);
   assert.equal(cartPayment(cart).change, 14_000);
@@ -118,7 +120,7 @@ test("chuyển khoản: đúng bằng số cần trả, không có tiền thừa
   let cart = setCashTendered(add(empty(), product(), 2), 500_000);
   cart = setPayMethod(cart, "TRANSFER");
   assert.equal(cart.cashTendered, null);
-  assert.deepEqual(cartPayment(cart), { total: 186_000, cash: 0, transfer: 186_000, cashNeeded: 0, change: 0, shortBy: 0, issue: null });
+  assert.deepEqual(cartPayment(cart), { total: 186_000, cash: 0, transfer: 186_000, cashNeeded: 0, change: 0, shortBy: 0, debt: 0, issue: null });
   assert.equal(setPayMethod(cart, "TRANSFER"), cart);
 });
 
@@ -127,7 +129,7 @@ test("kết hợp: phần còn lại thu tiền mặt; chuyển khoản vượt 
   assert.equal(cartPayment(cart).issue, "MIXED_ONE_SIDED");
 
   cart = setTransferPart(cart, 100_000);
-  assert.deepEqual(cartPayment(cart), { total: 186_000, cash: 86_000, transfer: 100_000, cashNeeded: 86_000, change: 0, shortBy: 0, issue: null });
+  assert.deepEqual(cartPayment(cart), { total: 186_000, cash: 86_000, transfer: 100_000, cashNeeded: 86_000, change: 0, shortBy: 0, debt: 0, issue: null });
 
   cart = setCashTendered(cart, 100_000);
   assert.equal(cartPayment(cart).change, 14_000);
@@ -141,7 +143,7 @@ test("kết hợp: phần còn lại thu tiền mặt; chuyển khoản vượt 
 test("giỏ trống và hóa đơn 0 đồng", () => {
   assert.equal(cartPayment(empty()).issue, "EMPTY");
   const free = setDiscount(add(empty(), product()), 93_000);
-  assert.deepEqual(cartPayment(free), { total: 0, cash: 0, transfer: 0, cashNeeded: 0, change: 0, shortBy: 0, issue: null });
+  assert.deepEqual(cartPayment(free), { total: 0, cash: 0, transfer: 0, cashNeeded: 0, change: 0, shortBy: 0, debt: 0, issue: null });
 });
 
 test("thân gửi máy chủ: khóa giỏ, dòng, tiền khách ĐƯA, tổng đang hiện, ghi chú gọn", () => {
@@ -159,6 +161,8 @@ test("thân gửi máy chủ: khóa giỏ, dòng, tiền khách ĐƯA, tổng đ
     expectedTotal: 175_000,
     allowOversell: true,
     note: "khách quen",
+    customerId: null,
+    expectedDebt: 0,
   });
   assert.equal(toSaleInput(setNote(cart, "   ")).note, null);
   assert.equal(toSaleInput(cart).allowOversell, false);
@@ -197,4 +201,95 @@ test("gợi ý tiền khách đưa: các mức tròn lớn hơn số cần thu, 
 test("tên dòng: Tên - Phân loại", () => {
   assert.equal(lineTitle({ productName: "Áo", variantName: " Đen, M " }), "Áo - Đen, M");
   assert.equal(lineTitle({ productName: "Áo", variantName: null }), "Áo");
+});
+
+// ----- Lát 2: khách + ghi nợ -----
+
+const lan = { id: "cus_lan", name: "Chị Lan", phone: "0912345678", debtBalance: 1_200_000 };
+
+test("khách lẻ trả thiếu vẫn là Còn thiếu; có khách thì phần thiếu thành ghi nợ", () => {
+  let cart = add(empty(), product(), 2); // 186.000
+  cart = setCashTendered(cart, 100_000);
+  assert.deepEqual(
+    (({ issue, shortBy, debt }) => ({ issue, shortBy, debt }))(cartPayment(cart)),
+    { issue: "SHORT", shortBy: 86_000, debt: 0 }
+  );
+
+  cart = setCustomer(cart, lan);
+  const pay = cartPayment(cart);
+  assert.deepEqual(
+    (({ issue, shortBy, debt, cash, change }) => ({ issue, shortBy, debt, cash, change }))(pay),
+    { issue: null, shortBy: 0, debt: 86_000, cash: 100_000, change: 0 }
+  );
+
+  // Gỡ khách khi đang trả thiếu → về lại Còn thiếu, không bán nợ cho khách lẻ.
+  assert.equal(cartPayment(setCustomer(cart, null)).issue, "SHORT");
+});
+
+test("có khách: không đưa đồng nào = nợ cả hóa đơn; trả đủ / dư thì không ghi nợ", () => {
+  let cart = setCustomer(add(empty(), product(), 2), lan);
+  assert.equal(cartPayment(cart).debt, 0); // bỏ trống = đưa đủ
+  cart = setCashTendered(cart, 0);
+  assert.deepEqual((({ issue, debt, cash }) => ({ issue, debt, cash }))(cartPayment(cart)), { issue: null, debt: 186_000, cash: 0 });
+  cart = setCashTendered(cart, 200_000);
+  assert.deepEqual((({ debt, change }) => ({ debt, change }))(cartPayment(cart)), { debt: 0, change: 14_000 });
+});
+
+test("có khách + kết hợp: chuyển khoản một phần, tiền mặt thiếu → nợ phần còn lại; chưa nhập chuyển khoản thì chưa cho bán", () => {
+  let cart = setCustomer(add(empty(), product(), 2), lan);
+  cart = setPayMethod(cart, "MIXED");
+  cart = setCashTendered(cart, 0);
+  assert.equal(cartPayment(cart).issue, "MIXED_ONE_SIDED");
+  cart = setTransferPart(cart, 100_000);
+  assert.deepEqual(
+    (({ issue, debt, cash, transfer }) => ({ issue, debt, cash, transfer }))(cartPayment(cart)),
+    { issue: null, debt: 86_000, cash: 0, transfer: 100_000 }
+  );
+});
+
+test("thân gửi máy chủ mang mã khách + số ghi nợ đang hiện; khách lẻ gửi null / 0", () => {
+  let cart = add(empty(), product(), 2);
+  assert.deepEqual((({ customerId, expectedDebt }) => ({ customerId, expectedDebt }))(toSaleInput(cart)), { customerId: null, expectedDebt: 0 });
+  cart = setCashTendered(setCustomer(cart, lan), 50_000);
+  const input = toSaleInput(cart);
+  assert.equal(input.customerId, "cus_lan");
+  assert.equal(input.expectedDebt, 136_000);
+  assert.equal(input.cash, 50_000);
+  assert.equal(input.expectedTotal, 186_000);
+});
+
+test("sao chép hóa đơn: giữ giá đã bán (khác niêm yết thì đánh dấu sửa tay), giữ khách + ghi chú, không chép tiền đã trả", () => {
+  const copy: PosSaleCopy = {
+    code: "HD-261203-ABCDE",
+    lines: [
+      { product: product(), quantity: 2, price: 90_000 }, // niêm yết giờ 93.000
+      { product: product({ id: "p2", skuCode: "QUAN-1", productName: "Quần", variantName: null, price: 120_000, available: 0 }), quantity: 1, price: 120_000 },
+      { product: product(), quantity: 9, price: 1 }, // trùng món → bỏ
+    ],
+    missing: [{ name: "Mũ", skuCode: "MU-1" }],
+    discount: 10_000,
+    note: "khách quen",
+    customer: lan,
+  };
+  const cart = cartFromSale(copy, "cart-copy1", 5);
+  assert.equal(cart.id, "cart-copy1");
+  assert.deepEqual(
+    cart.lines.map((l) => [l.productId, l.quantity, l.price, l.listPrice, l.priceEdited, l.available]),
+    [
+      ["p1", 2, 90_000, 93_000, true, 5],
+      ["p2", 1, 120_000, 120_000, false, 0],
+    ]
+  );
+  assert.equal(cart.discount, 10_000);
+  assert.equal(cart.note, "khách quen");
+  assert.deepEqual(cart.customer, lan);
+  assert.equal(cart.payMethod, "CASH");
+  assert.equal(cart.cashTendered, null);
+  assert.equal(cartTotals(cart).total, 290_000);
+
+  // Giảm giá cũ lớn hơn tiền hàng còn lại (món đã mất) → co về đúng tiền hàng, không âm.
+  const shrunk = cartFromSale({ ...copy, lines: [copy.lines[1]], discount: 500_000, customer: null, note: null });
+  assert.equal(shrunk.discount, 120_000);
+  assert.equal(shrunk.customer, null);
+  assert.equal(shrunk.note, "");
 });

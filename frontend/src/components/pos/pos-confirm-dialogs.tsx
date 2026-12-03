@@ -192,3 +192,69 @@ export function PosReplayedDialog({ sale, onClose }: { sale: PosSale | null; onC
     </Dialog>
   );
 }
+
+/** Số liệu của một lượt bán nợ để hộp hỏi lại nói đúng từng đồng. */
+export interface PosDebtAsk {
+  customerName: string;
+  total: number;
+  /** Khách trả lần này (tiền mặt + chuyển khoản). */
+  paid: number;
+  debt: number;
+  /** Nợ cũ của khách trước hóa đơn này. */
+  balanceBefore: number;
+}
+
+/**
+ * GHI NỢ (lát 2): hóa đơn có khách mà trả thiếu. Hỏi lại MỘT lần trước khi lập — bán nợ là việc chủ ý, không để một
+ * lần gõ thiếu số biến thành một khoản nợ. Nêu rõ nợ cũ → tổng nợ sau hóa đơn.
+ */
+export function PosDebtConfirmDialog({
+  ask,
+  submitting,
+  onConfirm,
+  onClose,
+}: {
+  ask: PosDebtAsk | null;
+  submitting: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const a = useLast(ask);
+  return (
+    <Dialog open={ask !== null} onOpenChange={(open) => !open && !submitting && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Ghi nợ cho {a?.customerName}?</DialogTitle>
+          <DialogDescription>Khách trả chưa đủ — phần còn lại được ghi vào sổ nợ của khách.</DialogDescription>
+        </DialogHeader>
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-sm tabular-nums">
+          <dt className="text-slate-700">Khách cần trả</dt>
+          <dd className="text-right text-slate-900">{formatVND(a?.total ?? 0)}</dd>
+          <dt className="text-slate-700">Trả lần này</dt>
+          <dd className="text-right text-slate-900">{formatVND(a?.paid ?? 0)}</dd>
+          <dt className="font-medium text-slate-900">Ghi nợ hóa đơn này</dt>
+          <dd className="text-right text-base font-bold text-red-500" data-testid="pos-debt-ask">
+            {formatVND(a?.debt ?? 0)}
+          </dd>
+          {(a?.balanceBefore ?? 0) > 0 && (
+            <>
+              <dt className="border-t pt-1.5 text-slate-700">Nợ cũ</dt>
+              <dd className="border-t pt-1.5 text-right text-slate-900">{formatVND(a?.balanceBefore ?? 0)}</dd>
+              <dt className="text-slate-700">Tổng nợ sau hóa đơn</dt>
+              <dd className="text-right font-medium text-slate-900">{formatVND((a?.balanceBefore ?? 0) + (a?.debt ?? 0))}</dd>
+            </>
+          )}
+        </dl>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={submitting}>
+            Quay lại giỏ
+          </Button>
+          <Button onClick={onConfirm} disabled={submitting} autoFocus>
+            {submitting && <Loader2 className="size-4 animate-spin" />}
+            Ghi nợ và lập hóa đơn
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

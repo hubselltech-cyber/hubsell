@@ -1,22 +1,43 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, CircleCheck, HelpCircle, Landmark, LayoutGrid, Maximize, Minimize, Rows3, Search, TriangleAlert, X } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  CircleAlert,
+  CircleCheck,
+  HelpCircle,
+  History,
+  Landmark,
+  LayoutGrid,
+  Maximize,
+  Minimize,
+  Printer,
+  Rows3,
+  Search,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 
+import { DebtCollectDialog } from "@/components/finance/debts/debt-collect-dialog";
 import { PosBankDialog } from "@/components/pos/pos-bank-dialog";
 import { PosCartLines, PosCartTabs } from "@/components/pos/pos-cart-panel";
 import {
+  PosDebtConfirmDialog,
   PosDiscardDialog,
   PosOversellDialog,
   PosPriceChangedDialog,
   PosReplayedDialog,
+  type PosDebtAsk,
   type PosShortRow,
 } from "@/components/pos/pos-confirm-dialogs";
+import { PosCustomerBar } from "@/components/pos/pos-customer-bar";
+import { PosCustomerDialog } from "@/components/pos/pos-customer-dialog";
 import { PosEmptyState } from "@/components/pos/pos-empty-state";
 import { POS_CASH_INPUT_ID, POS_DISCOUNT_INPUT_ID, PosPaymentPanel } from "@/components/pos/pos-payment-panel";
 import { PosPickDialog, type PosPickTarget } from "@/components/pos/pos-pick-dialog";
+import { PosPrintDialog, usePosPrint } from "@/components/pos/pos-print-dialog";
 import { PosProductGrid } from "@/components/pos/pos-product-grid";
 import { POS_QUICK_RESULTS, PosSearchResults } from "@/components/pos/pos-search-results";
 import { PosShortcutsDialog } from "@/components/pos/pos-shortcuts-dialog";
@@ -24,16 +45,19 @@ import { PosTransferDialog } from "@/components/pos/pos-transfer-dialog";
 import { usePosGroups, usePosSearchTerm } from "@/components/pos/use-pos-groups";
 import { posOverlayOpen, usePosScan } from "@/components/pos/use-pos-scan";
 import { AccessDenied } from "@/components/shared/access-denied";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import {
   ApiError,
   apiErrorMessage,
+  collectPosDebt,
   createPosSale,
   fetchPosContext,
+  fetchPosCustomer,
   getStoredUser,
   lookupPosCode,
+  type DebtCustomer,
   type PosBank,
   type PosContext,
   type PosGroup,
@@ -55,6 +79,7 @@ import {
   removeLine,
   removeUnavailable,
   setCashTendered,
+  setCustomer,
   setDiscount,
   setLinePrice,
   setLineQuantity,
@@ -63,6 +88,7 @@ import {
   setTransferPart,
   toSaleInput,
   type PosCart,
+  type PosCartCustomer,
 } from "@/lib/pos-cart";
 import {
   activeCart,
@@ -75,6 +101,7 @@ import {
   savePosCarts,
   savePosView,
   switchCart,
+  takePosFlash,
   updateActiveCart,
   type PosCartsState,
   type PosViewMode,
@@ -93,11 +120,24 @@ import { posTransferContent } from "@/lib/vietqr";
 //   2. luồng thanh toán: kiểm sổ tại máy → mã QR (nếu chuyển khoản) → gọi máy chủ → xử lý từng mã lỗi;
 //   3. phím tắt + máy quét của cả màn.
 // Tính tiền nằm ở lib/pos-cart; máy chủ tính lại và là bên quyết định.
+// Lát 1c + 2 (mục 23, 24): dòng KHÁCH của hóa đơn (F4) → trả thiếu thành ghi nợ, thu nợ ngay tại quầy; in phiếu
+// thanh toán; nút sang màn Lịch sử.
 // ============================================================
 
 type Notice =
   | { kind: "text"; tone: "ok" | "warn" | "error"; text: string }
   | { kind: "sale"; sale: PosSale };
+
+/**
+ * BỀ RỘNG HAI CỘT THEO TỈ LỆ MÀN (03/12/2026, anh Trung: "màn hình nhỏ thì cắt bớt cột sản phẩm để có không gian bên
+ * phần thanh toán"). Trước đây cột Hóa đơn cố định 27 / 30rem theo mốc màn — màn 1280–1366 lưới hàng vẫn 4–5 cột còn
+ * hóa đơn + thanh toán bị ép hẹp. Nay cột Hóa đơn lấy 45 % bề ngang, chặn dưới 27rem (đủ một dòng hàng + ô tiền) và
+ * chặn trên 38rem (màn rộng thì phần dư trả về lưới hàng). Lưới tự bớt cột theo chỗ còn lại (auto-fill ở
+ * pos-product-grid). Các con số 45 % / 38 % và hai mốc chặn là mức tự chọn sau khi đo 1024 → 1920 (docs mục 25).
+ */
+const BILL_COLUMN_WIDTH = "lg:w-[clamp(27rem,45%,38rem)]";
+/** Chế độ Bán nhanh: cột Thanh toán đứng riêng bên phải bảng hàng — cùng cách tính, tỉ lệ nhỏ hơn vì bảng hàng cần 5 cột. */
+const PAY_COLUMN_WIDTH = "lg:w-[clamp(24rem,38%,32rem)]";
 
 function storage(): Storage | null {
   try {
@@ -153,6 +193,13 @@ export function PosScreen() {
     cartsRef.current = loaded;
     setCarts(loaded);
     setView(loadPosView(storage()));
+    // Lời nhắn từ màn khác (vd Lịch sử vừa sao chép một hóa đơn thành giỏ mới).
+    try {
+      const flashed = takePosFlash(window.sessionStorage);
+      if (flashed) setNotice({ kind: "text", tone: flashed.tone, text: flashed.text });
+    } catch {
+      // sessionStorage bị chặn — bỏ qua lời nhắn
+    }
     // Tab khác của cùng tài khoản vừa đổi giỏ (bán xong, thêm món) → theo bản mới nhất, không để hai tab mỗi bên một giỏ.
     const onStorage = (e: StorageEvent) => {
       if (e.key !== posCartsKey(userIdRef.current)) return;
@@ -222,8 +269,59 @@ export function PosScreen() {
   const [priceChanges, setPriceChanges] = React.useState<PosPriceChange[] | null>(null);
   const [transferOpen, setTransferOpen] = React.useState(false);
   const [replayedSale, setReplayedSale] = React.useState<PosSale | null>(null);
-  const payFlags = React.useRef({ signature: "", allowOversell: false, transferConfirmed: false });
+  const [debtAsk, setDebtAsk] = React.useState<PosDebtAsk | null>(null);
+  const payFlags = React.useRef({ signature: "", allowOversell: false, debtConfirmed: false, transferConfirmed: false });
   const bank: PosBank | null = ctx?.bank ?? null;
+
+  // ---------- KHÁCH + CÔNG NỢ (lát 2) ----------
+  const [customerAsk, setCustomerAsk] = React.useState<{ reason: string | null } | null>(null);
+  const [collecting, setCollecting] = React.useState<PosCartCustomer | null>(null);
+  const cartCustomer = cart?.customer ?? null;
+  // Số nợ trên dòng khách đọc MỚI từ máy chủ (bản trong giỏ chỉ là lúc chọn — hóa đơn chờ có thể nằm cả buổi).
+  const customerQuery = useQuery({
+    queryKey: qk.posCustomer(cartCustomer?.id ?? ""),
+    queryFn: () => fetchPosCustomer(cartCustomer!.id),
+    enabled: cartCustomer !== null,
+    staleTime: 15_000,
+    retry: false,
+  });
+  const liveCustomer: PosCartCustomer | null = React.useMemo(() => {
+    if (!cartCustomer) return null;
+    const fresh = customerQuery.data?.customer;
+    return fresh && fresh.id === cartCustomer.id
+      ? { id: fresh.id, name: fresh.name, phone: fresh.phone, debtBalance: fresh.debtBalance }
+      : cartCustomer;
+  }, [cartCustomer, customerQuery.data]);
+  const liveCustomerRef = React.useRef(liveCustomer);
+  React.useEffect(() => {
+    liveCustomerRef.current = liveCustomer;
+  });
+
+  /** Máy chủ vừa trả số nợ mới của một khách → mọi giỏ đang giữ khách đó và dòng khách cùng theo. */
+  const syncCustomer = React.useCallback(
+    (c: DebtCustomer) => {
+      queryClient.setQueryData(qk.posCustomer(c.id), { customer: c });
+      commit((s) => {
+        let changed = false;
+        const next = s.carts.map((x) => {
+          if (x.customer?.id !== c.id) return x;
+          if (x.customer.debtBalance === c.debtBalance && x.customer.name === c.name && x.customer.phone === c.phone) return x;
+          changed = true;
+          return setCustomer(x, c);
+        });
+        return changed ? { ...s, carts: next } : s;
+      });
+    },
+    [commit, queryClient]
+  );
+
+  // ---------- IN PHIẾU (lát 1c) ----------
+  const print = usePosPrint(ctx?.store, bank);
+  const [printOpen, setPrintOpen] = React.useState(false);
+  const autoPrintRef = React.useRef(false);
+  React.useEffect(() => {
+    autoPrintRef.current = print.prefs.autoPrint;
+  });
 
   const addProduct = React.useCallback(
     (product: PosProduct, fromScanner: boolean) => {
@@ -340,6 +438,9 @@ export function PosScreen() {
   const invalidateStock = React.useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: qk.posGroupsAll() });
     void queryClient.invalidateQueries({ queryKey: qk.posVariantsAll() });
+    // Màn Lịch sử (mở ở tab khác hoặc mở ngay sau đây) phải thấy hóa đơn vừa lập.
+    void queryClient.invalidateQueries({ queryKey: qk.posSalesAll() });
+    void queryClient.invalidateQueries({ queryKey: qk.posSummary() });
   }, [queryClient]);
 
   async function submitSale() {
@@ -367,8 +468,14 @@ export function PosScreen() {
           setText("");
           setMobilePane("goods");
           beep.ok();
+          if (autoPrintRef.current) print.printSale(sale);
         }
         invalidateStock();
+        if (sale.customerId) {
+          // Số nợ của khách vừa đổi — dòng khách của các hóa đơn chờ + hộp chọn khách phải đọc lại.
+          void queryClient.invalidateQueries({ queryKey: qk.posCustomer(sale.customerId) });
+          void queryClient.invalidateQueries({ queryKey: qk.posCustomersAll() });
+        }
       } catch (err) {
         handleSaleError(err);
       }
@@ -406,6 +513,11 @@ export function PosScreen() {
       return;
     }
     beep.error();
+    if (err.code === "CUSTOMER_NOT_FOUND") {
+      editCart((c) => setCustomer(c, null));
+      setNotice({ kind: "text", tone: "error", text: "Khách của hóa đơn này không còn trong danh sách. Hóa đơn CHƯA lập — chọn lại khách (F4) rồi thanh toán." });
+      return;
+    }
     if (err.code === "PRODUCT_UNAVAILABLE" && Array.isArray(body.products)) {
       const gone = body.products as { productId: string; name: string | null; skuCode: string | null }[];
       editCart((c) => removeUnavailable(c, gone.map((g) => g.productId)));
@@ -444,7 +556,18 @@ export function PosScreen() {
         return;
       }
     }
-    // (2) Có phần chuyển khoản + quầy đã cài tài khoản → hiện mã QR, chờ thu ngân xác nhận tiền về.
+    // (2) Trả thiếu (hóa đơn có khách) → hỏi lại một lần trước khi ghi nợ.
+    if (pay.debt > 0 && !flags.debtConfirmed) {
+      setDebtAsk({
+        customerName: current.customer?.name ?? "khách",
+        total: pay.total,
+        paid: pay.total - pay.debt,
+        debt: pay.debt,
+        balanceBefore: liveCustomerRef.current?.id === current.customer?.id ? (liveCustomerRef.current?.debtBalance ?? 0) : (current.customer?.debtBalance ?? 0),
+      });
+      return;
+    }
+    // (3) Có phần chuyển khoản + quầy đã cài tài khoản → hiện mã QR, chờ thu ngân xác nhận tiền về.
     if (pay.transfer > 0 && bank && !flags.transferConfirmed) {
       setTransferOpen(true);
       return;
@@ -457,14 +580,21 @@ export function PosScreen() {
     if (!current || submitRef.current || posOverlayOpen()) return;
     if (cartPayment(current).issue !== null) return;
     const signature = paySignature(current);
-    if (payFlags.current.signature !== signature) payFlags.current = { signature, allowOversell: false, transferConfirmed: false };
+    if (payFlags.current.signature !== signature) {
+      payFlags.current = { signature, allowOversell: false, debtConfirmed: false, transferConfirmed: false };
+    }
     continuePay();
   }
 
+  function chooseCustomer(reason: string | null = null) {
+    if (submitRef.current || posOverlayOpen()) return;
+    setCustomerAsk({ reason });
+  }
+
   // ---------- 3. PHÍM TẮT ----------
-  const keyActions = React.useRef({ startPay, moveSelection, bumpSelected, newInvoice, focusField });
+  const keyActions = React.useRef({ startPay, moveSelection, bumpSelected, newInvoice, focusField, chooseCustomer });
   React.useEffect(() => {
-    keyActions.current = { startPay, moveSelection, bumpSelected, newInvoice, focusField };
+    keyActions.current = { startPay, moveSelection, bumpSelected, newInvoice, focusField, chooseCustomer };
   });
   React.useEffect(() => {
     if (!sellable) return;
@@ -478,6 +608,9 @@ export function PosScreen() {
       } else if (plain && e.key === "F2") {
         e.preventDefault();
         a.focusField("cash");
+      } else if (plain && e.key === "F4") {
+        e.preventDefault();
+        a.chooseCustomer();
       } else if (plain && e.key === "F6") {
         e.preventDefault();
         a.focusField("discount");
@@ -597,6 +730,14 @@ export function PosScreen() {
       onClose={(c) => (c.lines.length > 0 ? setDiscarding(c) : commit((s) => closeCart(s, c.id)))}
     />
   );
+  const billCustomer = (
+    <PosCustomerBar
+      customer={liveCustomer}
+      onChoose={() => chooseCustomer()}
+      onCollect={() => liveCustomer && setCollecting(liveCustomer)}
+      onClear={() => editCart((c) => setCustomer(c, null))}
+    />
+  );
   const billLines = (
     <PosCartLines
       cart={cart}
@@ -625,6 +766,7 @@ export function PosScreen() {
       onNote={(v) => editCart((c) => setNote(c, v))}
       onPay={startPay}
       onOpenBank={() => setBankOpen(true)}
+      onChooseCustomer={() => chooseCustomer("Khách trả chưa đủ — chọn khách để ghi phần còn thiếu vào sổ nợ.")}
     />
   );
 
@@ -704,6 +846,18 @@ export function PosScreen() {
                 <span className="hidden 2xl:inline">Tài khoản nhận tiền</span>
               </Button>
             )}
+            <Link
+              href="/pos/sales"
+              title="Lịch sử hóa đơn · Tổng kết hôm nay"
+              className={cn(buttonVariants({ variant: "outline" }), "shrink-0")}
+              data-testid="pos-history-link"
+            >
+              <History className="size-4" />
+              <span className="hidden xl:inline">Lịch sử</span>
+            </Link>
+            <Button variant="outline" size="icon" onClick={() => setPrintOpen(true)} aria-label="Cài đặt in phiếu" title="Cài đặt in phiếu">
+              <Printer className="size-4" />
+            </Button>
             <Button variant="outline" size="icon" onClick={() => setShortcutsOpen(true)} aria-label="Phím tắt" title="Phím tắt (?)">
               <HelpCircle className="size-4" />
             </Button>
@@ -749,9 +903,32 @@ export function PosScreen() {
               </NoticeStrip>
             )}
             {notice?.kind === "sale" && (
-              <NoticeStrip tone="ok" onClose={() => setNotice(null)}>
+              <NoticeStrip
+                tone="ok"
+                onClose={() => setNotice(null)}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => print.printSale(notice.sale)}
+                    className="flex shrink-0 items-center gap-1 rounded-md border border-emerald-300 bg-white/70 px-2 py-0.5 text-xs font-medium hover:bg-white"
+                    data-testid="pos-print-sale"
+                  >
+                    <Printer className="size-3.5" />
+                    In phiếu
+                  </button>
+                }
+              >
                 Đã lập hóa đơn <span className="font-mono font-medium">{notice.sale.code}</span> · {formatNumber(notice.sale.totalQuantity)} món ·{" "}
                 {formatVND(notice.sale.total)}
+                {notice.sale.debtAmount > 0 && (
+                  <>
+                    {" · "}
+                    <span className="font-semibold">
+                      Ghi nợ {formatVND(notice.sale.debtAmount)}
+                      {notice.sale.customerName ? ` cho ${notice.sale.customerName}` : ""}
+                    </span>
+                  </>
+                )}
                 {notice.sale.changeDue > 0 && (
                   <>
                     {" · "}
@@ -772,11 +949,13 @@ export function PosScreen() {
             <section
               aria-label="Hóa đơn"
               className={cn(
-                "min-h-0 w-full shrink-0 flex-col bg-card lg:w-[27rem] lg:border-l xl:w-[30rem]",
+                "min-h-0 w-full shrink-0 flex-col bg-card lg:border-l",
+                BILL_COLUMN_WIDTH,
                 mobilePane === "bill" ? "flex" : "hidden lg:flex"
               )}
             >
               {billTabs}
+              {billCustomer}
               {billLines}
               {billPayment}
             </section>
@@ -785,9 +964,10 @@ export function PosScreen() {
           <div className="flex min-h-0 flex-1 flex-col bg-card lg:flex-row">
             <section aria-label="Hóa đơn" className="flex min-h-0 min-w-0 flex-1 flex-col">
               {billTabs}
+              {billCustomer}
               {billLines}
             </section>
-            <section aria-label="Thanh toán" className="shrink-0 lg:w-[24rem] lg:border-l lg:[&>div]:border-t-0">
+            <section aria-label="Thanh toán" className={cn("shrink-0 lg:border-l lg:[&>div]:border-t-0", PAY_COLUMN_WIDTH)}>
               {billPayment}
             </section>
           </div>
@@ -835,6 +1015,59 @@ export function PosScreen() {
           void submitSale();
         }}
       />
+      <PosDebtConfirmDialog
+        ask={debtAsk}
+        submitting={submitting}
+        onClose={() => setDebtAsk(null)}
+        onConfirm={() => {
+          payFlags.current.debtConfirmed = true;
+          setDebtAsk(null);
+          continuePay();
+        }}
+      />
+      <PosCustomerDialog
+        open={customerAsk !== null}
+        current={cartCustomer}
+        reason={customerAsk?.reason}
+        onClose={() => {
+          setCustomerAsk(null);
+          refocusSearch();
+        }}
+        onPick={(c) => {
+          editCart((x) => setCustomer(x, c));
+          setCustomerAsk(null);
+          refocusSearch();
+        }}
+        onClear={() => {
+          editCart((x) => setCustomer(x, null));
+          setCustomerAsk(null);
+          refocusSearch();
+        }}
+      />
+      <DebtCollectDialog
+        target={collecting}
+        bank={bank}
+        collect={collectPosDebt}
+        onClose={() => {
+          setCollecting(null);
+          refocusSearch();
+        }}
+        onDone={(result) => {
+          syncCustomer(result.customer);
+          void queryClient.invalidateQueries({ queryKey: qk.posCustomersAll() });
+          void queryClient.invalidateQueries({ queryKey: qk.posSummary() });
+        }}
+      />
+      <PosPrintDialog
+        open={printOpen}
+        prefs={print.prefs}
+        store={ctx.store}
+        isOwner={ctx.isOwner}
+        onPrefs={print.updatePrefs}
+        onStoreSaved={(next) => queryClient.setQueryData<PosContext>(qk.posContext(), (old) => (old ? { ...old, store: next } : old))}
+        onClose={() => setPrintOpen(false)}
+      />
+      {print.portal}
       <PosTransferDialog
         open={transferOpen}
         bank={bank}
@@ -879,12 +1112,24 @@ const NOTICE_TONE = {
 } as const;
 
 /** Dải báo một dòng dưới thanh công cụ — không chắn thao tác, không tự biến mất giữa lúc thu ngân đang đọc. */
-function NoticeStrip({ tone, onClose, children }: { tone: keyof typeof NOTICE_TONE; onClose: () => void; children: React.ReactNode }) {
+function NoticeStrip({
+  tone,
+  onClose,
+  action,
+  children,
+}: {
+  tone: keyof typeof NOTICE_TONE;
+  onClose: () => void;
+  /** Nút việc-kế-tiếp của dải (vd "In phiếu") — đứng ngoài đoạn chữ, không bị đọc lẫn vào câu báo. */
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   const { box, Icon } = NOTICE_TONE[tone];
   return (
     <div role={tone === "error" ? "alert" : "status"} className={cn("flex shrink-0 items-start gap-2.5 border-b px-3 py-2 text-sm md:px-4", box)}>
       <Icon className="mt-0.5 size-4 shrink-0" />
       <p className="min-w-0 flex-1 break-words">{children}</p>
+      {action}
       <button type="button" onClick={onClose} aria-label="Đóng thông báo" className="shrink-0 rounded-md p-0.5 opacity-70 hover:opacity-100">
         <X className="size-4" />
       </button>
