@@ -5,6 +5,16 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+
+## Phiên 03/12 (tối, ~20:50) — Bán tại quầy trên app: anh thử máy thật bản TestFlight 1.6.1 (47), QUÉT MÃ SẢN PHẨM KHÔNG ĐƯỢC — sửa chỗ bàn phím che dải đáy màn quét (đã code + commit, CHƯA OTA / chưa tới máy anh); gốc "không đọc được mã" nhiều khả năng do mã trên màn hình quá nhỏ — CHỜ ANH THỬ mã cỡ lớn (anh gửi ảnh: "Anh vừa thử quét mã sản phẩm mà k được")
+
+- **Ảnh anh gửi:** camera chĩa vào hộp In mã vạch của web (mã `2000000768809`), bàn phím đang mở, không thấy dải đáy màn quét.
+- **Đã loại trừ bằng đọc mã:** app có đọc EAN-13 (`SCANNABLE`), mã đúng số kiểm tra, `expo-camera` 57.0.3 y như bản 1.6.0 đang chạy cho khách, máy chủ tra đúng `barcode`.
+- **Gốc 1 (chắc chắn, đã sửa):** màn quét phủ lên danh sách chọn hàng, ô tìm còn giữ con trỏ → bàn phím ở lại che dòng kết quả + nút Xong + ô gõ tay; `useKeyboardLift` không biết bàn phím mở sẵn. Sửa: `Keyboard.dismiss()` ở nút Quét (`PosSellScreen`) + khi `PosScanPane` mở. `tsc` + ESLint sạch. Giả lập web không kiểm được ca này (bấm nút trên web là con trỏ tự rời ô nhập).
+- **Gốc 2 (nhiều khả năng, CHƯA chứng minh):** mã vạch trên màn hình chỉ ~14 % bề ngang khung → ~1,3 px mỗi vạch đơn vị, dưới ngưỡng đọc (~2 px), cộng vân sọc màn hình. Em vẽ mã cỡ lớn trong khung chat để anh thử ngay.
+- **Chưa làm, chờ anh thử:** nút phóng to cho tem nhỏ (prop `zoom` mỗi nền một công thức, phụ thuộc máy — phải thử máy thật, không đoán); OTA runtime 1.6.1 để bản sửa tới bản TestFlight.
+- Ghi ở: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) mục 35.
+
 ## Phiên 03/12 (tối, ~21:00) — Mobile: thêm 2 báo cáo "app tắt đột ngột" (Android) — đo prod + Play Console; sửa lỗ "báo lại dấu cũ": CODE local, CHƯA commit / OTA (anh dán 2 báo cáo: "chắc phải xem lại vấn đề này")
 
 - **Đã đo prod (SQL Supabase chỉ đọc, ~21:00 03/12):** từ tối 02/12 có 5 báo cáo tự động: 1 ca `verdict null` (đã sửa) + 4 "tắt đột ngột" trên 3 máy, đều 1.6.0 bản cập nhật 02/12 20:04: SM-S721B (Android 17) 08:46 `1-1-1` + 20:15 `0-1-1`; iPhone 14 Pro Max 15:37 `1-1-1`; Xiaomi 24129PN74G (Android 15) 18:32 `1-1-1`. Máy đã mở app từ 02/12 20:04: iOS 1.6.0 35 · iOS 1.5.0 15 · Android 1.6.0 12 · Android 1.5.0 1 → Android 1.6.0: 2 / 12 máy có báo cáo, iOS 1.6.0: 1 / 35, 1.5.0: 0. (Mẹo: cột ngày giờ là `timestamp` không múi giờ, lưu UTC — `at time zone 'Asia/Ho_Chi_Minh'` cho ra giờ LỆCH 14 tiếng; cộng 7 giờ tay.)

@@ -1475,3 +1475,31 @@ Lát C / D (in thẳng máy in nhiệt K80 — phải có máy in thật), lát 
 - **Bản TestFlight iOS 1.6.1 (47):** `app.json` lên 1.6.1 (commit `286a3779`, đã push). Dựng từ một bản sao SẠCH của đúng commit đó (worktree tạm `D:hubsell-build-161`, chỉ thư mục `hubsell-mobile`) để phần "Phí dịch vụ App Store" chưa commit KHÔNG lọt vào bản dựng. EAS build `b6bfa1a9-2052-44a2-b264-90fa6fa7b43a` (gửi 20:07, dựng xong 20:15), profile `production`, kênh OTA `production`, runtime 1.6.1. `eas submit` xong ~20:35 (lượt nộp `349cae86-210f-43df-a792-1e5c57397133`): tệp đã lên App Store Connect; **20:41 Apple xử lý xong — build 47 trạng thái VALID** (đọc API, id `3955baf6`). Em CHƯA mở TestFlight trên máy thật để xác nhận bản đã hiện cho nhóm thử nội bộ. Worktree tạm đã gỡ. Chỉ đẩy TestFlight — KHÔNG gắn vào phiên bản nộp duyệt, KHÔNG tạo phiên bản 1.6.1 trên App Store Connect. Android chưa build.
 - Hệ quả của số mới: `runtimeVersion` theo `appVersion` → OTA từ master từ nay đi runtime 1.6.1 (tức chỉ tới bản TestFlight này); muốn vá cho khách đang ở 1.6.0 phải đặt tạm `version` 1.6.0 khi chạy `ota-update.mjs`. Phần phí Apple có rào `FEE_SPLIT_MIN_RUNTIME = "1.6.1"`: khi commit phần đó mà đẩy OTA cho runtime 1.6.1 thì bản TestFlight này SẼ hiện dòng phí.
 - App tới tay khách: chưa OTA. Lát A + B1 + B2 không có gói native mới nên đi OTA được cho khách đang ở 1.6.0 (đặt tạm `version` 1.6.0 khi chạy `ota-update.mjs` nếu app.json đã lên số mới) — em khuyên thử máy thật trước.
+
+## 35. Anh thử máy thật bản TestFlight 1.6.1 (47): "Anh vừa thử quét mã sản phẩm mà k được" (03/12/2026 ~20:45) — sửa chỗ bàn phím che dải đáy: ĐÃ CODE, chưa tới máy anh
+
+Ảnh anh gửi: iPhone, màn "Quét mã sản phẩm", camera chĩa vào hộp **In mã vạch** của web trên màn hình máy tính (mã `2000000768809`), **bàn phím đang mở** (phím Return hình kính lúp), không thấy dải đáy của màn quét.
+
+### 35.1 Đã loại trừ (đọc mã, không đoán)
+
+- **App có đọc EAN-13.** `SCANNABLE` (`components/ScanChrome.tsx`) = qr, code128, code39, code93, itf14, **ean13**, datamatrix. Mã `2000000768809` đúng số kiểm tra EAN-13 → web vẽ tem bằng EAN-13 (`frontend/src/lib/barcode.ts`).
+- **Phần đọc mã native không đổi so với bản đang chạy cho khách.** `expo-camera` 57.0.3 ở cả `c6076499` (1.6.0) lẫn HEAD; `package.json` từ 1.6.0 tới nay chỉ thêm `toqr` (thuần JS). Ba màn quét tem vận đơn dùng đúng `CameraView` + `SCANNABLE` này.
+- **Máy chủ tra đúng mã vạch 13 số** (`lookupPosCode`: khớp nguyên văn `barcode` / `skuCode` theo chỉ mục). Nếu camera đọc được mà không thấy món thì app phải chớp màn báo đỏ — trong ảnh khung ngắm vẫn hiện, tức camera CHƯA bắn lượt đọc nào.
+
+### 35.2 Gốc 1 — CHẮC CHẮN, đã sửa: bàn phím của ô tìm còn mở, che kín dải đáy
+
+- Màn quét (`PosScanPane`) phủ LÊN danh sách chọn hàng chứ không thay nó. Anh bấm vào ô tìm rồi bấm **Quét** → ô tìm vẫn giữ con trỏ, bàn phím ở lại (phím Return kiểu "search" trong ảnh là của ô tìm; ô gõ tay của màn quét là kiểu "done").
+- `useKeyboardLift` chỉ nghe sự kiện bàn phím HIỆN LÊN sau khi màn quét đã mở → `kbLift = 0` → dòng kết quả, nút "Xong", ô gõ tay nằm dưới bàn phím. Lớp "bấm ra ngoài để đóng bàn phím" cũng không hiện vì `kbOpen = false`.
+- **Sửa:** `Keyboard.dismiss()` ở nút Quét (`PosSellScreen` → `onOpenScan`) và một lần nữa khi `PosScanPane` vừa mở (phòng mọi đường mở khác). Hai tệp, +9 dòng, thuần JS → đi OTA được.
+
+### 35.3 Gốc 2 — NHIỀU KHẢ NĂNG, chưa chứng minh trên máy: mã vạch trên màn hình quá nhỏ so với khung hình
+
+- Đo trên ảnh anh gửi: phần vạch rộng ~130 / 924 px bề ngang màn (~14 %). Khung hình camera 1080 px bề ngang, phần lọt màn ~890 px → 95 vạch đơn vị của EAN-13 nằm trong ~125 px = **~1,3 px mỗi vạch đơn vị**; bộ đọc cần cỡ 2 px trở lên. Trong ảnh các vạch mảnh đã dính vào nhau, cộng vân sọc (moiré) của màn hình máy tính.
+- Tem vận đơn không gặp chuyện này vì mã Code 128 trên tem rộng 6–8 cm.
+- **Cách kiểm (anh làm, 10 giây):** quét cùng mã đó ở cỡ LỚN (em đã vẽ sẵn trong khung chat, hoặc phóng trình duyệt lên 300 % ở hộp In mã vạch). Đọc được → gốc 2 đúng. Vẫn không đọc → em đào tiếp phía camera.
+
+### 35.4 Chưa làm — chờ kết quả anh thử
+
+- **Nút phóng to cho mã nhỏ** (tem 35 × 22 mm: mã rộng ~28 mm; ở khoảng cách lấy nét 20 cm của iPhone đời Pro chỉ còn ~1,8 px mỗi vạch đơn vị — sát ngưỡng). `CameraView` có prop `zoom` 0–1 nhưng công thức mỗi nền một khác và phụ thuộc mức phóng tối đa của từng máy (iOS: `maxZoom ^ zoom`; Android: `zoom × maxZoom`, sàn 1×) → không đặt được "2×" cố định từ JS, phải thử máy thật. Chưa code, không đoán.
+- Giả lập web KHÔNG kiểm được sửa 35.2: trên web bấm nút là con trỏ tự rời ô nhập. Em chỉ xác nhận màn quét vẫn mở bình thường, không lỗi console; `tsc` + ESLint sạch.
+- Bản sửa chưa tới máy anh: cần OTA cho runtime 1.6.1 (kênh production — chỉ bản TestFlight 47 nhận) từ một cây sạch, hoặc build 48.
