@@ -235,7 +235,9 @@ Anh Trung: "Dọn dẹp sạch code thừa, đảm bảo cấu trúc tree chuyê
 - `GetReverseOrderDetail` có `tracking_number`, `reverse_status`, `ofc_status` (Hubsell đang đọc) — trạng thái, không có danh sách mốc.
 - `GetOrderTrace` (`/logistic/order/trace`, theo `order_id`): hành trình **chiều đi** theo từng kiện (`logistic_detail_info_list`: `title`, `description`, `event_time`, `status_code`). Chưa có trong mã Hubsell — tức Lazada hiện chưa có cả chiều đi.
 
-### 12.3 Làm được gì (đề xuất, CHƯA làm — chờ anh chốt)
+### 12.3 Làm được gì (đề xuất — ANH CHỐT BỎ 03/12/2026)
+
+> **Quyết định 03/12/2026 (tối), anh Trung: "Vậy thôi bỏ qua khối chiều hoàn."** Không làm khối "Chiều hoàn", không tự đề xuất lại. Phần dưới giữ làm tư liệu nếu sau này anh gọi lại.
 
 1. **Shopee — làm được thật.** Trong hộp Hành trình thêm khối "Chiều hoàn" cho đơn có yêu cầu trả hàng: gọi `get_reverse_tracking_info` theo yêu cầu (bấm xem mới gọi, đệm 10 phút như chiều đi → mỗi lượt xem tối đa +1 call). Vướng một chỗ: Hubsell **chưa lưu `return_sn`** trên đơn (đồng bộ hoàn có đọc nhưng không ghi cột nào) → cần thêm cột + ghi ở lượt đồng bộ hoàn; đơn cũ chưa có thì lần xem đầu phải hỏi thêm `get_escrow_detail` (`return_order_sn_list`) = +1 call.
 2. **TikTok — không có API mốc hãng.** Phương án thay: hiện mã vận đơn + tên hãng chiều hoàn (đã có) và dòng thời gian của yêu cầu từ `Get Return Records`. Trước khi làm nên gọi thử `orders/{id}/tracking` trên MỘT đơn đã trả hàng xong của gian thật xem có mốc chiều ngược lẫn vào không (1 call).
