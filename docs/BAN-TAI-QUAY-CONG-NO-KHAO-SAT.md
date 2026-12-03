@@ -1512,3 +1512,11 @@ Lát C / D (in thẳng máy in nhiệt K80 — phải có máy in thật), lát 
 - Dựng từ **cây sạch** vì cây làm việc còn phần phí Apple + tệp chống văng chưa commit: worktree tạm `D:/hubsell-ota-161` (sparse chỉ `hubsell-mobile`), nối `node_modules` bằng junction, chạy `node scripts/ota-update.mjs "<lời nhắn>"` ngay trong đó — Metro đóng gói qua junction bình thường. Xong gỡ junction (`cmd /c rmdir`) TRƯỚC rồi `git worktree remove`.
 - Đã kiểm: gói iOS có địa chỉ máy chủ prod, không có địa chỉ nội bộ; `eas update:list` thấy bản mới đứng đầu nhánh production với runtime 1.6.1.
 - **Chưa kiểm:** anh chưa mở lại app (đóng hẳn rồi mở 2 lần để nhận OTA) xác nhận bàn phím tự đóng; chưa có kết quả quét mã cỡ lớn (35.3).
+
+## 36. Bản 1.6.1 — bản ĐẦU TIÊN có Bán tại quầy trên app — nộp hai kho (03/12/2026 đêm, anh Trung: "nộp luôn bản mới lên app store và google play đi nhé")
+
+- Cùng commit `0fc26d97` cho cả hai nền; JS nhúng đã có bản sửa bàn phím (mục 35.2) và tên "Đang đóng gói". OTA runtime 1.6.1 nhóm `f6760ece` phát trước đó cho bản TestFlight 47.
+- iOS **1.6.1 (48)**, EAS `5aa0c354`: Apple nhận 22:40, gửi duyệt ~22:41 — reviewSubmission `05610d02`, **WAITING_FOR_REVIEW**.
+- Android **1.6.1**: **CHƯA nộp.** Lần dựng 1 (vc 17, `9f71f79d`) lỗi thiếu `google-services.json` (tệp bị git bỏ qua, cây sạch tạm không có); lần 2 vc 18, EAS `9028cba8-5413-49dd-9a17-7dcb1610de41`, tới 22:45 vẫn xếp hàng trên Expo. Anh Trung: "Thôi kệ cho adroid mai kiểm tra" → 04/12 kiểm bản dựng rồi `eas submit -p android --id 9028cba8…` + `play-release-notes.mjs 18 ../docs/store/whats-new-1.6.1.txt`.
+- Ghi chú người duyệt Apple (`docs/store/review-notes-1.6.1.txt`, 3967 / 4000 ký tự) có khối IN-STORE SALES: người bán ghi đơn bán hàng hóa vật lý của chính mình; mã VietQR là tài khoản ngân hàng của người bán, khách trả thẳng cho người bán; Hubsell không xử lý / không giữ tiền, không thu phí (Guideline 3.1.5(a)). Dòng xin quyền Camera thêm "quét mã vạch sản phẩm khi bán tại quầy".
+- ❌ Chưa kiểm trước khi nộp: lượt thử trọn Bán tại quầy trên máy thật (mục 35.3 / 35.4 còn chờ anh); tài khoản reviewer đi thử màn quầy; Chính sách bảo mật cho dữ liệu khách của quầy.
