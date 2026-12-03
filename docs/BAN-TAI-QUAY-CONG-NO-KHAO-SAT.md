@@ -4,7 +4,7 @@
 > thành tiền, in hóa đơn. Công nợ khách hàng. Công nợ nhà cung cấp (mình có rồi) nhưng cần rõ ràng dễ thấy hơn. Khảo sát đối thủ,
 > đặc biệt Sapo, KiotViet. Giao diện khoa học, dễ dùng, dễ thao tác. Để ý mô hình lớn, tránh sập app."
 >
-> Trạng thái (03/12): **LÁT 1a (móng máy chủ) ĐÃ CODE trên máy local, CHƯA commit, chưa có màn `/pos`** — xem mục 21. Mọi điểm chờ đã chốt (mục 8, mục 20). Mockup màn bán: artifact "Màn Bán tại quầy" (link trong PROGRESS 02/12).
+> Trạng thái (03/12/2026 10:13): **LÁT 1a → 3 ĐÃ LÊN PROD** (ba commit `1179c33d`, `43e9ae32`, `76d7fffb` — mục 29). Lát 4 (hóa đơn điện tử cho đơn quầy) + lát 5: làm tiếp từ 04/12 hoặc khi anh gọi (mục 28, 29). Tiêu đề các mục 21–27 ghi trạng thái LÚC VIẾT ("chưa commit", "chưa push") — trạng thái hiện tại xem dòng này và bảng mục 20. Mockup màn bán: artifact "Màn Bán tại quầy" (link trong PROGRESS 02/12).
 >
 > Liên quan: [QUAN-LY-KHO-TAI-CAU-TRUC.md](QUAN-LY-KHO-TAI-CAU-TRUC.md) mục 0.3 (bán offline đi qua kho), mục 8 (khảo sát công nợ 08/11 —
 > KHÔNG làm lại ở đây), mục 8.1 (công nợ NCC bản hẹp đang chạy).
@@ -635,14 +635,14 @@ bất kỳ đâu trên màn". CHƯA vẽ: hộp chọn phân loại, lịch sử
 | Lát | Nội dung | Khách thấy gì | Đụng tài chính |
 |---|---|---|---|
 | 0 | ✅ Đo prod (mục 10) + đọc mã (mục 13, 14) | — | — |
-| 1a ✅ code local 03/12 (mục 21), chưa commit | Móng máy chủ: bảng `pos_sales` / `pos_payments`, service bán + hủy, gian "Cửa hàng", nguồn `COUNTER`, lá quyền, toàn bộ chốt chặn R1–R7, R10–R12, R22, cột tìm kiếm + chỉ mục trigram, test DB | chưa thấy gì | Có — đo Lãi/Lỗ, Dòng tiền, tờ khai trước / sau trên shop mẫu |
-| 1b ✅ commit cục bộ 03/12 (mục 22), chưa push | Màn `/pos`: tìm / quét, lưới + Bán nhanh, giỏ, tiền mặt / chuyển khoản (QR tự sinh), hóa đơn chờ, phím tắt; mục sidebar | bán được, trả đủ | — |
-| 1c ✅ commit cục bộ 03/12 (mục 23), chưa push | In phiếu, lịch sử, hủy, sao chép, "Tổng kết hôm nay", tab "Cửa hàng" ở Lãi/Lỗ, các nhãn V14. **Trang hướng dẫn: CHƯA — anh 03/12: "Trang hướng dẫn thì để sau anh quay video"** | đủ dùng hằng ngày | — |
+| 1a ✅ LÊN PROD 03/12 (`1179c33d`, mục 21) | Móng máy chủ: bảng `pos_sales` / `pos_payments`, service bán + hủy, gian "Cửa hàng", nguồn `COUNTER`, lá quyền, toàn bộ chốt chặn R1–R7, R10–R12, R22, cột tìm kiếm + chỉ mục trigram, test DB | chưa thấy gì | Có — đo Lãi/Lỗ, Dòng tiền, tờ khai trước / sau trên shop mẫu |
+| 1b ✅ LÊN PROD 03/12 (`1179c33d`, mục 22) | Màn `/pos`: tìm / quét, lưới + Bán nhanh, giỏ, tiền mặt / chuyển khoản (QR tự sinh), hóa đơn chờ, phím tắt; mục sidebar | bán được, trả đủ | — |
+| 1c ✅ LÊN PROD 03/12 (`43e9ae32`, mục 23) | In phiếu, lịch sử, hủy, sao chép, "Tổng kết hôm nay", tab "Cửa hàng" ở Lãi/Lỗ, các nhãn V14. **Trang hướng dẫn: CHƯA — anh 03/12: "Trang hướng dẫn thì để sau anh quay video"** | đủ dùng hằng ngày | — |
 | — | **Dừng đo 2–3 tuần**: số shop mở `/pos`, hóa đơn / ngày, số lần sửa giá dòng, số lần bán khi sổ hết | | |
-| 2 ✅ commit cục bộ 03/12 (mục 24 + 25), chưa push — làm liền sau 1c, KHÔNG dừng đo, theo lời anh "Mất công làm thì làm tới lát 2 luôn" | Khách hàng + ghi nợ + thu nợ; mục "Công nợ" (Khách · NCC); nợ đầu kỳ; Báo cáo dòng tiền đọc tiền thu | công nợ | Có (R16–R18) — đã mô phỏng trước / sau, mục 24.4 |
-| 3 ✅ code local 03/12 (mục 26 + 27), CHƯA commit | Trả một phần / đổi hàng; kết ca + đếm két | trả hàng, đổi hàng, tab "Ca bán hàng" | Có — đã mô phỏng trước / sau, mục 26.4 |
-| 4 ⏸ đã đánh giá 03/12 (mục 28), CHƯA làm — chờ anh chốt 4 điểm + cần chỗ thử không ra hóa đơn thật | Hóa đơn điện tử cho đơn quầy qua MISA (sandbox trước). Đã thêm riêng: lời nhắc ở quầy khi hóa đơn đã xuất hóa đơn điện tử (mục 28.2) | | Thuế |
-| 5 — không khởi động (mục 28.4) | Khi có khách xin: bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng | | |
+| 2 ✅ LÊN PROD 03/12 (`43e9ae32`, mục 24 + 25) — làm liền sau 1c, KHÔNG dừng đo, theo lời anh "Mất công làm thì làm tới lát 2 luôn" | Khách hàng + ghi nợ + thu nợ; mục "Công nợ" (Khách · NCC); nợ đầu kỳ; Báo cáo dòng tiền đọc tiền thu | công nợ | Có (R16–R18) — đã mô phỏng trước / sau, mục 24.4 |
+| 3 ✅ LÊN PROD 03/12 (`76d7fffb`, mục 26 + 27) | Trả một phần / đổi hàng; kết ca + đếm két | trả hàng, đổi hàng, tab "Ca bán hàng" | Có — đã mô phỏng trước / sau, mục 26.4 |
+| 4 ⏸ đã đánh giá 03/12 (mục 28), CHƯA làm — anh 03/12: "Lát 4-5 đặt lịch mai làm tiếp hoặc làm tiếp khi anh gọi"; còn chờ anh chốt 4 điểm + cần chỗ thử không ra hóa đơn thật | Hóa đơn điện tử cho đơn quầy qua MISA (sandbox trước). Đã thêm riêng: lời nhắc ở quầy khi hóa đơn đã xuất hóa đơn điện tử (mục 28.2) | | Thuế |
+| 5 — chưa khởi động (mục 28.4); anh 03/12 bảo làm tiếp sau lát 4 — bắt đầu bằng bảng thứ tự cho anh chốt | Khi có khách xin: bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng | | |
 
 **✅ 03/12 anh chốt cả 3 điểm theo đề xuất ("Chốt đề xuất. Em làm cẩn thận nhé. Vì code mình nhiều rồi tránh làm lỗi sang các phần khác. Hãy làm như một siêu senior") — đừng hỏi lại:**
 1. **Ai được hủy hóa đơn:** em đề xuất người bán hủy được hóa đơn trong ngày, khác ngày chỉ chủ shop.
@@ -1065,3 +1065,14 @@ Hệ quả phụ nhìn thấy: **"Tỉ lệ hoàn" ở Lãi/Lỗ có tính cả 
 ### 28.4 Lát 5 — không khởi động
 
 Bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng: mục 20 đã ghi "khi có khách xin". Chưa có shop thật nào dùng quầy (chưa lên prod) nên chưa có ai xin; mỗi mục là một mảng riêng (mất mạng anh đã chốt KHÔNG làm). Không viết dòng mã nào.
+
+## 29. Lên prod 03/12/2026 — lát 1a → 3 (anh Trung: "Dọn dẹp, commit và push lát 3. Lát 4-5 đặt lịch mai làm tiếp hoặc làm tiếp khi anh gọi" · "Push hết các phần đã làm cho phần Bán tại quầy này bao gồm cả công nợ nhé")
+
+- **Commit:** lát 3 = `76d7fffb` (46 tệp). Push `93c8f817..76d7fffb` lên `master` lúc ~10:11, gồm cả `1179c33d` (lát 1a + 1b) và `43e9ae32` (lát 1c + 2 + mục 25).
+- **Trước khi push:** toàn bộ test backend (3.487 đạt, 6 ca đỏ sẵn không liên quan), 61 test web, `tsc` + ESLint hai phía, **`next build` chạy qua trên máy** (70 trang, có `/pos`, `/pos/sales`, `/finance/debts`), đọc lại 4 migration sẽ chạy trên prod: chỉ tạo bảng mới + thêm cột có mặc định hằng; chỗ duy nhất đụng bảng có sẵn là `Channel.isPos` + một chỉ mục duy nhất một phần trên `Channel` (bảng nhỏ).
+- **Đã kiểm prod (chỉ đọc, không đăng nhập):** 10:13:24 `https://hubsell-backend-sg.onrender.com/health` trả `version = 76d7fffb…` — máy chủ chỉ khởi động sau khi `prisma migrate deploy` chạy xong (lệnh khởi động của Render), tức 4 migration `pos_sales`, `pos_settings`, `customer_debts`, `pos_returns_shifts` đã vào; `/api/pos/shifts/current`, `/api/pos/sales/summary`, `/api/debts/customers` trả 401 (có route, đòi đăng nhập) · 10:13:34 web `app.hubsell.vn` các trang `/pos`, `/pos/sales`, `/finance/debts` trả 200 (trước deploy là 404).
+- **CHƯA kiểm trên prod:** chưa đăng nhập xem màn thật, chưa lập hóa đơn / trả hàng / kết ca nào trên prod, chưa nhìn log Render sau deploy, chưa kiểm dịch vụ worker `hubsell-worker-sg` đã lên bản mới, chưa `EXPLAIN` câu tìm hàng trên dữ liệu thật.
+- **⚠️ Việc treo khi đã lên prod:** Chính sách bảo mật + Điều khoản CHƯA nói tới dữ liệu khách mua tại quầy (tên, số điện thoại, số nợ) — mục 24 ghi là việc phải làm trước khi lên prod; anh bảo push nên em push và nêu lại ở đây. Cần anh cho soạn bản sửa. Ngoài ra: máy in nhiệt thật, app ngân hàng quét VietQR, máy quét thật, cỡ điện thoại vẫn chưa thử; trang hướng dẫn chờ anh quay video.
+- **Lùi nếu cần:** không có công tắc tắt riêng cho quầy. Muốn ẩn gấp thì bỏ lá quyền / mục sidebar bằng một commit; các bảng mới để nguyên không ảnh hưởng phần khác (không khóa ngoài tới bảng có sẵn).
+- **Lát 4–5:** đã đặt lịch một lần **08:30 ngày 04/12/2026** (tác vụ `hubsell-ban-tai-quay-lat-4-5-04-12`): kiểm prod, hỏi anh 4 điểm của lát 4 kèm đề xuất (mục 28.3), làm phần không phụ thuộc quyết định (thiết kế + test với nhà cung cấp giả — ⛔ không phát hành hóa đơn thật), rồi trình thứ tự lát 5. Anh gọi sớm hơn thì làm ngay.
+- **Dọn máy sau khi push:** tắt hai máy chủ thử (cổng 4010, 3010), xóa `frontend/.next/dev` (2,8 GB, tự dựng lại) và nháp của phiên — ổ D từ 2,5 GB lên 5,2 GB trống.

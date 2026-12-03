@@ -5,6 +5,19 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 03/12 (10:13) — Bán tại quầy + Công nợ LÁT 1a → 3: ĐÃ COMMIT + PUSH + LÊN PROD (anh: "Dọn dẹp, commit và push lát 3. Lát 4-5 đặt lịch mai làm tiếp hoặc làm tiếp khi anh gọi" · "Push hết các phần đã làm cho phần Bán tại quầy này bao gồm cả công nợ nhé")
+
+Chi tiết: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) **mục 29**. (Mục "Phiên 03/12 (chiều)" ngay dưới viết TRƯỚC khi commit — chữ "CHƯA commit / chưa push" trong đó là trạng thái lúc ấy.)
+
+- **Commit lát 3:** `76d7fffb` (46 tệp). **Push** `93c8f817..76d7fffb` lên `master` ~10:11 — gồm `1179c33d` (lát 1a + 1b), `43e9ae32` (lát 1c + 2), `76d7fffb` (lát 3). Vẫn để NGOÀI: Apple IAP "Phí dịch vụ App Store", migration `20261201100000_order_processed_created_idx` + 3 dòng ghi chú trong `schema.prisma`, `hubsell-marketing/`, `tools/dung-video/`.
+- **Trước khi push:** toàn bộ test backend 3.487 đạt (6 ca đỏ sẵn không liên quan), web 61 đạt, `tsc` + ESLint sạch, **`next build` chạy qua trên máy**, đọc lại 4 migration (chỉ bảng mới + cột có mặc định; đụng bảng có sẵn duy nhất `Channel.isPos`).
+- **Đã kiểm prod (chỉ đọc, không đăng nhập):** 10:13:24 `/health` backend trả `76d7fffb` (máy chủ chỉ lên sau khi `prisma migrate deploy` xong → 4 migration đã vào); 3 route mới trả 401 (có route); 10:13:34 web `app.hubsell.vn` `/pos`, `/pos/sales`, `/finance/debts` trả 200 (trước đó 404).
+- **CHƯA kiểm trên prod:** chưa đăng nhập xem màn thật, chưa lập hóa đơn / trả hàng / kết ca thật, chưa nhìn log Render, chưa kiểm worker `hubsell-worker-sg`, chưa `EXPLAIN` trên dữ liệu thật.
+- **⚠️ Treo khi đã lên prod:** Chính sách bảo mật + Điều khoản chưa nói tới dữ liệu khách mua tại quầy (tên, số điện thoại, số nợ) — ⏳ anh cho em soạn bản sửa · máy in nhiệt / app ngân hàng / máy quét thật / cỡ điện thoại chưa thử · trang hướng dẫn chờ anh quay video.
+- **Lát 4–5:** đặt lịch một lần **08:30 04/12/2026** (`hubsell-ban-tai-quay-lat-4-5-04-12`, lưu ở chế độ Auto) — kiểm prod, hỏi anh 4 điểm lát 4 kèm đề xuất, làm phần không phụ thuộc quyết định, trình thứ tự lát 5; ⛔ không phát hành hóa đơn thật. Anh gọi sớm thì làm ngay.
+- **Dọn máy:** tắt 2 máy chủ thử (4010, 3010), xóa `frontend/.next/dev` 2,8 GB + nháp của phiên → ổ D trống 5,2 GB (trước 2,5 GB).
+
+---
 ## Phiên 03/12 (chiều) — Bán tại quầy LÁT 3 (trả hàng / đổi hàng + ca bán hàng): ĐÃ CODE + test + soi trên máy local, CHƯA commit, chưa push, chưa lên prod · LÁT 4 (hóa đơn điện tử) đã đánh giá, CHƯA làm · LÁT 5 không khởi động (anh: "Xong phần này em commit 1c-2 lại nhé. Sau đó tiếp tục làm các lát còn lại cho xong luôn phần này. Chú ý giúp anh làm gọn gàng, mô hình tree và test đầy đủ nhé")
 
 Chi tiết: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) **mục 26 (trả hàng / đổi hàng) + mục 27 (ca bán hàng) + mục 28 (hóa đơn điện tử: hiện trạng, lát 4, lát 5)**.
