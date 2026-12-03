@@ -64,6 +64,12 @@ export function PosScanPane({
       void deactivateKeepAwake(tag).catch(() => {});
     };
   }, []);
+  // ĐÓNG BÀN PHÍM ĐANG MỞ SẴN (anh Trung, máy thật 03/12/2026): màn quét phủ LÊN danh sách chọn hàng chứ không
+  // thay nó, nên ô tìm bên dưới vẫn giữ con trỏ và bàn phím ở lại — che kín dải đáy (dòng kết quả, nút Xong, ô gõ
+  // tay). `useKeyboardLift` không cứu được ca này: nó chỉ nghe bàn phím HIỆN LÊN sau khi màn quét đã mở.
+  useEffect(() => {
+    Keyboard.dismiss();
+  }, []);
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);

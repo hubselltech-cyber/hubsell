@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -482,6 +482,8 @@ export function PosSellScreen() {
               onSubmitCode={submitSearchCode}
               onOpenScan={() => {
                 hapticTap();
+                // Ô tìm còn giữ con trỏ thì bàn phím che dải đáy của màn quét — đóng trước khi mở (PosScanPane tự đóng lần nữa).
+                Keyboard.dismiss();
                 setScanOpen(true);
               }}
             />
