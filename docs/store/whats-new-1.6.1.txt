@@ -1,0 +1,5 @@
+Bản 1.6.1:
+• Bán tại quầy ngay trên điện thoại (Kho › Bán tại quầy): tìm hoặc quét mã vạch sản phẩm, thu tiền mặt hoặc chuyển khoản bằng mã QR, bán nợ cho khách quen, gửi hoặc in phiếu, hủy hóa đơn.
+• Kho › Đơn hoàn: bấm đơn để xem chi tiết, tích nhiều đơn rồi Nhập kho hoặc Báo hỏng ngay trên app.
+• Đơn hàng: nhóm "Chờ đóng gói" đổi tên thành "Đang đóng gói".
+• Chống văng app và sửa các lỗi nhỏ.

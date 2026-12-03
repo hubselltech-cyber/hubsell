@@ -68,7 +68,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Hubsell cần Camera để quét mã vận đơn và quay video đóng gói hàng làm bằng chứng khi khiếu nại."
+          "cameraPermission": "Hubsell cần Camera để quét mã vận đơn, quét mã vạch sản phẩm khi bán tại quầy và quay video đóng gói hàng làm bằng chứng khi khiếu nại."
         }
       ],
       [
