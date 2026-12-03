@@ -5,6 +5,28 @@
 > Phiên 07–09/2026 (28/07 → 24/09, 36 phiên) đã tách sang [docs/archive/PROGRESS-2026-07-09.md](docs/archive/PROGRESS-2026-07-09.md) ngày 21/10/2026 — tệp này chỉ giữ từ 01/10/2026.
 
 ---
+## Phiên 03/12 (chiều muộn) — Bán tại quầy: dời nút Lịch sử + gỡ dòng "Người bán" — ĐÃ COMMIT + PUSH `52f5d62e`; "shop nhiều cửa hàng" xếp vào lát 5 (anh xem prod: "chuyển phần lịch sử sang bên vị trí anh khoanh để nhìn cho dễ. Tất nhiên là tách bạch với hai khối bán nhanh và lưới" · "Với shop nào có nhiều cửa hàng thì sao?")
+
+Chi tiết: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) **mục 30**.
+
+- **Đã sửa (1 tệp, `frontend/src/components/pos/pos-screen.tsx`):** nút "Lịch sử" đứng ngay sau khối "Lưới ảnh | Bán nhanh", cách một vạch dọc, luôn hiện chữ. Soi local 1024 → 1920 sáng + tối, cả chế độ Bán nhanh: một hàng, không tràn; bấm sang đúng `/pos/sales`. Bề ngang 768–795 cụm nút phải rớt hàng hai (chấp nhận).
+- **Nhiều cửa hàng — hiện trạng:** một shop một gian quầy, một bộ cài đặt phiếu / tài khoản nhận tiền, hóa đơn không có cột cửa hàng (chỉ có người bán), tồn chung một số. Hôm nay chỉ phân biệt được theo người bán.
+- **Anh trả lời cùng buổi (docs mục 30.4):** "Cái này là gì? Có cần thiết không?" → dòng "Người bán: …" trên thanh công cụ `/pos` ĐÃ GỠ (trùng tên tài khoản ở đầu trang; tên người bán vẫn nằm trên hóa đơn + phiếu in) . "Anh nghĩ là phần kho của cửa hàng nó khác gì là vị trí đâu?" → chốt: tồn của cửa hàng = một vị trí trong Tổng kho; sổ kho đã có trừ theo vị trí chỉ định + chuyển vị trí, phía quầy còn thiếu tham số vị trí ở `deductStockTx`, cài đặt vị trí của quầy, số "Còn" theo vị trí. Câu "hàng cửa hàng có bán trên sàn không" em rút (thứ tự ưu tiên vị trí sẵn có đã trả lời).
+- **Commit + push (anh: "2 phần vừa sửa em commit và push lên nhé. Phần này dọn dẹp code thừa trước, đảm bảo mô hình tree sạch sẽ"):** `52f5d62e`, đúng 1 tệp `pos-screen.tsx` (không tệp mới, không đổi cây thư mục; đã bỏ ghi chú thừa trong JSX, rà không còn nhập / biến thừa). Trước khi commit: `tsc` + ESLint sạch, 73 test thuần của web đạt, `next build` qua. Vẫn để NGOÀI commit như cũ: Apple IAP "Phí dịch vụ App Store", migration chỉ mục 01/12, `hubsell-marketing/`, `tools/dung-video/`.
+- **Anh chốt: "Em xếp phần tách hóa đơn cửa hàng vào lát 5. lúc đó sẽ phải rà soát nghiên cứu lại xem có thực sự cần thiết tách không"** → docs mục 30.5: phương án "mỗi cửa hàng một gian quầy" chưa duyệt; vào lát 5 phải đo nhu cầu thật trước, đủ dùng bằng cột Người bán + vị trí kho thì không tách.
+- **Em đề xuất lúc đầu (nay thuộc lát 5, chưa viết mã):** mỗi cửa hàng = một gian quầy riêng (không thêm bảng chi nhánh) · phần khó là tồn theo cửa hàng (gắn vị trí Tổng kho hay chung một số; hàng ở cửa hàng có bán trên sàn không) · tab Báo cáo ở `/pos/sales` làm trước cho một cửa hàng, nhiều cửa hàng làm sau — xếp vào bảng thứ tự lát 5.
+
+## Phiên 03/12 (trưa) — Mobile: báo cáo tự động "app tắt đột ngột" của một khách Android — CHỈ TRA, CHƯA SỬA MÃ (anh: "khách gặp lỗi đăng nhập nè")
+
+- **Báo cáo nói gì:** không phải câu lỗi đăng nhập. Là bộ ngắt vòng lặp văng (`lib/crash-guard.ts`) kể: lần mở TRƯỚC app kết thúc trong 12 giây đầu khi Trang chủ đang mở, cả 3 trang đều đếm 1 lần — chưa trang nào bị đóng tạm (đóng ở 2 lần). Máy Android 17 (API 37) SM-S721B, bản 1.6.0 + cập nhật từ xa 02/12 20:04. Không có câu lỗi JS nên không biết máy chết vì gì.
+- **Đã đo prod (SQL Supabase chỉ đọc, 03/12 trưa):** shop này chỉ có ĐÚNG 1 báo cáo (08:46 03/12); máy vẫn mở app lại lúc 10:31 03/12 (`push_devices.lastSeenAt`) mà không sinh báo cáo thứ hai → không kẹt vòng văng. Toàn hệ thống từ khi bật báo lỗi (tối 02/12) chỉ có 2 báo cáo tự động: ca iPhone `verdict null` đã sửa + ca này; trong cùng quãng có 53 máy mở app (Android 1.6.0: 9 · 1.5.0: 2 · iOS 1.6.0: 19 · 1.5.0: 23) → không phải báo nhầm hàng loạt.
+- **Tìm thấy khi đọc mã (chưa sửa, chờ anh):**
+  1. Phiên đăng nhập sống cứng 7 ngày (`middleware/auth.ts` `TOKEN_EXPIRES_IN = "7d"`), không có gia hạn → khách dùng app cứ 7 ngày bị đẩy về màn đăng nhập một lần. Đây là ứng viên số một cho câu "lỗi đăng nhập" của khách — CHƯA xác nhận được (máy chủ không ghi nhật ký đăng nhập).
+  2. `PageGuard`: trang bị gỡ đúng lúc đang ghi dấu (vd bị đẩy về màn đăng nhập) thì dấu "đang mở dở" nằm lại → lần sau báo nhầm "app tắt đột ngột". Khe hẹp vài chục mili giây, chưa chứng minh được là gốc ca này.
+  3. Câu báo cáo luôn kèm "Trang chạm 2 lần liền đã được đóng tạm" kể cả khi chưa trang nào bị đóng → người đọc ở HQ dễ hiểu nhầm.
+- **Anh chốt 03/12 trưa ("mình sẽ làm khi cập nhật app"):** KHÔNG sửa riêng — gom vào đợt cập nhật app sắp tới (có thể tối 03/12), cùng dòng "Phí dịch vụ App Store" của Apple IAP đang nằm local. Điểm 1 (gia hạn phiên) đụng bảo mật, lúc làm phải hỏi anh chốt cách; điểm 2 + 3 vá kèm.
+- **Chưa làm:** chưa hỏi khách đã thấy gì; chưa sửa mã, chưa OTA. Thẻ Supabase "Untitled query" em mở còn để nguyên (trang hỏi lưu / bỏ).
+
 ## Phiên 03/12 (10:13) — Bán tại quầy + Công nợ LÁT 1a → 3: ĐÃ COMMIT + PUSH + LÊN PROD (anh: "Dọn dẹp, commit và push lát 3. Lát 4-5 đặt lịch mai làm tiếp hoặc làm tiếp khi anh gọi" · "Push hết các phần đã làm cho phần Bán tại quầy này bao gồm cả công nợ nhé")
 
 Chi tiết: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) **mục 29**. (Mục "Phiên 03/12 (chiều)" ngay dưới viết TRƯỚC khi commit — chữ "CHƯA commit / chưa push" trong đó là trạng thái lúc ấy.)
@@ -13,8 +35,9 @@ Chi tiết: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KH
 - **Trước khi push:** toàn bộ test backend 3.487 đạt (6 ca đỏ sẵn không liên quan), web 61 đạt, `tsc` + ESLint sạch, **`next build` chạy qua trên máy**, đọc lại 4 migration (chỉ bảng mới + cột có mặc định; đụng bảng có sẵn duy nhất `Channel.isPos`).
 - **Đã kiểm prod (chỉ đọc, không đăng nhập):** 10:13:24 `/health` backend trả `76d7fffb` (máy chủ chỉ lên sau khi `prisma migrate deploy` xong → 4 migration đã vào); 3 route mới trả 401 (có route); 10:13:34 web `app.hubsell.vn` `/pos`, `/pos/sales`, `/finance/debts` trả 200 (trước đó 404).
 - **CHƯA kiểm trên prod:** chưa đăng nhập xem màn thật, chưa lập hóa đơn / trả hàng / kết ca thật, chưa nhìn log Render, chưa kiểm worker `hubsell-worker-sg`, chưa `EXPLAIN` trên dữ liệu thật.
-- **⚠️ Treo khi đã lên prod:** Chính sách bảo mật + Điều khoản chưa nói tới dữ liệu khách mua tại quầy (tên, số điện thoại, số nợ) — ⏳ anh cho em soạn bản sửa · máy in nhiệt / app ngân hàng / máy quét thật / cỡ điện thoại chưa thử · trang hướng dẫn chờ anh quay video.
+- **⚠️ Treo khi đã lên prod:** Chính sách bảo mật + Điều khoản chưa nói tới dữ liệu khách mua tại quầy (tên, số điện thoại, số nợ) — anh 03/12: "Để mai" → 04/12 em soạn bản sửa để anh duyệt (đã thêm vào lịch 08:30; chưa duyệt thì không sửa trang đang đăng) · máy in nhiệt / app ngân hàng / máy quét thật / cỡ điện thoại chưa thử · trang hướng dẫn chờ anh quay video.
 - **Lát 4–5:** đặt lịch một lần **08:30 04/12/2026** (`hubsell-ban-tai-quay-lat-4-5-04-12`, lưu ở chế độ Auto) — kiểm prod, hỏi anh 4 điểm lát 4 kèm đề xuất, làm phần không phụ thuộc quyết định, trình thứ tự lát 5; ⛔ không phát hành hóa đơn thật. Anh gọi sớm thì làm ngay.
+- **Mô hình lớn (anh hỏi sau khi lên prod: "Phần mình vừa làm có đụng chạm gì mô hình lớn không em. Tránh sập app sau này"):** quầy + công nợ đi trên bảng riêng, không sửa đường đơn sàn. Ba điểm chạm mã dùng chung CHƯA đo trên prod: câu tìm hàng `ILIKE` chưa có chỉ mục trigram · tranh khóa dòng `Product` giữa hóa đơn quầy và đơn sàn · số lượt đẩy tồn lên sàn khi quầy bán nhanh. Anh: "Thêm vào mai" → đo chỉ-đọc trong lượt 08:30 04/12, phải sửa gì thì trình anh kèm số.
 - **Dọn máy:** tắt 2 máy chủ thử (4010, 3010), xóa `frontend/.next/dev` 2,8 GB + nháp của phiên → ổ D trống 5,2 GB (trước 2,5 GB).
 
 ---

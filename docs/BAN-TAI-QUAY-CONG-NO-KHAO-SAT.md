@@ -1064,6 +1064,8 @@ Hệ quả phụ nhìn thấy: **"Tỉ lệ hoàn" ở Lãi/Lỗ có tính cả 
 
 ### 28.4 Lát 5 — không khởi động
 
+(03/12 chiều thêm vào danh sách lát 5: tách hóa đơn theo cửa hàng cho shop nhiều cửa hàng + tab Báo cáo — mục 30.5; "chọn vị trí bán" = cửa hàng là một vị trí Tổng kho — mục 30.4.)
+
 Bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng: mục 20 đã ghi "khi có khách xin". Chưa có shop thật nào dùng quầy (chưa lên prod) nên chưa có ai xin; mỗi mục là một mảng riêng (mất mạng anh đã chốt KHÔNG làm). Không viết dòng mã nào.
 
 ## 29. Lên prod 03/12/2026 — lát 1a → 3 (anh Trung: "Dọn dẹp, commit và push lát 3. Lát 4-5 đặt lịch mai làm tiếp hoặc làm tiếp khi anh gọi" · "Push hết các phần đã làm cho phần Bán tại quầy này bao gồm cả công nợ nhé")
@@ -1076,3 +1078,45 @@ Bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, q
 - **Lùi nếu cần:** không có công tắc tắt riêng cho quầy. Muốn ẩn gấp thì bỏ lá quyền / mục sidebar bằng một commit; các bảng mới để nguyên không ảnh hưởng phần khác (không khóa ngoài tới bảng có sẵn).
 - **Lát 4–5:** đã đặt lịch một lần **08:30 ngày 04/12/2026** (tác vụ `hubsell-ban-tai-quay-lat-4-5-04-12`): kiểm prod, hỏi anh 4 điểm của lát 4 kèm đề xuất (mục 28.3), làm phần không phụ thuộc quyết định (thiết kế + test với nhà cung cấp giả — ⛔ không phát hành hóa đơn thật), rồi trình thứ tự lát 5. Anh gọi sớm hơn thì làm ngay.
 - **Dọn máy sau khi push:** tắt hai máy chủ thử (cổng 4010, 3010), xóa `frontend/.next/dev` (2,8 GB, tự dựng lại) và nháp của phiên — ổ D từ 2,5 GB lên 5,2 GB trống.
+
+## 30. Nút Lịch sử dời sang cạnh hai chế độ bán + câu hỏi "shop nhiều cửa hàng" (03/12/2026 chiều, anh Trung xem prod: "chuyển phần lịch sử sang bên vị trí anh khoanh để nhìn cho dễ. Tất nhiên là tách bạch với hai khối bán nhanh và lưới" · "Với shop nào có nhiều cửa hàng thì sao? Làm sao để phân biệt đơn ra từ cửa hàng nào? Và có lẽ tương lai cũng phải xây một tab báo cáo riêng cho cửa hàng")
+
+### 30.1 Nút Lịch sử — commit `52f5d62e`, push 03/12 (cùng việc gỡ dòng "Người bán" ở 30.4)
+
+- `components/pos/pos-screen.tsx`: nút "Lịch sử" rời cụm nút bên phải, đứng ngay sau khối "Lưới ảnh | Bán nhanh", cách một vạch dọc (không nằm chung khối bo — hai nút kia đổi cách bày màn này, Lịch sử rời sang màn khác). Chữ "Lịch sử" nay LUÔN hiện (trước chỉ hiện từ màn 1280 trở lên). Không đổi đường dẫn, không đổi quyền.
+- Đã soi local (shop thử `dev-seed-pos`): 1024 / 1280 / 1366 / 1440 / 1700 / 1920 thanh công cụ vẫn một hàng 57 px, không tràn ngang; giao diện tối + chế độ Bán nhanh ổn; bấm nút sang đúng `/pos/sales`. Cỡ 375: 4 hàng như trước. **Đổi duy nhất:** bề ngang 768 → ~795 px (máy tính bảng dựng dọc) cụm nút biểu tượng bên phải rớt xuống hàng hai (cao thêm 48 px) — chấp nhận, quầy dùng máy tính / máy tính bảng nằm ngang.
+- Trước khi commit: `tsc` + ESLint thư mục `components/pos` sạch, 73 test thuần của web đạt, `next build` chạy qua trên máy.
+
+### 30.2 Shop nhiều cửa hàng — HIỆN TRẠNG (đã đọc mã, chưa làm gì)
+
+- Mỗi chủ shop chỉ có MỘT gian quầy: chỉ mục duy nhất một phần `Channel_userId_pos_key (userId) WHERE isPos` (migration `20261203090000_pos_sales`), `services/pos-channel.ts`.
+- `pos_settings` mỗi shop một dòng → một tên / địa chỉ / số điện thoại in đầu phiếu, một tài khoản nhận chuyển khoản.
+- Hóa đơn (`pos_sales`) không có cột cửa hàng; chỉ có người bán (`cashierId`, `cashierName`). Ca bán hàng theo NGƯỜI, không theo quầy. Màn Lịch sử: chủ shop thấy "Cả quầy", có cột Người bán.
+- Tồn: một Tổng kho; quầy trừ theo luật ưu tiên vị trí chung (`applyStockDelta`), không chọn "cửa hàng này lấy hàng ở vị trí nào".
+- ⇒ Hôm nay shop 2 cửa hàng chỉ phân biệt được bằng NGƯỜI BÁN (mỗi cửa hàng một tài khoản nhân viên), không có số theo cửa hàng, và tồn hai nơi cộng chung một số.
+
+### 30.3 Hướng em đề xuất — CHỜ ANH CHỐT, chưa viết dòng mã nào
+
+1. **Mỗi cửa hàng = một gian quầy riêng** (thêm gian `isPos` thứ hai, thứ ba…), KHÔNG thêm một bảng "chi nhánh" mới. Lý do: `pos_sales` / `pos_payments` / `pos_returns` đã mang sẵn `channelId`; Lãi/Lỗ, Báo cáo dòng tiền, bộ lọc gian ở Đơn hàng, phạm vi gian của nhân viên đều đã chia theo gian → hóa đơn tự phân biệt cửa hàng ở mọi màn sẵn có, không phải sửa công thức tài chính.
+2. Việc phải làm khi đó: bỏ ràng buộc một-gian-quầy · màn bán có chỗ chọn cửa hàng, máy nhớ lựa chọn (thu ngân chỉ thấy cửa hàng được phân) · `pos_settings` theo từng cửa hàng (đầu phiếu + tài khoản nhận tiền riêng) · ca bán hàng gắn cửa hàng · cột + bộ lọc "Cửa hàng" ở Lịch sử / Tổng kết ngày · gian quầy vẫn không ngắt / xóa được.
+3. **Phần khó thật là TỒN, không phải hóa đơn:** hai cửa hàng là hai chỗ để hàng. Cần anh chốt: (a) mỗi cửa hàng gắn một vị trí trong Tổng kho, bán ở đâu trừ ở đó, thẻ hàng hiện "Còn" của riêng cửa hàng — hay (b) vẫn chung một số tồn. Và hàng nằm ở cửa hàng có được đem bán trên sàn không (số đẩy lên sàn). Đây chính là mục "chọn vị trí bán" của lát 5.
+4. **Tab Báo cáo** (đề xuất: tab thứ ba ở `/pos/sales`, cạnh Hóa đơn · Ca bán hàng): doanh thu + lãi gộp theo ngày, theo cửa hàng, theo người bán; sản phẩm bán chạy; tỉ lệ trả hàng; phần còn nợ. Đọc bằng SQL gom (mục 6 điểm 9), không cộng trong RAM. Phần "sản phẩm bán chạy / doanh thu theo ngày / theo người bán" làm được NGAY với một cửa hàng — không phải đợi nhiều cửa hàng.
+5. Thứ tự em đề xuất: tab Báo cáo (một cửa hàng) trước → nhiều cửa hàng sau, khi có shop thật xin; xếp vào bảng thứ tự lát 5.
+
+### 30.4 Anh trả lời cùng buổi 03/12 — gỡ dòng "Người bán" + "kho của cửa hàng = vị trí"
+
+- **Dòng "Người bán: …" trên thanh công cụ `/pos` — ĐÃ GỠ (commit `52f5d62e`).** Anh hỏi: "Cái này là gì? Có cần thiết không?". Nó là tên tài khoản đang đăng nhập (`/api/pos/context` trả `cashierName = fullName`) — trùng đúng tên ở góc phải đầu trang, lại bị cắt "…". Tên người bán vẫn ghi vào hóa đơn, Lịch sử và phiếu in như cũ. Soi local 1440: thanh công cụ một hàng, không tràn.
+- **Tồn của cửa hàng:** anh: "Anh nghĩ là phần kho của cửa hàng nó khác gì là vị trí đâu?" → chốt hướng (a) của mục 30.3: **cửa hàng = một vị trí trong Tổng kho**, không dựng kho riêng. Em đã đọc `services/stock-ledger.ts` + `routes/stock-locations.ts`, sổ kho có sẵn đủ móng:
+  - tồn theo từng vị trí (`product_stock_levels`), bút toán nhận `locationId` chỉ định → trừ đúng vị trí đó;
+  - không chỉ định thì trừ theo thứ tự ưu tiên (`sortOrder`), hoàn về đúng vị trí đã trừ;
+  - chuyển hàng giữa hai vị trí (`POST /api/stock-locations/transfer`).
+- **Còn thiếu ở phía quầy (chưa làm):** `deductStockTx` chưa có tham số vị trí (đơn quầy đang trừ theo thứ tự ưu tiên chung) · cài đặt "quầy này bán ở vị trí nào" · thẻ hàng hiện "Còn" của riêng vị trí đó (hiện là tồn bán chung).
+- **Câu "hàng ở cửa hàng có bán trên sàn không" em RÚT, không cần anh chốt:** theo luật sẵn có, vị trí bán được thì cộng vào số đẩy lên sàn, đơn sàn lấy theo thứ tự ưu tiên → xếp vị trí cửa hàng cuối danh sách là kho chính đi trước. Khe còn lại: kho chính hết thì đơn sàn sẽ trừ vào hàng của cửa hàng; hôm nay chưa có cách "vị trí này chỉ bán tại quầy" (ô "không bán" thì quầy cũng không bán được). Chỉ làm khi có shop xin.
+
+### 30.5 Anh chốt 03/12 chiều: tách hóa đơn theo cửa hàng → LÁT 5, và lúc đó phải rà lại có thật sự cần tách không
+
+Anh Trung: "Em xếp phần tách hóa đơn cửa hàng vào lát 5. lúc đó sẽ phải rà soát nghiên cứu lại xem có thực sự cần thiết tách không."
+
+- Đề xuất "mỗi cửa hàng = một gian quầy riêng" ở 30.3 CHƯA được duyệt — chỉ là một phương án đưa vào lát 5. Không viết mã, không đổi chỉ mục `Channel_userId_pos_key` trước lúc đó.
+- Việc đầu tiên của mục này trong lát 5 là NGHIÊN CỨU LẠI nhu cầu, không phải thiết kế: bao nhiêu shop thật đang bán ở hơn một cửa hàng (đo prod), họ đang phân biệt bằng gì (người bán / vị trí kho), và cột Người bán + vị trí Tổng kho (30.4) đã đủ trả lời "cửa hàng nào bán tốt" chưa. Đủ thì KHÔNG tách.
+- Tab Báo cáo (30.3 điểm 4) đi cùng mục này trong bảng thứ tự lát 5; anh chưa nói gì riêng về nó.
