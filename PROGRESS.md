@@ -6,13 +6,14 @@
 
 ---
 
-## Phiên 03/12 (tối, ~20:50) — Bán tại quầy trên app: anh thử máy thật bản TestFlight 1.6.1 (47), QUÉT MÃ SẢN PHẨM KHÔNG ĐƯỢC — sửa chỗ bàn phím che dải đáy màn quét (đã code + commit, CHƯA OTA / chưa tới máy anh); gốc "không đọc được mã" nhiều khả năng do mã trên màn hình quá nhỏ — CHỜ ANH THỬ mã cỡ lớn (anh gửi ảnh: "Anh vừa thử quét mã sản phẩm mà k được")
+## Phiên 03/12 (tối, ~20:50) — Bán tại quầy trên app: anh thử máy thật bản TestFlight 1.6.1 (47), QUÉT MÃ SẢN PHẨM KHÔNG ĐƯỢC — sửa chỗ bàn phím che dải đáy màn quét: ĐÃ PUSH `69bd26dc` + OTA runtime 1.6.1 ~21:00 (nhóm `dda5d1ad`, chỉ bản TestFlight 47 nhận; anh: "Đẩy OTA + push"); gốc "không đọc được mã" nhiều khả năng do mã trên màn hình quá nhỏ — CHỜ ANH THỬ mã cỡ lớn (anh gửi ảnh: "Anh vừa thử quét mã sản phẩm mà k được")
 
 - **Ảnh anh gửi:** camera chĩa vào hộp In mã vạch của web (mã `2000000768809`), bàn phím đang mở, không thấy dải đáy màn quét.
 - **Đã loại trừ bằng đọc mã:** app có đọc EAN-13 (`SCANNABLE`), mã đúng số kiểm tra, `expo-camera` 57.0.3 y như bản 1.6.0 đang chạy cho khách, máy chủ tra đúng `barcode`.
 - **Gốc 1 (chắc chắn, đã sửa):** màn quét phủ lên danh sách chọn hàng, ô tìm còn giữ con trỏ → bàn phím ở lại che dòng kết quả + nút Xong + ô gõ tay; `useKeyboardLift` không biết bàn phím mở sẵn. Sửa: `Keyboard.dismiss()` ở nút Quét (`PosSellScreen`) + khi `PosScanPane` mở. `tsc` + ESLint sạch. Giả lập web không kiểm được ca này (bấm nút trên web là con trỏ tự rời ô nhập).
 - **Gốc 2 (nhiều khả năng, CHƯA chứng minh):** mã vạch trên màn hình chỉ ~14 % bề ngang khung → ~1,3 px mỗi vạch đơn vị, dưới ngưỡng đọc (~2 px), cộng vân sọc màn hình. Em vẽ mã cỡ lớn trong khung chat để anh thử ngay.
-- **Chưa làm, chờ anh thử:** nút phóng to cho tem nhỏ (prop `zoom` mỗi nền một công thức, phụ thuộc máy — phải thử máy thật, không đoán); OTA runtime 1.6.1 để bản sửa tới bản TestFlight.
+- **Chưa làm, chờ anh thử:** nút phóng to cho tem nhỏ (prop `zoom` mỗi nền một công thức, phụ thuộc máy — phải thử máy thật, không đoán).
+- **~21:00 phát hành (anh: "Đẩy OTA + push"; anh nói thêm "Bàn phím là do trước đó anh có nhập thủ công 1 sản phẩm" — đúng ca gốc 1):** push `f4a4a00f..37288caa`; OTA kênh production runtime 1.6.1 nhóm `dda5d1ad-973a-4382-b054-261dd7b20d17` dựng từ cây sạch (worktree tạm + junction `node_modules`, đã gỡ). Khách 1.6.0 / 1.5.0 không nhận. Anh CHƯA xác nhận trên máy.
 - Ghi ở: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) mục 35.
 
 ## Phiên 03/12 (tối, ~21:00) — Mobile: thêm 2 báo cáo "app tắt đột ngột" (Android) — đo prod + Play Console; sửa lỗ "báo lại dấu cũ": CODE local, CHƯA commit / OTA (anh dán 2 báo cáo: "chắc phải xem lại vấn đề này")

@@ -1476,7 +1476,7 @@ Lát C / D (in thẳng máy in nhiệt K80 — phải có máy in thật), lát 
 - Hệ quả của số mới: `runtimeVersion` theo `appVersion` → OTA từ master từ nay đi runtime 1.6.1 (tức chỉ tới bản TestFlight này); muốn vá cho khách đang ở 1.6.0 phải đặt tạm `version` 1.6.0 khi chạy `ota-update.mjs`. Phần phí Apple có rào `FEE_SPLIT_MIN_RUNTIME = "1.6.1"`: khi commit phần đó mà đẩy OTA cho runtime 1.6.1 thì bản TestFlight này SẼ hiện dòng phí.
 - App tới tay khách: chưa OTA. Lát A + B1 + B2 không có gói native mới nên đi OTA được cho khách đang ở 1.6.0 (đặt tạm `version` 1.6.0 khi chạy `ota-update.mjs` nếu app.json đã lên số mới) — em khuyên thử máy thật trước.
 
-## 35. Anh thử máy thật bản TestFlight 1.6.1 (47): "Anh vừa thử quét mã sản phẩm mà k được" (03/12/2026 ~20:45) — sửa chỗ bàn phím che dải đáy: ĐÃ CODE, chưa tới máy anh
+## 35. Anh thử máy thật bản TestFlight 1.6.1 (47): "Anh vừa thử quét mã sản phẩm mà k được" (03/12/2026 ~20:45) — sửa chỗ bàn phím che dải đáy: ĐÃ PUSH `69bd26dc` + OTA runtime 1.6.1 lúc ~21:00 (anh: "Đẩy OTA + push")
 
 Ảnh anh gửi: iPhone, màn "Quét mã sản phẩm", camera chĩa vào hộp **In mã vạch** của web trên màn hình máy tính (mã `2000000768809`), **bàn phím đang mở** (phím Return hình kính lúp), không thấy dải đáy của màn quét.
 
@@ -1502,4 +1502,13 @@ Lát C / D (in thẳng máy in nhiệt K80 — phải có máy in thật), lát 
 
 - **Nút phóng to cho mã nhỏ** (tem 35 × 22 mm: mã rộng ~28 mm; ở khoảng cách lấy nét 20 cm của iPhone đời Pro chỉ còn ~1,8 px mỗi vạch đơn vị — sát ngưỡng). `CameraView` có prop `zoom` 0–1 nhưng công thức mỗi nền một khác và phụ thuộc mức phóng tối đa của từng máy (iOS: `maxZoom ^ zoom`; Android: `zoom × maxZoom`, sàn 1×) → không đặt được "2×" cố định từ JS, phải thử máy thật. Chưa code, không đoán.
 - Giả lập web KHÔNG kiểm được sửa 35.2: trên web bấm nút là con trỏ tự rời ô nhập. Em chỉ xác nhận màn quét vẫn mở bình thường, không lỗi console; `tsc` + ESLint sạch.
-- Bản sửa chưa tới máy anh: cần OTA cho runtime 1.6.1 (kênh production — chỉ bản TestFlight 47 nhận) từ một cây sạch, hoặc build 48.
+- (Đã làm ở 35.5.)
+
+### 35.5 Phát hành bản sửa 35.2 (03/12 ~21:00, anh Trung: "Đẩy OTA + push")
+
+- Anh xác nhận thêm: **"Bàn phím là do trước đó anh có nhập thủ công 1 sản phẩm"** — đúng ca 35.2 (gõ ở ô tìm rồi bấm Quét).
+- **Push** `f4a4a00f..37288caa` lên master (`69bd26dc` mã + `37288caa` PROGRESS / docs).
+- **OTA** kênh `production`, **runtime 1.6.1**, cả iOS + Android, nhóm cập nhật `dda5d1ad-973a-4382-b054-261dd7b20d17`, commit `37288caa`. Chỉ bản TestFlight iOS 1.6.1 (47) nhận; khách đang ở 1.6.0 / 1.5.0 KHÔNG nhận (khác runtime).
+- Dựng từ **cây sạch** vì cây làm việc còn phần phí Apple + tệp chống văng chưa commit: worktree tạm `D:/hubsell-ota-161` (sparse chỉ `hubsell-mobile`), nối `node_modules` bằng junction, chạy `node scripts/ota-update.mjs "<lời nhắn>"` ngay trong đó — Metro đóng gói qua junction bình thường. Xong gỡ junction (`cmd /c rmdir`) TRƯỚC rồi `git worktree remove`.
+- Đã kiểm: gói iOS có địa chỉ máy chủ prod, không có địa chỉ nội bộ; `eas update:list` thấy bản mới đứng đầu nhánh production với runtime 1.6.1.
+- **Chưa kiểm:** anh chưa mở lại app (đóng hẳn rồi mở 2 lần để nhận OTA) xác nhận bàn phím tự đóng; chưa có kết quả quét mã cỡ lớn (35.3).
