@@ -1,6 +1,6 @@
 # App mobile — Kho › Đơn hoàn: mở Chi tiết đơn hàng + nhập kho / báo hỏng ngay trên app
 
-> 03/12/2026. Trạng thái: **đã code + test + chạy thử trên máy local (giả lập web 375 px và 320 px, sáng + tối); CHƯA commit, chưa push, chưa lên prod, chưa build / OTA, chưa thử máy thật.**
+> 03/12/2026. Trạng thái: **đã commit + push `064ffcda` 14:33 03/12 (mục 11); anh báo còn sửa tiếp → CHƯA build / OTA, chưa chốt số phiên bản, chưa thử máy thật.**
 > Anh Trung 03/12: "phần app mobile mình sẽ nâng cấp và nộp cùng với bản sửa phần hiển thị mua gói Apple luôn… 1. Kho › Đơn hoàn ấn vào sẽ hiện lên Chi tiết đơn hàng giống như ở phần đơn hàng mình đã làm · 2. Tab Đã nhận chờ nhập kho: thêm dấu tích ở đầu mỗi đơn hàng (cả tích chọn tất cả) kèm với thao tác ấn Nhập kho để đỡ phải vào máy tính mới nhập kho được · 3. Tab Hàng hỏng chờ khiếu nại: cũng kèm dấu tích để chọn Nhập kho hoặc Báo hỏng mất hàng".
 
 ## 1. Ba hạng mục — làm xong gì
@@ -112,8 +112,14 @@ Thấy khi soi nhưng KHÔNG thuộc lượt này (component dùng chung với t
 
 ## 10. Chưa làm / chưa kiểm
 
-- Chưa commit, chưa push; backend prod chưa có hai thay đổi ở mục 5.
 - Chưa thử máy thật (iOS / Android), chưa thử cỡ chữ máy lớn, chưa thử với bàn tay đeo găng ở kho.
 - Chưa chốt số phiên bản: `app.json` đang 1.6.0 (đã nộp hai kho 01/12). Bản này có JS thuần, đi được OTA; nếu nộp kho cùng bản sửa mua gói Apple thì cần anh chốt số.
 - Web chưa có hai thao tác mới cho đơn đang báo hỏng (web vẫn chỉ có "Cập nhật khiếu nại" từng đơn).
 - Mục 2: điểm 1–2 anh đã chốt 03/12; điểm 3–5 giữ nguyên, chưa có lời riêng của anh.
+
+## 11. Commit + push 03/12 — và việc tiếp theo
+
+- Anh: "Đúng, giữ vậy" (cách hiểu thẻ Hàng hỏng) → "Commit + push". Commit `064ffcda`, push 14:33 03/12, đúng 18 tệp của phần này; Apple IAP "Phí dịch vụ App Store", migration chỉ mục 01/12, `hubsell-marketing/`, `tools/dung-video/` vẫn để ngoài.
+- Trước khi commit: toàn bộ test backend 3.498 đạt, đỏ 6 ca cũ không liên quan (realized-pnl-ledger / ads-rows-ledger / channel-delete / order-ledger trên DB máy local); `tsc` hai gói sạch.
+- **Backend prod đã có bản mới (kiểm chỉ đọc, không đăng nhập):** 14:34:00 `/health` còn `76d7fffb`; **14:35:12 `/health` trả `064ffcda`**; hai đường `POST /api/orders/returns/bulk-inbound` và `POST /api/warehouse/returns/bulk-write-off` trả 401 khi chưa đăng nhập (đường mới đã có, không còn 404). CHƯA gọi thật trên prod bằng tài khoản nào, chưa kiểm worker (bản này không có mã worker).
+- Ngay sau khi push anh nhắn **"Mình còn sửa tiếp đó em nhé"** → app CHƯA build, chưa OTA, chưa đặt số phiên bản; đợi anh nêu các điểm sửa tiếp. Khách chưa thấy gì mới trên app; máy chủ mới không đổi hành vi của app / web đang chạy (tham số `from` không gửi = như cũ).
