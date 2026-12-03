@@ -200,3 +200,45 @@ Anh Trung: "Dọn dẹp sạch code thừa, đảm bảo cấu trúc tree chuyê
 **Soi thêm trước khi build:** 320 px + giao diện tối — công tắc ba chế độ vừa một hàng; trong hộp Lô đã quét hai công tắc (Hàng / Kiện và Sản phẩm / SKU) không vừa một hàng nên cho tự xuống dòng (`flex-wrap`), không còn tràn mép.
 
 **Chưa kiểm:** camera + tem thật (cả màn này lẫn cửa chống bắn lặp vừa viết lại); lô vài trăm kiện. Trên giả lập web, đổi chế độ hiện lỗi dev "wake lock … has not activated yet" của `expo-keep-awake` — chưa xác minh có từ trước hay không, bản web không phát hành.
+
+## 12. Hành trình ĐƠN HOÀN — khảo sát API ba sàn, CHƯA viết mã (03/12/2026, anh Trung: "trong hành trình đơn hàng hiện tại chỉ có hành trình đơn đi còn đơn hoàn về thì không có → Khảo sát API xem có không")
+
+### 12.1 Hiện trạng trong mã
+
+- Hành trình ở cuối hộp Chi tiết đơn (`services/order-tracking.ts`) hỏi sàn theo **mã đơn**: Shopee `v2.logistics.get_tracking_info`, TikTok `GET /fulfillment/202309/orders/{order_id}/tracking`. Lazada trả "chưa hỗ trợ".
+- Hai API đó trả hành trình của **vận đơn chiều đi**. Kiện **giao thất bại quay đầu** vẫn đi trên vận đơn đó nên ĐÃ có mốc hoàn (Shopee `RETURN_STARTED` → `RETURNED`; TikTok nhận theo mẫu chữ) — phần này không thiếu.
+- Cái thiếu là **khách trả hàng / hoàn tiền**: sàn cấp một vận đơn RIÊNG cho chiều ngược (`Order.returnTrackingCode`), hành trình của vận đơn đó không nằm trong hai API trên.
+
+### 12.2 Kết quả đọc tài liệu chính thức (03/12/2026, đọc nguyên trang, không suy từ trí nhớ)
+
+| Sàn | API hành trình chiều hoàn | Mức chắc |
+|---|---|---|
+| **Shopee** | **CÓ** — `GET /api/v2/returns/get_reverse_tracking_info` (API mới, nhật ký sửa đổi ghi 11/10/2025) | Đã đọc tài liệu; **chưa gọi thật** |
+| **TikTok Shop** | **KHÔNG thấy** — rà đủ mục lục ba nhóm Return and refund (18 API), Logistics (7), Fulfillment (29) | Đã đọc mục lục + 3 trang; chưa thử gọi `orders/{id}/tracking` trên một đơn đã trả hàng xem có lẫn mốc chiều ngược không |
+| **Lazada** | **KHÔNG thấy** — nhóm Return and Refund chỉ có 8 API, không API nào trả mốc hãng | Đã đọc tài liệu |
+
+**Shopee `get_reverse_tracking_info`** — tham số duy nhất `return_sn`. Trả về:
+- `reverse_logistics_status`, `reverse_logistics_update_time`, `tracking_number` (mã vận đơn khách gửi trả), `estimated_delivery_date_min/max`;
+- `tracking_info[]`: `update_time` + `tracking_description` (nguyên văn hãng đẩy cho Shopee — tài liệu ghi đây là chữ người bán thấy ở trang chi tiết Trả hàng / Hoàn tiền), kèm `epop_image_list` / `epod_image_list` (ảnh bằng chứng lấy hàng / giao hàng);
+- `validation_type`: `seller_validation` = một chặng khách → shop (đọc `tracking_info`); `warehouse_validation` = hai chặng khách → kho Shopee → shop, chặng hai nằm ở `post_return_logistics_status`, `rts_tracking_number`, `post_return_logistics_tracking_info[]` (với trả hàng nội địa có chặng hai thì API ưu tiên chỉ trả chặng hai);
+- `return_refund_request_type`: 0 = trả hàng thường (có đủ hành trình), 1 = trả khi kiện còn đang giao, 2 = khách từ chối nhận tại chỗ — hai loại sau **chỉ có trạng thái mới nhất, không có danh sách mốc**;
+- Giới hạn tài liệu ghi rõ: danh sách mốc chỉ có khi chiều hoàn đi bằng hãng tích hợp của Shopee (khách tự gửi ngoài thì không có).
+- Quyền: loại app **ERP System** gọi được (cùng Seller In House, Customer Service). Lỗi riêng: `returns.error_reverse_logistics` = yêu cầu này không có trạng thái vận chuyển ngược; `returns.return_not_found`.
+
+**TikTok Shop** — những gì có liên quan mà KHÔNG phải hành trình hãng:
+- `Search Returns` trả `return_tracking_number`, `return_provider_name`, `return_provider_id` (Hubsell đang lưu mã vào `returnTrackingCode`) — chỉ mã, không có mốc.
+- `Get Return Records` (`GET /return_refund/202309/returns/{return_id}/records`): các **sự kiện xử lý yêu cầu** (ai làm gì: khách gửi yêu cầu, người bán duyệt…, có `event`, `role`, `description`, ảnh / video) — là dòng thời gian của YÊU CẦU, không phải mốc quét của hãng.
+- `Get Logistics Tracking` (`GET /logistics/202604/orders/{order_id}/tracking`, bản 202604): tài liệu ghi **chỉ hỗ trợ đơn xuyên biên giới (CBT)**, theo mã đơn — không dùng được cho gian nội địa VN và không phải chiều hoàn.
+
+**Lazada:**
+- `GetReverseOrderHistoryList` (`/order/reverse/return/history/list`, theo `reverse_order_line_id`): tài liệu mô tả là "communication history" — ví dụ trả về chỉ có `time`, `operator`, `picture`. Không phải mốc hãng.
+- `GetReverseOrderDetail` có `tracking_number`, `reverse_status`, `ofc_status` (Hubsell đang đọc) — trạng thái, không có danh sách mốc.
+- `GetOrderTrace` (`/logistic/order/trace`, theo `order_id`): hành trình **chiều đi** theo từng kiện (`logistic_detail_info_list`: `title`, `description`, `event_time`, `status_code`). Chưa có trong mã Hubsell — tức Lazada hiện chưa có cả chiều đi.
+
+### 12.3 Làm được gì (đề xuất, CHƯA làm — chờ anh chốt)
+
+1. **Shopee — làm được thật.** Trong hộp Hành trình thêm khối "Chiều hoàn" cho đơn có yêu cầu trả hàng: gọi `get_reverse_tracking_info` theo yêu cầu (bấm xem mới gọi, đệm 10 phút như chiều đi → mỗi lượt xem tối đa +1 call). Vướng một chỗ: Hubsell **chưa lưu `return_sn`** trên đơn (đồng bộ hoàn có đọc nhưng không ghi cột nào) → cần thêm cột + ghi ở lượt đồng bộ hoàn; đơn cũ chưa có thì lần xem đầu phải hỏi thêm `get_escrow_detail` (`return_order_sn_list`) = +1 call.
+2. **TikTok — không có API mốc hãng.** Phương án thay: hiện mã vận đơn + tên hãng chiều hoàn (đã có) và dòng thời gian của yêu cầu từ `Get Return Records`. Trước khi làm nên gọi thử `orders/{id}/tracking` trên MỘT đơn đã trả hàng xong của gian thật xem có mốc chiều ngược lẫn vào không (1 call).
+3. **Lazada — không có API mốc hãng chiều hoàn**; chiều đi (`GetOrderTrace`) cũng chưa làm. Nếu làm thì là một lát riêng, phải kiểm payload thật trước.
+
+Chưa kiểm: chưa gọi thật API nào ở trên bằng token gian thật; chưa biết Shopee VN trả `tracking_description` tiếng Việt hay tiếng Anh; chưa biết tỷ lệ yêu cầu trả hàng VN thuộc loại 1 / 2 (chỉ có trạng thái, không có mốc).

@@ -6,6 +6,13 @@
 
 ---
 
+## Phiên 03/12 (tối, ~21:40) — Đơn hàng: đổi tên "Chờ đóng gói" → "Đang đóng gói" (web + app + thư + README): ĐÃ CODE + commit, CHƯA push / OTA; hành trình ĐƠN HOÀN: khảo sát API ba sàn XONG, chưa viết mã, chờ anh chốt (anh: "Trong đơn hàng đổi tên trạng thái trên app và bộ lọc, cả trên web luôn phần 'Chờ đóng gói --> Đang đóng gói'. Và trong hành trình đơn hàng hiện tại chỉ có hành trình đơn đi còn đơn hoàn về thì không có --> Khảo sát API xem có không" · "Làm luôn")
+
+- **Đổi tên (chỉ đổi CHỮ, khóa lọc `yes` / `PROCESSED_PRINTED` giữ nguyên, máy chủ không đổi hành vi):** web `frontend/src/app/orders/page.tsx` (chip bộ lọc con của Đã xử lý + nhãn phụ cột Trạng thái); app `(admin)/orders.tsx` (chip Bộ lọc), `lib/labels.ts` (nhãn trạng thái thẻ đơn + chi tiết đơn), `PickSheet` (Thống kê / Phiếu nhặt hàng), `PrintSheet` ("đơn đã sang Đang đóng gói"), `ProcessSheet` ("n đơn đang đóng gói"); thư giới thiệu app (`customer-mails.ts`, một câu); README. KHÔNG đổi câu lỗi của Lazada "trạng thái chờ đóng gói (pending)" — đó là trạng thái dòng hàng của sàn, khái niệm khác.
+- Đã kiểm: `tsc` app + web sạch; test thuần app 47 đạt; soi app bản web local 375 px — Bộ lọc › Đã xử lý hiện chip "Đang đóng gói". Chưa soi màn web (chưa bật máy chủ web local; cùng một hằng chữ).
+- **Khảo sát hành trình đơn hoàn** (đọc tài liệu chính thức ba sàn bằng trình duyệt): Shopee CÓ `v2.returns.get_reverse_tracking_info` (theo `return_sn`, có danh sách mốc + chặng kho → shop; app loại ERP gọi được; API mới 11/10/2025); TikTok KHÔNG có API mốc hãng chiều hoàn (chỉ có mã vận đơn hoàn + `Get Return Records` là dòng thời gian của yêu cầu; `Get Logistics Tracking` 202604 chỉ cho đơn xuyên biên giới); Lazada KHÔNG có (`GetReverseOrderHistoryList` là lịch sử trao đổi), chiều đi `GetOrderTrace` cũng chưa có trong mã. Chưa gọi thật API nào. Vướng: Hubsell chưa lưu `return_sn`.
+- Ghi ở: [docs/MOBILE-GOP-Y-KHACH-DOT-2.md](docs/MOBILE-GOP-Y-KHACH-DOT-2.md) mục 12.
+
 ## Phiên 03/12 (tối, ~20:50) — Bán tại quầy trên app: anh thử máy thật bản TestFlight 1.6.1 (47), QUÉT MÃ SẢN PHẨM KHÔNG ĐƯỢC — sửa chỗ bàn phím che dải đáy màn quét: ĐÃ PUSH `69bd26dc` + OTA runtime 1.6.1 ~21:00 (nhóm `dda5d1ad`, chỉ bản TestFlight 47 nhận; anh: "Đẩy OTA + push"); gốc "không đọc được mã" nhiều khả năng do mã trên màn hình quá nhỏ — CHỜ ANH THỬ mã cỡ lớn (anh gửi ảnh: "Anh vừa thử quét mã sản phẩm mà k được")
 
 - **Ảnh anh gửi:** camera chĩa vào hộp In mã vạch của web (mã `2000000768809`), bàn phím đang mở, không thấy dải đáy màn quét.
