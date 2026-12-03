@@ -821,32 +821,25 @@ export function PosScreen() {
             {quickOpen && <PosSearchResults view={groupsView} term={term} activeIndex={activeIndex} onHover={setActiveIndex} onPick={pickGroup} />}
           </div>
 
-          <Segmented<PosViewMode>
-            ariaLabel="Chế độ màn bán"
-            value={view}
-            onChange={(next) => {
-              setView(next);
-              savePosView(storage(), next);
-              refocusSearch();
-            }}
-            items={[
-              { key: "grid", label: "Lưới ảnh", icon: <LayoutGrid className="size-4" /> },
-              { key: "quick", label: "Bán nhanh", icon: <Rows3 className="size-4" /> },
-            ]}
-          />
-
-          <div className="ml-auto flex shrink-0 items-center gap-1">
-            {ctx.cashierName && (
-              <span className="mr-2 hidden max-w-48 truncate text-sm text-slate-500 xl:block" title={`Người bán: ${ctx.cashierName}`}>
-                Người bán: <span className="text-slate-900">{ctx.cashierName}</span>
-              </span>
-            )}
-            {ctx.isOwner && (
-              <Button variant="outline" onClick={() => setBankOpen(true)} title="Tài khoản nhận chuyển khoản (để hiện mã QR cho khách quét)">
-                <Landmark className="size-4" />
-                <span className="hidden 2xl:inline">Tài khoản nhận tiền</span>
-              </Button>
-            )}
+          {/* Lịch sử đứng NGAY SAU hai chế độ bán, cách một vạch dọc (03/12/2026, anh Trung: "chuyển phần lịch sử sang
+              bên vị trí anh khoanh để nhìn cho dễ, tách bạch với hai khối bán nhanh và lưới"). Hai nút chế độ đổi cách
+              bày màn này; Lịch sử rời sang màn khác → không nằm chung khối bo, có vạch ngăn + luôn hiện chữ.
+              Thanh này KHÔNG hiện tên người bán: tên tài khoản đã có ở góc phải đầu trang (docs mục 30.4). */}
+          <div className="flex shrink-0 items-center gap-3">
+            <Segmented<PosViewMode>
+              ariaLabel="Chế độ màn bán"
+              value={view}
+              onChange={(next) => {
+                setView(next);
+                savePosView(storage(), next);
+                refocusSearch();
+              }}
+              items={[
+                { key: "grid", label: "Lưới ảnh", icon: <LayoutGrid className="size-4" /> },
+                { key: "quick", label: "Bán nhanh", icon: <Rows3 className="size-4" /> },
+              ]}
+            />
+            <span aria-hidden className="h-6 w-px shrink-0 bg-border" />
             <Link
               href="/pos/sales"
               title="Lịch sử hóa đơn · Tổng kết hôm nay"
@@ -854,8 +847,17 @@ export function PosScreen() {
               data-testid="pos-history-link"
             >
               <History className="size-4" />
-              <span className="hidden xl:inline">Lịch sử</span>
+              Lịch sử
             </Link>
+          </div>
+
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            {ctx.isOwner && (
+              <Button variant="outline" onClick={() => setBankOpen(true)} title="Tài khoản nhận chuyển khoản (để hiện mã QR cho khách quét)">
+                <Landmark className="size-4" />
+                <span className="hidden 2xl:inline">Tài khoản nhận tiền</span>
+              </Button>
+            )}
             <Button variant="outline" size="icon" onClick={() => setPrintOpen(true)} aria-label="Cài đặt in phiếu" title="Cài đặt in phiếu">
               <Printer className="size-4" />
             </Button>
