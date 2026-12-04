@@ -129,3 +129,32 @@ mỏng), "quản lý bán hàng đa kênh" (10 gợi ý nhưng lẫn phần mề
 - 22/11 khuya: trang video làm lại theo khuôn (anh: "Làm lại cho đồng bộ", landing `645c4b1`) — khuôn có `hero.primaryNode`, `hero.note`,
   `extras[]`, `cta` cho trang cần nút / câu riêng. Cả 8 trang tính năng giờ chung một khuôn.
 - Chưa làm: ảnh tour trang chủ / Tính năng vẫn là ảnh chụp app tháng 9 (trái luật hình kết hợp) — chờ anh.
+
+## 6. Trang thứ 9: `/ban-hang-tai-quay` — Bán tại quầy (04/12/2026, LIVE landing `768335d`)
+
+Anh Trung 04/12: "update thêm trang 'Bán tại quầy' vào hubsell landing nhé. Trình bày đẹp, dễ hiểu, ngôn ngữ người thật, có hình
+ảnh mô phỏng web và app".
+
+- **Từ khóa (gợi ý Google hl=vi gl=vn, 04/12) [C]:** "bán tại quầy" → gợi ý đầu "bán hàng tại quầy" (kế: "sapo bán tại quầy"); cụm có
+  người gõ quanh đó: "phần mềm bán hàng tại cửa hàng", "… cho cửa hàng nhỏ", "phần mềm quản lý công nợ khách hàng", "phần mềm bán hàng
+  trên điện thoại", "phần mềm bán hàng offline …" (nhiều). "phần mềm bán hàng tại quầy" / "app bán hàng tại quầy" = 0 gợi ý. → đường dẫn
+  `/ban-hang-tai-quay`; tiêu đề "Phần mềm bán hàng tại quầy, chung kho với Shopee, TikTok" (góc riêng: cửa hàng CHUNG KHO với sàn — đối
+  thủ POS thuần không nói được câu này).
+- **Mã (repo `hubsell-landing`):** `src/app/ban-hang-tai-quay/page.tsx` (cấu hình + bảng "Máy tính và điện thoại làm được gì") ·
+  `src/components/feature/illus/pos.tsx` (7 hình) · `lib/features.ts` khóa `pos` · `shared/feature-style.ts` (icon Store, màu cam) · menu
+  xổ đầu trang (nay 9 mục, mục 09 đứng một mình ở hàng cuối) + cột Sản phẩm chân trang (7 link) + sitemap + thẻ "Tính năng liên quan" của
+  8 trang kia tự có.
+- **Hình:** đầu trang = màn bán trên MÁY TÍNH (khung trình duyệt `app.hubsell.vn/pos`: ô tìm F3, Lưới ảnh | Bán nhanh, Lịch sử, lưới 6
+  thẻ, tab hóa đơn + hóa đơn chờ, Khách lẻ F4, giỏ, Tiền mặt · Chuyển khoản · Kết hợp, Thanh toán F9) + màn bán trên ỨNG DỤNG điện thoại
+  (khung máy vẽ HTML). Khối: quét → vào giỏ · thu tiền (nút mệnh giá ĐÚNG `cashSuggestions(507.000)` của web = 510 / 520 / 550 / 600
+  nghìn; mã QR là hình vẽ không quét được) · sổ nợ một khách (nhãn dòng đúng `customer-ledger.tsx`: Nợ đầu kỳ / Bán nợ / Thu nợ) · chung kho
+  với sàn · điện thoại quét camera · tổng kết ngày + kết ca. Số ví dụ khớp toán, ghi đầu `pos.tsx`.
+- **Ràng buộc chữ (đúng mã 04/12):** app CHƯA có trả hàng, ca, thu nợ, trả "kết hợp", hóa đơn chờ → bảng ghi "—". ⛔ Không hứa: hóa đơn
+  điện tử cho đơn quầy (lát 4 chưa xong), chạy khi mất mạng (anh chốt không làm — hỏi đáp nói thẳng "cần Internet"), in thẳng máy in nhiệt
+  từ app, khớp chuyển khoản tự động. Đơn quầy KHÔNG tính vào trần đơn / phí vượt (`plan-enforcement.ts`, `plan-overage.ts`) → có câu hỏi
+  đáp. App có Bán tại quầy từ 1.6.1 (iOS đã duyệt; Android đã nộp 04/12, chưa biết duyệt xong).
+- **Đã soi (Edge ẩn, local):** 1440 / 1280 / 1024 / 768 / 390 / 320 — không tràn ngang; sửa 3 chỗ chật (giỏ khung web ở 390, cột Loại
+  sổ nợ ở 320, hình chung kho ở 1024). `next build` sạch, trang tĩnh. Landing không có giao diện tối. Ảnh Playwright toàn trang 390 × 2
+  quá ~8.000 px bị lặp khúc (giới hạn ảnh của trình duyệt) — soi điện thoại thì chụp TỪNG `figure`.
+- **Đã lên (anh: "Commit và push"):** landing `768335d`; hubsell.vn/ban-hang-tai-quay trả 200, đúng tiêu đề, có trong sitemap, `/tinh-nang` có link; IndexNow 200 OK cho `/ban-hang-tai-quay` + `/tinh-nang`. ⏳ Chưa làm: Search Console "Yêu cầu lập chỉ mục" (chỉ vào được bằng dev@hubsell.vn). 04/12 anh "Thêm vào": lưới ô cuối trang `/tinh-nang` (`sections/tour.tsx` `SATELLITE_FEATURES`) có ô "Bán tại quầy" đứng sau ô Tồn kho, dẫn sang trang mới — lưới thành 9 ô, màn rộng có một ô lẻ hàng cuối. Ảnh tour cũ của trang đó vẫn không đụng.
+

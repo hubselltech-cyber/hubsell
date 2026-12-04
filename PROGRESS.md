@@ -6,6 +6,14 @@
 
 ---
 
+## Phiên 04/12 (~21:00 → 22:00) — Landing: trang mới `/ban-hang-tai-quay` "Bán tại quầy" (anh: "update thêm trang 'Bán tại quầy' vào hubsell landing… có hình ảnh mô phỏng web và app") — ĐÃ LÊN hubsell.vn (landing `768335d`; anh: "Commit và push")
+
+- **Trang** theo khuôn chung 8 trang tính năng: H1 "Bán hàng tại quầy, chung một kho với Shopee, TikTok Shop"; hình đầu trang = màn bán trên máy tính + màn bán trên app điện thoại vẽ bằng HTML, dữ liệu giả; 6 khối (quét · thu tiền QR · công nợ khách · chung kho với sàn · bán bằng điện thoại · cuối ngày / kết ca); bảng "Máy tính và điện thoại làm được gì" nói đúng phần app chưa có; 7 hỏi đáp (gồm "đơn quầy không tính vào giới hạn đơn của gói", "mất mạng: cần Internet").
+- **Gắn:** `lib/features.ts` khóa `pos`, menu xổ Tính năng (9 mục), cột Sản phẩm chân trang, sitemap, thẻ liên quan của 8 trang kia. Anh hỏi thêm rồi bảo "Thêm vào": lưới ô trang `/tinh-nang` có ô "Bán tại quầy" (sau ô Tồn kho, 9 ô).
+- **Đã kiểm:** tsc + `next build` sạch; soi 1440 → 320 không tràn ngang; số mẫu khớp toán + khớp luật thật (gợi ý mệnh giá, nhãn sổ nợ, phím F3 / F4 / F9).
+- **Đã lên:** push `768335d`, kiểm trang live 200 + sitemap + link ở `/tinh-nang`; IndexNow 200 OK 2 URL. **Chưa làm:** Search Console "Yêu cầu lập chỉ mục" (dev@hubsell.vn).
+- **Ghi ở:** docs/marketing/SEO-TRANG-TINH-NANG.md mục 6 · memory `hubsell-landing-trang-ban-hang-tai-quay-2026-12-04.md` + `landing-index.md`.
+
 ## Phiên 04/12 (~17:40 → 18:10) — Khách: "đơn in rồi app vẫn hiện chưa in" · in 100 đơn, quét gói 30, chiều lọc "Đang đóng gói" vẫn lẫn 30 đơn đã gói — ĐÃ PUSH `62b04fb9` + ĐÃ OTA runtime 1.6.1 nhóm `5bd93617` 18:02 04/12 (anh: "Commit + OTA"); chỉ app mobile; CHƯA thử máy thật
 
 - **Anh nói rõ ca của khách:** chuẩn bị + in 100 đơn trên app mobile, đóng 30 đơn rồi quét sang Đã đóng gói; chiều lọc "Chờ đóng gói / đã in" để xem 70 đơn còn lại thì vẫn lẫn 30 đơn đã đóng.
