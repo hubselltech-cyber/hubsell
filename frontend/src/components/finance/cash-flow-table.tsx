@@ -151,7 +151,7 @@ export function CashFlowTable() {
     }
   }
 
-  /** "Làm mới" = kéo số dư ví/kỳ chi tiền MỚI NHẤT từ sàn rồi tải lại bảng. */
+  /** "Làm mới" = kéo số dư ví/kỳ chi tiền MỚI NHẤT từ sàn rồi tải lại bảng — luôn kéo ĐỦ mọi gian. */
   async function refresh() {
     setLoading(true);
     try {
@@ -166,9 +166,11 @@ export function CashFlowTable() {
     load(); // hiện ngay số đã sync trong DB — không bắt người dùng chờ sàn
     // REAL-TIME (chốt chủ shop 14/08): mở bảng là kéo số dư ví/kỳ chi tiền mới
     // nhất từ sàn chạy NGẦM (không bật spinner), xong tự thay số trên bảng.
+    // 04/12/2026: lượt tự động này gửi `auto` — gian vừa đồng bộ trong 10 phút thì
+    // backend không gọi sàn lại (mở lại bảng liên tiếp); nút "Làm mới" vẫn kéo đủ.
     (async () => {
       try {
-        await refreshCashFlow();
+        await refreshCashFlow({ auto: true });
         const res = await fetchCashFlow();
         setRows(res.rows);
       } catch {

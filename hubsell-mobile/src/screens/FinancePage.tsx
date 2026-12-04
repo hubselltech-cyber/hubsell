@@ -194,10 +194,10 @@ export function FinancePage() {
    * Trước 01/11 bước này nằm trong Promise.all chặn cả màn → TestFlight mở
    * Tài chính mất 15–20 giây dù lãi lỗ đã về từ lâu.
    */
-  const pullWalletInBackground = useCallback((seq: number) => {
+  const pullWalletInBackground = useCallback((seq: number, auto: boolean) => {
     if (walletPulling.current) return;
     walletPulling.current = true;
-    refreshCashFlow()
+    refreshCashFlow({ auto })
       .catch(() => null)
       .then(() => fetchCashFlow())
       .then((cash) => {
@@ -248,7 +248,9 @@ export function FinancePage() {
         // sàn; nhịp nền 60 giây / quay lại tab / mở app từ nền chỉ đọc lại DB —
         // không bắn N gian × 5–7 call lên sàn mỗi phút (luật "không gọi thêm sàn
         // khi đã có dữ liệu"; cron ví mỗi giờ vẫn đuổi kịp).
-        if (asRefresh !== "silent") pullWalletInBackground(seq);
+        // Kéo xuống (asRefresh === true) = kéo ĐỦ mọi gian; mở màn / đổi kỳ / đổi gian là
+        // lượt tự động — backend bỏ qua gian vừa đồng bộ trong 10 phút (04/12/2026).
+        if (asRefresh !== "silent") pullWalletInBackground(seq, asRefresh !== true);
       } catch (err) {
         if (seq !== reqSeq.current) return;
         if (isPlanLockedError(err)) {

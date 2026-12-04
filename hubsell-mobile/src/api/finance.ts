@@ -59,7 +59,10 @@ export function fetchCashFlow() {
  * 30 ngày ví = 5 cửa sổ 7 ngày + Chưa thanh toán) → 2–3 gian là 15–20 giây.
  * Chỉ gọi NGẦM sau khi màn đã hiện số DB (FinancePage.pullWalletInBackground),
  * KHÔNG đặt vào Promise.all chặn màn, KHÔNG gọi theo nhịp tự làm mới 60 giây.
+ *
+ * `auto: true` (04/12/2026) = lượt tự động khi mở màn / đổi kỳ / đổi gian: backend bỏ
+ * qua gian vừa đồng bộ trong 10 phút. Không truyền = người dùng KÉO XUỐNG: kéo đủ mọi gian.
  */
-export function refreshCashFlow() {
-  return api<unknown>("/api/finance/cash-flow/refresh", { method: "POST" });
+export function refreshCashFlow(opts: { auto?: boolean } = {}) {
+  return api<unknown>(`/api/finance/cash-flow/refresh${opts.auto ? "?auto=1" : ""}`, { method: "POST" });
 }

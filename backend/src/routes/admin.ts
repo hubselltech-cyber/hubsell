@@ -29,6 +29,8 @@ import {
 } from "../services/apple-settlement";
 import { prisma } from "../lib/prisma";
 import { StaleCache } from "../lib/stale-cache";
+import { inSequence } from "../lib/in-sequence";
+import { countAllOrders } from "../lib/approx-row-count";
 import {
   requirePlatformAdmin,
   requirePlatformPermission,
@@ -113,27 +115,32 @@ async function computePlatformStats() {
     shopeeWebhookByStatus,
     misaWebhookByStatus,
     tiktokWebhookByStatus,
-  ] = await Promise.all([
+  ] = await inSequence([
+    // LẦN LƯỢT, không Promise.all (04/12/2026, lib/in-sequence.ts): 11 câu cùng lúc chiếm
+    // hết bể 5 kết nối của web, request của khách treo theo.
     // Chủ shop = tài khoản gốc (ownerId null); nhân viên tính riêng.
-    prisma.user.count({ where: { ownerId: null } }),
-    prisma.user.count({ where: { ownerId: { not: null } } }),
-    prisma.user.count({ where: { ownerId: null, createdAt: { gte: d7 } } }),
-    prisma.user.count({ where: { ownerId: null, createdAt: { gte: d30 } } }),
+    () => prisma.user.count({ where: { ownerId: null } }),
+    () => prisma.user.count({ where: { ownerId: { not: null } } }),
+    () => prisma.user.count({ where: { ownerId: null, createdAt: { gte: d7 } } }),
+    () => prisma.user.count({ where: { ownerId: null, createdAt: { gte: d30 } } }),
     // 09/10/2026: chỉ đếm gian ĐANG HOẠT ĐỘNG — trước đây gộp cả gian đã
     // ngắt nên thẻ "Gian hàng đã kết nối" phình số. Gian đã ngắt đếm riêng.
-    prisma.channel.groupBy({
-      by: ["channelName"],
-      where: { status: "ACTIVE" },
-      _count: { _all: true },
-    }),
-    prisma.channel.count({ where: { status: { not: "ACTIVE" } } }),
-    prisma.order.count(),
-    prisma.order.count({
-      where: { createdAt: { gte: new Date(now - 24 * 60 * 60 * 1000) } },
-    }),
-    prisma.shopeeWebhookLog.groupBy({ by: ["status"], _count: { _all: true } }),
-    prisma.misaWebhookLog.groupBy({ by: ["status"], _count: { _all: true } }),
-    prisma.tiktokWebhookLog.groupBy({ by: ["status"], _count: { _all: true } }),
+    () =>
+      prisma.channel.groupBy({
+        by: ["channelName"],
+        where: { status: "ACTIVE" },
+        _count: { _all: true },
+      }),
+    () => prisma.channel.count({ where: { status: { not: "ACTIVE" } } }),
+    // Tổng đơn: số ƯỚC của Postgres khi bảng lớn (lib/approx-row-count.ts) — không đếm cả bảng.
+    () => countAllOrders(),
+    () =>
+      prisma.order.count({
+        where: { createdAt: { gte: new Date(now - 24 * 60 * 60 * 1000) } },
+      }),
+    () => prisma.shopeeWebhookLog.groupBy({ by: ["status"], _count: { _all: true } }),
+    () => prisma.misaWebhookLog.groupBy({ by: ["status"], _count: { _all: true } }),
+    () => prisma.tiktokWebhookLog.groupBy({ by: ["status"], _count: { _all: true } }),
   ]);
   // Từ giai đoạn 2 bước 2 (01/10/2026) sự kiện TikTok mới nằm ở webhook_events;
   // bảng cũ chỉ còn lịch sử tới khi dọn. Cộng hai nguồn để số trên HQ không tụt.
@@ -162,7 +169,7 @@ async function computePlatformStats() {
       count: c._count._all,
     })),
     channelsDisconnected,
-    orders: { total: totalOrders, last24h: orders24h },
+    orders: { total: totalOrders.count, totalApprox: totalOrders.approx, last24h: orders24h },
     webhooks: {
       shopee: mergeCounts("SHOPEE", shopeeWebhookByStatus),
       tiktok: mergeCounts("TIKTOK", tiktokWebhookByStatus),
@@ -174,7 +181,8 @@ async function computePlatformStats() {
   };
 }
 
-// Đếm cả bảng đơn + webhook ~2 giây mỗi lần mở Tổng quan. 5 phút / 30 phút là mặc định tự chọn.
+// Các câu gom nhóm webhook vẫn quét cả bảng (prod 04/12/2026: cả lượt 11–49 giây khi còn đếm
+// cả bảng đơn; sau khi đổi CHƯA đo lại). 5 phút / 30 phút là mặc định tự chọn.
 const platformStatsCache = new StaleCache("số tổng quan HQ", computePlatformStats, 5 * 60_000, 30 * 60_000);
 
 // GET /api/admin/stats
@@ -201,30 +209,35 @@ router.get("/overview", requirePlatformPermission("hq.overview"), async (_req, r
     const chartStart = new Date(monday.getTime() - 11 * 7 * DAY);
 
     const [totalOwners, newOwners30d, recentSignups, careGroups, activeChannels, renewAllAgg, renew30dAgg] =
-      await Promise.all([
-        prisma.user.count({ where: { ownerId: null } }),
-        prisma.user.count({ where: { ownerId: null, createdAt: { gte: d30 } } }),
-        prisma.user.findMany({
-          where: { ownerId: null, createdAt: { gte: chartStart } },
-          select: { createdAt: true },
-        }),
-        prisma.platformCustomerCare.groupBy({ by: ["status"], _count: { _all: true } }),
+      // Lần lượt như /stats (lib/in-sequence.ts) — trang Tổng quan gọi cả hai route cùng lúc.
+      await inSequence([
+        () => prisma.user.count({ where: { ownerId: null } }),
+        () => prisma.user.count({ where: { ownerId: null, createdAt: { gte: d30 } } }),
+        () =>
+          prisma.user.findMany({
+            where: { ownerId: null, createdAt: { gte: chartStart } },
+            select: { createdAt: true },
+          }),
+        () => prisma.platformCustomerCare.groupBy({ by: ["status"], _count: { _all: true } }),
         // Shop "đang hoạt động" = có đơn phát sinh trong 30 ngày (distinct chủ shop).
-        prisma.channel.findMany({
-          where: { orders: { some: { createdAt: { gte: d30 } } } },
-          select: { userId: true },
-          distinct: ["userId"],
-        }),
-        prisma.walletTransaction.aggregate({
-          where: { type: "PACKAGE_RENEWAL" },
-          _sum: { amount: true },
-          _count: true,
-        }),
-        prisma.walletTransaction.aggregate({
-          where: { type: "PACKAGE_RENEWAL", createdAt: { gte: d30 } },
-          _sum: { amount: true },
-          _count: true,
-        }),
+        () =>
+          prisma.channel.findMany({
+            where: { orders: { some: { createdAt: { gte: d30 } } } },
+            select: { userId: true },
+            distinct: ["userId"],
+          }),
+        () =>
+          prisma.walletTransaction.aggregate({
+            where: { type: "PACKAGE_RENEWAL" },
+            _sum: { amount: true },
+            _count: true,
+          }),
+        () =>
+          prisma.walletTransaction.aggregate({
+            where: { type: "PACKAGE_RENEWAL", createdAt: { gte: d30 } },
+            _sum: { amount: true },
+            _count: true,
+          }),
       ]);
 
     // Gom đăng ký theo 12 tuần — số chủ shop nhỏ nên bó trong JS cho gọn.
@@ -3151,41 +3164,44 @@ async function computeInvestorReport() {
     orderUserMonths,
     cohortOwners,
     mau30d,
-  ] = await Promise.all([
-    prisma.$queryRaw<{ m: Date; count: bigint }[]>`
+  ] = await inSequence([
+    // LẦN LƯỢT (04/12/2026, lib/in-sequence.ts): ba câu trên bảng đơn dưới đây vẫn quét cả
+    // bảng (prod 11–28 giây cả lượt), nhưng mỗi lúc chỉ giữ một kết nối của web.
+    () => prisma.$queryRaw<{ m: Date; count: bigint }[]>`
       SELECT date_trunc('month', "createdAt") AS m, COUNT(*)::bigint AS count
       FROM "User" WHERE "ownerId" IS NULL AND "createdAt" >= ${start12}
       GROUP BY 1`,
-    prisma.$queryRaw<{ m: Date; gmv: Prisma.Decimal | null }[]>`
+    () => prisma.$queryRaw<{ m: Date; gmv: Prisma.Decimal | null }[]>`
       SELECT date_trunc('month', o."createdAt") AS m, SUM(o."totalAmount") AS gmv
       FROM "Order" o WHERE o."createdAt" >= ${start12}
       GROUP BY 1`,
     // Funnel bậc 2: chủ shop đã kết nối ít nhất 1 gian hàng.
-    prisma.$queryRaw<{ count: bigint }[]>`
+    () => prisma.$queryRaw<{ count: bigint }[]>`
       SELECT COUNT(DISTINCT "userId")::bigint AS count FROM "Channel"`,
     // Funnel bậc 3: chủ shop đã có đơn chạy qua hệ thống.
-    prisma.$queryRaw<{ count: bigint }[]>`
+    () => prisma.$queryRaw<{ count: bigint }[]>`
       SELECT COUNT(DISTINCT c."userId")::bigint AS count
       FROM "Order" o JOIN "Channel" c ON c.id = o."channelId"`,
-    prisma.user.count({ where: { ownerId: null } }),
-    prisma.user.count({ where: { referredById: { not: null } } }),
-    prisma.$queryRaw<{ m: Date; direction: string; total: Prisma.Decimal | null }[]>`
+    () => prisma.user.count({ where: { ownerId: null } }),
+    () => prisma.user.count({ where: { referredById: { not: null } } }),
+    () => prisma.$queryRaw<{ m: Date; direction: string; total: Prisma.Decimal | null }[]>`
       SELECT date_trunc('month', l."occurredAt") AS m, l."direction"::text AS direction,
              SUM(l.amount) AS total
       FROM "platform_ledger_entries" l
       WHERE l."occurredAt" >= ${start6} AND ${Prisma.raw(APPLE_SALE_SQL_NOT)}
       GROUP BY 1, 2`,
     // Cohort: chủ shop nào CÓ ĐƠN trong tháng nào (distinct, 6 tháng).
-    prisma.$queryRaw<{ userId: string; m: Date }[]>`
+    () => prisma.$queryRaw<{ userId: string; m: Date }[]>`
       SELECT DISTINCT c."userId" AS "userId", date_trunc('month', o."createdAt") AS m
       FROM "Order" o JOIN "Channel" c ON c.id = o."channelId"
       WHERE o."createdAt" >= ${start6}`,
-    prisma.user.findMany({
-      where: { ownerId: null, createdAt: { gte: start6 } },
-      select: { id: true, createdAt: true },
-    }),
+    () =>
+      prisma.user.findMany({
+        where: { ownerId: null, createdAt: { gte: start6 } },
+        select: { id: true, createdAt: true },
+      }),
     // MAU đúng nghĩa (đăng nhập/hoạt động) — dữ liệu tích lũy từ 13/08/2026.
-    prisma.user.count({ where: { ownerId: null, lastActiveAt: { gte: d30 } } }),
+    () => prisma.user.count({ where: { ownerId: null, lastActiveAt: { gte: d30 } } }),
   ]);
 
   // ----- Chuỗi 12 tháng: đăng ký + GMV, kèm tăng trưởng MoM % -----

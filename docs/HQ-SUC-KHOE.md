@@ -241,6 +241,31 @@ Số HQ 15:50: 221 gian (TikTok 116 · Shopee 102 · Lazada 3), 272 chủ shop (
 - **Hệ quả nhìn thấy sau khi lên prod:** thẻ từ đỏ 90 % về **vàng ~69 %**; điều kiện "% dung lượng DB" của M3 thành 69 / 70 → M3 có thể tụt về "Kế tiếp" khoảng một ngày rồi chạm lại (ước 70 % ≈ 27–28/11; `reachedAt` 04/11 giữ nguyên). Đà % / ngày trong dự báo cũng chia theo 12.288.
 - Kiểm: `capacity-plan.test.ts` 25 ca xanh (5 ca mới cho `dbDiskPct`), 4 tệp test sức khỏe khác 30 ca xanh, kiểm kiểu backend + web sạch; màn HQ local đã nhìn: "2247 MB / ổ 12288 MB (18%)", thẻ KPI "18% ổ đã cấp · Supabase Pro (ổ 12GB…)". CHƯA nhìn nhánh có WAL trên màn (DB local không cho đọc WAL) — lần mở HQ prod đầu tiên sau khi lên là lần kiểm thật.
 
+## 04/12/2026 ~14:50 — Anh: "kiểm tra hạ tầng có vấn đề gì không? anh thấy chậm. Và xem có cần nâng gói supabase không" (CHỈ ĐO: `/health`, Supabase Infrastructure + Observability + SQL chỉ đọc, Render Metrics + Logs; chưa sửa gì)
+
+**1. Số đo.**
+- Backend `/health` 0,17–0,28 giây × 5 lượt; prod chạy `d1594260` (bản `556d9fce` chỉ có mã app nên Render không deploy).
+- Supabase compute Small: CPU live 21 %, TB 3 ngày ~25 %; Memory 62–74 % (swap dùng ~0,3–0,5 GB, thẻ "Memory commitment" gắn nhãn WARNING); Disk IO balance **98 %**; kết nối 19–37 / 90; ổ **9,47 / 12 GB = 80 %** (database 8,26–8,3 GB + WAL 1 GB + hệ thống 0,22 GB), tự nở lên 18 GB khi chạm 10,8 GB. Lúc đo 14:51: 0 câu đang chạy, 21 kết nối rảnh; đo chênh `pg_stat_statements` 45 giây: câu nặng nhất tổng 677 ms.
+- Biểu đồ tuần "CPU 97 % (02/12), 91 % (03/12)" là ĐỈNH trong ngày, không phải trung bình: 02/12 có một khối 14:05 → ~16:00 (Read IOPS 2–3 nghìn, ghi ~900, mạng ra gấp ~10 lần) trùng giờ bản sổ cái v5 `f4e22f5b` lên prod 14:06 (tính lại sổ — việc một lần, suy từ trùng giờ, chưa tra log worker).
+- Render web (Starter 512 MB / 0,5 CPU): RAM 40–60 %, CPU < 20 %, 7 ngày không OOM, ~200 nghìn request / ngày. Biểu đồ Response Times cần gói Pro của Render nên không có.
+
+**2. Chậm là thật, nhưng theo từng cú, không phải thiếu sức đều.** Log `[Đo request]` (request ≥ 5 giây) 24 giờ:
+- **Trang HQ chậm ở MỌI lần mở:** `GET /api/admin/stats` 10,9–48,6 giây (15 lần), `/api/admin/health` 13,9–61,1 giây (5 lần), `/api/admin/investor-report` 11,2–28,1 giây (5 lần), `/api/dashboard/summary` của tài khoản HQ 87,8 giây (13:40 04/12). Gốc trong mã: `computePlatformStats` (`routes/admin.ts`) chạy 11 câu đếm cùng lúc bằng `Promise.all`, có `order.count()` cả bảng (Order 1,33 GB) + ba câu gom nhóm `webhook_events` (787 MB); database 8,3 GB lớn hơn RAM 2 GB nên phải đọc đĩa. Dòng ghi chú "~2 giây mỗi lần" trong mã đã cũ. `pg_stat_statements` (cộng dồn từ 12/10): `COUNT(*) FROM Order` 3.470 lượt, TB 6,7 giây, max 115 giây; đỉnh đơn / ngày TB 6,8 giây; đếm `webhook_events` TB 7,0 giây, max 108 giây.
+- **Cú khựng cả web ~10 giây** (hàng chục request của khách cùng treo rồi cùng trả): 13:51:06 (30 request, 10–12 giây — 6 phút sau khi `d1594260` lên 13:45; Read IOPS chạm trần 3.100 lúc 13:49, IOwait ~70 %) và 14:45:45 (21 request, 5–14 giây — `/admin/stats` 48,6 giây bắt đầu 14:45:27, Read IOPS ~1.800 lúc 14:46). 03/12 18:01 và 18:16 cũng có `/admin/stats` / `/admin/overview` trùng lúc 16 và 35 request cùng chạy. Cơ chế NGHI: bể kết nối web chỉ 5 (`lib/db-url.ts`), 11 câu đếm chiếm gần hết + đĩa đang bị đọc nặng → request khách xếp hàng. Mới là trùng giờ, CHƯA chứng minh nhân quả (không tự mở lại HQ trên prod để thử).
+- **`POST /api/finance/cash-flow/refresh`** là dòng chậm nhiều nhất: ~25 lượt ≥ 5 giây trong 13:46 → 14:45, có lượt 105,9 · 175,4 · 178,3 giây. Web mở bảng Dòng tiền là gọi (`cash-flow-table.tsx` `useEffect`), route gọi sàn TUẦN TỰ từng gian ngay trong request (ví / đợt chi tiền 30 ngày + chưa thanh toán). Chạy ngầm nên khách không thấy vòng xoay, nhưng chiếm web + gọi sàn lặp. CHƯA đo nó có gây khựng cho request khác không.
+- 14 lượt deploy web trong giờ làm việc 03–04/12; mỗi lượt khởi động lại web + worker (đã ghi 25/11: gai ~1.800 Read IOPS mỗi lần khởi động lại).
+
+**3. Có cần nâng gói Supabase không: CHƯA.** Ba đồng hồ 31/10: ổ 80 % (tự nở, ~0,75 USD / tháng thêm khi lên 18 GB — nhớ sửa tay `CURRENT_INFRA.dbSizeMb`), kết nối ≤ 41 %, Disk IO balance 98 %; CPU TB ~25 %. Compute Medium (4 GB RAM, ƯỚC +45 USD / tháng — giá chưa mở trang Supabase kiểm lại) vẫn nhỏ hơn database 8,3 GB, nên câu đếm cả bảng vẫn đọc đĩa và 11 câu vẫn chiếm bể 5. Đồng hồ sát nhất là RAM (62–74 %, có swap) — theo dõi, chưa tới mức mua.
+
+**4. Anh chốt 04/12 ~15:30: "Vậy sửa trang HQ và mức 1 dòng tiền" → ĐÃ VIẾT MÃ + TEST, CHƯA commit / chưa lên prod.**
+
+- **HQ — câu đếm chạy LẦN LƯỢT** (`backend/src/lib/in-sequence.ts`): `/admin/stats` (11 câu), `/admin/overview` (7 câu), `/admin/investor-report` (10 câu), `/admin/health` (`collectGrowth` + `collectWorker` + `collectInfra`, cả ba câu đếm webhook) trước chạy `Promise.all` — một lượt mở HQ chiếm hết bể 5 kết nối của web. Nay mỗi lượt chỉ giữ MỘT kết nối, khách vẫn còn 4.
+- **Tổng đơn toàn hệ thống lấy số ƯỚC** (`backend/src/lib/approx-row-count.ts`): đọc `pg_class.reltuples` của bảng `Order` thay cho `COUNT(*)` quét cả bảng 1,33 GB. Dưới 100.000 dòng (mốc tự chọn) hoặc Postgres chưa có thống kê thì vẫn đếm thật. Thẻ "Đơn hàng toàn hệ thống" hiện `≈ 1.284.310` + chữ "tổng là số ước"; số 24 giờ vẫn đếm thật. Local: ước 22.047 so với đếm thật 22.043.
+- **KHÔNG đổi:** bộ đệm 5 phút của `/admin/stats`, 60 phút của báo cáo nhà đầu tư; `/admin/health` vẫn "tươi, không cache".
+- **Còn chậm, nói thẳng:** tổng thời gian một lượt HQ KHÔNG ngắn đi nhiều — các câu gom nhóm webhook và báo cáo nhà đầu tư vẫn quét cả bảng, chỉ là xếp hàng thay vì chen nhau. Thứ được sửa là HQ không còn làm khựng khách. Muốn HQ mở nhanh thật phải để worker chụp sẵn số (chưa làm).
+- **Dòng tiền mức 1:** xem docs/CASH-FLOW-DESIGN.md mục "Làm mới: bỏ qua gian vừa đồng bộ".
+- **Đo lại sau khi lên prod (chưa làm được trước đó):** log `LÂU GET /api/admin` còn kéo theo cú khựng đồng loạt không (đây mới là phép thử giả thuyết "bể 5 kết nối" — hiện mới trùng giờ); dòng `[Dòng tiền làm mới]` đếm lượt tự động bỏ qua được mấy gian.
+
 ## 5. Giao diện `/admin/health` (lá quyền mới `hq.health`, sidebar "Sức khỏe")
 
 1. **Hàng KPI** (StatCard sẵn): Gian hoạt động (chip theo sàn) · Chủ shop hoạt động ·

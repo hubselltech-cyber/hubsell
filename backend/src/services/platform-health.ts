@@ -12,6 +12,8 @@ import { imageStoreStats } from "./listing-copy/images";
 import { ChannelAppKind, ChannelName, Prisma, WebhookJobStatus } from "@prisma/client";
 import { describeDisconnects, summarizeDisconnects, type DisconnectSummary } from "../integrations/channel-disconnect";
 import { prisma } from "../lib/prisma";
+import { inSequence } from "../lib/in-sequence";
+import { countAllOrders } from "../lib/approx-row-count";
 import { queueStartError, queueStats, type QueueStat } from "../lib/queue";
 import { DEAD_QUEUES } from "../lib/queue-config";
 import { collectInvoiceHealth, invoiceSignal, type InvoiceHealth } from "./invoice-health";
@@ -218,23 +220,37 @@ export interface HealthSignal {
 
 // ---------- Collector ----------
 
+/** Số webhook sàn nhận từ `since`: hai bảng cũ + hộp thư đến chung của giai đoạn 2 (sàn nào chuyển rồi thì sự kiện mới nằm ở đây). */
+async function countWebhooksSince(since: Date): Promise<number> {
+  const [shopee, tiktok, inbox] = await inSequence([
+    () => prisma.shopeeWebhookLog.count({ where: { createdAt: { gte: since } } }),
+    () => prisma.tiktokWebhookLog.count({ where: { createdAt: { gte: since } } }),
+    () =>
+      prisma.webhookEvent.count({
+        where: { source: { in: ["SHOPEE", "LAZADA", "TIKTOK"] }, createdAt: { gte: since } },
+      }),
+  ]);
+  return shopee + tiktok + inbox;
+}
+
 export async function collectGrowth(): Promise<GrowthLayer> {
   const now = Date.now();
   const d7 = new Date(now - 7 * DAY_MS);
   const d30 = new Date(now - 30 * DAY_MS);
   const d1 = new Date(now - DAY_MS);
   const [ownersTotal, ownersNew7d, channelsRows, disconnected, disconnected24h, ordersTotal, orders7d, adsChannels, webhooks7d, activeOwnerRows, peak, hubsellAdsShops] =
-    await Promise.all([
-      safe("user.count", prisma.user.count({ where: { ownerId: null, isPlatformAdmin: false } }), 0),
-      safe("user.count", prisma.user.count({ where: { ownerId: null, isPlatformAdmin: false, createdAt: { gte: d7 } } }), 0),
-      safe("channel.groupBy", prisma.channel.groupBy({
+    // LẦN LƯỢT (04/12/2026, lib/in-sequence.ts): mỗi lúc chỉ giữ một kết nối của bể 5.
+    await inSequence([
+      () => safe("user.count", prisma.user.count({ where: { ownerId: null, isPlatformAdmin: false } }), 0),
+      () => safe("user.count", prisma.user.count({ where: { ownerId: null, isPlatformAdmin: false, createdAt: { gte: d7 } } }), 0),
+      () => safe("channel.groupBy", prisma.channel.groupBy({
         by: ["channelName"],
         where: { status: "ACTIVE", channelName: { not: ChannelName.OFFLINE } },
         _count: { _all: true },
       }), []),
-      safe("channel.count", prisma.channel.count({ where: { status: "DISCONNECTED" } }), 0),
+      () => safe("channel.count", prisma.channel.count({ where: { status: "DISCONNECTED" } }), 0),
       // Gian mới rớt 24h kèm cột để tách lý do (integrations/channel-disconnect.ts); 200 là trần đọc, không phải kỳ vọng.
-      safe("channel.findMany", prisma.channel.findMany({
+      () => safe("channel.findMany", prisma.channel.findMany({
         where: { status: "DISCONNECTED", disconnectedAt: { gte: d1 } },
         select: {
           shopName: true, channelName: true, disconnectReason: true, disconnectedAt: true, authLostReason: true,
@@ -243,28 +259,22 @@ export async function collectGrowth(): Promise<GrowthLayer> {
         orderBy: { disconnectedAt: "desc" },
         take: 200,
       }), [] as Disconnected24hRow[]),
-      safe("order.count", prisma.order.count(), 0),
-      safe("order.count", prisma.order.count({ where: { createdAt: { gte: d7 } } }), 0),
-      safe("adsCampaign.findMany", prisma.adsCampaign.findMany({
+      // Tổng đơn: số ước của Postgres khi bảng lớn (lib/approx-row-count.ts) — không đếm cả bảng.
+      () => safe("order.total", countAllOrders(), { count: 0, approx: false }),
+      () => safe("order.count", prisma.order.count({ where: { createdAt: { gte: d7 } } }), 0),
+      () => safe("adsCampaign.findMany", prisma.adsCampaign.findMany({
         where: { status: "ongoing", channel: { status: "ACTIVE" } },
         distinct: ["channelId"],
         select: { channelId: true },
       }), []),
-      safe("webhookLog.count", Promise.all([
-        prisma.shopeeWebhookLog.count({ where: { createdAt: { gte: d7 } } }),
-        prisma.tiktokWebhookLog.count({ where: { createdAt: { gte: d7 } } }),
-        // Hộp thư đến chung của giai đoạn 2 — sàn nào chuyển sang rồi thì sự kiện mới nằm ở đây.
-        prisma.webhookEvent.count({
-          where: { source: { in: ["SHOPEE", "LAZADA", "TIKTOK"] }, createdAt: { gte: d7 } },
-        }),
-      ]).then((counts) => counts.reduce((s, n) => s + n, 0)), 0),
+      () => safe("webhookLog.count", countWebhooksSince(d7), 0),
       // Chủ shop hoạt động = có đơn 30 ngày (qua gian).
-      safe("channel.findMany", prisma.channel.findMany({
+      () => safe("channel.findMany", prisma.channel.findMany({
         where: { orders: { some: { createdAt: { gte: d30 } } } },
         distinct: ["userId"],
         select: { userId: true },
       }), []),
-      safe(
+      () => safe(
         "order.peakDay",
         prisma.$queryRaw<{ n: bigint }[]>`
         SELECT COALESCE(MAX(c), 0)::bigint AS n FROM (
@@ -273,7 +283,7 @@ export async function collectGrowth(): Promise<GrowthLayer> {
         [{ n: 0n }]
       ),
       // Gian Shopee nối Hubsell Ads còn hiệu lực — mẫu số quota Ads (19/10/2026).
-      safe("channelAppAuth.count", prisma.channelAppAuth.count({
+      () => safe("channelAppAuth.count", prisma.channelAppAuth.count({
         where: {
           app: ChannelAppKind.HUBSELL_ADS,
           status: "ACTIVE",
@@ -300,7 +310,7 @@ export async function collectGrowth(): Promise<GrowthLayer> {
     channelsDisconnected24hDetail: summarizeDisconnects(
       disconnected24h.map((c) => ({ ...c, channelName: String(c.channelName), ownerDeletedAt: c.user.deletedAt }))
     ),
-    ordersTotal,
+    ordersTotal: ordersTotal.count,
     ordersPerDay7d: Math.round(orders7d / 7),
     ordersPeakDay30d: Number(peak[0]?.n ?? 0),
     webhooksPerDay7d: Math.round(webhooks7d / 7),
@@ -360,56 +370,57 @@ export async function collectWorker(): Promise<WorkerLayer> {
     channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
   };
   const [overdueFast15, overdueFast60, overduePulse, lockedStale, webhookPending, oldest, misaPending, stockPushPending, deliveryOverdue, breakers, syncStalled, adsAuthDisconnected, adsAuthDisconnected24h, tiktokPending, tiktokOldest, durableQueues, inbox, invoice, watermark, adsBackingOff, stockCounter] =
-    await Promise.all([
-      safe("channel.count", prisma.channel.count({ where: { ...syncable, syncLockedAt: null, nextFastSyncAt: { lt: t15 } } }), 0),
-      safe("channel.count", prisma.channel.count({ where: { ...syncable, syncLockedAt: null, nextFastSyncAt: { lt: t60 } } }), 0),
+    // LẦN LƯỢT như collectGrowth (lib/in-sequence.ts).
+    await inSequence([
+      () => safe("channel.count", prisma.channel.count({ where: { ...syncable, syncLockedAt: null, nextFastSyncAt: { lt: t15 } } }), 0),
+      () => safe("channel.count", prisma.channel.count({ where: { ...syncable, syncLockedAt: null, nextFastSyncAt: { lt: t60 } } }), 0),
       // Xung ads trễ: vé riêng của làn Ads (adsLockedAt, 19/10/2026) — không còn đi theo vé đơn.
-      safe("channel.count", prisma.channel.count({ where: { ...syncable, adsLockedAt: null, nextAdsPulseAt: { lt: t2h } } }), 0),
+      () => safe("channel.count", prisma.channel.count({ where: { ...syncable, adsLockedAt: null, nextAdsPulseAt: { lt: t2h } } }), 0),
       // Vé mồ côi: vé đơn cũ >15 phút HOẶC vé ads cũ > ADS_LOCK_STALE_MINUTES (lượt ngày TikTok dài nên rộng hơn).
-      safe("channel.count", prisma.channel.count({
+      () => safe("channel.count", prisma.channel.count({
         where: { ...syncable, OR: [{ syncLockedAt: { lt: staleLock } }, { adsLockedAt: { lt: staleAdsLock } }] },
       }), 0),
-      safe("shopeeWebhookLog.count", prisma.shopeeWebhookLog.count({ where: { status: WebhookJobStatus.PENDING } }), 0),
-      safe("shopeeWebhookLog.findFirst", prisma.shopeeWebhookLog.findFirst({
+      () => safe("shopeeWebhookLog.count", prisma.shopeeWebhookLog.count({ where: { status: WebhookJobStatus.PENDING } }), 0),
+      () => safe("shopeeWebhookLog.findFirst", prisma.shopeeWebhookLog.findFirst({
         where: { status: WebhookJobStatus.PENDING },
         orderBy: { createdAt: "asc" },
         select: { createdAt: true },
       }), null),
-      safe("misaWebhookLog.count", prisma.misaWebhookLog.count({ where: { status: WebhookJobStatus.PENDING } }), 0),
-      safe("stockPushJob.count", prisma.stockPushJob.count({ where: { status: "PENDING" } }), 0),
+      () => safe("misaWebhookLog.count", prisma.misaWebhookLog.count({ where: { status: WebhookJobStatus.PENDING } }), 0),
+      () => safe("stockPushJob.count", prisma.stockPushJob.count({ where: { status: "PENDING" } }), 0),
       // Cứu đơn đang ẨN (DELIVERY_FAIL_FEATURE=false, 12/10/2026): 3 worker không nhặt vé
       // nên vé cũ nằm "quá hạn" mãi (16/10 HQ báo 2.410) — không phải việc dồn, không đếm.
-      DELIVERY_FAIL_FEATURE
+      () => DELIVERY_FAIL_FEATURE
         ? safe("deliveryTrackingTask.count", prisma.deliveryTrackingTask.count({ where: { nextRunAt: { lt: t60 } } }), 0)
         : Promise.resolve(0),
-      safe("apiThrottleState.findMany", prisma.apiThrottleState.findMany(), []),
-      safe("channel.findMany", prisma.channel.findMany({
+      () => safe("apiThrottleState.findMany", prisma.apiThrottleState.findMany(), []),
+      () => safe("channel.findMany", prisma.channel.findMany({
         where: { status: "ACTIVE", syncFailCount: { gte: 3 } },
         select: { shopName: true, channelName: true, syncFailCount: true, lastSyncError: true },
         orderBy: { syncFailCount: "desc" },
         take: 50,
       }), [] as { shopName: string; channelName: ChannelName; syncFailCount: number; lastSyncError: string | null }[]),
-      safe("channelAppAuth.count", prisma.channelAppAuth.count({ where: { status: "DISCONNECTED" } }), 0),
-      safe("channelAppAuth.count", prisma.channelAppAuth.count({ where: { status: "DISCONNECTED", disconnectedAt: { gte: new Date(Date.now() - DAY_MS) } } }), 0),
-      safe("tiktokWebhookLog.count", prisma.tiktokWebhookLog.count({ where: { status: WebhookJobStatus.PENDING } }), 0),
-      safe("tiktokWebhookLog.findFirst", prisma.tiktokWebhookLog.findFirst({
+      () => safe("channelAppAuth.count", prisma.channelAppAuth.count({ where: { status: "DISCONNECTED" } }), 0),
+      () => safe("channelAppAuth.count", prisma.channelAppAuth.count({ where: { status: "DISCONNECTED", disconnectedAt: { gte: new Date(Date.now() - DAY_MS) } } }), 0),
+      () => safe("tiktokWebhookLog.count", prisma.tiktokWebhookLog.count({ where: { status: WebhookJobStatus.PENDING } }), 0),
+      () => safe("tiktokWebhookLog.findFirst", prisma.tiktokWebhookLog.findFirst({
         where: { status: WebhookJobStatus.PENDING },
         orderBy: { createdAt: "asc" },
         select: { createdAt: true },
       }), null),
-      queueStats(),
+      () => queueStats(),
       // Hai câu dưới đi theo chỉ mục riêng phần webhook_events_open_idx (chỉ chứa dòng chờ / hỏng).
-      safe(
+      () => safe(
         "webhook_events.pending",
         prisma.$queryRaw<{ n: bigint; oldest: Date | null }[]>`
         SELECT COUNT(*)::bigint AS n, MIN("createdAt") AS oldest
         FROM "webhook_events" WHERE "status" = 'PENDING'`,
         [{ n: 0n, oldest: null }]
       ),
-      safe<InvoiceHealth | null>("invoice.health", collectInvoiceHealth(new Date(now)), null),
-      safe<WatermarkHealth | null>("channel.watermark", collectWatermarkHealth(), null),
-      safe("channel.count", prisma.channel.count({ where: { ...syncable, adsBackoffUntil: { gt: new Date(now) } } }), 0),
-      safe<StockCounterHealth | null>("stock.counter", collectStockCounterHealth(new Date(now)), null),
+      () => safe<InvoiceHealth | null>("invoice.health", collectInvoiceHealth(new Date(now)), null),
+      () => safe<WatermarkHealth | null>("channel.watermark", collectWatermarkHealth(), null),
+      () => safe("channel.count", prisma.channel.count({ where: { ...syncable, adsBackoffUntil: { gt: new Date(now) } } }), 0),
+      () => safe<StockCounterHealth | null>("stock.counter", collectStockCounterHealth(new Date(now)), null),
     ]);
   const d24 = now - DAY_MS;
   // Hàng đợi webhook sàn = Shopee + TikTok gộp (cùng khuôn, cùng SLA).
@@ -527,7 +538,7 @@ export async function collectInfra(): Promise<InfraLayer> {
 }
 
 export async function collectHealth(): Promise<HealthMetrics> {
-  const [growth, worker, infra] = await Promise.all([collectGrowth(), collectWorker(), collectInfra()]);
+  const [growth, worker, infra] = await inSequence([collectGrowth, collectWorker, collectInfra]);
   return { takenAt: new Date().toISOString(), growth, worker, infra };
 }
 

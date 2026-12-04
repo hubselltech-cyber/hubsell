@@ -26,7 +26,9 @@
 6. **Real-time:** mở bảng là frontend gọi `POST /cash-flow/refresh` chạy NGẦM
    (hiện số đã sync ngay, sàn trả về xong thì số tự thay); cron giờ trong
    `order-auto-sync.ts` là lưới đỡ. Lỗi từng gian gom vào `errors[]` hiển thị
-   cảnh báo vàng — không nuốt im lặng.
+   cảnh báo vàng — không nuốt im lặng. **Từ 04/12/2026** lượt tự động khi mở bảng
+   bỏ qua gian vừa đồng bộ trong 10 phút — xem mục "Làm mới: bỏ qua gian vừa đồng
+   bộ" bên dưới; nút "Làm mới" vẫn kéo đủ.
 7. **Vòng đời gian đã ngắt kết nối** (`Channel.disconnectedAt`, chốt 14/08):
    ngắt xong vẫn HIỂN THỊ 30 ngày kèm nhãn mờ "Đã ngắt" — cho tiền đang giao /
    chờ đối soát về nốt — rồi backend tự ẩn khỏi bảng; nối lại là hiện lại ngay
@@ -59,6 +61,41 @@ sync ví; cron giờ `order-auto-sync.ts` gọi sau sync rút ví (Shopee) / pay
 (TikTok). Sàn không trả số → giữ số cũ. Shopee/TikTok chưa sync lần nào → null
 ("—"), KHÔNG lùi về số đơn (đang phồng). Payload GET vẫn trả `inTransit` /
 `pendingSettle` để đối chiếu, bảng không hiển thị.
+
+## Làm mới: bỏ qua gian vừa đồng bộ (04/12/2026, anh Trung: "Vậy sửa trang HQ và mức 1 dòng tiền")
+
+**Vì sao:** `POST /cash-flow/refresh` gọi sàn TUẦN TỰ từng gian ngay trong request mỗi
+lần khách mở bảng (web) / mở tab Tài chính, đổi kỳ, đổi gian (app). Log prod 04/12:
+5–178 giây mỗi lượt, khoảng 25 lượt ≥ 5 giây trong một giờ, có shop mở lại 4 lần trong
+38 phút. Worker `order-auto-sync` đã gọi đúng các hàm đó cho mọi gian mỗi 60 phút.
+
+**Luật (`backend/src/lib/cash-flow-freshness.ts`):**
+
+| Lượt | Client gửi | Backend làm |
+|---|---|---|
+| Mở bảng (web), mở màn / đổi kỳ / đổi gian (app) | `?auto=1` | Bỏ qua gian Shopee / TikTok có CẢ HAI mốc `walletBalanceSyncedAt` + `pendingIncomeSyncedAt` trong N phút; kéo các gian còn lại |
+| Nút "Làm mới" (web), kéo xuống (app) | không cờ | Kéo đủ mọi gian, như trước |
+| Bản app / tab web cũ chưa cập nhật | không cờ | Kéo đủ mọi gian, như trước |
+
+- **N = 10 phút, số TỰ CHỌN** (chưa có số đo): đủ gom các lượt mở lại liên tiếp, ngắn hơn
+  hẳn nhịp 60 phút của worker. Đổi bằng env `CASH_FLOW_FRESH_MINUTES`; **đặt 0 = tắt luật**
+  (đường lui, không cần deploy mã).
+- **Cờ là xin bỏ qua, không phải xin kéo đủ** — ai chưa cập nhật thì không đổi cách chạy.
+- **Thiếu một mốc = vẫn kéo.** Shopee chỉ ghi mốc ví khi cửa sổ 30 ngày có giao dịch
+  (`syncShopeeWithdrawals`), nên gian Shopee 30 ngày không rút / không biến động ví sẽ
+  không bao giờ được bỏ qua. Lazada không ghi mốc nào → luôn kéo (một lệnh sàn mỗi gian).
+  Muốn bỏ qua cả hai loại này phải thêm cột mốc riêng (migration) — CHƯA làm, đợi số đo.
+- **Trả về** `{ synced, skipped, errors }`; mỗi lượt ghi một dòng log
+  `[Dòng tiền làm mới] tự động|kéo đủ · kéo X gian · bỏ qua Y gian vừa đồng bộ · lỗi Z · T ms`
+  để đo sau khi lên prod.
+- **Khách thấy gì:** số trên bảng cũ tối đa 10 phút so với sàn khi chỉ mở bảng; bấm
+  "Làm mới" là số mới nhất. Dòng chú thích dưới bảng ("tự cập nhật từ sàn mỗi khi mở
+  bảng hoặc bấm Làm mới") GIỮ nguyên.
+- **App:** mã đã sửa (`hubsell-mobile/src/api/finance.ts`, `FinancePage.tsx`) nhưng chỉ
+  tới máy khách khi có OTA / bản mới; trước đó app vẫn kéo đủ như cũ.
+- **Chưa làm (mức 2, để giai đoạn 3 của mô hình lớn):** web chỉ XIN kéo, worker kéo.
+- **Test:** `lib/__tests__/cash-flow-freshness.test.ts` (luật) +
+  `routes/__tests__/cash-flow-refresh-http-db.test.ts` (route thật, hàm gọi sàn giả lập).
 
 ## Nguồn số từng sàn (cột Ví sàn + Về Ngân hàng)
 

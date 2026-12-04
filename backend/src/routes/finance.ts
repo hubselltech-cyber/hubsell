@@ -103,6 +103,7 @@ import { reconcileTiktokWallet, syncTiktokPendingIncome, syncTiktokWallet } from
 import { loadOffOrderCostInputs } from "../services/off-order-costs";
 import { fillMissingSkuImages } from "../lib/sku-images";
 import { cashFlowNetProfit } from "../lib/net-profit";
+import { cashFlowFreshMs, parseAutoFlag, splitByFreshness } from "../lib/cash-flow-freshness";
 import { DAMAGED_LOSS_HINT, DAMAGED_LOSS_LABEL } from "../lib/damaged-loss";
 import {
   alignDaily,
@@ -1021,8 +1022,15 @@ router.post("/cash-flow/reconcile", async (req: AuthRequest, res, next) => {
 // POST /api/finance/cash-flow/refresh — kéo số dư ví/kỳ chi tiền MỚI NHẤT từ
 // sàn rồi để frontend GET lại bảng. Lỗi từng gian gom vào mảng (token hết hạn,
 // app thiếu quyền ví…) — không chặn các gian còn lại.
+//
+// `?auto=1` (04/12/2026) = lượt TỰ ĐỘNG khi mở màn: bỏ qua gian Shopee / TikTok vừa đồng bộ
+// trong CASH_FLOW_FRESH_MINUTES (mặc định 10, tự chọn; 0 = tắt) — worker đã kéo đúng các
+// hàm này mỗi giờ, mở lại bảng liên tiếp không cần gọi sàn lại. Không có cờ (nút "Làm mới",
+// kéo xuống trên app, bản app cũ) = kéo đủ mọi gian như trước. Luật ở lib/cash-flow-freshness.ts.
 router.post("/cash-flow/refresh", async (req: AuthRequest, res, next) => {
   try {
+    const startedAt = Date.now();
+    const auto = parseAutoFlag(req.query.auto) || parseAutoFlag((req.body as { auto?: unknown } | undefined)?.auto);
     const channels = await prisma.channel.findMany({
       where: {
         AND: [
@@ -1041,9 +1049,14 @@ router.post("/cash-flow/refresh", async (req: AuthRequest, res, next) => {
         ],
       },
     });
+    const { pull, skip } = splitByFreshness(channels, {
+      nowMs: startedAt,
+      freshMs: cashFlowFreshMs(),
+      force: !auto,
+    });
     let synced = 0;
     const errors: string[] = [];
-    for (const ch of channels) {
+    for (const ch of pull) {
       let failed: string | null = null;
       const collect = (err: unknown) => {
         failed ??= (err as Error).message;
@@ -1066,7 +1079,11 @@ router.post("/cash-flow/refresh", async (req: AuthRequest, res, next) => {
         errors.push(`${ch.shopName}: ${(err as Error).message}`);
       }
     }
-    res.json({ synced, errors });
+    // Một dòng mỗi lượt để ĐO sau khi lên prod: bao nhiêu lượt tự động, bỏ qua được mấy gian.
+    console.log(
+      `[Dòng tiền làm mới] ${auto ? "tự động" : "kéo đủ"} · kéo ${pull.length} gian · bỏ qua ${skip.length} gian vừa đồng bộ · lỗi ${errors.length} · ${Date.now() - startedAt} ms`
+    );
+    res.json({ synced, skipped: skip.length, errors });
   } catch (err) {
     next(err);
   }

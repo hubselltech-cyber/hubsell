@@ -1301,10 +1301,14 @@ export function fetchCashFlow() {
   return apiFetch<CashFlowResponse>("/api/finance/cash-flow");
 }
 
-/** Kéo số dư ví/kỳ chi tiền mới nhất từ sàn (Shopee + Lazada + TikTok) trước khi GET lại bảng. */
-export function refreshCashFlow() {
-  return apiFetch<{ synced: number; errors: string[] }>(
-    "/api/finance/cash-flow/refresh",
+/**
+ * Kéo số dư ví/kỳ chi tiền mới nhất từ sàn (Shopee + Lazada + TikTok) trước khi GET lại bảng.
+ * `auto: true` = lượt tự động khi mở bảng: backend bỏ qua gian vừa đồng bộ trong 10 phút
+ * (`skipped`). Không truyền = người dùng bấm "Làm mới": kéo đủ mọi gian.
+ */
+export function refreshCashFlow(opts: { auto?: boolean } = {}) {
+  return apiFetch<{ synced: number; skipped?: number; errors: string[] }>(
+    `/api/finance/cash-flow/refresh${opts.auto ? "?auto=1" : ""}`,
     { method: "POST" }
   );
 }
@@ -6546,7 +6550,8 @@ export interface PlatformStats {
   channelsByPlatform: { platform: ChannelName; count: number }[];
   /** Tổng gian đã ngắt (mọi sàn) — backend cũ không có trường này. */
   channelsDisconnected?: number;
-  orders: { total: number; last24h: number };
+  /** `totalApprox` = tổng là số ước từ thống kê database (bảng đơn lớn, không đếm cả bảng). */
+  orders: { total: number; totalApprox?: boolean; last24h: number };
   webhooks: {
     shopee: { status: string; count: number }[];
     tiktok: { status: string; count: number }[];

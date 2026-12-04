@@ -205,8 +205,10 @@ export default function PlatformOverviewPage() {
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <StatCard
                 label="Đơn hàng toàn hệ thống"
-                value={formatCount(stats.orders.total)}
-                hint={`+${formatCount(stats.orders.last24h)} trong 24 giờ qua`}
+                value={`${stats.orders.totalApprox ? "≈ " : ""}${formatCount(stats.orders.total)}`}
+                hint={`+${formatCount(stats.orders.last24h)} trong 24 giờ qua${
+                  stats.orders.totalApprox ? " · tổng là số ước" : ""
+                }`}
               />
               <StatCard
                 label="Gian hàng đang hoạt động"
