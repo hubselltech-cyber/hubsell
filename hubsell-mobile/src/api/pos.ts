@@ -21,6 +21,14 @@ export function fetchPosContext() {
   return api<PosContext>("/api/pos/context");
 }
 
+/**
+ * Chủ shop bật gian quầy "Cửa hàng" (04/12/2026, màn chọn của khách mới). Shop CHƯA có gian nào cần gian này để
+ * Tổng kho mở khóa (các đường kho đang gác "có gian"). Gọi lại nhiều lần vẫn một gian; nhân viên gọi → 403.
+ */
+export function enablePos() {
+  return api<{ channel: { id: string } }>("/api/pos/enable", { method: "POST" });
+}
+
 /** Tổng kết HÔM NAY (ngày theo giờ Việt Nam, máy chủ cắt). */
 export function fetchPosSummary() {
   return api<PosDaySummary>("/api/pos/sales/summary");

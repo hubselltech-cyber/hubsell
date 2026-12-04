@@ -17,12 +17,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { adjustStock, adjustStockBulk, fetchProducts, fetchStockLocations } from "@/api/inventory";
 import { ApiError } from "@/api/client";
 import type { ProductDto, StockLocationDto } from "@/types/api";
 import { groupVN } from "@/lib/format";
 import { hapticSelect, hapticTap } from "@/lib/haptics";
 import { STOCK_REASONS, type StockReasonCode } from "@/lib/stock-reason";
+import { takeProductAdded } from "@/lib/product-new";
+import { accessOf } from "@/lib/permissions";
+import { useAuth } from "@/auth/AuthContext";
 import { tierLayout } from "@/lib/variant-tiers";
 import { ActionButton } from "@/components/ActionButton";
 import { SegmentedTabs } from "@/components/SegmentedTabs";
@@ -112,6 +116,14 @@ function buildGroups(items: ProductDto[], groupTotals: Record<string, number>): 
  * (`/api/products?view=grouped`, cùng nguồn với bảng Tổng kho web).
  */
 export function StockPage() {
+  const router = useRouter();
+  const { user } = useAuth();
+  // Thêm sản phẩm ngay trên app (04/12/2026, màn /product-new) — chủ shop + nhân viên có lá tạo sản phẩm.
+  const canCreate = accessOf(user).productCreate;
+  const openNew = () => {
+    hapticTap();
+    router.push("/product-new" as Href);
+  };
   // Chữ gợi ý ô tìm vừa một dòng ở mọi cỡ màn / cỡ chữ máy (lib/fit-hint.ts).
   const { width: winWidth, fontScale } = useWindowDimensions();
   const searchHint = fitHint(
@@ -192,6 +204,34 @@ export function StockPage() {
       .then((r) => setLocations(r.enabled ? r.items : []))
       .catch(() => setLocations([]));
   }, [load]);
+
+  // Quay lại màn (đổi tab dưới, đóng màn Thêm sản phẩm) — chỉ gọi máy chủ trong hai ca:
+  //   · vừa lưu một sản phẩm ở màn Thêm sản phẩm: bỏ từ khóa / bộ lọc đang đặt (kẻo món mới bị lọc mất), tải lại
+  //     từ đầu và báo một dòng;
+  //   · màn đang đứng ở câu LỖI: tải lại. Ca thật (chạy thử 04/12): chủ shop mới ghé Kho lúc chưa có gian (máy chủ
+  //     báo "cần kết nối gian hàng"), về Tổng quan chọn "Bán tại cửa hàng" rồi được đưa lại đây — câu lỗi cũ
+  //     không được nằm lì.
+  // Còn lại quay về màn KHÔNG gọi máy chủ (giữ nết cũ, danh sách đang cuộn không nhảy).
+  const errorRef = useRef("");
+  useEffect(() => {
+    errorRef.current = error;
+  }, [error]);
+  useFocusEffect(
+    useCallback(() => {
+      const added = takeProductAdded();
+      if (!added && !errorRef.current) return;
+      if (added) {
+        if (searchTimer.current) clearTimeout(searchTimer.current);
+        setSearch("");
+        setOnlyOut(false);
+        queryRef.current = { search: "", onlyOut: false };
+        setToast(`Đã thêm “${added}” vào kho`);
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        toastTimer.current = setTimeout(() => setToast(""), 4000);
+      }
+      void load(1, false);
+    }, [load])
+  );
 
   const onSearch = (text: string) => {
     setSearch(text);
@@ -367,6 +407,20 @@ export function StockPage() {
           {outCount > 0 || onlyOut ? (
             <PickChip label="Hết hàng" count={outCount} active={onlyOut} onPress={toggleOnlyOut} />
           ) : null}
+          {/* Kho đã có hàng: nút thêm nằm cạnh dòng đếm. Kho trống thì nút to nằm ngay trong ô trống bên dưới.
+              Chữ nút chỉ "Thêm": màn 320 px có cả chip Hết hàng thì "Thêm sản phẩm" ép dòng đếm còn "2 sản phẩm…". */}
+          {canCreate && !loading && total > 0 ? (
+            <Pressable
+              className="flex-row items-center gap-1 rounded-full border border-emerald-600 px-2.5 py-1 active:opacity-70 dark:border-emerald-500"
+              onPress={openNew}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Thêm sản phẩm"
+            >
+              <Ionicons name="add" size={14} color="#059669" />
+              <Text className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">Thêm</Text>
+            </Pressable>
+          ) : null}
         </View>
       </View>
 
@@ -399,8 +453,32 @@ export function StockPage() {
                     ? "Không tìm thấy sản phẩm nào khớp từ khóa"
                     : "Không có SKU nào hết hàng")}
               </Text>
+            ) : canCreate ? (
+              // Kho trống + người này thêm được sản phẩm: mời thêm món đầu tiên ngay trên app (04/12/2026).
+              <View className="mt-6 items-center rounded-2xl border border-slate-200 bg-white px-5 py-6 dark:border-slate-700 dark:bg-slate-900">
+                <View className="h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 dark:bg-emerald-500/15">
+                  <Ionicons name="cube-outline" size={28} color="#059669" />
+                </View>
+                <Text className="mt-3 text-center text-[15px] font-bold text-slate-900 dark:text-slate-100">
+                  Kho chưa có sản phẩm nào
+                </Text>
+                <Text className="mt-1.5 text-center text-[13px] leading-5 text-slate-600 dark:text-slate-300">
+                  Thêm món hàng đầu tiên (tên, mã SKU, giá bán, số lượng) là bán được ở Bán tại quầy và theo dõi
+                  được tồn kho.
+                </Text>
+                <ActionButton
+                  className="mt-4 self-stretch"
+                  label="Thêm sản phẩm"
+                  icon="add-circle-outline"
+                  onPress={openNew}
+                />
+                <Text className="mt-3 text-center text-[11px] leading-4 text-slate-400 dark:text-slate-400">
+                  Có sẵn danh sách hàng? Nhập cả loạt bằng Excel, hoặc sao chép sản phẩm từ sàn, trên máy tính ở
+                  Quản lý kho → Tổng kho.
+                </Text>
+              </View>
             ) : (
-              // Shop chưa có hàng trong kho: chỉ thông báo, tạo sản phẩm kho làm trên web.
+              // Người không có quyền tạo sản phẩm: chỉ thông báo, tạo sản phẩm kho làm trên web.
               <View className="mt-6 items-center rounded-2xl border border-amber-200 bg-amber-50 px-5 py-6 dark:border-amber-500/30 dark:bg-amber-500/10">
                 <Ionicons name="cube-outline" size={28} color="#d97706" />
                 <Text className="mt-2 text-center text-[15px] font-bold text-slate-900 dark:text-slate-100">

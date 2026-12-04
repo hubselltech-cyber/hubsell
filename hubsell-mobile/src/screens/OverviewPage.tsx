@@ -24,6 +24,8 @@ import { fetchExpenses } from "@/api/expenses";
 import { fetchAnalytics, fetchOverview } from "@/api/finance";
 import { fetchReturnsSummary } from "@/api/warehouse";
 import { fetchChannels } from "@/api/channels";
+import { fetchMe } from "@/api/auth";
+import { enablePos } from "@/api/pos";
 import { ApiError, isPlanLockedError } from "@/api/client";
 import { PlanLockedCard } from "@/components/PlanLockedCard";
 import type {
@@ -43,6 +45,7 @@ import { DonutChart } from "@/components/DonutChart";
 import { DeltaPill } from "@/components/DeltaPill";
 import { Card } from "@/components/Card";
 import { MissingCostPrompt } from "@/components/MissingCostPrompt";
+import { OnboardingChoice } from "@/components/OnboardingChoice";
 import { Sparkline } from "@/components/Sparkline";
 import { CHANNEL_LABEL } from "@/lib/labels";
 import { RAISED_SHADOW, TABULAR } from "@/theme/tokens";
@@ -153,6 +156,14 @@ export function OverviewPage({ goWarehouse }: { goWarehouse: () => void }) {
   // Shop vừa đăng ký, chưa uỷ quyền gian nào → backend trả 409 NO_CHANNEL cho
   // mọi API số liệu. Hiện thẻ hướng dẫn thay vì câu lỗi thô.
   const [noChannel, setNoChannel] = useState(false);
+  // Chủ shop MỚI (đăng ký từ mốc 13:30 04/12/2026) chưa có gian nào → màn CHỌN "Bán trên sàn" / "Bán tại cửa hàng"
+  // thay cho thẻ "Liên kết gian hàng ngay" (04/12/2026, lát 2 app). Ai thuộc nhóm này do MÁY CHỦ quyết: cờ
+  // `onboardingChoice` của /api/auth/me. Chỉ hỏi /me khi shop đang ở trạng thái chưa có gian; hỏi hỏng / máy chủ cũ
+  // chưa có cờ → giữ thẻ cũ.
+  const [choice, setChoice] = useState(false);
+  const choiceAsked = useRef(false);
+  const [openingStore, setOpeningStore] = useState(false);
+  const [storeError, setStoreError] = useState("");
   // Gói hết hạn quá ân hạn / vượt trần → /api/finance/analytics trả 403
   // PLAN_LOCKED. CHỈ khối tiền (hero + Chi phí) đổi thành thẻ khóa; số đơn,
   // phễu, tỷ trọng kênh, đơn hoàn (API không bị khóa) vẫn hiện bình thường.
@@ -214,6 +225,15 @@ export function OverviewPage({ goWarehouse }: { goWarehouse: () => void }) {
         err.status === 409 &&
         (err.body as { code?: string } | null)?.code === "NO_CHANNEL"
       ) {
+        // Hỏi cờ MỘT lần cho tới khi có câu trả lời — lượt tải nền mỗi phút không gọi lại /me.
+        if (isOwner && !choiceAsked.current) {
+          const me = await fetchMe().catch(() => null);
+          if (seq !== reqSeq.current) return;
+          if (me) {
+            choiceAsked.current = true;
+            setChoice(me.onboardingChoice === true);
+          }
+        }
         setNoChannel(true);
         return;
       }
@@ -234,6 +254,29 @@ export function OverviewPage({ goWarehouse }: { goWarehouse: () => void }) {
   useEffect(() => {
     void load("first");
   }, [load]);
+
+  /**
+   * Khách chọn "Bán tại cửa hàng": bật gian "Cửa hàng" (mở khóa kho + quầy cho shop chưa nối sàn) rồi đưa tới
+   * Kho › Tồn kho — ở đó có nút "Thêm sản phẩm". Tổng quan tải lại ngay phía sau để khi quay về đã hết màn chọn.
+   * Bật hỏng thì ở lại, báo ngay dưới hai thẻ, bấm lại được (máy chủ: gọi nhiều lần vẫn một gian).
+   */
+  const chooseStore = async () => {
+    if (openingStore) return;
+    hapticTap();
+    setOpeningStore(true);
+    setStoreError("");
+    try {
+      await enablePos();
+      router.navigate("/(admin)/warehouse?tab=stock" as Href);
+      void load("first");
+    } catch (err) {
+      setStoreError(
+        err instanceof ApiError ? err.message : "Chưa mở được cửa hàng — kiểm tra mạng rồi bấm lại"
+      );
+    } finally {
+      setOpeningStore(false);
+    }
+  };
 
   // Số tươi như web: tải lại nền khi app quay lại foreground, khi tab được
   // focus lại và định kỳ mỗi 60s (web: staleTime 30s + refetch on focus).
@@ -398,6 +441,17 @@ export function OverviewPage({ goWarehouse }: { goWarehouse: () => void }) {
         <View className="items-center py-16">
           <ActivityIndicator size="large" color="#64748b" />
         </View>
+      ) : noChannel && isOwner && choice ? (
+        <OnboardingChoice
+          onConnect={() => {
+            hapticTap();
+            router.push("/channels" as Href);
+          }}
+          onStore={() => void chooseStore()}
+          opening={openingStore}
+          error={storeError}
+          onReload={() => void load("first")}
+        />
       ) : noChannel ? (
         <Card className="items-center p-6">
           <View className="mb-3 h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 dark:bg-emerald-500/15">

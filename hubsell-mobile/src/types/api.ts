@@ -74,6 +74,13 @@ export interface LoginResponse {
 export interface MeResponse {
   user: AuthUser;
   hasChannels: boolean;
+  /** Shop có gian SÀN nào chưa (gian quầy "Cửa hàng" không tính) — máy chủ cũ không trả. */
+  hasMarketplaceChannel?: boolean;
+  /**
+   * Chủ shop này thuộc nhóm thấy màn CHỌN "Bán trên sàn" / "Bán tại cửa hàng" (đăng ký từ mốc 13:30 04/12/2026,
+   * backend/src/lib/onboarding-choice.ts). Thiếu / false = giữ thẻ cũ "Liên kết gian hàng ngay".
+   */
+  onboardingChoice?: boolean;
 }
 
 /**

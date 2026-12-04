@@ -5,6 +5,7 @@ import type {
   ProductsListResponse,
   StockLocationsResponse,
 } from "../types/api";
+import type { ProductListingPayload } from "../lib/product-new";
 
 /**
  * Danh sách SKU kho — tìm theo mã SKU / tên / phân loại, phân trang phía máy chủ.
@@ -68,4 +69,16 @@ export function adjustStockBulk(body: {
   locationId?: string;
 }) {
   return api<AdjustStockBulkResponse>("/api/inventory/adjust-bulk", { method: "POST", body });
+}
+
+/**
+ * Thêm MỘT sản phẩm vào Tổng kho từ app (04/12/2026, màn /product-new) — cùng đường với form "Thêm sản phẩm"
+ * của web: ghi SKU kho ngay, không đăng lên gian nào. Cửa quyền máy chủ: lá "operations.copy-listing" + gói còn
+ * hạn + shop đã có gian (gian quầy "Cửa hàng" cũng tính). Mã SKU đã có trong shop → 400 kèm câu nêu đích danh mã.
+ */
+export function createWarehouseProduct(listing: ProductListingPayload) {
+  return api<{ jobId: string; created: number; skipped: number }>("/api/sao-chep-san-pham/warehouse-only", {
+    method: "POST",
+    body: { listing },
+  });
 }

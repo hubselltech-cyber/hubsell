@@ -1746,3 +1746,38 @@ Trước lượt này, shop chưa có gian nào thì `AppShell` phủ màn "kế
 - **Không đổi máy chủ.**
 - **Soi local (tài khoản thử D):** mã ngắn `AO01` → dưới ô báo "Mã cần ít nhất 6 ký tự"; mã đã có → "Đã có ở Tổng kho"; thêm nhóm Màu (Đen, Trắng) → bảng tự sinh `AOTHUN01-DEN` / `AOTHUN01-TRANG`; lưu → `POST /warehouse-only` 201, về Tổng kho thấy 1 sản phẩm 2 phân loại, tồn 24. Soi 1280 / 1440 / 375 + nền tối: không cuộn ngang.
 - **Chưa làm:** nút "Lưu và thêm tiếp" (giữ luật một nút); ô số chưa có dấu chấm nghìn (form gốc cũng vậy).
+
+## 42. Màn chọn "Bán trên sàn" / "Bán tại cửa hàng" trên APP + thêm sản phẩm ngay trên app — lát 2 (04/12/2026 chiều, anh Trung: "Làm lát 2 app") — ĐÃ CODE + chạy thử local, CHƯA commit / push / OTA
+
+### 42.1 Vì sao
+
+Sau lát 1 (mục 41) web đã có màn chọn, nhưng khách mới mở APP vẫn gặp thẻ "Chưa có gian hàng nào → Liên kết gian hàng ngay". Khách chỉ bán cửa hàng không có lối đi trên app: app chưa gọi `POST /api/pos/enable`, và Kho › Tồn kho trống chỉ bảo "mở Hubsell trên máy tính để tạo sản phẩm".
+
+### 42.2 Đã làm (chỉ app, MÁY CHỦ KHÔNG ĐỔI — dùng cờ và đường đã có từ lát 1)
+
+- **Màn chọn ở Tổng quan** (`components/OnboardingChoice.tsx`, gắn ở nhánh "chưa có gian" của `screens/OverviewPage.tsx`): câu hỏi "Bạn đang bán hàng ở đâu?" + hai thẻ ngang hàng, "Bán trên sàn" đứng trước, mỗi thẻ một nút (cùng chữ với web). Điện thoại hẹp nên hai thẻ xếp DỌC.
+  - "Liên kết gian hàng" → màn nối gian `/channels` có sẵn.
+  - "Thêm sản phẩm" → `POST /api/pos/enable` (bật gian "Cửa hàng") → sang Kho › Tồn kho; Tổng quan tự tải lại phía sau nên quay về đã là trang số liệu. Bật hỏng → báo ngay dưới hai thẻ, bấm lại được.
+- **Ai thấy màn chọn:** đúng luật của web (41.6) — chủ shop đăng ký từ mốc 13:30 04/12/2026. App đọc cờ `onboardingChoice` của `/api/auth/me`, chỉ hỏi khi shop đang ở trạng thái chưa có gian và hỏi một lần. Chủ shop cũ, nhân viên, máy chủ cũ chưa có cờ, hỏi `/me` hỏng → giữ nguyên thẻ cũ "Chưa có gian hàng nào".
+- **Màn "Thêm sản phẩm" trên app** (`screens/ProductNewScreen.tsx`, đường `/product-new`): bản gọn của form web (41.7) — tên, mã SKU, giá bán, số lượng tồn, giá vốn (người thấy tài chính); MỘT nút "Lưu sản phẩm". Cùng đường `POST /api/sao-chep-san-pham/warehouse-only`, cùng luật: ba ô bắt buộc là tên / mã SKU / giá bán > 0, mã SKU 6–50 ký tự, không trùng mã đã có. Lỗi hiện ngay dưới ô (lỗi trùng mã của máy chủ cũng nằm dưới ô mã). Lưu xong đóng màn, Tồn kho tự tải lại + báo "Đã thêm … vào kho". Luật ô nhập + thân gửi ở tệp thuần `lib/product-new.ts`.
+  - **KHÔNG có trên app:** phân loại (màu, cỡ), ảnh sản phẩm, nhập Excel, sao chép từ sàn — cuối form và ô trống của kho nói rõ làm trên máy tính (chỉ là chữ, không mở link web — Apple 3.1.1).
+- **Kho › Tồn kho** (`screens/StockPage.tsx`): kho trống + người có quyền → ô trống mới có nút to "Thêm sản phẩm" (trước đó: chỉ bảo mở máy tính); kho đã có hàng → nút nhỏ "＋ Thêm" cạnh dòng đếm. Người không có quyền tạo sản phẩm giữ nguyên ô thông báo cũ.
+- **Cửa quyền:** `accessOf(...).productCreate` = chủ shop hoặc lá `operations.copy-listing` (đúng cửa của đường máy chủ, như nút "Tạo sản phẩm" của web); màn bọc `RequireAccess`. Nút hiện cho MỌI shop có quyền (cả shop đã nối sàn) — form chỉ ghi vào Tổng kho, không đăng lên gian nào.
+- **Sửa một ca bắt được lúc chạy thử:** chủ shop mới ghé tab Kho lúc chưa có gian (máy chủ báo "cần kết nối gian hàng"), về Tổng quan chọn cửa hàng rồi được đưa lại Kho — câu lỗi cũ nằm lì vì màn không tải lại. Nay Tồn kho tải lại khi quay về màn mà đang đứng ở câu lỗi (và khi vừa thêm sản phẩm); còn lại quay về màn không gọi máy chủ như cũ.
+
+### 42.3 Đã kiểm / chưa kiểm
+
+- **Đã kiểm:** `tsc` app sạch; 280 test thuần của app đạt (thêm `product-new.test.ts` 12 ca: luật ô, thân gửi, dấu "vừa thêm", cửa quyền); eslint các tệp đụng tới không phát sinh lỗi mới (3 lỗi nền có sẵn).
+- **Chạy thử trên máy local, bản GIẢ LẬP WEB của app** (cổng 8081 → máy chủ local 4010), bốn tài khoản thử `thu-app-chon-1204f…i@hubsell.test`:
+  - F (mới): màn chọn → "Thêm sản phẩm" → `/pos/enable` 200 → Kho trống có nút → form: bấm lưu khi trống (báo đúng ô), mã có dấu cách (tự bỏ), lưu 201 → danh sách có món; món thứ hai trùng mã → lỗi dưới ô mã; đổi mã → lưu, có dòng báo; Kho › Bán tại quầy › Bán hàng thấy cả hai món; Tổng quan thành trang số liệu.
+  - G (mới): "Liên kết gian hàng" → màn Gian hàng; ghé Kho trước (câu lỗi) rồi chọn cửa hàng → Kho tự tải lại ra ô trống.
+  - H (lùi ngày đăng ký về 01/10): giữ thẻ cũ "Chưa có gian hàng nào".
+  - Soi 390 px + 320 px, nền sáng + nền tối.
+- **CHƯA kiểm:** máy thật / máy ảo (bàn phím che ô nhập ở form, cỡ chữ máy lớn 1,2×, rung phản hồi); ca bật gian hỏng do mất mạng (chỉ đọc mã); nhân viên chưa có gian; checklist DUA-APP mục 9 chưa chạy (chưa có lệnh build / OTA).
+
+### 42.4 Điểm em thấy, chưa làm (chờ anh)
+
+1. Món hàng của shop chỉ bán cửa hàng vẫn mang dòng vàng "Chưa liên kết gian hàng" ở Tồn kho (chữ có sẵn, viết cho shop bán sàn) — với khách chọn cửa hàng là nhiễu. Ẩn được nhưng màn phải biết shop có gian sàn hay không (thêm một lượt gọi).
+2. Chủ shop mới chưa chọn gì mà bấm thẳng tab Kho / Đơn hàng thấy câu máy chủ "Bạn cần kết nối ít nhất một gian hàng…" — câu này dùng chung web + app, viết từ lúc chưa có lối cửa hàng.
+3. Form app chưa có ảnh và phân loại (làm trên web).
+4. OTA: chỉ đổi mã JS, không gói native mới → đi OTA runtime 1.6.1 được; máy chủ đã có cờ từ `d1594260`. Chờ anh bảo.

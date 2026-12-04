@@ -25,6 +25,7 @@ import type { AuthUser } from "../types/api";
  *   stock      Kho → Tồn kho             /api/products, /inventory → "warehouse.products" | "orders"
  *   returns    Kho → Đơn hoàn            /api/warehouse            → "warehouse.returns"
  *   pos        Kho → Bán tại quầy        /api/pos                  → "warehouse.pos" (LÁ: so đúng chữ)
+ *   productCreate màn Thêm sản phẩm      /api/sao-chep-san-pham    → "operations.copy-listing"
  *   costPrices màn Giá vốn               /api/finance/sku-products → "finance.cost-prices"
  *   expenses   màn Chi phí vận hành      /api/expenses             → "finance.expenses"
  *
@@ -56,6 +57,11 @@ export interface AppAccess {
   pos: boolean;
   /** Có ít nhất một tab con của Kho → có tab Kho. */
   warehouse: boolean;
+  /**
+   * Thêm sản phẩm vào Tổng kho ngay trên app (04/12/2026, màn /product-new) — cùng cửa với đường máy chủ
+   * POST /api/sao-chep-san-pham/warehouse-only: lá "operations.copy-listing" (như nút "Tạo sản phẩm" của web).
+   */
+  productCreate: boolean;
   costPrices: boolean;
   expenses: boolean;
   notifications: boolean;
@@ -100,6 +106,7 @@ export function accessOf(user: Pick<AuthUser, "role" | "permissions"> | null | u
     returns,
     pos,
     warehouse: stock || returns || pos,
+    productCreate: can("operations.copy-listing"),
     costPrices: can("finance.cost-prices"),
     expenses: can("finance.expenses"),
     notifications: NOTIFICATION_PERMISSION_KEYS.some(can),
