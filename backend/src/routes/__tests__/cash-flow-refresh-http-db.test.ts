@@ -14,14 +14,22 @@ import "../../integrations/__tests__/load-env";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp } from "../../app";
+import { prisma } from "../../lib/prisma";
+import { signToken } from "../../middleware/auth";
 
-const calls: string[] = [];
-const failFor = new Set<string>();
-const fake = (fn: string) => async (ch: { shopName: string }) => {
-  calls.push(`${fn}:${ch.shopName}`);
-  if (failFor.has(`${fn}:${ch.shopName}`)) throw new Error("sàn từ chối");
-  return {};
-};
+// vi.mock được vitest kéo lên TRÊN các import → biến dùng trong factory phải khai bằng vi.hoisted.
+// (Không dùng `await import` ở đầu tệp: bản build `tsc` module commonjs trên Render báo TS1378.)
+const { calls, failFor, fake } = vi.hoisted(() => {
+  const calls: string[] = [];
+  const failFor = new Set<string>();
+  const fake = (fn: string) => async (ch: { shopName: string }) => {
+    calls.push(`${fn}:${ch.shopName}`);
+    if (failFor.has(`${fn}:${ch.shopName}`)) throw new Error("sàn từ chối");
+    return {};
+  };
+  return { calls, failFor, fake };
+});
 
 vi.mock("../../integrations/shopee/wallet", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
@@ -37,10 +45,6 @@ vi.mock("../../integrations/lazada/payouts", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   syncLazadaPayouts: fake("lazada.vi"),
 }));
-
-const { createApp } = await import("../../app");
-const { prisma } = await import("../../lib/prisma");
-const { signToken } = await import("../../middleware/auth");
 
 const dbReady: boolean = await (async () => {
   try {
