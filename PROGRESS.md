@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 04/12 (chiều, ~15:30 → 16:15) — Sửa trang HQ làm khựng web + làm mới Dòng tiền mức 1 (anh: "Vậy sửa trang HQ và mức 1 dòng tiền") — ĐÃ VIẾT MÃ + TEST + soi local, CHƯA commit / CHƯA lên prod / app CHƯA OTA
+## Phiên 04/12 (chiều, ~15:30 → 16:15) — Sửa trang HQ làm khựng web + làm mới Dòng tiền mức 1 (anh: "Vậy sửa trang HQ và mức 1 dòng tiền") — ĐÃ COMMIT `21dbf429` (anh bấm commit), CHƯA push / CHƯA lên prod / app CHƯA OTA
 
 - **HQ:** các câu đếm của `/admin/stats`, `/admin/overview`, `/admin/investor-report`, `/admin/health` chạy LẦN LƯỢT thay vì cùng lúc (`backend/src/lib/in-sequence.ts`) — một lượt mở HQ chỉ giữ 1 trong 5 kết nối của web. Tổng đơn toàn hệ thống lấy số ước của Postgres (`backend/src/lib/approx-row-count.ts`, mốc 100.000 dòng tự chọn); thẻ hiện `≈` + "tổng là số ước". Sửa: `routes/admin.ts`, `services/platform-health.ts`, `frontend/src/app/admin/page.tsx`, `frontend/src/lib/api.ts`.
 - **Dòng tiền mức 1:** `POST /api/finance/cash-flow/refresh?auto=1` (lượt tự động khi mở bảng / mở màn) bỏ qua gian Shopee / TikTok có cả hai mốc đồng bộ trong 10 phút (số tự chọn, env `CASH_FLOW_FRESH_MINUTES`, 0 = tắt); không cờ (nút "Làm mới", kéo xuống trên app, bản app cũ) kéo đủ như trước. Lazada và gian Shopee thiếu mốc ví vẫn luôn kéo. Mỗi lượt ghi một dòng log `[Dòng tiền làm mới]`. Không migration. Sửa: `lib/cash-flow-freshness.ts` (mới), `routes/finance.ts`, `frontend/src/lib/api.ts`, `components/finance/cash-flow-table.tsx`, `hubsell-mobile/src/api/finance.ts`, `screens/FinancePage.tsx`.
