@@ -257,7 +257,7 @@ Số HQ 15:50: 221 gian (TikTok 116 · Shopee 102 · Lazada 3), 272 chủ shop (
 
 **3. Có cần nâng gói Supabase không: CHƯA.** Ba đồng hồ 31/10: ổ 80 % (tự nở, ~0,75 USD / tháng thêm khi lên 18 GB — nhớ sửa tay `CURRENT_INFRA.dbSizeMb`), kết nối ≤ 41 %, Disk IO balance 98 %; CPU TB ~25 %. Compute Medium (4 GB RAM, ƯỚC +45 USD / tháng — giá chưa mở trang Supabase kiểm lại) vẫn nhỏ hơn database 8,3 GB, nên câu đếm cả bảng vẫn đọc đĩa và 11 câu vẫn chiếm bể 5. Đồng hồ sát nhất là RAM (62–74 %, có swap) — theo dõi, chưa tới mức mua.
 
-**4. Anh chốt 04/12 ~15:30: "Vậy sửa trang HQ và mức 1 dòng tiền" → ĐÃ VIẾT MÃ + TEST, CHƯA commit / chưa lên prod.**
+**4. Anh chốt 04/12 ~15:30: "Vậy sửa trang HQ và mức 1 dòng tiền" → LÊN PROD 15:56 04/12 (`21dbf429` + sửa build `86070853`).**
 
 - **HQ — câu đếm chạy LẦN LƯỢT** (`backend/src/lib/in-sequence.ts`): `/admin/stats` (11 câu), `/admin/overview` (7 câu), `/admin/investor-report` (10 câu), `/admin/health` (`collectGrowth` + `collectWorker` + `collectInfra`, cả ba câu đếm webhook) trước chạy `Promise.all` — một lượt mở HQ chiếm hết bể 5 kết nối của web. Nay mỗi lượt chỉ giữ MỘT kết nối, khách vẫn còn 4.
 - **Tổng đơn toàn hệ thống lấy số ƯỚC** (`backend/src/lib/approx-row-count.ts`): đọc `pg_class.reltuples` của bảng `Order` thay cho `COUNT(*)` quét cả bảng 1,33 GB. Dưới 100.000 dòng (mốc tự chọn) hoặc Postgres chưa có thống kê thì vẫn đếm thật. Thẻ "Đơn hàng toàn hệ thống" hiện `≈ 1.284.310` + chữ "tổng là số ước"; số 24 giờ vẫn đếm thật. Local: ước 22.047 so với đếm thật 22.043.
