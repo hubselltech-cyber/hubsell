@@ -38,7 +38,7 @@ import { cn } from "@/lib/utils";
 import { ImageGrid, uploadImageFile, useImageUploads } from "./image-grid";
 import { ManualPlatformCheck } from "./manual-platform-check";
 import { ManualVariantTable, type ManualVariantEdit } from "./manual-variant-table";
-import { FieldLabel, RequiredPill, WARN_INPUT } from "./primitives";
+import { BAD_INPUT, FieldLabel, RequiredPill, WARN_INPUT } from "./primitives";
 import { isFallbackSku, SKU_PATTERN, SKU_PATTERN_LOOSE, type MissingContext } from "./shared";
 
 // ---------------------------------------------------------------- Chuẩn chung (khớp backend rules.ts)
@@ -129,8 +129,11 @@ interface FormProps {
   /**
    * "copy" = nguồn sàn: mã gốc KHÔNG bắt buộc (mỗi dòng đã mang mã sàn; dòng thiếu mã thì gõ mã gốc
    * để tự sinh hoặc gõ từng dòng), mã trùng với gian không chặn, mã ngắn < 6 ký tự giữ nguyên.
+   * "store" (04/12/2026) = shop CHƯA nối sàn nào (chủ cửa hàng): cùng dữ liệu, cùng luật mã SKU với "new" nhưng
+   * chỉ bày thứ một cửa hàng cần — tên, mã, giá, số lượng, phân loại, ảnh. Ẩn mô tả, ảnh mô tả, vận chuyển,
+   * thẻ "Đạt chuẩn sàn" và mọi chữ nói về sàn; không gọi kiểm chuẩn sàn.
    */
-  mode?: "new" | "copy";
+  mode?: "new" | "copy" | "store";
 }
 
 interface Seed {
@@ -212,6 +215,7 @@ export function ManualProductForm(props: FormProps) {
 
 function ManualProductFormBody({ canSeeCost, onChange, limits, initial, mode = "new" }: FormProps & { limits: Limits }) {
   const copyMode = mode === "copy";
+  const storeMode = mode === "store";
   const skuPattern = copyMode ? SKU_PATTERN_LOOSE : SKU_PATTERN;
   // Chỉ dựng một lần lúc mount — đổi nguồn thì trang remount form bằng key.
   const [seed] = useState<Seed>(() => buildSeed(initial, copyMode, limits));
@@ -271,12 +275,13 @@ function ManualProductFormBody({ canSeeCost, onChange, limits, initial, mode = "
     for (const r of activeRows) {
       const k = r.sku.trim();
       if (!k) out[r.name] = copyMode ? "Sàn không có mã chuẩn — đặt mã" : "Chưa có mã";
-      else if (!skuPattern.test(k)) out[r.name] = k.length < 6 ? "Ngắn hơn 6 ký tự (TikTok đòi ≥ 6)" : k.length > 50 ? "Dài hơn 50 ký tự" : "Chỉ chữ, số, - _ .";
+      else if (!skuPattern.test(k))
+        out[r.name] = k.length < 6 ? (storeMode ? "Mã cần ít nhất 6 ký tự" : "Ngắn hơn 6 ký tự (TikTok đòi ≥ 6)") : k.length > 50 ? "Dài hơn 50 ký tự" : storeMode ? "Chỉ chữ không dấu, số, - _ ." : "Chỉ chữ, số, - _ .";
       else if ((count.get(k.toUpperCase()) ?? 0) > 1) out[r.name] = "Trùng với phân loại khác";
       else if (taken[k.toUpperCase()]) out[r.name] = `Đã có ở ${taken[k.toUpperCase()]}`;
     }
     return out;
-  }, [activeRows, taken, copyMode, skuPattern]);
+  }, [activeRows, taken, copyMode, storeMode, skuPattern]);
   const missingSkuCount = activeRows.filter((r) => !r.sku.trim()).length;
 
   // ---------------------------------------------------------------- payload
@@ -311,13 +316,13 @@ function ManualProductFormBody({ canSeeCost, onChange, limits, initial, mode = "
     if (!payload.title) return "Nhập tên sản phẩm";
     // Anh chốt 30/10: mã gốc BẮT BUỘC (chuẩn SKU từ đầu) — không cho qua dù từng dòng đã gõ tay.
     // Sao chép từ sàn (05/11): mỗi dòng đã mang mã sàn → không ép mã gốc; dòng thiếu mã bị chặn ở skuIssue.
-    if (!copyMode && !rootSku.trim()) return "Nhập mã gốc SKU";
-    if (activeRows.length === 0) return "Cần ít nhất một phân loại để đăng";
+    if (!copyMode && !rootSku.trim()) return storeMode ? "Nhập mã SKU" : "Nhập mã gốc SKU";
+    if (activeRows.length === 0) return storeMode ? "Cần ít nhất một phân loại" : "Cần ít nhất một phân loại để đăng";
     if (Object.keys(skuIssue).length > 0) return "Sửa mã SKU còn lỗi";
     if (activeRows.some((r) => !priceOk(r.price))) return "Giá bán phải lớn hơn 0";
     if (uploading) return "Đang tải ảnh…";
     return null;
-  }, [payload.title, rootSku, activeRows, skuIssue, uploading, copyMode]);
+  }, [payload.title, rootSku, activeRows, skuIssue, uploading, copyMode, storeMode]);
 
   const onChangeRef = useRef(onChange);
   useEffect(() => {
@@ -327,8 +332,9 @@ function ManualProductFormBody({ canSeeCost, onChange, limits, initial, mode = "
     onChangeRef.current(blocker ? null : (JSON.parse(payloadJson) as CopyListingManualPayload), { variantCount: activeRows.length, blocker });
   }, [payloadJson, blocker, activeRows.length]);
 
-  // Thẻ "Đạt chuẩn sàn" sống — đợi gõ xong 400 ms.
+  // Thẻ "Đạt chuẩn sàn" sống — đợi gõ xong 400 ms. Chủ cửa hàng (store) không có thẻ này nên không hỏi máy chủ.
   useEffect(() => {
+    if (storeMode) return;
     const t = setTimeout(() => {
       const p = JSON.parse(payloadJson) as CopyListingManualPayload;
       if (!p.title) {
@@ -344,7 +350,7 @@ function ManualProductFormBody({ canSeeCost, onChange, limits, initial, mode = "
         .catch(() => undefined);
     }, 400);
     return () => clearTimeout(t);
-  }, [payloadJson]);
+  }, [payloadJson, storeMode]);
 
   // Kiểm trùng mã với Tổng kho + gian đã nối — đợi 500 ms.
   const skuListJson = JSON.stringify([...new Set(activeRows.map((r) => r.sku.trim()).filter((s) => skuPattern.test(s)))]);
@@ -430,6 +436,139 @@ function ManualProductFormBody({ canSeeCost, onChange, limits, initial, mode = "
     </div>
   );
 
+  /** Khối soạn nhóm phân loại (Màu, Size…) — dùng chung cho form đủ chuẩn sàn và form gọn của cửa hàng. */
+  const optionsEditor = (
+    <div className="space-y-3">
+      {options.map((opt, i) => (
+        <div key={i} className="rounded-lg border border-slate-200 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input className="w-44" placeholder={i === 0 ? "Nhóm, vd: Màu" : "Nhóm, vd: Size"} value={opt.name} onChange={(e) => setOptions((o) => o.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} />
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              {opt.values.map((v) => (
+                <span key={v} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-muted/60 px-2 py-0.5 text-sm">
+                  {v}
+                  <button type="button" aria-label={`Bỏ ${v}`} className="text-slate-500 hover:text-slate-900" onClick={() => setOptions((o) => o.map((x, idx) => (idx === i ? { ...x, values: x.values.filter((y) => y !== v) } : x)))}>
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
+              <Input
+                className="w-40"
+                placeholder="Giá trị, Enter để thêm"
+                value={opt.input}
+                onChange={(e) => setOptions((o) => o.map((x, idx) => (idx === i ? { ...x, input: e.target.value } : x)))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === ",") {
+                    e.preventDefault();
+                    commitValue(i);
+                  }
+                }}
+                onBlur={() => commitValue(i)}
+              />
+            </div>
+            <span className={cn(TEXT_SUB, "tabular-nums", opt.values.length > COMMON.optionValues && "text-amber-700")}>
+              {opt.values.length}/{COMMON.optionValues}
+            </span>
+            <Button size="xs" variant="ghost" onClick={() => setOptions((o) => o.filter((_, idx) => idx !== i))}>
+              Bỏ nhóm
+            </Button>
+          </div>
+        </div>
+      ))}
+      {options.length < limits.options && (
+        <Button size="sm" variant="outline" onClick={addOption}>
+          <Plus data-icon="inline-start" /> {options.length === 0 ? "Thêm phân loại (Màu, Size…)" : "Thêm nhóm phân loại"}
+        </Button>
+      )}
+    </div>
+  );
+
+  // ================================================================ FORM GỌN CHO CỬA HÀNG (04/12/2026)
+  // Shop chưa nối sàn nào: chỉ hỏi thứ một cửa hàng cần để bán ở quầy. Cùng state, cùng payload, cùng luật mã SKU
+  // với form đủ chuẩn sàn bên dưới — sau này nối sàn thì sản phẩm không phải làm lại.
+  if (storeMode) {
+    const hasOptions = liveOptions.length > 0;
+    // Sản phẩm không phân loại: không có bảng bên dưới nên lỗi mã (ngắn, trùng, đã có) hiện ngay dưới ô mã.
+    const singleIssue = !hasOptions && rootSku.trim() ? skuIssue[""] : undefined;
+    return (
+      <div className="space-y-6">
+        <div className="space-y-1">
+          <div className={TEXT_TABLE_HEAD}>Tên sản phẩm</div>
+          <Input placeholder="Vd: Áo thun nam cổ tròn" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <div className={TEXT_TABLE_HEAD}>{hasOptions ? "Mã gốc SKU" : "Mã SKU"}</div>
+            <Input className={cn("font-mono", singleIssue && BAD_INPUT)} placeholder="Vd: AOTHUN01" value={rootSku} onChange={(e) => setRootSku(e.target.value)} />
+            {singleIssue ? (
+              <p className="text-xs text-red-500">{singleIssue}</p>
+            ) : (
+              <p className={TEXT_SUB}>
+                {hasOptions ? "Mỗi phân loại tự có mã riêng theo mã gốc, sửa từng dòng ở bảng dưới." : "Từ 6 ký tự: chữ không dấu, số, dấu - _ ."}
+              </p>
+            )}
+          </div>
+          <div className="space-y-1">
+            <div className={TEXT_TABLE_HEAD}>Số lượng tồn</div>
+            <Input inputMode="numeric" placeholder="10" value={baseStock} onChange={(e) => setBaseStock(e.target.value)} />
+            <p className={TEXT_SUB}>Số đang có ở cửa hàng.</p>
+          </div>
+          <div className="space-y-1">
+            <div className={TEXT_TABLE_HEAD}>Giá bán (đ)</div>
+            <Input inputMode="numeric" placeholder="199000" value={basePrice} onChange={(e) => setBasePrice(e.target.value)} />
+            {hasOptions && <p className={TEXT_SUB}>Áp cho phân loại chưa sửa riêng.</p>}
+          </div>
+          {canSeeCost && (
+            <div className="space-y-1">
+              <div className={TEXT_TABLE_HEAD}>Giá vốn (đ)</div>
+              <Input inputMode="numeric" placeholder="120000" value={costPrice} onChange={(e) => setCostPrice(e.target.value)} />
+              <p className={TEXT_SUB}>Để tính lãi từng hóa đơn. Chưa biết thì để trống, nhập sau được.</p>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h3 className="text-sm font-semibold text-slate-900">Phân loại</h3>
+            <span className={TEXT_SUB}>Không bắt buộc. Dùng khi một sản phẩm có nhiều màu, nhiều cỡ.</span>
+          </div>
+          {optionsEditor}
+          {hasOptions && (
+            <>
+              <ManualVariantTable
+                rows={rows}
+                skuIssue={skuIssue}
+                priceOk={priceOk}
+                showCost={canSeeCost}
+                includeLabel="Tạo"
+                onEdit={editRow}
+                onPickImage={(name) => {
+                  rowKeyRef.current = name;
+                  rowInput.current?.click();
+                }}
+              />
+              <p className={cn(TEXT_SUB, "tabular-nums")}>
+                {activeRows.length} phân loại{rows.length !== activeRows.length ? ` (bỏ ${rows.length - activeRows.length})` : ""}, mỗi phân loại là một dòng trong Tổng kho.
+              </p>
+            </>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h3 className="text-sm font-semibold text-slate-900">Ảnh sản phẩm</h3>
+            <span className={cn(TEXT_SUB, "tabular-nums")}>Không bắt buộc · {cover.images.length}/{limits.images}</span>
+          </div>
+          {cover.input}
+          <input ref={rowInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => void addRowImage(e.target.files).then(() => (e.target.value = ""))} />
+          <ImageGrid images={cover.images} max={limits.images} editable onRemove={cover.remove} onSetCover={cover.setCover} onAdd={cover.pick} />
+          <p className={TEXT_SUB}>Ảnh đầu là ảnh đại diện.</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_240px]">
       {/* ------------------------------------------------ biểu mẫu */}
@@ -506,49 +645,7 @@ function ManualProductFormBody({ canSeeCost, onChange, limits, initial, mode = "
             </p>
           )}
 
-          <div className="space-y-3">
-            {options.map((opt, i) => (
-              <div key={i} className="rounded-lg border border-slate-200 p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Input className="w-44" placeholder={i === 0 ? "Nhóm, vd: Màu" : "Nhóm, vd: Size"} value={opt.name} onChange={(e) => setOptions((o) => o.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))} />
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                    {opt.values.map((v) => (
-                      <span key={v} className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-muted/60 px-2 py-0.5 text-sm">
-                        {v}
-                        <button type="button" aria-label={`Bỏ ${v}`} className="text-slate-500 hover:text-slate-900" onClick={() => setOptions((o) => o.map((x, idx) => (idx === i ? { ...x, values: x.values.filter((y) => y !== v) } : x)))}>
-                          <X className="size-3" />
-                        </button>
-                      </span>
-                    ))}
-                    <Input
-                      className="w-40"
-                      placeholder="Giá trị, Enter để thêm"
-                      value={opt.input}
-                      onChange={(e) => setOptions((o) => o.map((x, idx) => (idx === i ? { ...x, input: e.target.value } : x)))}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === ",") {
-                          e.preventDefault();
-                          commitValue(i);
-                        }
-                      }}
-                      onBlur={() => commitValue(i)}
-                    />
-                  </div>
-                  <span className={cn(TEXT_SUB, "tabular-nums", opt.values.length > COMMON.optionValues && "text-amber-700")}>
-                    {opt.values.length}/{COMMON.optionValues}
-                  </span>
-                  <Button size="xs" variant="ghost" onClick={() => setOptions((o) => o.filter((_, idx) => idx !== i))}>
-                    Bỏ nhóm
-                  </Button>
-                </div>
-              </div>
-            ))}
-            {options.length < limits.options && (
-              <Button size="sm" variant="outline" onClick={addOption}>
-                <Plus data-icon="inline-start" /> {options.length === 0 ? "Thêm phân loại (Màu, Size…)" : "Thêm nhóm phân loại"}
-              </Button>
-            )}
-          </div>
+          {optionsEditor}
 
           {/* Có ô Giá vốn chung (người thấy tài chính) thì 4 ô xếp 2 × 2: khung form ở màn 1280 chỉ rộng 641 px, bốn ô
               một hàng còn 152 px / ô là dòng chú thích gãy ba dòng (đo 27/11/2026). */}

@@ -58,7 +58,7 @@ export function PosEmptyState({ ctx, onChanged }: { ctx: PosContext; onChanged: 
   } else {
     icon = <PackagePlus className="size-7 text-primary" />;
     title = "Chưa có sản phẩm đang bán";
-    text = "Thêm sản phẩm ở Tổng kho (tên, giá bán, số lượng) rồi quay lại đây để bán.";
+    text = "Thêm sản phẩm ở Tổng kho (tên, mã SKU, giá bán, số lượng) rồi quay lại đây để bán.";
     actions = (
       <>
         <Button size="lg" nativeButton={false} render={<Link href="/products/new" />}>

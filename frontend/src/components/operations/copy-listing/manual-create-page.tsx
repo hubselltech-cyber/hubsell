@@ -12,6 +12,9 @@
 // ở menu "Tạo sản phẩm kho" của Tổng kho): hỏi sàn lấy bản nháp đầy đủ, đổ vào cùng form,
 // khách đặt mã SKU còn thiếu rồi "Lưu vào Tổng kho" thành SKU ĐỘC LẬP (không nối gian, không
 // đăng; bước 2 gian đích ẩn). Anh chốt: "ở Tổng kho sản phẩm độc lập trước, nối sau".
+// 04/12/2026 (màn chào cho khách chọn "Bán tại cửa hàng"): shop CHƯA có gian sàn nào đang hoạt động thì trang
+// này là FORM GỌN "Thêm sản phẩm" — tên, mã SKU, giá, số lượng, phân loại, ảnh, MỘT nút "Lưu sản phẩm" (cùng
+// đường POST /warehouse-only). Không bước chọn gian, không chữ nào về chuẩn sàn. Có gian sàn thì như cũ.
 // ============================================================
 
 import { useEffect, useMemo, useState } from "react";
@@ -90,6 +93,11 @@ export function ManualCreatePage() {
   const platformsPresent = PLATFORM_ORDER.filter((p) => channels.some((c) => c.channelName === p));
   const canCreate = Boolean(manual.payload) && targets.size > 0;
   const busy = creating || savingWarehouse;
+  // Danh sách này chỉ gồm gian SÀN đang hoạt động (máy chủ đã bỏ gian "Cửa hàng") → rỗng = shop chỉ bán tại cửa hàng.
+  const channelsReady = Boolean(channelsQ.data) || Boolean(channelsQ.error);
+  const storeMode = mode !== null && !origin && Boolean(channelsQ.data) && channels.length === 0;
+  // Chưa biết shop thuộc loại nào thì chưa vẽ tiêu đề + form, tránh nháy form đủ chuẩn sàn rồi đổi sang form gọn.
+  const resolved = mode !== null && (Boolean(origin) || channelsReady || channelsQ.denied);
 
   /** Chỉ lưu vào Tổng kho: không gian đích, không hàng đợi — ghi SKU kho rồi về Tổng kho. */
   async function saveWarehouseOnly() {
@@ -99,7 +107,12 @@ export function ManualCreatePage() {
       const r = await saveCopyListingWarehouseOnly(manual.payload, origin ? { channelId: origin.channelId, itemId: origin.item } : undefined);
       await invalidate(["products"], qk.copyListingBatchesAll());
       toast.success(
-        r.created > 0
+        storeMode
+          ? r.created > 0
+            ? // r.created đếm SKU: sản phẩm không phân loại = 1, có phân loại = số phân loại.
+              `Đã lưu sản phẩm${r.created > 1 ? ` (${r.created} phân loại)` : ""} vào Tổng kho${r.skipped > 0 ? `, bỏ qua ${r.skipped} mã đã có` : ""}.`
+            : "Các mã này đã có sẵn trong Tổng kho, không tạo thêm."
+          : r.created > 0
           ? origin
             ? `Đã lưu ${r.created} SKU vào Tổng kho${r.skipped > 0 ? ` (bỏ qua ${r.skipped} mã đã có)` : ""} — độc lập, chưa nối gian. Muốn đồng bộ tồn thì vào Sản phẩm trên sàn bấm Tự khớp.`
             : `Đã lưu ${r.created} SKU vào Tổng kho${r.skipped > 0 ? ` (bỏ qua ${r.skipped} mã đã có)` : ""} — chưa đăng gian nào, muốn đăng thì dùng Sao chép sản phẩm › Từ kho Hubsell.`
@@ -126,7 +139,7 @@ export function ManualCreatePage() {
   }
 
   const draft = draftQ.data ?? null;
-  const copyTitle = origin ? "Sao chép sản phẩm từ sàn" : "Tạo sản phẩm mới";
+  const copyTitle = !resolved ? " " : origin ? "Sao chép sản phẩm từ sàn" : storeMode ? "Thêm sản phẩm" : "Tạo sản phẩm mới";
 
   return (
     <div className="space-y-5 pb-10">
@@ -148,6 +161,8 @@ export function ManualCreatePage() {
                 <>Đang lấy sản phẩm từ sàn… Lưu xong là SKU kho độc lập, chưa nối gian; nối sau ở Sản phẩm trên sàn.</>
               )}
             </p>
+          ) : !resolved ? null : storeMode ? (
+            <p className={TEXT_SUB}>Điền tên, mã SKU và giá bán là lưu được. Giá vốn, phân loại, ảnh thêm sau cũng được.</p>
           ) : (
             <p className={TEXT_SUB}>
               Soạn một lần đủ chuẩn 3 sàn, chọn gian đích rồi đăng; khi Đăng, mỗi phân loại thành một SKU trong Tổng kho. Chưa muốn
@@ -202,6 +217,29 @@ export function ManualCreatePage() {
             </CardContent>
           </Card>
         )
+      ) : !channelsReady ? (
+        <p className="inline-flex items-center gap-2 text-sm text-slate-500">
+          <Loader2 className="size-4 animate-spin" /> Đang tải biểu mẫu…
+        </p>
+      ) : storeMode ? (
+        // ===================== FORM GỌN CHO CỬA HÀNG (shop chưa có gian sàn — 04/12/2026) =====================
+        <Card className="max-w-3xl">
+          <CardContent className="space-y-5 p-5">
+            <ManualProductForm mode="store" canSeeCost={canSeeFinancials(getStoredUser())} onChange={(payload, summary) => setManual({ payload, summary })} />
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+              <span className={cn(TEXT_SUB, "tabular-nums")}>
+                {manual.summary.blocker
+                  ? `Chưa lưu được: ${manual.summary.blocker}`
+                  : manual.summary.variantCount > 1
+                    ? `${manual.summary.variantCount} phân loại sẽ vào Tổng kho`
+                    : "Sẵn sàng lưu vào Tổng kho"}
+              </span>
+              <Button size="lg" disabled={!manual.payload || busy} onClick={saveWarehouseOnly}>
+                {savingWarehouse ? "Đang lưu…" : "Lưu sản phẩm"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       ) : (
         // ===================== TẠO MỚI THƯỜNG =====================
         <>

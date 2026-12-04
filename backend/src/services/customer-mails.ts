@@ -4,6 +4,7 @@
 //   Sự kiện                     Gửi từ      Trả lời về
 //   Khách đăng ký mới           noreply     support@   (+ báo HQ)
 //   Đăng ký 1 ngày chưa nối gian noreply    support@   (worker onboarding-reminder)
+//   Đăng ký 1 ngày, chọn cửa hàng, kho trống noreply support@ (cùng worker, 04/12/2026)
 //   Đăng ký lâu vẫn chưa nối gian noreply   support@   (script connect-reminder-once, 25/10)
 //   Mật khẩu vừa được đổi       noreply     support@
 //   Kích hoạt / gia hạn gói     billing     billing@
@@ -107,15 +108,17 @@ export function welcomeEmailHtml(input: {
       p(`Xin chào ${escapeHtml(input.fullName)},`),
       p("Tài khoản Hubsell của bạn đã sẵn sàng."),
       trial,
-      p("Ba bước để bắt đầu:"),
-      `<ol style="color:#444;padding-left:20px;margin:0 0 12px">
-        <li style="margin-bottom:6px"><b>Kết nối gian hàng</b> Shopee, TikTok Shop hoặc Lazada — đơn và sản phẩm tự về.</li>
-        <li style="margin-bottom:6px"><b>Nhập giá vốn</b> cho sản phẩm để xem lãi / lỗ thật của từng đơn.</li>
-        <li><b>Xử lý đơn tập trung</b>: chuẩn bị hàng, in vận đơn của mọi sàn ở một màn hình.</li>
-      </ol>`,
+      // 04/12/2026 (anh Trung): lần đầu đăng nhập khách CHỌN bán trên sàn hay bán tại cửa hàng — thư chào gửi
+      // TRƯỚC lúc chọn nên nói cả hai lối, và nút mở trang chủ (nơi có màn chọn) thay vì ép sang /channels.
+      p("Lần đầu đăng nhập, bạn chọn nơi mình đang bán để bắt đầu:"),
+      `<ul style="color:#444;padding-left:20px;margin:0 0 12px">
+        <li style="margin-bottom:6px"><b>Bán trên sàn</b>: kết nối gian hàng Shopee, TikTok Shop hoặc Lazada — đơn và sản phẩm tự về. Nhập giá vốn là xem được lãi / lỗ thật của từng đơn; chuẩn bị hàng, in vận đơn của mọi sàn ở một màn hình.</li>
+        <li><b>Bán tại cửa hàng</b>: thêm sản phẩm vào Tổng kho rồi lên hóa đơn ở Bán tại quầy — hóa đơn tự trừ tồn kho và vào báo cáo Lãi/Lỗ. Chưa cần nối sàn nào.</li>
+      </ul>`,
+      p("Bán cả hai nơi thì chọn một nơi trước, nơi còn lại thêm sau lúc nào cũng được."),
       mobileHint,
     ].join("\n"),
-    cta: { label: "Mở Hubsell", url: `${FRONTEND_URL}/channels` },
+    cta: { label: "Mở Hubsell", url: FRONTEND_URL },
     footnote: "Cần hỗ trợ? Trả lời thẳng email này, đội ngũ Hubsell sẽ phản hồi bạn.",
   });
 }
@@ -174,6 +177,37 @@ export function connectReminderEmailHtml(input: { fullName: string }): string {
 }
 
 export const CONNECT_REMINDER_SUBJECT = "Hubsell — Còn một bước nữa là biết tháng này lãi hay lỗ";
+
+// ---------------- 1b'. Đăng ký 1 ngày, đã chọn "Bán tại cửa hàng" mà Tổng kho còn trống ----------------
+// Anh Trung 04/12/2026 ("Chốt theo đề xuất"): khách đã chọn bán tại cửa hàng ở màn chào thì thư "bạn chưa nối
+// gian" là lệch — nhóm này nhận thư nhắc THÊM SẢN PHẨM, và chỉ khi kho còn trống (worker onboarding-reminder.ts).
+// Cùng khuôn thư 1b: giọng kể chuyện, MỘT nút, câu cuối mời trả lời.
+
+export function storeReminderEmailHtml(input: { fullName: string }): string {
+  return shell({
+    heading: "Còn một bước nữa là lên được hóa đơn đầu tiên",
+    bodyHtml: [
+      p(`Xin chào ${escapeHtml(input.fullName)},`),
+      p("Hôm qua bạn đã tạo tài khoản Hubsell và chọn bán tại cửa hàng. Nhưng Tổng kho chưa có sản phẩm nào, nên màn Bán tại quầy chưa có gì để bán."),
+      p("Thêm một sản phẩm chỉ cần tên, mã SKU, giá bán và số lượng. Cửa hàng nhiều mã thì nhập cả danh sách một lần bằng tệp Excel theo mẫu có sẵn trong Tổng kho."),
+      p("Có sản phẩm rồi, mỗi hóa đơn lên ở quầy tự trừ tồn kho và vào báo cáo Lãi/Lỗ. Cuối ngày mở lên là có số."),
+    ].join("\n"),
+    cta: { label: "Thêm sản phẩm", url: `${FRONTEND_URL}/products` },
+    footnote:
+      "Vướng ở bước nào, hay có điều gì chưa yên tâm? Trả lời thẳng email này, Hubsell đọc và trả lời từng thư.",
+  });
+}
+
+export const STORE_REMINDER_SUBJECT = "Hubsell — Còn một bước nữa là lên được hóa đơn đầu tiên";
+
+/** Trả về true khi đã gửi — worker dựa vào đây để giữ / nhả vé chống trùng. */
+export async function sendStoreReminderMail(to: string, input: { fullName: string }): Promise<boolean> {
+  return safeSend("store-reminder", to, {
+    role: "noreply",
+    subject: STORE_REMINDER_SUBJECT,
+    html: storeReminderEmailHtml(input),
+  });
+}
 
 // ---------------- 1c. Đã đăng ký lâu mà vẫn chưa nối gian (gửi một lần) ----------------
 // Anh Trung 25/10/2026: "gửi một email tới những khách hàng chưa liên kết gian

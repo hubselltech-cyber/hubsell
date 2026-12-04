@@ -37,7 +37,9 @@ export function PosOnlyShopBand({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="flex items-center gap-3 border-b bg-sky-50 px-4 py-2 text-sm text-sky-900 md:px-6">
+    // Chữ sky-800, KHÔNG sky-900: bảng màu tối ở globals.css chỉ lật gương tới sky-800 — sky-900 giữ nguyên màu
+    // đậm nên trên nền sky-50 đã lật (xanh đậm) dải gần như không đọc được (soi 04/12/2026).
+    <div className="flex items-center gap-3 border-b bg-sky-50 px-4 py-2 text-sm text-sky-800 md:px-6">
       <PlugZap className="size-4 shrink-0" />
       <p className="min-w-0 flex-1">
         Shop đang chỉ bán tại cửa hàng. Bán thêm trên Shopee, Lazada, TikTok Shop?{" "}
@@ -51,7 +53,7 @@ export function PosOnlyShopBand({ userId }: { userId: string }) {
         onClick={dismiss}
         aria-label="Không nhắc nữa"
         title="Không nhắc nữa"
-        className="shrink-0 rounded-md p-1 text-sky-900/70 hover:bg-sky-100 hover:text-sky-900"
+        className="shrink-0 rounded-md p-1 text-sky-800/70 hover:bg-sky-100 hover:text-sky-800"
       >
         <X className="size-4" />
       </button>

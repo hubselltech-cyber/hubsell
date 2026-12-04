@@ -1578,6 +1578,11 @@ export function fetchMe() {
     hasChannels: boolean;
     /** Shop có ít nhất một gian SÀN (không tính gian "Cửa hàng" của Bán tại quầy). */
     hasMarketplaceChannel: boolean;
+    /**
+     * Shop đăng ký từ mốc "khách mới" (04/12/2026) → màn chào cho CHỌN Bán trên sàn / Bán tại cửa hàng. Shop cũ và
+     * máy chủ bản cũ (không trả trường này) → màn "Liên kết gian hàng ngay" như trước.
+     */
+    onboardingChoice?: boolean;
   }>("/api/auth/me");
 }
 

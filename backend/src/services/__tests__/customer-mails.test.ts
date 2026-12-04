@@ -15,6 +15,8 @@ import {
   welcomeEmailHtml,
   connectReminderEmailHtml,
   CONNECT_REMINDER_SUBJECT,
+  storeReminderEmailHtml,
+  STORE_REMINDER_SUBJECT,
   connectNudgeEmailHtml,
   CONNECT_NUDGE_SUBJECT,
   featurePackVideoEmailHtml,
@@ -26,7 +28,7 @@ import { ANNOUNCE_FEATURES } from "../feature-announce";
 import { PACK_VIDEO_HOUR_PRICE_VND, PACK_VIDEO_WELCOME_HOURS } from "../../config/pack-video";
 import { RETENTION_DAYS } from "../../lib/pack-video-retention";
 import { vnDayWindow } from "../../workers/subscription-reminder";
-import { signupWindow } from "../../workers/onboarding-reminder";
+import { reminderFor, signupWindow } from "../../workers/onboarding-reminder";
 
 const ENV_KEYS = [
   "MAIL_FROM",
@@ -102,6 +104,15 @@ describe("nội dung thư", () => {
     expect(welcomeEmailHtml({ fullName: "Lan", trialDays: 14, source: "form" })).not.toContain("app điện thoại");
     expect(welcomeEmailHtml({ fullName: "Lan", trialDays: 14 })).not.toContain("app điện thoại");
   });
+  it("thư chào nói cả hai lối (sàn / cửa hàng) và nút mở trang chủ có màn chọn, không ép sang Kênh bán (04/12/2026)", () => {
+    const html = welcomeEmailHtml({ fullName: "Lan", trialDays: 14, source: "form" });
+    expect(html).toContain("<b>Bán trên sàn</b>");
+    expect(html).toContain("<b>Bán tại cửa hàng</b>");
+    expect(html.indexOf("Bán trên sàn")).toBeLessThan(html.indexOf("Bán tại cửa hàng"));
+    expect(html.match(/<a href=/g)?.length).toBe(1);
+    expect(html).not.toContain("/channels");
+    expect(html).toMatch(/<a href="[^"/]+:\/\/[^"/]+"/); // đúng gốc trang, không kèm đường dẫn con
+  });
   it("thư đổi mật khẩu ghi giờ VN và dẫn về form Quên mật khẩu", () => {
     const html = passwordChangedEmailHtml({ fullName: "Lan", changedAt: new Date("2026-09-19T12:11:00Z") });
     expect(html).toContain("19:11 19/09/2026");
@@ -167,6 +178,36 @@ describe("thư nhắc nối gian (khách mới 1 ngày chưa nối gian, 09/10/2
     expect(html).toContain("Nối gian hàng");
     expect(html).toContain("Trả lời thẳng email này");
     expect(CONNECT_REMINDER_SUBJECT).toContain("lãi hay lỗ");
+  });
+});
+
+describe("thư nhắc thêm sản phẩm (khách chọn bán tại cửa hàng, 1 ngày kho còn trống, 04/12/2026)", () => {
+  it("một nút duy nhất về Tổng kho, không nhắc nối gian, tên khách được escape, mời trả lời thư", () => {
+    const html = storeReminderEmailHtml({ fullName: "<b>Lan</b>" });
+    expect(html).toContain("&lt;b&gt;Lan&lt;/b&gt;");
+    expect(html).not.toContain("<b>Lan</b>");
+    expect(html.match(/<a href=/g)?.length).toBe(1);
+    expect(html).toContain('/products"');
+    expect(html).toContain("Thêm sản phẩm");
+    expect(html).not.toContain("/channels");
+    expect(html).not.toContain("Nối gian");
+    expect(html).toContain("Trả lời thẳng email này");
+    expect(STORE_REMINDER_SUBJECT).toContain("hóa đơn đầu tiên");
+    expect(STORE_REMINDER_SUBJECT).not.toBe(CONNECT_REMINDER_SUBJECT);
+  });
+});
+
+describe("reminderFor — thư nào cho khách chưa nối sàn ở mốc nhắc (04/12/2026)", () => {
+  it("chưa có gian nào (chưa chọn, hoặc chọn sàn rồi bỏ dở) → thư nhắc nối gian", () => {
+    expect(reminderFor({ hasStoreChannel: false, hasProducts: false })).toBe("connect");
+    // Không có gian thì máy chủ không cho tạo sản phẩm; nếu có dữ liệu lạ vẫn coi là chưa bắt đầu.
+    expect(reminderFor({ hasStoreChannel: false, hasProducts: true })).toBe("connect");
+  });
+  it("đã chọn bán tại cửa hàng, kho còn trống → thư nhắc thêm sản phẩm", () => {
+    expect(reminderFor({ hasStoreChannel: true, hasProducts: false })).toBe("store");
+  });
+  it("đã chọn bán tại cửa hàng và kho đã có sản phẩm → không gửi thư nào", () => {
+    expect(reminderFor({ hasStoreChannel: true, hasProducts: true })).toBeNull();
   });
 });
 

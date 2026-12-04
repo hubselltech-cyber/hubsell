@@ -40,6 +40,7 @@ import { UserAvatarMenu } from "@/components/shell/user-avatar-menu";
 import {
   ApiError,
   clearToken,
+  enablePos,
   fetchMe,
   getStoredUser,
   setStoredUser,
@@ -511,6 +512,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [hasChannels, setHasChannels] = useState<boolean | null>(null);
   // Shop có gian SÀN chưa (gian "Cửa hàng" của quầy không tính) — nuôi dải mời nối sàn cho shop chỉ bán tại quầy.
   const [hasMarketplaceChannel, setHasMarketplaceChannel] = useState(true);
+  // Shop đăng ký từ mốc "khách mới" (04/12/2026, máy chủ quyết) mới thấy màn chào hai lựa chọn; shop cũ giữ màn cũ.
+  const [onboardingChoice, setOnboardingChoice] = useState(false);
   // Drawer điều hướng trên điện thoại — dưới md sidebar cố định bị ẩn,
   // không có drawer này thì người dùng mobile không đi đâu được ngoài trang hiện tại
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -580,6 +583,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setHasChannels(res.hasChannels);
       // Máy chủ bản cũ chưa trả trường này → coi như đã có gian sàn (không hiện dải mời oan).
       setHasMarketplaceChannel(res.hasMarketplaceChannel ?? true);
+      setOnboardingChoice(res.onboardingChoice === true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         router.replace("/login");
@@ -705,9 +709,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // Chưa kết nối gian hàng → chặn các trang khác, hiện màn chào mừng + nút
-  // đưa sang /channels liên kết shop THẬT (đã bỏ nút tạo gian giả lập; 28/10
-  // bỏ luôn video hướng dẫn chạy trước nút). TRỪ:
+  // Chưa có gian nào → chặn các trang khác, hiện màn chào mừng. Chủ shop đăng ký từ mốc "khách mới" (04/12/2026,
+  // anh Trung: "chỉ áp dụng cho khách mới sau thời điểm push") được CHỌN: "Bán trên sàn" → /channels liên kết
+  // shop THẬT; "Bán tại cửa hàng" → bật gian "Cửa hàng" rồi vào Tổng kho. Chủ shop cũ giữ màn "Liên kết gian
+  // hàng ngay" (đã bỏ nút tạo gian giả lập; 28/10 bỏ luôn video hướng dẫn chạy trước nút). TRỪ:
   //  - trang /channels (kể cả callback OAuth con): phải mở được thì mới kết
   //    nối được — chặn nốt là người dùng không có đường nào thoát;
   //  - khu điều hành Hubsell: văn phòng công ty không bao giờ liên kết sàn —
@@ -722,8 +727,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <OnboardingOverlay
         isAdmin={user?.role === "ADMIN"}
+        choice={onboardingChoice}
         onGoConnect={() => router.replace("/channels")}
-        onGoPos={canPos ? () => router.push("/pos") : undefined}
+        onChooseStore={async () => {
+          // Gian "Cửa hàng" là thứ mở khóa các đường Tổng kho (máy chủ gác "phải có gian"); gọi lại nhiều lần vẫn
+          // chỉ có một gian. Đổi trang trước rồi mới đọc lại /me: màn này gỡ ra là Tổng kho hiện ngay, không
+          // nháy qua trang đang đứng.
+          await enablePos();
+          router.replace("/products");
+          await checkStatus();
+        }}
+        // Lối phụ sang Bán tại quầy: nhân viên, và chủ shop CŨ (màn cũ có dòng "Chỉ bán tại cửa hàng?"). Chủ shop
+        // mới đã có hẳn thẻ "Bán tại cửa hàng" nên không cần.
+        onGoPos={canPos && (user?.role !== "ADMIN" || !onboardingChoice) ? () => router.push("/pos") : undefined}
         onLogout={() => router.replace("/login")}
       />
     );

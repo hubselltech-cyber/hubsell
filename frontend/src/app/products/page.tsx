@@ -1644,11 +1644,34 @@ export default function ProductsHubPage() {
                           Tự khớp + tạo SKU
                         </Button>
                       </>
-                    ) : isAdmin && channels.length === 0 ? (
-                      <p>
-                        Chưa có sản phẩm nào. Vào <Link href="/channels" className="font-medium text-primary hover:underline">Kênh bán</Link> nối
-                        gian hàng để kéo sản phẩm từ sàn về, hoặc bấm “Tạo sản phẩm kho” / nhập Excel nếu bán ngoài sàn.
-                      </p>
+                    ) : isAdmin && !guideReady ? (
+                      // Chưa biết shop có gian sàn hay chỉ bán tại cửa hàng thì chưa nói việc kế tiếp — tránh nháy câu sai.
+                      <p>Đang tải dữ liệu…</p>
+                    ) : isAdmin && !channels.some((c) => !c.isPos) ? (
+                      // Shop CHƯA nối sàn nào (khách chọn "Bán tại cửa hàng" ở màn chào — 04/12/2026): hai cách đưa
+                      // hàng vào kho đứng ngay đây, không bắt tìm trong menu; không nhắc "Đồng bộ từ sàn".
+                      <>
+                        <p className="text-base font-medium text-foreground">Tổng kho chưa có sản phẩm nào</p>
+                        <p>
+                          Thêm từng sản phẩm (tên, mã SKU, giá bán, số lượng), hoặc nhập cả danh sách bằng tệp Excel theo mẫu.
+                        </p>
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <Button nativeButton={false} render={<Link href="/products/new" />}>
+                            <Plus className="size-4" />
+                            Tạo sản phẩm
+                          </Button>
+                          <Button variant="outline" onClick={() => setImportOpen(true)}>
+                            <Upload className="size-4" />
+                            Nhập Excel
+                          </Button>
+                        </div>
+                        <p>
+                          Có sản phẩm rồi thì mở{" "}
+                          <Link href="/pos" className="font-medium text-primary hover:underline">Bán tại quầy</Link> để lên hóa đơn.
+                          Bán thêm trên sàn? Vào{" "}
+                          <Link href="/channels" className="font-medium text-primary hover:underline">Kênh bán</Link> nối gian hàng.
+                        </p>
+                      </>
                     ) : isAdmin && (counts?.all ?? 0) === 0 ? (
                       <p>
                         Chưa có sản phẩm nào. Vào <Link href="/products/marketplace" className="font-medium text-primary hover:underline">Sản phẩm trên sàn</Link> bấm

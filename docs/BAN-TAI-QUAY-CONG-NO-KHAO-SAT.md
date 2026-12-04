@@ -1684,3 +1684,65 @@ Cả phần mô tả `metadata.description` và ghi chú đầu tệp cũng thê
 2. **Quy trình phiên bản:** mục 13 của chính sách hứa báo trước 15 ngày và "yêu cầu đồng ý lại" khi mở rộng mục đích xử lý. Thêm loại dữ liệu khách mua tại quầy có phải "mở rộng mục đích" không là chỗ cần luật sư; lần thêm video đóng hàng 22/11 đã làm thế nào thì nên làm y như vậy cho nhất quán (em chưa truy lại lần đó có hộp đồng ý lại hay không, ngoài hộp đồng ý riêng của tính năng video).
 3. **Câu hỏi luật sư còn treo từ mục 16:** L11 (Hubsell có thuộc ngành "dịch vụ xử lý dữ liệu cá nhân" có điều kiện không) và câu 6 (ghi nợ dựa vào "thực hiện thỏa thuận" có đủ không) — bản sửa này không trả lời được hai câu đó.
 4. Chân trang landing và mục pháp nhân: không đụng.
+
+---
+
+## 41. Màn chào khách mới: CHỌN "Bán trên sàn" hay "Bán tại cửa hàng" — lát 1 web (04/12/2026 chiều, anh Trung: "bây giờ đầu vào sẽ có 2 lựa chọn… Khách chọn cửa hàng thì sẽ đưa khách tới màn tổng kho để thêm sản phẩm… Khách chọn online thì tới màn liên kết shop như hiện tại" → "Chốt theo đề xuất" → "Em mở local lên. Nếu được thì làm hết để push luôn" → "Đối với khách đã dùng rồi thì thôi. chỉ áp dụng cho khách mới sau thời điểm push") — commit + push 04/12 chiều cùng mốc khách mới (41.6) và form gọn (41.7)
+
+### 41.1 Vì sao làm và móng đã có gì
+
+Trước lượt này, shop chưa có gian nào thì `AppShell` phủ màn "kết nối gian hàng" lên mọi trang; lối cho chủ cửa hàng chỉ là một dòng chữ nhỏ → `/pos` → "Bật Bán tại quầy" → "Thêm sản phẩm" (ba cú bấm, khó thấy). Móng của 03/12 (mục 22) đã đủ: `POST /api/pos/enable` tạo gian "Cửa hàng" (`isPos`, mỗi chủ shop một gian, không tính trần gói, gọi lại nhiều lần được) và gian đó mở cổng `requireChannel` cho Tổng kho. Nên lát này **không migration, không đổi đường máy chủ nào**.
+
+### 41.2 Bốn điểm anh chốt (theo đề xuất của em)
+
+| # | Điểm | Chốt |
+|---|---|---|
+| 1 | Thứ tự hai thẻ | "Bán trên sàn" đứng trước, hai thẻ to bằng nhau, cùng kiểu nút |
+| 2 | Đích của "Bán tại cửa hàng" | Danh sách Tổng kho (`/products`), không vào thẳng form — để khách thấy cả nút Nhập Excel |
+| 3 | Thư nhắc 24 giờ | Khách đã chọn cửa hàng nhận thư nhắc THÊM SẢN PHẨM, chỉ khi kho còn trống. **Thay lời chốt 03/12** ("shop chỉ bán quầy vẫn nhận thư nhắc nối sàn"). Thư chào viết lại cho cả hai nhóm |
+| 4 | App mobile | Làm SAU (lát 2), chờ anh gọi |
+
+### 41.3 Đã làm
+
+- **Màn chọn** — `frontend/src/components/tour/onboarding-overlay.tsx` viết lại: câu hỏi "Bạn đang bán hàng ở đâu?", hai thẻ, mỗi thẻ MỘT nút ("Liên kết gian hàng" / "Thêm sản phẩm"), dòng "Bán cả hai nơi? Chọn một nơi để bắt đầu…". Nhân viên vẫn thấy thẻ cũ (nhờ chủ shop), có nút "Mở Bán tại quầy" nếu được quyền. Bật gian hỏng thì màn giữ nguyên, hiện câu báo, bấm lại được.
+- **Nối dây** — `shell/app-shell.tsx`: "cửa hàng" = `enablePos()` → `router.replace("/products")` → đọc lại `/me`; "sàn" = `/channels` như cũ.
+- **Lựa chọn KHÔNG lưu cột riêng:** "đã chọn cửa hàng" = shop có gian `isPos`. Chọn sàn rồi bỏ dở thì quay lại vẫn thấy màn chọn. Muốn đo thì đếm gian quầy / gian sàn.
+- **Tổng kho trống** — `app/products/page.tsx`: shop chưa có gian sàn không còn thấy câu sai "Vào Sản phẩm trên sàn bấm Đồng bộ từ sàn"; thay bằng "Tổng kho chưa có sản phẩm nào" + nút "Tạo sản phẩm" + "Nhập Excel" + lối sang Bán tại quầy và Kênh bán. Shop có gian sàn: khối cũ giữ nguyên.
+- **Câu chữ đúng với form:** form lưu vào Tổng kho đòi tên + mã SKU + giá bán, nên mọi chỗ ghi "(tên, mã SKU, giá bán, số lượng)" — sửa cả `pos/pos-empty-state.tsx`.
+- **Dải mời nối sàn** `shell/pos-only-shop-band.tsx`: chữ `sky-900` không được lật màu ở nền tối nên gần như không đọc được (lỗi có từ 03/12, lộ ra khi soi lượt này) → đổi sang `sky-800`.
+- **Thư** — `services/customer-mails.ts`: thư chào nêu hai lối, nút mở trang chủ app (không còn `/channels`); thêm mẫu `storeReminderEmailHtml` + `sendStoreReminderMail` (tiêu đề "Còn một bước nữa là lên được hóa đơn đầu tiên", nút "Thêm sản phẩm" → `/products`).
+- **Worker** — `workers/onboarding-reminder.ts`: `reminderFor` + `splitByMail` chia mỗi trang khách bằng hai câu hỏi theo lô (không vòng lặp từng khách): chưa có gian quầy → thư nhắc nối gian (như cũ); có gian quầy + kho trống → thư nhắc thêm sản phẩm; có gian quầy + đã có sản phẩm (kể cả đã ngừng bán) → không gửi, không giành vé. Hai loại thư dùng CHUNG một vé của mốc nên một khách không nhận cả hai.
+
+### 41.4 Đã kiểm / chưa kiểm
+
+- **Đã chạy đúng luồng khách trên máy local** bằng ba tài khoản thử đăng ký qua form thật: màn chọn hiện ngay sau đăng ký → "Bán trên sàn" sang `/channels`, rời đi thì màn chọn hiện lại → "Bán tại cửa hàng" gọi `/api/pos/enable` 200, vào Tổng kho với khối trống mới → tạo một sản phẩm ("Chỉ lưu vào Tổng kho") → sản phẩm hiện ở Tổng kho và ở lưới `/pos`.
+- **Soi màn:** màn chọn ở 1440, 375, 320 (không cắt đầu, không cuộn ngang) + nền tối thật; Tổng kho trống ở 1280 / 1440 / 1700 / 375 + nền tối.
+- **Test:** `customer-mails.test.ts` + `onboarding-reminder-db.test.ts` 35 / 35 đạt (3 ca chạy trên DB local); `tsc` sạch cả backend lẫn frontend; eslint các tệp frontend đã sửa sạch.
+- **CHƯA (lúc viết mục này):** chưa thư nào gửi thật (push backend = worker tự gửi theo luật mới từ lượt chạy kế); app mobile chưa đụng. Kết quả kiểm sau push ghi ở `PROGRESS.md` phiên 04/12 chiều.
+
+### 41.5 Điểm em thấy, chưa làm (chờ anh)
+
+1. ~~Form tạo sản phẩm quá nặng với chủ cửa hàng~~ — ĐÃ LÀM cùng ngày, xem 41.7.
+2. **App mobile (lát 2):** khách chỉ bán cửa hàng mở app vẫn gặp thẻ "Chưa có gian hàng nào → Liên kết gian hàng ngay"; app chưa gọi `/pos/enable`, chưa tạo được sản phẩm kho.
+3. Shop mà mọi sản phẩm đều đã ngừng bán sẽ thấy khối "Tổng kho chưa có sản phẩm nào" ở bộ lọc Đang bán — giống hành vi trước đây, chưa đổi.
+4. Hai chỗ khác cũng dùng chữ `sky-900` trên nền `sky-50` không có màu tối riêng: `ads/shopee-assistant-panel.tsx` ~dòng 417 và `ads/shopee-gms-panel.tsx` ~dòng 190 — chưa soi, chưa sửa (ngoài luồng này).
+
+### 41.6 Mốc "khách mới" — chỉ áp cho tài khoản đăng ký sau lúc push (04/12/2026 ~13:25, anh Trung: "Đối với khách đã dùng rồi thì thôi. chỉ áp dụng cho khách mới sau thời điểm push")
+
+- **Một nguồn:** `backend/src/lib/onboarding-choice.ts` — `onboardingChoiceFrom()` (mặc định **13:30 ngày 04/12/2026 giờ Việt Nam**, là giờ đặt mã ngay trước khi push, không phải số của bên thứ ba; dời bằng env `ONBOARDING_CHOICE_FROM`, không cần deploy mã) và `seesOnboardingChoice(ngày đăng ký của CHỦ SHOP)`.
+- **Màn chào:** `GET /api/auth/me` trả thêm `onboardingChoice`. Nhân viên đăng nhập thì tính theo ngày đăng ký của chủ shop. `AppShell` truyền `choice` cho `OnboardingOverlay`: `true` → màn hai lựa chọn; `false` (chủ shop cũ, hoặc máy chủ bản cũ chưa trả trường này) → thẻ "Liên kết gian hàng ngay" y như trước, kèm dòng nhỏ "Chỉ bán tại cửa hàng? Mở Bán tại quầy".
+- **Thư nhắc 24 giờ:** `splitByMail(page, choiceFrom)` chỉ coi là "đã chọn cửa hàng" khi chủ shop đăng ký từ mốc. Chủ shop đăng ký trước mốc mà còn trong cửa sổ nhắc → luật cũ: thư nhắc nối gian, kể cả khi đã có gian "Cửa hàng". Sau hai ngày kể từ mốc thì mọi khách trong cửa sổ đều là khách mới.
+- **Thư chào:** chỉ gửi lúc đăng ký nên tự nó đã là "khách mới sau khi push".
+- **KHÔNG theo mốc (áp cho mọi shop chưa có gian sàn):** khối trống mới của Tổng kho (sửa câu sai "Đồng bộ từ sàn"), form gọn ở 41.7, màu chữ dải mời nối sàn ở nền tối. Đây là sửa lỗi / làm gọn, không đổi lối đi của khách cũ.
+- **Ý em đã nêu với anh:** tài khoản cũ chưa nối gian chính là nhóm rụng ở màn "phải liên kết shop"; cho họ thấy màn chọn có thể kéo lại một phần. Anh chốt chỉ khách mới → làm đúng vậy. Muốn mở cho cả khách cũ: đặt env `ONBOARDING_CHOICE_FROM` về một ngày trong quá khứ.
+- **Test:** `lib/__tests__/onboarding-choice.test.ts` (5 ca), thêm 1 ca vào `onboarding-reminder-db.test.ts` (khách trước mốc có gian Cửa hàng → nhóm nối gian), thêm 3 dòng kiểm cờ `/me` vào `routes/__tests__/pos-http-db.test.ts` (chủ shop mới, chủ shop cũ, nhân viên của chủ shop cũ).
+- **Soi local:** tài khoản thử C (đăng ký 13:05, trước mốc) thấy màn cũ; tài khoản thử D (13:37, sau mốc) thấy màn chọn.
+
+### 41.7 Form gọn "Thêm sản phẩm" cho shop chưa có gian sàn (04/12/2026, anh Trung: "Nếu được thì làm hết để push luôn")
+
+- **Khi nào hiện:** trang `/products/new` của shop KHÔNG có gian sàn nào đang hoạt động (danh sách `GET /api/sao-chep-san-pham/channels` rỗng — máy chủ đã bỏ gian "Cửa hàng"). Shop có gian sàn: form đủ chuẩn ba sàn + bước chọn gian đích y như cũ (đã soi lại bằng một gian sàn giả tạm trên local rồi gỡ).
+- **Hỏi gì:** tên, mã SKU, số lượng tồn, giá bán, giá vốn (người thấy tài chính), phân loại (không bắt buộc), ảnh (không bắt buộc). MỘT nút "Lưu sản phẩm". Ẩn: mô tả, ảnh mô tả, vận chuyển, thẻ "Đạt chuẩn sàn", mục lục, bước chọn gian đích, mọi chữ về sàn. Không gọi kiểm chuẩn sàn.
+- **Cách làm:** không viết form thứ hai. `ManualProductForm` thêm `mode="store"` — cùng state, cùng payload, cùng đường `POST /warehouse-only`, **cùng luật mã SKU 6–50 ký tự** (giữ lời anh "chuẩn SKU từ đầu thì sau này nối thuận tiện": sau này nối sàn không phải đặt lại mã). Khối soạn nhóm phân loại tách thành một biến dùng chung cho hai bố cục. `ManualVariantTable` thêm `includeLabel` ("Tạo" thay "Đăng"). `ManualCreatePage` chờ biết shop thuộc loại nào rồi mới vẽ tiêu đề + form (không nháy form nặng rồi đổi).
+- **Không đổi máy chủ.**
+- **Soi local (tài khoản thử D):** mã ngắn `AO01` → dưới ô báo "Mã cần ít nhất 6 ký tự"; mã đã có → "Đã có ở Tổng kho"; thêm nhóm Màu (Đen, Trắng) → bảng tự sinh `AOTHUN01-DEN` / `AOTHUN01-TRANG`; lưu → `POST /warehouse-only` 201, về Tổng kho thấy 1 sản phẩm 2 phân loại, tồn 24. Soi 1280 / 1440 / 375 + nền tối: không cuộn ngang.
+- **Chưa làm:** nút "Lưu và thêm tiếp" (giữ luật một nút); ô số chưa có dấu chấm nghìn (form gốc cũng vậy).

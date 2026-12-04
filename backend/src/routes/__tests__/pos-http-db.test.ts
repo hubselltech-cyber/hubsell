@@ -433,7 +433,12 @@ describe.skipIf(!dbReady)("Bán tại quầy — tầng HTTP", () => {
       owner2 = await mk("chu-2");
       cashierOf2 = await mk("thu-ngan-chu-2", { role: "SALES", ownerId: owner2, permissions: ["warehouse.pos"] });
 
-      expect((await call(owner2, "GET", "/api/auth/me")).body).toMatchObject({ hasChannels: false, hasMarketplaceChannel: false });
+      // owner2 vừa tạo = đăng ký sau mốc "khách mới" → cờ màn chọn bật (04/12/2026, lib/onboarding-choice.ts).
+      expect((await call(owner2, "GET", "/api/auth/me")).body).toMatchObject({ hasChannels: false, hasMarketplaceChannel: false, onboardingChoice: true });
+      // Chủ shop đăng ký TRƯỚC mốc: cờ tắt, kể cả khi người gọi là nhân viên vừa được tạo hôm nay.
+      await prisma.user.update({ where: { id: owner2 }, data: { createdAt: new Date("2026-10-01T00:00:00Z") } });
+      expect((await call(owner2, "GET", "/api/auth/me")).body.onboardingChoice).toBe(false);
+      expect((await call(cashierOf2, "GET", "/api/auth/me")).body.onboardingChoice).toBe(false);
       expect((await call(owner2, "GET", "/api/products")).body.code).toBe("NO_CHANNEL");
       expect((await call(owner2, "GET", "/api/pos/context")).body).toMatchObject({ channel: null, hasProducts: false, hasAnyChannel: false, bank: null });
 

@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { prisma } from "../lib/prisma";
+import { seesOnboardingChoice } from "../lib/onboarding-choice";
 import { requireAuth, signToken, type AuthRequest } from "../middleware/auth";
 import { formatE164 } from "../lib/phone";
 import { isMailerConfigured, resetPasswordEmailHtml, sendMail } from "../lib/mailer";
@@ -443,12 +444,16 @@ router.post("/login", async (req, res, next) => {
 // đặt hiện "Đặt mật khẩu" không đòi mật khẩu hiện tại (xem User.passwordSetAt).
 router.get("/me", requireAuth, async (req: AuthRequest, res, next) => {
   try {
-    const [row, channels] = await Promise.all([
+    const [row, channels, ownerRow] = await Promise.all([
       prisma.user.findUnique({
         where: { id: req.userId! },
         select: { ...PUBLIC_USER_SELECT, createdAt: true, passwordSetAt: true, googleId: true, appleUserId: true },
       }),
       prisma.channel.findMany({ where: { userId: req.ownerId! }, select: { isPos: true } }),
+      // Ngày đăng ký của CHỦ SHOP (nhân viên đăng nhập thì khác người đang gọi) — cho cờ onboardingChoice.
+      req.ownerId && req.ownerId !== req.userId
+        ? prisma.user.findUnique({ where: { id: req.ownerId }, select: { createdAt: true } })
+        : null,
     ]);
     if (!row) {
       res.status(401).json({ error: "Tài khoản không tồn tại" });
@@ -466,6 +471,9 @@ router.get("/me", requireAuth, async (req: AuthRequest, res, next) => {
       },
       hasChannels: channels.length > 0,
       hasMarketplaceChannel: channels.some((c) => !c.isPos),
+      // 04/12/2026: shop đăng ký từ mốc "khách mới" thấy màn chọn Bán trên sàn / Bán tại cửa hàng; shop cũ
+      // giữ màn "Liên kết gian hàng ngay" (lib/onboarding-choice.ts).
+      onboardingChoice: seesOnboardingChoice((ownerRow ?? row).createdAt),
     });
   } catch (err) {
     next(err);

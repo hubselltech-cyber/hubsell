@@ -44,9 +44,12 @@ export function ManualVariantTable({
   skuIssue,
   priceOk,
   showCost,
+  includeLabel = "Đăng",
   onEdit,
   onPickImage,
 }: {
+  /** Tên cột ô tích chọn dòng: "Đăng" (form đủ chuẩn sàn) hoặc "Tạo" (form gọn của cửa hàng — không đăng đi đâu). */
+  includeLabel?: string;
   /** Cột Giá vốn — chỉ người thấy tài chính (nhân viên không nhập giá vốn, máy chủ cũng bỏ). */
   showCost: boolean;
   rows: ManualVariantRow[];
@@ -64,7 +67,7 @@ export function ManualVariantTable({
           <tr className={TEXT_TABLE_HEAD}>
             {/* Có cột Giá vốn thì Phân loại / Giá bán / Tồn / Ảnh nhường chỗ; tổng vẫn 100 %. Mã SKU GIỮ 30 %: đo ở màn
                 1280 (khung form 641 px) mã 17 ký tự "GVTHU-MU-XANH-REU" cần 159 px chữ — hẹp hơn 30 % là mã bị cắt. */}
-            <th className="w-[6%] px-2 py-2 text-left font-medium">Đăng</th>
+            <th className="w-[6%] px-2 py-2 text-left font-medium">{includeLabel}</th>
             <th className={cn("px-2 py-2 text-left font-medium", showCost ? "w-[16%]" : "w-[20%]")}>Phân loại</th>
             <th className="w-[30%] px-2 py-2 text-left font-medium">Mã SKU</th>
             <th className={cn("px-2 py-2 text-left font-medium", showCost ? "w-[14%]" : "w-[18%]")}>Giá bán</th>
@@ -79,7 +82,7 @@ export function ManualVariantTable({
             return (
               <tr key={r.name || "__single"} className={cn(r.excluded && "opacity-50")}>
                 <td className="px-2 py-1.5 align-top">
-                  <input type="checkbox" className="mt-2 size-4 accent-primary" aria-label="Đăng phân loại này" checked={!r.excluded} onChange={() => onEdit(r.name, { excluded: !r.excluded })} />
+                  <input type="checkbox" className="mt-2 size-4 accent-primary" aria-label={`${includeLabel} phân loại này`} checked={!r.excluded} onChange={() => onEdit(r.name, { excluded: !r.excluded })} />
                 </td>
                 <td className="truncate px-2 py-1.5 align-top leading-8 text-slate-900" title={r.name}>
                   {r.name || "Sản phẩm (không phân loại)"}
