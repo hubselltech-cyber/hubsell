@@ -161,4 +161,6 @@ Ba chip rời nhau, cộng lại đủ cả tab Đã xử lý. Sửa cùng lúc:
 
 **Tái hiện + kiểm trên local (giả lập web):** bản cũ — lọc Đang đóng gói 10 đơn, quét gói 3 qua API, đổi tab rồi về vẫn 10, lọc lại vẫn 10. Bản sửa — 7 → 5 (đổi tab), 5 → 4 (app từ nền lên, giả lập), 4 → 3 (Áp dụng lại). CHƯA thử máy thật.
 
+**Đã lên (04/12/2026 18:02):** commit `62b04fb9` + OTA kênh production, runtime 1.6.1, nhóm `5bd93617`. Máy còn bản 1.6.0 không nhận. Rút lại = republish nhóm `859d7db4`.
+
 **Còn hở:** đơn in trên Seller Center / app của sàn vẫn ở "Chưa in phiếu" (Hubsell không biết); đơn đã in bằng app trước bản sửa không được bù dấu. Chưa có quyết định.
