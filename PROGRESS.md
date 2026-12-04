@@ -6,6 +6,16 @@
 
 ---
 
+## Phiên 04/12 (sáng, lịch 08:30 chạy ~09:05 → 09:25, anh không có mặt) — Bán tại quầy: kiểm prod + đo ba điểm chạm mô hình lớn + lát 4 (đọc đường xuất tay, sửa một lỗi tiền, test, thiết kế 4a) + bảng lát 5 + bản soạn Chính sách bảo mật / Điều khoản — CHƯA commit gì
+
+- **Prod (chỉ đọc):** `/health` = `d5b4457e` đúng `master`; trang quầy 200, route 401. Quầy trên prod: 1 shop, 4 hóa đơn; 0 hóa đơn điện tử gắn đơn quầy.
+- **Đo ba điểm (docs mục 37):** (1) tìm hàng shop 43.912 mã: 420 ms mỗi lượt gõ, lưới mặc định 270 ms + sắp tràn đĩa 15 MB; chưa có chỉ mục trigram — em khuyên CHƯA thêm, đáng sửa hơn là lưới mặc định. (2) deadlock `40P01`: web 0 dòng / 7 ngày; **worker có thật, vài lần mỗi ngày** (đa số ở lượt tính lại sổ cái, 2 lần ở ghi nhật ký kho của đơn sàn) — có từ trước quầy, tự thử lại; `pg_stat_database.deadlocks` = 299 lũy kế; trùng sản phẩm ≤ 1 giây 17 lần / 7 ngày. Không sửa mã kho, trình anh `FOR NO KEY UPDATE` thành lát riêng. (3) đẩy tồn: gộp theo (gian, mã), 500 hóa đơn / giờ ≈ 17 lệnh / phút / gian, dưới trần 150 của worker; không phải sửa.
+- **Lát 4 (docs mục 38):** thấy LỖI THẬT đang nằm trên prod — hóa đơn quầy có giảm giá mà xuất hóa đơn điện tử qua đường tay thì ghi tổng TRƯỚC giảm (quầy lưu giảm giá ở `sellerVoucher`, đường phát hành đọc `sellerDiscountVoucher`). Chưa ai dính. Đã sửa trên máy: `invoiceOrderDiscount` ở `integrations/invoice/issue-order.ts`, dùng cả ở `misa-webhook-service.ts`. Test mới `integrations/__tests__/invoice-pos-sale-db.test.ts` (10 ca, nhà cung cấp giả; trên mã cũ ca giảm giá đỏ 250.000 ≠ 225.000). 8 tệp test liên quan 103 / 103 đạt, `tsc` sạch; CHƯA chạy toàn bộ bộ test. ⛔ Không gọi MISA.
+- **Chờ anh:** 5 điểm của lát 4 (mục 38.4 — 4 điểm cũ + "hóa đơn đã trả hàng một phần thì hóa đơn điện tử ghi gì"); thứ tự lát 5 (mục 39); duyệt từng đoạn bản sửa Chính sách bảo mật (8 chỗ) + Điều khoản (3 chỗ) ở mục 40 — chưa đụng trang đang đăng; commit bản sửa giảm giá.
+- **Để lại trên máy anh:** một tab Supabase SQL Editor còn mở (trình duyệt hỏi "rời trang?" nên em không đóng được) và một đoạn "Untitled query" trong mục Private của SQL Editor — chỉ chứa câu `SELECT` đếm, xóa được.
+- Việc treo không đổi: máy in nhiệt thật, app ngân hàng quét VietQR, máy quét thật, cỡ điện thoại. Android 1.6.1 (vc 18) — KHÔNG thuộc lượt này, em không đụng.
+- Ghi ở: [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) mục 37–40 + bảng mục 20; memory `hubsell-ban-tai-quay-cong-no-2026-12-02.md`, `kho-index.md`, `MEMORY.md`.
+
 ## Phiên 03/12 (đêm, ~21:15 → 22:45) — BỎ khối "Chiều hoàn"; đổi tên "Đang đóng gói" ĐÃ PUSH + OTA runtime 1.6.1; NỘP BẢN 1.6.1 lên hai kho: iOS 1.6.1 (48) ĐÃ GỬI DUYỆT (WAITING_FOR_REVIEW), Android 1.6.1 (vc 18) CÒN XẾP HÀNG DỰNG, CHƯA NỘP — anh: "Thôi kệ cho adroid mai kiểm tra" (anh: "Vậy thôi bỏ qua khối chiều hoàn. Push phần đổi tên đẩy OTA cho bản mới luôn. Và nộp luôn bản mới lên app store và google play đi nhé")
 
 - **Khối "Chiều hoàn" trong hành trình đơn: anh chốt BỎ.** Không viết mã, không tự đề xuất lại. Ghi ở [docs/MOBILE-GOP-Y-KHACH-DOT-2.md](docs/MOBILE-GOP-Y-KHACH-DOT-2.md) mục 12.3 + memory.

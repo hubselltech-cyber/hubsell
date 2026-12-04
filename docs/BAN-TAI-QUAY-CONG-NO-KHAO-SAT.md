@@ -641,8 +641,8 @@ bất kỳ đâu trên màn". CHƯA vẽ: hộp chọn phân loại, lịch sử
 | — | **Dừng đo 2–3 tuần**: số shop mở `/pos`, hóa đơn / ngày, số lần sửa giá dòng, số lần bán khi sổ hết | | |
 | 2 ✅ LÊN PROD 03/12 (`43e9ae32`, mục 24 + 25) — làm liền sau 1c, KHÔNG dừng đo, theo lời anh "Mất công làm thì làm tới lát 2 luôn" | Khách hàng + ghi nợ + thu nợ; mục "Công nợ" (Khách · NCC); nợ đầu kỳ; Báo cáo dòng tiền đọc tiền thu | công nợ | Có (R16–R18) — đã mô phỏng trước / sau, mục 24.4 |
 | 3 ✅ LÊN PROD 03/12 (`76d7fffb`, mục 26 + 27) | Trả một phần / đổi hàng; kết ca + đếm két | trả hàng, đổi hàng, tab "Ca bán hàng" | Có — đã mô phỏng trước / sau, mục 26.4 |
-| 4 ⏸ đã đánh giá 03/12 (mục 28), CHƯA làm — anh 03/12: "Lát 4-5 đặt lịch mai làm tiếp hoặc làm tiếp khi anh gọi"; còn chờ anh chốt 4 điểm + cần chỗ thử không ra hóa đơn thật | Hóa đơn điện tử cho đơn quầy qua MISA (sandbox trước). Đã thêm riêng: lời nhắc ở quầy khi hóa đơn đã xuất hóa đơn điện tử (mục 28.2) | | Thuế |
-| 5 — chưa khởi động (mục 28.4); anh 03/12 bảo làm tiếp sau lát 4 — bắt đầu bằng bảng thứ tự cho anh chốt | Khi có khách xin: bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng | | |
+| 4 ⏸ đã đánh giá 03/12 (mục 28); 04/12 (mục 38): đọc đường xuất tay, SỬA lỗi giảm giá của hóa đơn quầy trên hóa đơn điện tử (máy local, chưa commit) + 10 test với nhà cung cấp giả + thiết kế 4a; còn chờ anh chốt 5 điểm (38.4) + cần chỗ thử không ra hóa đơn thật | Hóa đơn điện tử cho đơn quầy qua MISA (sandbox trước). Đã thêm riêng: lời nhắc ở quầy khi hóa đơn đã xuất hóa đơn điện tử (mục 28.2) | | Thuế |
+| 5 — chưa khởi động (mục 28.4); anh 03/12 bảo làm tiếp sau lát 4 — 04/12 đã trình bảng thứ tự (mục 39), chờ anh chốt mục nào làm trước | Khi có khách xin: bảng giá sỉ, chọn vị trí bán, khớp chuyển khoản tự động, quầy trên app, chế độ mất mạng | | |
 
 **✅ 03/12 anh chốt cả 3 điểm theo đề xuất ("Chốt đề xuất. Em làm cẩn thận nhé. Vì code mình nhiều rồi tránh làm lỗi sang các phần khác. Hãy làm như một siêu senior") — đừng hỏi lại:**
 1. **Ai được hủy hóa đơn:** em đề xuất người bán hủy được hóa đơn trong ngày, khác ngày chỉ chủ shop.
@@ -1520,3 +1520,167 @@ Lát C / D (in thẳng máy in nhiệt K80 — phải có máy in thật), lát 
 - Android **1.6.1**: **CHƯA nộp.** Lần dựng 1 (vc 17, `9f71f79d`) lỗi thiếu `google-services.json` (tệp bị git bỏ qua, cây sạch tạm không có); lần 2 vc 18, EAS `9028cba8-5413-49dd-9a17-7dcb1610de41`, tới 22:45 vẫn xếp hàng trên Expo. Anh Trung: "Thôi kệ cho adroid mai kiểm tra" → 04/12 kiểm bản dựng rồi `eas submit -p android --id 9028cba8…` + `play-release-notes.mjs 18 ../docs/store/whats-new-1.6.1.txt`.
 - Ghi chú người duyệt Apple (`docs/store/review-notes-1.6.1.txt`, 3967 / 4000 ký tự) có khối IN-STORE SALES: người bán ghi đơn bán hàng hóa vật lý của chính mình; mã VietQR là tài khoản ngân hàng của người bán, khách trả thẳng cho người bán; Hubsell không xử lý / không giữ tiền, không thu phí (Guideline 3.1.5(a)). Dòng xin quyền Camera thêm "quét mã vạch sản phẩm khi bán tại quầy".
 - ❌ Chưa kiểm trước khi nộp: lượt thử trọn Bán tại quầy trên máy thật (mục 35.3 / 35.4 còn chờ anh); tài khoản reviewer đi thử màn quầy; Chính sách bảo mật cho dữ liệu khách của quầy.
+
+## 37. Lượt lịch 04/12/2026 sáng — kiểm prod + đo ba điểm chạm mô hình lớn (CHỈ ĐỌC; anh Trung 03/12: "Thêm vào mai")
+
+> Số mục: lịch ghi "mục mới 29" nhưng 29–36 đã dùng trong ngày 03/12 → lượt này ghi vào mục 37–40.
+
+### 37.1 Bước 0 — prod sau các lần push 03/12
+
+- 09:07 `https://hubsell-backend-sg.onrender.com/health` trả `version = d5b4457e…` = đúng commit mới nhất của `master` (`git log -1`), `master` trùng `origin/master`.
+- Web `app.hubsell.vn`: `/pos`, `/pos/sales`, `/finance/debts` trả 200. Máy chủ: `/api/pos/context`, `/api/pos/shifts/current`, `/api/pos/sales/summary`, `/api/debts/customers` trả 401 (có route, đòi đăng nhập).
+- Dữ liệu quầy trên prod lúc 09:15 (đếm, không đọc nội dung): **1 shop** đã dùng, 4 hóa đơn (1 có giảm giá), 8 dòng tiền, 1 khách, 4 dòng sổ nợ, 0 phiếu trả, 0 ca, 1 gian quầy. Shop đó chưa cấu hình hóa đơn điện tử; **0 hóa đơn điện tử** nào gắn với đơn quầy.
+- Vẫn CHƯA làm (cố ý): đăng nhập xem màn prod, lập hóa đơn thử trên prod.
+
+### 37.2 Điểm 1 — câu tìm hàng ở màn bán (`services/pos-catalog.ts` → `listPosGroups`)
+
+`EXPLAIN (ANALYZE, BUFFERS)` trên shop nhiều SKU nhất (43.912 mã đang bán), 09:10–09:12, mỗi câu chạy một lần:
+
+| Ca | Thời gian | Đọc | Ghi chú |
+|---|---|---|---|
+| Mở màn, KHÔNG gõ gì (lưới mặc định) | **270 ms** | 5.428 trang (~42 MB) | gom cả 43.912 dòng thành 3.351 mẫu rồi mới lấy 21; **phép sắp tràn ra đĩa 15 MB** (`external merge`, ghi 1.938 trang tạm) |
+| Từ ngắn `ao` | **420 ms** | 4.055 trang (~32 MB, 89 trang đọc từ đĩa) | đi `Product_userId_idx` rồi lọc `ILIKE` 4 cột; khớp 1.301 dòng |
+| Ba từ `quần jean xanh` | **428 ms** | 4.055 trang | 0 dòng khớp |
+| Từ không có `zzqqxw` | **418 ms** | 4.055 trang | ca xấu nhất của tìm kiếm |
+
+- Chỉ mục của `Product` hiện có: khóa chính, `(userId)`, `(userId, skuCode)` duy nhất, `(userId, groupKey)`, `(userId, barcode)` duy nhất một phần. **Chưa có chỉ mục trigram nào**; `pg_trgm` 1.6 đã cài. Bảng `Product` 69 MB, ~76.000 dòng.
+- Phân bố shop theo số mã: 1 shop trên 10.000 · 2 shop 5.000–10.000 · 5 shop 1.000–5.000 · 50 shop từ 1.000 trở xuống. Thời gian câu này tỉ lệ với số mã của shop → shop thứ hai (5.692 mã) ước ~55 ms (ước theo tỉ lệ, CHƯA đo).
+- Tra mã quét (`lookupPosCode`) đi thẳng chỉ mục duy nhất — không nằm trong nhóm chậm.
+
+**Trình anh (chưa sửa gì):**
+1. **Chưa nên thêm chỉ mục trigram lúc này.** Chỉ một shop chạm mức 420 ms và shop đó chưa mở quầy; trigram không cứu được từ dưới 3 ký tự (`ao`) — đúng ca hay gõ nhất; tìm không dấu vẫn cần một cột riêng. Mốc em đề xuất để làm: khi có shop trên 10.000 mã thật sự bán tại quầy, hoặc khi anh chốt làm tìm không dấu (làm chung một lần: một cột chữ thường không dấu + chỉ mục trigram trên cột đó).
+2. Nếu làm: dự kiến từ ≥ 3 ký tự còn vài chục mili-giây (con số local 02/12 chỉ có cho `ILIKE` thường 204 ms; số sau khi có chỉ mục CHƯA đo — phải đo local trước khi trình lại). Cách tạo không khóa bảng: `CREATE INDEX CONCURRENTLY … USING gin (… gin_trgm_ops)` chạy tay ban đêm qua SQL Editor, một chỉ mục một lần, kiểm `indisvalid` (bẫy đã ghi ở memory `gotcha-dung-chi-muc-order-qua-sql-editor`), migration chỉ ghi chú.
+3. **Điểm mới thấy, đáng sửa hơn trigram:** lưới mặc định (mở màn, chưa gõ) với shop 44 nghìn mã tốn 270 ms + 15 MB tệp tạm MỖI LẦN mở `/pos` hoặc bấm "Xem thêm". Hướng sửa rẻ (chưa viết mã, chờ anh): lấy trang đầu theo chỉ mục `(userId, groupKey)` thay vì gom cả danh mục, hoặc nhớ tạm trang đầu của từng shop vài chục giây.
+
+### 37.3 Điểm 2 — khóa dòng sản phẩm, deadlock `40P01`
+
+- `pg_stat_database.deadlocks` = **299** lũy kế từ khi tạo database (chưa từng đặt lại), đọc 09:13 và 09:18 đều 299. Mốc để lần sau so.
+- Log Render 7 ngày, tìm `40P01`:
+  - **Dịch vụ web `hubsell-backend-sg` (nơi quầy chạy): 0 dòng.**
+  - **Worker `hubsell-worker-sg`: CÓ, vài lần mỗi ngày.** Màn kết quả hiện từ 02/12: ngày 02/12 khoảng 9 lần, ngày 03/12 7 lần (các ngày trước đó em không cuộn tới được — chưa đếm). Em mở ngữ cảnh hai lần:
+    - 03/12 15:15:26 — `prisma.$executeRaw()` deadlock, dòng kế là `[Ledger] Lỗi lượt tính lại (lần 1)`: lượt tính lại **sổ cái** đụng một giao dịch ghi đơn TikTok vừa trừ kho. Đa số dòng trong danh sách mang cùng dấu này ("Raw query failed").
+    - 03/12 20:05:04 — `prisma.inventoryLog.create()` deadlock, dòng kế là `[Queue] evt.order việc … hỏng (lượt 1)`: **ghi nhật ký kho của một đơn sàn** bị chọn làm nạn nhân. Dạng này thấy 2 lần (02/12 12:11 và 03/12 20:05).
+  - Cả hai dạng đều được cơ chế sẵn có thử lại (sổ cái "lần 1", hàng đợi "lượt 1"); em KHÔNG kiểm từng việc đã thử lại thành công hay chưa.
+  - **Không dạng nào do quầy gây ra:** có từ 02/12 (quầy lên prod 10:13 ngày 03/12), nằm ở worker, quầy trên prod mới có 4 hóa đơn.
+- Mức trùng sản phẩm giữa các đơn sàn (nhật ký trừ kho có mã đơn): 24 giờ qua 1.018 dòng / 402 sản phẩm / 860 đơn; 7 ngày 8.089 dòng / 1.234 sản phẩm. Theo từng (sản phẩm, ngày): trung vị 1 đơn, p99 24 đơn, cao nhất 118 đơn. **Hai lượt trừ cùng một sản phẩm cách nhau ≤ 1 giây: 17 lần / 7 ngày; ≤ 5 giây: 50 lần.**
+- Đọc số: ~2 lần "trùng trong 1 giây" mỗi ngày đi cùng ~1 deadlock ghi nhật ký kho mỗi ngày — cùng cỡ, khớp với giả thuyết 03/12 (`FOR UPDATE` trên `Product` của bước rời kho / cộng trừ bộ đếm giữ đụng khóa khóa-ngoại của lượt đang chèn `InventoryLog`). **Mới là khớp về cỡ số, CHƯA chứng minh**: log Render không in câu lệnh của hai phía ("See server log"); muốn chắc phải đọc log Postgres trên Supabase đúng các mốc giờ trên.
+- **Trình anh, KHÔNG tự sửa** (mã kho dùng chung): (a) rủi ro 03/12 em nêu là có thật trên prod nhưng đang tự lành nhờ thử lại, chưa thấy mất việc; số lần tăng theo bình phương mật độ đơn nên với mốc triệu đơn / ngày phải sửa gốc; (b) đề xuất giữ nguyên: đổi các `FOR UPDATE` trên `Product` ở `services/stock-committed.ts:78`, `services/stock-ledger.ts:339 / :363` sang `FOR NO KEY UPDATE` (không đụng khóa khóa-ngoại) — làm thành một lát riêng có test chạy song song + đọc log Postgres trước / sau, xếp vào đại tu; (c) dạng deadlock của sổ cái là chuyện khác (lượt tính lại đụng lượt ghi đơn) — cần đọc log Postgres mới nói được gốc.
+
+### 37.4 Điểm 3 — đẩy tồn lên sàn sau mỗi hóa đơn quầy (đọc mã, không gọi sàn)
+
+- Mỗi hóa đơn / phiếu trả / hủy ở quầy gọi `stageStockPush` ngay trong giao dịch: mỗi (gian đang bật đồng bộ × mã sàn đã nối của sản phẩm) MỘT dòng `stock_push_jobs`, khóa duy nhất `(channelId, channelSku)` → **nhiều lần đổi liên tiếp của cùng một mã gộp còn một dòng chờ**; tín hiệu đánh thức worker cũng gộp theo gian. Gian tắt đồng bộ không sinh dòng nào.
+- Worker đẩy theo gian, mỗi lô 30 dòng, các lệnh gọi trong một gian cách nhau 400 ms → **trần tự nhiên ≈ 150 lệnh / phút / gian**, số đẩy luôn đọc lại tồn mới nhất. Shopee: mỗi lần đẩy thành công hẹn thêm một lượt đọc lại để đối soát.
+- Ước số lệnh gọi (giả định mỗi hóa đơn 2 mã KHÁC nhau, mỗi mã nối 3 gian, không trùng mã giữa các hóa đơn — tức ca xấu nhất, không gộp được gì):
+
+| Hóa đơn / giờ | Dòng đẩy / giờ | Mỗi gian | So với trần 150 / phút / gian của worker |
+|---|---|---|---|
+| 100 | ≤ 600 | ≤ 200 / giờ ≈ 3,3 / phút | 2 % |
+| 500 | ≤ 3.000 | ≤ 1.000 / giờ ≈ 17 / phút | 11 % |
+
+- So với hạn mức đã biết: TikTok gợi ý mức khởi điểm 1–3 lượt ghi / giây cho mỗi (app × gian) — 17 / phút nằm dưới xa. Shopee không công bố số cho API sản phẩm (con số "1 lượt / phút / shop" trong memory là cho API quảng cáo, không áp ở đây). Lazada: ghi chú ~10.000 lượt / ngày / app chưa xác minh — 500 hóa đơn / giờ × 10 giờ của MỘT shop nối Lazada đã là ~10.000 dòng; nếu con số đó đúng thì đây là điểm chạm trần đầu tiên. Thực tế bán lẻ hay bán lặp một số mã nên số thật thấp hơn bảng trên.
+- Hiện trạng prod: `stock_push_jobs` đang 0 dòng chờ; shop duy nhất dùng quầy chưa tạo áp lực nào. **Không có gì phải sửa lúc này.** Điểm nên có trước khi có shop lớn dùng quầy: đèn đếm dòng đẩy theo nguồn "bán tại quầy" ở HQ (chưa có).
+
+### 37.5 Các câu danh sách của `/pos/sales`, tổng kết, ca, Công nợ
+
+- Bảng quầy trên prod gần như trống (4 hóa đơn) nên `EXPLAIN` ở prod không nói được gì — KHÔNG chạy. Thay bằng so chỉ mục với câu lệnh (đọc mã):
+  - Hóa đơn: lọc `ownerId` + khoảng ngày, sắp `createdAt desc` → có `(ownerId, createdAt)` và `(ownerId, cashierId, createdAt)`. Ca: `(ownerId, openedAt)`, `(ownerId, cashierId, openedAt)`. Dòng tiền: `(ownerId, receivedAt)`. Sổ nợ một khách: `(ownerId, customerId, createdAt)`. Đều khớp.
+  - Chưa có chỉ mục riêng: danh sách khách sắp theo `debtBalance desc` (tab đang nợ) và theo `lastActivityAt` (ô chọn khách) — sắp trong phạm vi khách của MỘT shop (đi `(ownerId, createdAt)`), ổn tới vài chục nghìn khách / shop; dải "hóa đơn đã hủy hôm nay" sắp theo `cancelledAt` trong phạm vi một ngày.
+- Chưa kiểm bằng số thật: cần shop có vài nghìn hóa đơn. Mốc đo lại: khi một shop qua 5.000 hóa đơn quầy.
+
+## 38. Lát 4 — hóa đơn điện tử cho hóa đơn quầy: đọc đường xuất tay, một lỗi thật, test với nhà cung cấp giả, thiết kế 4a (04/12/2026)
+
+> Phần thuế là em đọc mã + văn bản ở mục 16, **chưa phải ý kiến cơ quan thuế**. ⛔ Không lệnh phát hành nào được gọi tới MISA trong lượt này; mọi ca thử dùng nhà cung cấp giả trong test.
+
+### 38.1 Một hóa đơn quầy đi qua đường xuất tay hôm nay thì ra gì (đọc `integrations/invoice/issue-order.ts` → `loadIssue`)
+
+| Câu hỏi | Trả lời | Ở đâu |
+|---|---|---|
+| Vào hàng "Chờ xuất hóa đơn" không? | Có — mọi hóa đơn quầy chưa hủy (đơn `DELIVERED`). Vào cả nút xuất hàng loạt, và bị đếm vào dải đỏ "quá 48 giờ chưa có hóa đơn" | `routes/tax.ts` (`/invoice-queue`, `/invoices/batches`) |
+| Dòng hàng | mọi dòng của hóa đơn, số lượng GỐC, đơn giá = giá đã bán tại quầy (kể cả giá sửa tay) | `loadIssue` |
+| Tên hàng, đơn vị tính | "tên khai thuế" của sản phẩm kho nếu có, không thì tên dòng (đã gồm phân loại); đơn vị của sản phẩm, không thì mặc định của shop | như trên |
+| Thuế suất | thuế suất khai ở sản phẩm kho nếu > 0, không thì mức mặc định của shop; ký hiệu đầu 2 (hộ kinh doanh) thì không thuế | `buildInvoiceLines` |
+| Giảm giá của hóa đơn | **LỖI — xem 38.2** | |
+| Người mua | luôn "Bán cho người tiêu dùng", không mã số thuế — kể cả khi hóa đơn quầy có khách; chưa có chỗ nào nhập thông tin công ty | `resolveInvoiceBuyer` |
+| Bán nợ | ghi ĐỦ giá trị hàng (đúng mục 16 dòng L1) | |
+| Hóa đơn quầy đã hủy | từ chối "Đơn đã hủy", không gọi nhà cung cấp | `loadIssue` |
+| Hóa đơn đã trả hàng một phần | **vẫn ghi đủ số lượng gốc** (hóa đơn 3 cái, đã trả 1 → hóa đơn điện tử 3 cái). Đã trả HẾT cũng vẫn xuất được (hóa đơn quầy trả hết không chuyển thành "đã hủy") | như trên — chờ anh chốt, 38.4 |
+| Trả hàng / hủy sau khi đã xuất | không tự điều chỉnh, chỉ có dải nhắc (mục 28.2) | |
+
+### 38.2 Lỗi thật: hóa đơn quầy có GIẢM GIÁ → hóa đơn điện tử ghi tổng TRƯỚC giảm
+
+- Quầy lưu khoản "Giảm giá" của hóa đơn ở `Order.sellerVoucher`; đường phát hành chỉ trừ `Order.sellerDiscountVoucher` (trường của voucher người bán Shopee, hóa đơn quầy luôn 0). Hệ quả: hóa đơn 250.000 giảm 25.000 (khách trả 225.000) → hóa đơn điện tử ghi **250.000**. Hàm đối soát thuế với webhook của MISA dùng chung cách tính nên cũng lệch theo.
+- Lỗi nằm trên prod từ 03/12 (khi quầy lên) vì đường xuất tay nhận đơn quầy (mục 28.1 dòng H2). **Chưa ai dính:** prod có 0 hóa đơn điện tử gắn với đơn quầy; shop duy nhất dùng quầy chưa nối MISA (đo 09:18 ngày 04/12).
+- **Đã sửa trên máy, CHƯA commit:** hàm thuần `invoiceOrderDiscount` (`issue-order.ts`) — đơn sàn lấy `sellerDiscountVoucher` như cũ, hóa đơn quầy (`Channel.isPos`) lấy `sellerVoucher`; dùng ở `loadIssue` và `misa-webhook-service.reconcileTax`. Đơn sàn không đổi một dòng nào về hành vi.
+- **Trước / sau (test `integrations/__tests__/invoice-pos-sale-db.test.ts`, nhà cung cấp giả, chạy cả trên mã cũ):** cùng hóa đơn 2 × 100.000 + 1 × 50.000, giảm 25.000, thuế mặc định 8 %: mã cũ gửi tổng 250.000 (ca test đỏ: `expected 250000 to be 225000`); mã mới gửi 225.000, hai dòng 180.000 + 45.000, cộng lại không lệch đồng nào.
+
+### 38.3 Test đã viết (10 ca, đều đạt; cùng 7 tệp test hóa đơn / trả hàng liên quan: 103 / 103 đạt; `tsc` sạch)
+
+`backend/src/integrations/__tests__/invoice-pos-sale-db.test.ts`: 3 ca hàm thuần + 7 ca trên database với nhà cung cấp giả — giảm giá; giá sửa tay; thuế suất / tên / đơn vị từ sản phẩm kho so với mặc định; người mua mặc định; bán nợ ghi đủ giá trị; hóa đơn đã hủy bị từ chối không ghi sổ; và một ca ghi lại HIỆN TRẠNG "trả một phần vẫn ghi đủ số lượng gốc" (đổi cùng lúc với quyết định ở 38.4). Chưa chạy lại toàn bộ bộ test backend.
+
+### 38.4 Bốn điểm chờ anh chốt (kèm đề xuất) + một điểm mới
+
+1. **Loại hóa đơn** — đề xuất: kê khai thường trước (đường đang chạy), máy tính tiền để sau khi có môi trường thử của MISA.
+2. **Lúc xuất** — đề xuất: nút "Xuất hóa đơn điện tử" trên từng hóa đơn quầy trước. Nói rõ: theo mục 16 (L2, L4) shop thuộc diện bắt buộc phải lập TỪNG lần bán, nên nút chỉ đủ cho shop không thuộc diện bắt buộc; tự xuất mọi hóa đơn lúc bán là bước kế. (Đọc văn bản, chưa phải ý kiến cơ quan thuế.)
+3. **Thông tin người mua công ty** — đề xuất: nhập ngay trong hộp xuất hóa đơn (tên, mã số thuế, địa chỉ, email), lưu theo khách nếu hóa đơn có khách.
+4. **Hủy / trả hàng sau khi đã xuất** — đề xuất: lát 4b tự lập hóa đơn điều chỉnh, sau khi 4a chạy ổn.
+5. **(Mới) Xuất hóa đơn điện tử cho hóa đơn quầy ĐÃ trả hàng một phần thì ghi gì?** Ba cách: (a) ghi phần CÒN LẠI (= "Giá trị hóa đơn sau trả hàng"), trả hết thì từ chối; (b) chặn, bắt chủ shop tự xử lý bên MISA; (c) ghi đủ rồi lập kèm hóa đơn điều chỉnh. Em đề xuất (a): một tờ, đúng số tiền hàng thật bán; (c) đốt hai số hóa đơn cho một việc. Mức chắc về thuế: vừa.
+
+### 38.5 Thiết kế lát 4a (CHƯA viết mã phần này — phụ thuộc điểm 1–3, 5)
+
+- **Không đường phát hành mới:** nút gọi đúng `POST /api/tax/invoices` (làn của shop, chống trùng ở database, chốt `MISA_ALLOW_PUBLISH`, tờ nháp chờ ký) — quầy không tự gọi nhà cung cấp.
+- **Máy chủ:** `GET /api/pos/sales/:id` trả thêm `eInvoice.canIssue` + lý do không xuất được (chưa nối nhà cung cấp, đã hủy, đã trả hết, đang chờ ký, đã có số). Quyền: người có quyền `invoicing` (quyền mà `/api/tax` đang đòi) mới thấy nút; thu ngân chỉ có `warehouse.pos` thì thấy trạng thái, không thấy nút (đề xuất — anh chưa chốt).
+- **Người mua:** ghi `Order.invoiceRequestType` + `Order.buyerInvoiceInfo` (đúng hai cột đơn sàn đang dùng → `resolveInvoiceBuyer` không phải sửa; công việc dọn dữ liệu 30 / 90 ngày sẵn có tự áp); kiểm mã số thuế bằng `normalizeBuyerTaxCode` ngay ở hộp nhập. Lưu theo khách: thêm 4 cột vào `customers` (một migration nhỏ, bảng đã có RLS).
+- **Web:** hộp "Xuất hóa đơn điện tử" trong `components/pos/sales/` (xem trước dòng hàng + tổng + người mua, đúng số sẽ gửi); dải vàng `pos-einvoice-note.tsx` đổi thành dòng trạng thái có số hóa đơn + tải PDF.
+- **Hàng "Chờ xuất hóa đơn":** đề xuất tách hóa đơn quầy ra khỏi phép đếm "quá 48 giờ" khi shop chọn kiểu "khách lấy mới xuất" — nếu không dải đỏ sẽ đỏ mãi.
+- **Thử:** test với nhà cung cấp giả (đã có khuôn ở 38.3) → môi trường thử của MISA nếu anh xác nhận đã có → một tờ thật trên tài khoản MISA của anh do CHÍNH ANH bấm.
+- **4b:** `decideScopeFromPlatformReturn` hiện đọc `returnedQuantity` lũy kế của đơn — với quầy phải tính riêng phần trả SAU thời điểm xuất (theo `pos_returns.createdAt` so với `InvoiceLog.issuedAt`), nếu chọn 5(a).
+
+## 39. Lát 5 — bảng thứ tự trình anh (04/12/2026; chưa viết dòng mã nào)
+
+Số nền để quyết: prod sáng 04/12 có **1 shop dùng quầy, 4 hóa đơn**; thư giới thiệu Bán tại quầy mới bắt đầu gửi 25 thư / ngày từ đêm 03/12.
+
+| # | Mục | Làm gì | Đụng phần nào | Rủi ro | Em đề xuất |
+|---|---|---|---|---|---|
+| 1 | Quầy trên app — lát E | thu nợ, trả hàng, ca trên app (hiện chỉ có trên web) | chỉ app; máy chủ đã đủ; đi OTA | thấp | **Làm đầu tiên** sau lát 4a — app 1.6.1 đã nộp kho, người bán trên app sẽ vấp chỗ thiếu này trước |
+| 2 | Chọn vị trí bán (cửa hàng = một vị trí Tổng kho, anh chốt 03/12) | quầy trừ tồn ở vị trí đã cài; số "Còn" theo vị trí | `deductStockTx` thêm tham số vị trí (mã kho dùng chung), `pos_settings`, màn bán | vừa – cao | Làm khi có shop có từ 2 vị trí kho dùng quầy; kèm test song song vì đụng đường khóa ở mục 37.3 |
+| 3 | Tách hóa đơn theo cửa hàng + tab Báo cáo | theo mục 30.5: đo nhu cầu trước | chỉ mục `Channel_userId_pos_key`, báo cáo | cao nếu tách gian | **Chưa tách.** Số đo: 1 shop / 4 hóa đơn → chưa có nhu cầu. Tab Báo cáo cho MỘT cửa hàng làm được riêng, rủi ro thấp |
+| 4 | Bảng giá sỉ | giá theo nhóm khách / theo số lượng | bảng mới, màn bán, giỏ, phiếu in | vừa (giá sai = tiền sai) | Chờ có khách xin — chưa ai xin |
+| 5 | Khớp chuyển khoản tự động | tự báo "đã nhận tiền" khi tiền về | cần một dịch vụ báo biến động số dư (bên thứ ba mới) → phí, thêm bên xử lý phụ vào Chính sách bảo mật | cao | Để cuối; trước đó phải thử mã VietQR bằng app ngân hàng thật |
+| 6 | In thẳng máy in nhiệt từ app (lát C / D) | Wi-Fi / LAN cổng 9100 | gói native → build kho | cao khi chưa có máy thử | Chờ có máy K80 cổng LAN (mục 31.7) |
+| — | Chế độ mất mạng | — | — | — | **KHÔNG làm** (anh chốt 02/12) |
+
+Phản biện của em: với 1 shop / 4 hóa đơn, mọi mục ở lát 5 đều là làm trước nhu cầu. Thứ đáng làm ngay là lát 4a (đang có lỗi tiền ở 38.2) và mục 1; các mục còn lại nên đợi 1–2 tuần số dùng thật sau đợt thư.
+
+## 40. Bản sửa Chính sách bảo mật + Điều khoản cho dữ liệu của Bán tại quầy / Công nợ — BẢN SOẠN để anh duyệt (04/12/2026; anh 03/12: "Để mai")
+
+> **Em đọc văn bản luật (Luật 91/2025/QH15, NĐ 356/2025 — mục 16 dòng L9–L11), đây CHƯA phải ý kiến luật sư.** ⛔ Chưa sửa trang đang đăng, chưa commit, chưa push. Bản đang đăng: Chính sách bảo mật cập nhật 26/11/2026 (`hubsell-landing/src/app/privacy/page.tsx`), Điều khoản cập nhật 19/09/2026 (`…/terms/page.tsx`). Khi anh duyệt: sửa hai trang + đổi `updatedAt` + `PRIVACY_VERSION` / `TERMS_VERSION` ở `backend/src/lib/legal.ts`.
+
+### 40.1 Chính sách bảo mật — 8 chỗ sửa
+
+| # | Mục | Đoạn hiện tại | Đoạn đề xuất |
+|---|---|---|---|
+| P1 | 2 — vai trò Bên Xử lý | "…đối với dữ liệu người mua, dữ liệu KOC/đối tác, thông tin người mua yêu cầu xuất hóa đơn, nội dung chăm sóc khách hàng và video đóng hàng mà bạn đồng bộ, quay hoặc nhập vào hệ thống." | "…đối với dữ liệu người mua, **dữ liệu khách mua tại cửa hàng và sổ công nợ của họ**, dữ liệu KOC/đối tác, thông tin người mua yêu cầu xuất hóa đơn, nội dung chăm sóc khách hàng và video đóng hàng mà bạn đồng bộ, quay hoặc nhập vào hệ thống." |
+| P2 | 3 — thêm một gạch đầu dòng sau "Dữ liệu bạn nhập vào" | (chưa có) | "**Khách mua tại cửa hàng và công nợ** (chỉ khi bạn dùng tính năng Bán tại quầy hoặc Công nợ): tên, số điện thoại và ghi chú về khách do bạn hoặc nhân viên của bạn tự nhập; các hóa đơn bán tại quầy của khách đó, phiếu trả hàng, số tiền còn nợ, các lần thu nợ, nợ đầu kỳ và điều chỉnh nợ do bạn ghi. Hubsell không tự thu thập dữ liệu này từ người mua và không liên hệ với họ. Dữ liệu này thuộc vai trò Bên Xử lý nêu tại mục 2." |
+| P3 | 3 — "Dữ liệu bạn nhập vào" | "thông tin nhân viên, hồ sơ KOC/đối tác, giá vốn, chi phí vận hành, cấu hình thuế và thông tin đăng nhập dịch vụ hóa đơn điện tử của bạn (được mã hóa khi lưu)." | thêm vào cuối: "…; **tên, địa chỉ, số điện thoại cửa hàng in trên phiếu thanh toán và tài khoản ngân hàng nhận chuyển khoản của cửa hàng (ngân hàng, số tài khoản, tên chủ tài khoản) để tạo mã chuyển khoản cho khách quét. Hubsell không kết nối với ngân hàng của bạn và không giữ tiền của bạn.**" |
+| P4 | 3 — quyền Camera của ứng dụng | "đọc mã vận đơn trên kiện hàng, và quay video đóng hàng khi bạn dùng tính năng Quay video đóng hàng." | "đọc mã vận đơn trên kiện hàng, **đọc mã vạch sản phẩm khi bán tại quầy**, và quay video đóng hàng khi bạn dùng tính năng Quay video đóng hàng." (câu "Hình ảnh dùng để đọc mã được xử lý ngay trên máy…" giữ nguyên — vẫn đúng) |
+| P5 | 4 — mục đích | "…vận hành các tính năng bạn chủ động dùng (xử lý đơn, quảng cáo, hóa đơn, chăm sóc khách hàng, KOC/Affiliate, chương trình giới thiệu)." | "…(xử lý đơn, **bán tại quầy và ghi sổ công nợ**, quảng cáo, hóa đơn, chăm sóc khách hàng, KOC/Affiliate, chương trình giới thiệu)." Và thêm một câu vào đoạn cuối mục 4: "**Hubsell không dùng tên, số điện thoại khách mua tại cửa hàng của bạn để tiếp thị, và không cung cấp công cụ gửi tin nhắn hàng loạt tới danh sách khách đó.**" |
+| P6 | 8 — thời hạn lưu, thêm một dòng | (chưa có) | "**Khách mua tại cửa hàng, hóa đơn bán tại quầy và sổ công nợ: lưu trong suốt thời gian bạn duy trì tài khoản (đây là sổ sách bán hàng và công nợ của bạn); bạn sửa được thông tin khách bất cứ lúc nào; xóa cùng tài khoản khi tài khoản bị xóa, trừ phần pháp luật về kế toán, thuế buộc giữ.**" |
+| P7 | 9 — đoạn cuối | "Với dữ liệu người mua mà Hubsell chỉ là Bên Xử lý, yêu cầu của người mua được chuyển tới nhà bán hàng liên quan và Hubsell hỗ trợ nhà bán hàng thực hiện." | "Với dữ liệu người mua **và khách mua tại cửa hàng** mà Hubsell chỉ là Bên Xử lý, yêu cầu của **họ** được chuyển tới nhà bán hàng liên quan và Hubsell hỗ trợ nhà bán hàng thực hiện; **người mua tại cửa hàng muốn xem, sửa hoặc xóa thông tin của mình thì liên hệ chính cửa hàng đã ghi thông tin đó.**" |
+| P8 | 12 + 15a | 12: "Dịch vụ dành cho cá nhân, hộ kinh doanh và doanh nghiệp đang bán hàng trên các sàn thương mại điện tử." · 15a: "…dữ liệu gian hàng do sàn cấp qua API sau ủy quyền, video đóng hàng khi shop dùng tính năng quay video…" | 12: "…đang bán hàng trên các sàn thương mại điện tử **hoặc tại cửa hàng**." · 15a: "…video đóng hàng khi shop dùng tính năng quay video, **thông tin khách mua tại cửa hàng và sổ công nợ do shop tự nhập**…" |
+
+Cả phần mô tả `metadata.description` và ghi chú đầu tệp cũng thêm một dòng lịch sử phiên bản.
+
+### 40.2 Điều khoản dịch vụ — 3 chỗ sửa
+
+| # | Mục | Đoạn hiện tại | Đoạn đề xuất |
+|---|---|---|---|
+| T1 | 3 — mô tả dịch vụ, đoạn 1 | "…xử lý đơn và in vận đơn; đối soát dòng tiền và báo cáo lợi nhuận;…" | "…xử lý đơn và in vận đơn; **bán hàng tại cửa hàng và sổ công nợ khách hàng, nhà cung cấp;** đối soát dòng tiền và báo cáo lợi nhuận;…" |
+| T2 | 3 — đoạn 2 | "Hubsell là công cụ hỗ trợ quản trị. Chúng tôi không phải sàn thương mại điện tử, không tham gia vào giao dịch mua bán giữa bạn và người mua, không phải đơn vị vận chuyển, tổ chức cung cấp dịch vụ hóa đơn điện tử hay đại lý thuế." | giữ nguyên, thêm: "**Hubsell không phải tổ chức trung gian thanh toán: tiền bán hàng tại cửa hàng đi thẳng từ người mua tới bạn; mã chuyển khoản hiển thị ở màn bán được tạo từ tài khoản ngân hàng do bạn khai. Phiếu thanh toán in từ Bán tại quầy không phải hóa đơn; việc lập hóa đơn theo quy định là nghĩa vụ của bạn.**" |
+| T3 | 9 — dữ liệu bên thứ ba | "…(thông tin nhân viên, hồ sơ KOC/đối tác, thông tin người mua yêu cầu xuất hóa đơn, nội dung chăm sóc khách hàng), bạn bảo đảm đã có cơ sở pháp lý…" · và điều cấm "…dùng dữ liệu người mua ngoài mục đích thực hiện đơn hàng." | "…(thông tin nhân viên, hồ sơ KOC/đối tác, **tên, số điện thoại và công nợ của khách mua tại cửa hàng,** thông tin người mua yêu cầu xuất hóa đơn, nội dung chăm sóc khách hàng)…" · "…dùng dữ liệu người mua ngoài mục đích thực hiện đơn hàng**, giao dịch tại cửa hàng và theo dõi công nợ của chính giao dịch đó.**" |
+
+### 40.3 Điểm anh cần biết trước khi duyệt
+
+1. **Lời hứa phải khớp phần mềm:** P6 / P7 nói khách "sửa được", và người mua lẻ có quyền yêu cầu xóa qua shop — nhưng hiện **chưa có nút xóa / gộp khách** (giới hạn đã ghi ở mục 24.5; khách còn nợ hay đã có hóa đơn thì cũng không xóa trắng được vì là sổ sách). Vì vậy bản soạn KHÔNG viết "bạn xóa được từng khách". Nếu anh muốn hứa câu đó thì phải làm nút "ẩn danh khách" (xóa tên + số điện thoại, giữ số tiền) trước.
+2. **Quy trình phiên bản:** mục 13 của chính sách hứa báo trước 15 ngày và "yêu cầu đồng ý lại" khi mở rộng mục đích xử lý. Thêm loại dữ liệu khách mua tại quầy có phải "mở rộng mục đích" không là chỗ cần luật sư; lần thêm video đóng hàng 22/11 đã làm thế nào thì nên làm y như vậy cho nhất quán (em chưa truy lại lần đó có hộp đồng ý lại hay không, ngoài hộp đồng ý riêng của tính năng video).
+3. **Câu hỏi luật sư còn treo từ mục 16:** L11 (Hubsell có thuộc ngành "dịch vụ xử lý dữ liệu cá nhân" có điều kiện không) và câu 6 (ghi nợ dựa vào "thực hiện thỏa thuận" có đủ không) — bản sửa này không trả lời được hai câu đó.
+4. Chân trang landing và mục pháp nhân: không đụng.

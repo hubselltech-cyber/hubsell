@@ -25,7 +25,7 @@
 import { InvoiceLogStatus, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { cqtNextOnWrite } from "./cqt-follow";
-import { buildInvoiceLines } from "./issue-order";
+import { buildInvoiceLines, invoiceOrderDiscount } from "./issue-order";
 import { isSalesInvoiceSeries } from "./misa-einvoice";
 import {
   misaEventStatus,
@@ -324,7 +324,8 @@ async function reconcileTax(
     where: { id: orderId },
     select: {
       sellerDiscountVoucher: true,
-      channel: { select: { userId: true } },
+      sellerVoucher: true,
+      channel: { select: { userId: true, isPos: true } },
     },
   });
   const cfg = order
@@ -347,7 +348,7 @@ async function reconcileTax(
       vatRate: it.product?.vatRate ?? null,
     })),
     defaultVatRate,
-    Number(order?.sellerDiscountVoucher ?? 0),
+    order ? invoiceOrderDiscount(order) : 0,
     // Hóa đơn bán hàng (ký hiệu đầu 2) không có thuế — cùng luật với lúc phát hành.
     { salesInvoice: isSalesInvoiceSeries(cfg?.invoiceSeries) }
   );

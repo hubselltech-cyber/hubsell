@@ -238,6 +238,25 @@ export function allocateOrderDiscount(
 }
 
 /**
+ * CHIẾT KHẤU CẤP ĐƠN trừ vào dòng hàng của hóa đơn — một nguồn cho cả lúc phát hành (loadIssue) lẫn lúc
+ * đối soát thuế với webhook (misa-webhook-service.reconcileTax).
+ *   · Đơn sàn: Order.sellerDiscountVoucher (voucher người bán giảm thẳng vào số khách trả).
+ *   · Hóa đơn BÁN TẠI QUẦY (gian Channel.isPos): khoản "Giảm giá" của hóa đơn nằm ở Order.sellerVoucher
+ *     (services/pos-sale.ts), sellerDiscountVoucher luôn 0. Trước 04/12/2026 đường phát hành chỉ đọc
+ *     sellerDiscountVoucher nên hóa đơn điện tử của hóa đơn quầy có giảm giá ghi tổng TRƯỚC giảm — cao hơn
+ *     "Khách cần trả" (docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 38).
+ */
+export function invoiceOrderDiscount(order: {
+  sellerDiscountVoucher: unknown;
+  sellerVoucher: unknown;
+  channel: { isPos: boolean } | null;
+}): number {
+  const raw = order.channel?.isPos ? order.sellerVoucher : order.sellerDiscountVoucher;
+  const n = Number(raw ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/**
  * BÓC NGƯỢC thuế GTGT từ giá bán (24/08 — anh Trung chốt sau khảo sát: Salework
  * cùng cách này, chuẩn kế toán TMĐT yêu cầu tổng hóa đơn = đúng TỔNG GIÁ TRỊ
  * SẢN PHẨM của đơn — tiền HÀNG sau giảm giá người bán, KHÔNG phải "số khách
@@ -409,6 +428,7 @@ async function loadIssue(
           product: { select: { skuCode: true, taxName: true, vatRate: true, unitName: true } },
         },
       },
+      channel: { select: { isPos: true } },
     },
   });
   if (!order) {
@@ -475,7 +495,7 @@ async function loadIssue(
       };
     }),
     defaultVatRate,
-    Number(order.sellerDiscountVoucher),
+    invoiceOrderDiscount(order),
     {
       defaultUnitName: cfg?.defaultUnitName,
       salesInvoice: isSalesInvoiceSeries(cfg?.invoiceSeries),
