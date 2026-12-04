@@ -117,6 +117,15 @@ export function toggleCarrier(g: QueueGroupLike, key: string, off: ReadonlySet<s
   return next;
 }
 
+/**
+ * Có ghi dấu ĐÃ IN sau khi đưa tệp ra không (hộp In phiếu, cả hai lối: hộp in của máy và app máy in).
+ * Tệp vận đơn ra khỏi Hubsell là tính đã in — cùng luật với web. Không ghi khi: iPhone báo người dùng
+ * đóng hộp in mà không in; chỉ in Phiếu xuất hàng (không phải vận đơn); không đơn nào có vận đơn của sàn.
+ */
+export function shouldMarkPrinted(o: { cancelled: boolean; labels: boolean; printable: number }): boolean {
+  return !o.cancelled && o.labels && o.printable > 0;
+}
+
 export interface ConfirmLike {
   confirmed: number;
   skipped: { orderCode: string; reason: string }[];

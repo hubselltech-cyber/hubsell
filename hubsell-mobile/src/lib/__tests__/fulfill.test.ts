@@ -13,6 +13,7 @@ import {
   selectAllStages,
   selectedOrderIds,
   selectionCounts,
+  shouldMarkPrinted,
   toggleCarrier,
   toggleGroup,
   workStageOf,
@@ -203,6 +204,17 @@ test("Chọn tất cả lấy nhóm nào theo bộ lọc trạng thái đang xem
   assert.deepEqual(selectAllStages("PROCESSED", "yes"), ["REPRINT"]);
   assert.deepEqual(selectAllStages("PROCESSED", "packed"), []);
   assert.deepEqual(selectAllStages("SHIPPING", ""), []);
+});
+
+test("Ghi dấu đã in: tệp vận đơn đã ra khỏi Hubsell là tính, cả lối app máy in", () => {
+  // 04/12/2026: lối "Mở bằng app máy in" trước đó không ghi → đơn in rồi vẫn nằm ở Chưa in phiếu.
+  assert.equal(shouldMarkPrinted({ cancelled: false, labels: true, printable: 100 }), true);
+  // iPhone: đóng hộp in mà không in
+  assert.equal(shouldMarkPrinted({ cancelled: true, labels: true, printable: 100 }), false);
+  // chỉ in Phiếu xuất hàng — không phải vận đơn
+  assert.equal(shouldMarkPrinted({ cancelled: false, labels: false, printable: 100 }), false);
+  // không đơn nào có vận đơn của sàn trong tệp
+  assert.equal(shouldMarkPrinted({ cancelled: false, labels: true, printable: 0 }), false);
 });
 
 // ───────── Tùy chỉnh phiếu in ─────────

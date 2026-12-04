@@ -13,7 +13,14 @@ import {
   type ProcessQueue,
 } from "@/api/fulfill";
 import { getItem, setItem } from "@/auth/storage";
-import { carrierKey, groupCheck, selectedOrderIds, toggleCarrier, toggleGroup } from "@/lib/fulfill";
+import {
+  carrierKey,
+  groupCheck,
+  selectedOrderIds,
+  shouldMarkPrinted,
+  toggleCarrier,
+  toggleGroup,
+} from "@/lib/fulfill";
 import { CHANNEL_LABEL } from "@/lib/labels";
 import { groupVN } from "@/lib/format";
 import { hapticTap } from "@/lib/haptics";
@@ -41,9 +48,15 @@ import { CheckBox, Notice } from "@/components/ArrangeSheet";
 // App nhớ lối dùng gần nhất trên từng điện thoại (lib/print-via): shop in Wi-Fi bấm lối đó
 // một lần là lần sau nó đứng làm nút chính.
 //
-// ĐÁNH DẤU ĐÃ IN: In qua Wi-Fi → hộp in mở được là đánh dấu (cùng luật với web; iPhone báo
-// được "đóng mà không in" thì không đánh dấu). Mở bằng app máy in → hệ điều hành không cho
-// biết tệp có được in hay không nên app HỎI lại một câu, không tự đánh dấu.
+// ĐÁNH DẤU ĐÃ IN (đổi 04/12/2026): tệp vận đơn ĐÃ RA KHỎI Hubsell là tính đã in, cả hai lối — hộp in
+// mở được, hoặc bảng chia sẻ đã mở để đưa sang app máy in. Cùng luật với web (web cũng chỉ biết hộp in
+// đã mở). iPhone báo được "đóng hộp in mà không in" thì không đánh dấu.
+//   Bản 19/11 lối "Mở bằng app máy in" KHÔNG tự đánh dấu mà hỏi lại bằng nút "Đã in xong N đơn" nằm
+//   trên nút "Xong". Số prod 04/12: cả 3 shop đang quét đóng gói đều có 0 đơn mang dấu in (một shop
+//   chuẩn bị 362 đơn, quét gói 361, dấu in 0) — khách in xong bấm "Xong", đơn nằm mãi ở "Chưa in phiếu",
+//   chip "Đang đóng gói" luôn rỗng. Bảng chia sẻ không báo kết quả (expo-sharing trả Promise<void>) nên
+//   không có cách biết chắc; chọn ghi dấu, in hỏng thì có "Mở lại app máy in" và tab "Đã in" để in lại.
+//   Ghi dấu hỏng (mất mạng) → màn kết quả hiện nút ghi lại, không coi là lỗi in.
 //
 // Màn gọi đổi `key` mỗi lần MỞ hộp → trạng thái bên trong luôn bắt đầu sạch từ useState.
 // ============================================================
@@ -104,6 +117,8 @@ export function PrintSheet({
     printable: string[];
     marked: number | null;
     cancelled: boolean;
+    /** Tệp đã ra nhưng chưa ghi được dấu đã in (mất mạng) → hiện nút ghi lại. */
+    markFailed: boolean;
   } | null>(null);
   /** Tệp vừa lấy — dùng lại cho "Chia sẻ tệp này" / "In lại", không gọi sàn lần hai. */
   const pdf = useRef<{ bytes: Uint8Array; name: string } | null>(null);
@@ -176,10 +191,16 @@ export function PrintSheet({
     if (via === "print") cancelled = (await printPdf(file.bytes, file.name)) === "cancelled";
     else await sharePdf(file.bytes, file.name);
     let marked: number | null = null;
+    let markFailed = false;
     // Chỉ in phiếu xuất hàng thì KHÔNG tính là đã in vận đơn (cùng luật với web).
-    if (via === "print" && !cancelled && choice.labels && printable.length > 0) {
-      marked = (await markOrdersPrinted(printable)).markedPrinted;
-      onPrinted();
+    if (shouldMarkPrinted({ cancelled, labels: choice.labels, printable: printable.length })) {
+      try {
+        marked = (await markOrdersPrinted(printable)).markedPrinted;
+        onPrinted();
+      } catch {
+        // Tệp đã ra máy in rồi — ghi dấu hỏng không phải lỗi in. Màn kết quả cho ghi lại.
+        markFailed = true;
+      }
     }
     // Nhớ lối vừa dùng (đóng hộp in mà không in thì không tính) → lần sau nó là nút chính.
     if (!cancelled) {
@@ -187,7 +208,7 @@ export function PrintSheet({
       if (alive.current) setLastVia(via);
     }
     if (!alive.current) return;
-    setOutcome({ via, summary, printable, marked, cancelled });
+    setOutcome({ via, summary, printable, marked, cancelled, markFailed });
     setPhase("result");
   };
 
@@ -243,7 +264,10 @@ export function PrintSheet({
     try {
       const res = await markOrdersPrinted(outcome.printable);
       onPrinted();
-      if (alive.current) setOutcome({ ...outcome, marked: res.markedPrinted });
+      if (alive.current) {
+        setError("");
+        setOutcome({ ...outcome, marked: res.markedPrinted, markFailed: false });
+      }
     } catch (err) {
       if (alive.current) setError(err instanceof ApiError ? err.message : "Chưa đánh dấu được — thử lại");
     }
@@ -486,12 +510,12 @@ export function PrintSheet({
               ) : null}
             </View>
 
-            {/* Chia sẻ: hệ điều hành không báo tệp có được in không → hỏi, không tự đánh dấu. */}
-            {outcome.via === "share" && outcome.marked === null && choice.labels && outcome.printable.length > 0 ? (
-              <View className="mb-2 rounded-2xl border border-slate-200 p-3 dark:border-slate-700">
+            {/* Tệp đã ra nhưng ghi dấu đã in hỏng (mất mạng) → cho ghi lại, kẻo đơn nằm ở Chưa in phiếu. */}
+            {outcome.markFailed ? (
+              <View className="mb-2 rounded-2xl border border-amber-200 p-3 dark:border-amber-500/30">
                 <Text className="text-xs leading-[18px] text-slate-600 dark:text-slate-300">
-                  Phiếu ra giấy rồi thì đánh dấu để đơn sang Đang đóng gói. Chưa in thì cứ để nguyên — đơn vẫn ở
-                  Chưa in phiếu.
+                  Chưa ghi được là đã in (mạng chập chờn) — {groupVN(outcome.printable.length)} đơn vẫn ở Chưa in
+                  phiếu.
                 </Text>
                 <Pressable
                   className="mt-2 items-center rounded-xl bg-slate-900 py-2.5 active:opacity-80 dark:bg-slate-700"
@@ -499,10 +523,17 @@ export function PrintSheet({
                   accessibilityRole="button"
                 >
                   <Text className="text-xs font-bold text-white" style={TABULAR}>
-                    Đã in xong {groupVN(outcome.printable.length)} đơn
+                    Ghi lại đã in {groupVN(outcome.printable.length)} đơn
                   </Text>
                 </Pressable>
               </View>
+            ) : null}
+
+            {/* App máy in có in ra giấy hay không thì Hubsell không biết → chỉ đường in lại, không hỏi. */}
+            {outcome.via === "share" && outcome.marked !== null ? (
+              <Text className="mb-2 text-center text-[11px] leading-4 text-slate-400 dark:text-slate-500">
+                Phiếu chưa ra giấy? Bấm Mở lại app máy in, hoặc vào In phiếu › Đã in để in lại.
+              </Text>
             ) : null}
 
             {error ? <Notice tone="danger" text={error} /> : null}

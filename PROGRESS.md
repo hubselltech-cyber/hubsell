@@ -6,6 +6,20 @@
 
 ---
 
+## Phiên 04/12 (~17:40 → 18:10) — Khách: "đơn in rồi app vẫn hiện chưa in" · in 100 đơn, quét gói 30, chiều lọc "Đang đóng gói" vẫn lẫn 30 đơn đã gói — SỬA TRÊN LOCAL (chỉ app mobile), CHƯA commit / push / OTA, chưa thử máy thật
+
+- **Anh nói rõ ca của khách:** chuẩn bị + in 100 đơn trên app mobile, đóng 30 đơn rồi quét sang Đã đóng gói; chiều lọc "Chờ đóng gói / đã in" để xem 70 đơn còn lại thì vẫn lẫn 30 đơn đã đóng.
+- **Gốc 1 (đã tái hiện trên local bằng bản cũ):** màn Đơn hàng của app không tự tải lại. Thanh tab giữ màn mounted; danh sách chỉ tải lại khi đổi bộ lọc / vuốt xuống / đi quét bằng nút Đóng gói của chính màn đó. Quét ở tab QR giữa, để app dưới nền, hay bấm Bộ lọc → Áp dụng với ĐÚNG bộ lọc đang xem (không state nào đổi) thì danh sách cũ nằm nguyên. Thử: lọc Đang đóng gói 10 đơn → quét gói 3 đơn qua API → đổi tab rồi về: vẫn 10; "lọc lại": vẫn 10. Máy chủ lọc đúng (tải mới ra 7).
+- **Gốc 2 (số prod 04/12, Supabase chỉ đọc):** cả 3 shop đang dùng quét đóng gói có 0 đơn mang dấu đã in (một shop 4 ngày chuẩn bị 362 đơn qua Hubsell, quét gói 361, dấu in 0; shop khác 424 đơn, dấu in 0). Lối "Mở bằng app máy in" (nút chính của hộp In phiếu) không tự ghi dấu, phải bấm thêm "Đã in xong N đơn" nằm trên nút "Xong" — khách bấm "Xong". Hệ quả: đơn đã in nằm mãi ở "Chưa in phiếu", chip "Đang đóng gói" luôn rỗng. Không có dấu vết nào trong DB cho biết các shop này in bằng app hay bằng Seller Center — phần "in bằng app" là lời khách.
+- **Sửa (local):** (1) `hubsell-mobile/src/app/(admin)/orders.tsx` — tải lại NỀN khi màn được nhìn lại (đổi tab rồi về, đóng màn phủ lên trên) và khi app từ nền quay lên lúc đang đứng ở màn này; giữ chỗ cuộn bằng MỘT request lấy lại đúng số trang đang xem (trần 5 trang = 100 đơn, số tự chọn); Áp dụng bộ lọc không đổi cũng tải lại. (2) `PrintSheet.tsx` + `lib/fulfill.ts` `shouldMarkPrinted` — lối app máy in cũng ghi dấu đã in ngay khi bảng chia sẻ mở được (cùng luật với web: tệp ra khỏi Hubsell là tính); bỏ câu hỏi "Đã in xong N đơn", thay bằng dòng chỉ đường in lại; ghi dấu hỏng vì mất mạng thì hiện nút ghi lại. Máy chủ + web KHÔNG đổi.
+- **Đã kiểm (giả lập web 390 px, tài khoản demo local):** bản sửa — đổi tab rồi về 7 → 5; giả lập app từ nền lên 5 → 4; Áp dụng lại đúng bộ lọc 4 → 3; cuộn 4 trang rồi đổi tab: chỗ cuộn giữ nguyên, một request `pageSize=80`, cuộn tiếp tải trang 5, không trùng đơn. Hộp In phiếu lối app máy in: gọi `mark-printed`, thẻ đơn sang "Đang đóng gói" (vận đơn GIẢ do vá fetch trên trình duyệt — backend local đang chạy không ở chế độ sàn giả lập). tsc app sạch, test thuần `fulfill.test.ts` 23 / 23, ESLint 3 tệp không thêm lỗi (6 lỗi `set-state-in-effect` có từ trước). Dữ liệu thử đã trả về như cũ, script tạm đã xóa.
+- **CHƯA kiểm:** máy thật (bảng chia sẻ iOS / Android, app từ nền lên thật); nền tối (giả lập không chuyển được); chưa tra đúng tài khoản của khách vì chưa biết khách nào.
+- **Em tự chọn, chờ anh duyệt:** đổi luật "lối app máy in hỏi lại" (em đặt 19/11) thành "tự ghi dấu". Mặt trái: khách mở bảng chia sẻ rồi hủy thì đơn vẫn sang Đang đóng gói — in lại ở tab "Đã in".
+- **Còn hở, chưa có quyết định:** đơn in trên Seller Center / app của sàn vẫn ở "Chưa in phiếu"; đơn cũ đã in bằng app trước bản sửa không được bù dấu.
+- **Ghi ở:** docs/DONG-GOI-BAN-GIAO.md mục 7 · docs/MOBILE-CHUAN-BI-HANG-IN-PHIEU.md mục 4 · memory `hubsell-dong-goi-ban-giao.md`, `hubsell-mobile-chuan-bi-hang-in-phieu-2026-11-19.md`.
+
+---
+
 ## Phiên 04/12 (chiều, ~15:30 → 16:15) — Sửa trang HQ làm khựng web + làm mới Dòng tiền mức 1 (anh: "Vậy sửa trang HQ và mức 1 dòng tiền") — ĐÃ PUSH, LÊN PROD 15:56 (`21dbf429` + sửa build `86070853`; anh: "Push đi"); app CHƯA OTA
 
 - **HQ:** các câu đếm của `/admin/stats`, `/admin/overview`, `/admin/investor-report`, `/admin/health` chạy LẦN LƯỢT thay vì cùng lúc (`backend/src/lib/in-sequence.ts`) — một lượt mở HQ chỉ giữ 1 trong 5 kết nối của web. Tổng đơn toàn hệ thống lấy số ước của Postgres (`backend/src/lib/approx-row-count.ts`, mốc 100.000 dòng tự chọn); thẻ hiện `≈` + "tổng là số ước". Sửa: `routes/admin.ts`, `services/platform-health.ts`, `frontend/src/app/admin/page.tsx`, `frontend/src/lib/api.ts`.

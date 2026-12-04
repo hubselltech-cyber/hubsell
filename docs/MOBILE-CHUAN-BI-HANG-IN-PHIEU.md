@@ -265,9 +265,14 @@ app: ghi tệp vào bộ nhớ đệm (xóa tệp cũ hơn 1 giờ)
 ```
 
 - App **không tự điều khiển máy in** và **không chọn khổ giấy** — anh chốt 19/11, không phải việc tạm hoãn.
-- **Đánh dấu Đã in:** bấm In → hộp in mở được là đánh dấu (cùng luật với web). iPhone báo được "đóng mà không
-  in" → không đánh dấu. Bấm Chia sẻ → hệ điều hành không cho biết tệp có được in không → app hỏi một câu "Đã
-  in xong N đơn", không tự đánh dấu.
+- **Đánh dấu Đã in (đổi 04/12/2026):** tệp vận đơn ra khỏi Hubsell là tính đã in, cả hai lối — hộp in mở được,
+  hoặc bảng chia sẻ mở được để đưa sang app máy in (cùng luật với web). iPhone báo được "đóng hộp in mà không
+  in" → không đánh dấu. Luật thuần ở `lib/fulfill.ts` `shouldMarkPrinted`.
+  Bản 19/11 lối app máy in KHÔNG tự đánh dấu mà hỏi lại bằng nút "Đã in xong N đơn". Số prod 04/12: cả 3 shop
+  đang quét đóng gói có 0 đơn mang dấu in (một shop chuẩn bị 362 đơn, quét gói 361) → đơn đã in nằm mãi ở "Chưa
+  in phiếu". Bảng chia sẻ không báo kết quả (`expo-sharing` `shareAsync` trả `Promise<void>`) nên không biết chắc
+  phiếu có ra giấy; in hỏng thì "Mở lại app máy in" ở màn kết quả hoặc tab "Đã in". Ghi dấu hỏng vì mất mạng →
+  màn kết quả hiện nút "Ghi lại đã in N đơn". CHƯA thử máy thật.
 - Đơn sàn chưa cấp vận đơn: không đánh dấu, liệt kê mã + lý do ở màn kết quả.
 - Tệp vừa lấy được giữ lại trong hộp: "Mở lại hộp in" / "Chia sẻ tệp này" không gọi sàn lần hai.
 

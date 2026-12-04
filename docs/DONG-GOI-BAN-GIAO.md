@@ -147,3 +147,18 @@ Ba chip rời nhau, cộng lại đủ cả tab Đã xử lý. Sửa cùng lúc:
 **Kiểm:** test db "ba chip con của tab Đã xử lý rời nhau…" trong `order-list-db.test.ts` (đỏ khi bỏ bản sửa). Chưa nhìn trên màn hình.
 
 **Còn lại:** đơn in ngoài Hubsell mà chưa quét đóng gói vẫn ở "Chưa in phiếu" — không có dấu nào để biết. Chưa có quyết định; chờ biết khách in bằng cách nào.
+
+## 7. App: lọc "Đang đóng gói" vẫn lẫn đơn đã quét + in bằng app không có dấu đã in (04/12/2026)
+
+**Khách báo:** in 100 đơn trên app, đóng 30 đơn rồi quét sang Đã đóng gói; chiều lọc "Đang đóng gói" để xem 70 đơn còn lại thì vẫn lẫn 30 đơn đã đóng. Kèm câu "đơn in rồi app vẫn hiện chưa in".
+
+**Hai gốc, đều ở app mobile — máy chủ lọc đúng (mục 6):**
+
+| Gốc | Vì sao | Sửa |
+|---|---|---|
+| Danh sách Đơn hàng trên app không tự tải lại | Thanh tab giữ màn mounted; chỉ tải lại khi đổi bộ lọc / vuốt xuống / đi quét bằng nút Đóng gói của chính màn đó. Quét ở tab QR giữa, để app dưới nền, bấm Áp dụng với đúng bộ lọc đang xem → danh sách cũ nằm nguyên | Tải lại nền khi màn được nhìn lại + khi app từ nền quay lên lúc đang ở màn này (giữ chỗ cuộn, một request, trần 100 đơn); Áp dụng bộ lọc không đổi cũng tải lại |
+| In bằng "Mở bằng app máy in" không ghi dấu đã in | Phải bấm thêm "Đã in xong N đơn"; khách bấm "Xong". Prod 04/12: 3 / 3 shop đang quét đóng gói có 0 đơn mang dấu in | Lối app máy in ghi dấu ngay khi bảng chia sẻ mở được, như web |
+
+**Tái hiện + kiểm trên local (giả lập web):** bản cũ — lọc Đang đóng gói 10 đơn, quét gói 3 qua API, đổi tab rồi về vẫn 10, lọc lại vẫn 10. Bản sửa — 7 → 5 (đổi tab), 5 → 4 (app từ nền lên, giả lập), 4 → 3 (Áp dụng lại). CHƯA thử máy thật.
+
+**Còn hở:** đơn in trên Seller Center / app của sàn vẫn ở "Chưa in phiếu" (Hubsell không biết); đơn đã in bằng app trước bản sửa không được bù dấu. Chưa có quyết định.

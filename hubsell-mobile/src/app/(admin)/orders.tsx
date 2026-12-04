@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   FlatList,
   Modal,
   Platform,
@@ -84,6 +85,14 @@ const STATUS_TABS: { key: "" | ShippingStatus; label: string }[] = [
 
 const CARRIER_KEYS = Object.keys(CARRIER_SHORT);
 
+/** Cỡ một trang của danh sách (mặc định của fetchOrders). */
+const PAGE_SIZE = 20;
+/**
+ * Tải lại NỀN giữ tối đa chừng này trang đang xem (5 × 20 = 100 đơn, một request). Cuộn sâu hơn thì
+ * phần đuôi bỏ, cuộn tới sẽ tải tiếp. Số 5 là mặc định tự chọn — 100 đơn / lượt là cỡ trang web vẫn dùng.
+ */
+const KEEP_PAGES_MAX = 5;
+
 /**
  * Bộ lọc con của ĐÃ XỬ LÝ — cùng nhãn, cùng khóa đếm với chip trên trang Đơn hàng web
  * (frontend/src/app/orders/page.tsx PRINTED_FILTERS): dây chuyền Chưa in phiếu → Chờ
@@ -118,6 +127,27 @@ interface FilterValue {
   shopId: string;
   /** Chỉ đơn khách đang xin hủy (đi kèm mọi trạng thái). */
   cancelRequested: boolean;
+}
+
+/** Bộ lọc đang áp (giữ trong ref của màn) → tham số của GET /api/orders. */
+function filterOf(q: {
+  search: string;
+  status: "" | ShippingStatus;
+  printed: PrintedFilter;
+  channel: ChannelFilter;
+  carrier: string;
+  shopId: string;
+  cancelRequested: boolean;
+}): OrdersFilter {
+  return {
+    search: q.search || undefined,
+    shippingStatus: q.status || undefined,
+    channelName: q.channel || undefined,
+    carrier: q.carrier || undefined,
+    channelId: q.shopId || undefined,
+    cancelRequested: q.cancelRequested || undefined,
+    printed: q.printed || undefined,
+  };
 }
 
 /** Tab Đơn hàng — chủ shop và nhân viên có quyền Đơn hàng (cùng cửa với /api/orders). */
@@ -237,6 +267,8 @@ function OrdersScreen() {
   const loadRef = useRef<((page: number, append: boolean) => Promise<void>) | null>(null);
   // Số thứ tự lượt tải — phản hồi của lượt CŨ về muộn thì bỏ, không ghi đè.
   const reqSeq = useRef(0);
+  /** Trang sâu nhất đang có trong danh sách — lượt tải lại nền lấy lại đúng chừng đó đơn. */
+  const pageRef = useRef(1);
 
   // DS gian hàng cho mục "Lọc theo shop" — đổi rất hiếm, nạp 1 lần là đủ
   useEffect(() => {
@@ -254,20 +286,12 @@ function OrdersScreen() {
       else setLoading(true);
       setError("");
       try {
-        const res = await fetchOrders({
-          page: nextPage,
-          search: q.search || undefined,
-          shippingStatus: q.status || undefined,
-          channelName: q.channel || undefined,
-          carrier: q.carrier || undefined,
-          channelId: q.shopId || undefined,
-          cancelRequested: q.cancelRequested || undefined,
-          printed: q.printed || undefined,
-        });
+        const res = await fetchOrders({ page: nextPage, ...filterOf(q) });
         if (seq !== reqSeq.current) return; // đã có lượt tải mới hơn
         setOrders((prev) => (append ? [...prev, ...res.items] : res.items));
         setCounts(res.counts);
         setTotal(res.total);
+        pageRef.current = res.page;
         setPage(res.page);
         setPageCount(res.pageCount);
       } catch (err) {
@@ -286,6 +310,39 @@ function OrdersScreen() {
     },
     []
   );
+
+  /**
+   * TẢI LẠI NỀN, giữ nguyên chỗ đang cuộn (04/12/2026): không vòng quay, không dọn danh sách — lấy lại
+   * đúng số trang đang xem bằng MỘT request rồi thay tại chỗ. Tải hỏng thì giữ danh sách đang xem.
+   * Dùng khi người dùng QUAY LẠI màn này (xem effect bên dưới).
+   */
+  const refreshInPlace = useCallback(async () => {
+    const q = queryRef.current;
+    const seq = ++reqSeq.current;
+    const pages = Math.min(Math.max(1, pageRef.current), KEEP_PAGES_MAX);
+    try {
+      const res = await fetchOrders({ page: 1, pageSize: pages * PAGE_SIZE, ...filterOf(q) });
+      if (seq !== reqSeq.current) return;
+      const count = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
+      const at = Math.min(pages, count);
+      setOrders(res.items);
+      setCounts(res.counts);
+      setTotal(res.total);
+      pageRef.current = at;
+      setPage(at);
+      setPageCount(count);
+      setError("");
+    } catch {
+      // tải nền hỏng (mất mạng lúc mở lại app): danh sách đang xem vẫn dùng được, lần quay lại sau tải tiếp
+    } finally {
+      // Lượt này đã thay chỗ một lượt tải đang chạy (nếu có) → tự tắt các vòng chờ của lượt đó.
+      if (seq === reqSeq.current) {
+        setLoading(false);
+        setLoadingMore(false);
+        setRefreshing(false);
+      }
+    }
+  }, []);
 
   // Gán trong effect, không gán lúc render (luật react-compiler của dự án).
   useEffect(() => {
@@ -450,21 +507,36 @@ function OrdersScreen() {
     afterSheetClose(() => router.push("/label-template"));
   };
 
-  // Mở màn Quét đóng gói (route gốc, phủ thanh tab). Quay về thì tải lại danh sách: kiện
-  // vừa quét đã đổi nhóm (Đang đóng gói → Đã đóng gói), số trên chip cũng đổi.
-  const packScanOpened = useRef(false);
+  // Mở màn Quét đóng gói (route gốc, phủ thanh tab).
   const openPackScan = () => {
     hapticTap();
-    packScanOpened.current = true;
     router.push("/pack-scan");
   };
+  // QUAY LẠI MÀN NÀY LÀ TẢI LẠI (04/12/2026, khách báo: in 100 đơn, quét đóng gói 30, chiều mở lọc
+  // "Đang đóng gói" vẫn thấy lẫn 30 đơn đã gói). Thanh tab giữ màn này mounted, mà trước đó danh sách
+  // chỉ tải lại khi đổi bộ lọc / vuốt xuống / đi quét bằng nút Đóng gói của chính màn này → quét ở tab
+  // QR giữa, để app dưới nền tới chiều, hay làm trên web / máy khác thì danh sách buổi sáng nằm nguyên.
+  // Nay tải lại nền khi: (1) màn được nhìn lại — đổi tab rồi về, hoặc đóng một màn phủ lên trên (Quét
+  // đóng gói, Quay video, Tùy chỉnh phiếu in); (2) app từ nền quay lên TRONG LÚC đang đứng ở màn này
+  // (đang ở tab khác thì thôi — lúc về tab này đã có (1)). Lần focus đầu trùng lượt tải lúc mount nên bỏ qua.
+  const focusedOnce = useRef(false);
+  const inView = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (!packScanOpened.current) return;
-      packScanOpened.current = false;
-      void load(1, false, true);
-    }, [load])
+      if (focusedOnce.current) void refreshInPlace();
+      focusedOnce.current = true;
+      inView.current = true;
+      return () => {
+        inView.current = false;
+      };
+    }, [refreshInPlace])
   );
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active" && inView.current) void refreshInPlace();
+    });
+    return () => sub.remove();
+  }, [refreshInPlace]);
 
   // Đơn đang MỞ RỘNG danh sách sản phẩm (mặc định chỉ hiện ITEMS_PREVIEW dòng)
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -1047,12 +1119,22 @@ function OrdersScreen() {
         value={{ status, printed: printedInUse, carrier, shopId, cancelRequested }}
         onClose={() => setFilterOpen(false)}
         onApply={(v) => {
+          const nextPrinted: PrintedFilter = v.status === "PROCESSED" ? v.printed : "";
+          // Bấm Áp dụng với đúng bộ lọc đang xem: không có state nào đổi nên effect không chạy —
+          // tự tải lại, người bấm "lọc lại" là để xem số mới.
+          const unchanged =
+            v.status === status &&
+            nextPrinted === printedInUse &&
+            v.carrier === carrier &&
+            v.shopId === shopId &&
+            v.cancelRequested === cancelRequested;
           setStatus(v.status);
-          setPrinted(v.status === "PROCESSED" ? v.printed : "");
+          setPrinted(nextPrinted);
           setCarrier(v.carrier);
           setShopId(v.shopId);
           setCancelRequested(v.cancelRequested);
           setFilterOpen(false);
+          if (unchanged) void load(1, false);
         }}
       />
       <PickSheet
