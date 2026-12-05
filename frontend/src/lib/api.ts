@@ -1809,30 +1809,6 @@ export function setChannelSyncEnabled(channelId: string, enabled: boolean) {
   );
 }
 
-/**
- * NỐI NHANH một gian (một cú bấm từ dialog Cài đặt đồng bộ): kéo danh mục nếu
- * chưa có → tự khớp trùng mã → tạo SKU kho cho phần còn lại rồi nối. Có thể
- * mất 1-2 phút với shop vài trăm SKU chưa từng kéo danh mục.
- */
-export function quickLinkChannel(channelId: string) {
-  return apiFetch<{
-    /** true (03/11/2026): gian chưa có danh mục → máy chủ chỉ xin worker kéo, chưa nối gì; bấm lại sau vài phút. */
-    queued?: boolean;
-    message?: string;
-    channel: { id: string; shopName: string; channelName: ChannelName };
-    pulled: { scanned: number; created: number } | null;
-    matched: number;
-    createdProducts: number;
-    reusedProducts: number;
-    linked: number;
-    linkedTotal: number;
-    stillUnlinked: number;
-  }>("/api/mappings/quick-link", {
-    method: "POST",
-    body: JSON.stringify({ channelId }),
-  });
-}
-
 /** "Đối soát ngay" một gian: đọc tồn sàn, SKU lệch thì xếp đẩy lại (gian đang bật). */
 export function reconcileChannelSync(channelId: string) {
   return apiFetch<{
@@ -4935,8 +4911,6 @@ export function fetchChannelProducts(params: {
   search?: string;
   page?: number;
   pageSize?: number;
-  /** "yes" = bỏ phân loại sàn đang báo tồn 0 (hộp Tự khớp + tạo SKU). */
-  inStock?: "yes";
   /** "grouped" = phân trang theo SẢN PHẨM SÀN (tab cha–con); mặc định phẳng theo dòng. */
   view?: "grouped";
   /** Trạng thái TRÊN SÀN: đang bán / sàn đã gỡ (dòng DELISTED giữ lại để không mất liên kết). */
@@ -4949,7 +4923,6 @@ export function fetchChannelProducts(params: {
   if (params.channelName) qs.set("channelName", params.channelName);
   if (params.channelId) qs.set("channelId", params.channelId);
   if (params.linked) qs.set("linked", params.linked);
-  if (params.inStock) qs.set("inStock", params.inStock);
   if (params.view) qs.set("view", params.view);
   if (params.status) qs.set("status", params.status);
   if (params.search?.trim()) qs.set("search", params.search.trim());
@@ -4966,48 +4939,10 @@ export function unlinkChannelProducts(channelProductIds: string[]) {
   });
 }
 
-/**
- * TỰ KHỚP các SKU sàn chưa liên kết vào kho gốc theo trùng mã SKU (không phân
- * hoa-thường). Chỉ đụng dòng chưa nối — liên kết tay không bị ghi đè.
- */
-export function autoMatchMappings(channelId?: string) {
-  return apiFetch<{
-    matched: number;
-    products: number;
-    scanned: number;
-    /** Số sản phẩm tồn 0 vừa nhận tồn ban đầu theo số trên sàn. */
-    seededProducts: number;
-  }>("/api/mappings/auto-match", {
-    method: "POST",
-    body: JSON.stringify(channelId ? { channelId } : {}),
-  });
-}
-
-/**
- * TẠO SẢN PHẨM KHO từ các SKU sàn đã chọn rồi liên kết luôn (≤200/lần).
- * Trùng mã sẵn có trong kho thì nối vào sản phẩm cũ thay vì tạo mới.
- */
-export function createProductsFromMappings(
-  channelProductIds: string[],
-  options: {
-    /** Mã gốc khách gõ cho sản phẩm sàn không có SKU: {idSảnPhẩmSàn: "VAY01"} → SKU kho VAY01-DEN-M. */
-    rootSkus?: Record<string, string>;
-    /** Bỏ phân loại sàn đang báo tồn 0. */
-    skipZeroStock?: boolean;
-  } = {}
-) {
-  return apiFetch<{
-    createdProducts: number;
-    reusedProducts: number;
-    linked: number;
-    skipped: number;
-    /** Số sản phẩm tồn 0 vừa nhận tồn ban đầu theo số trên sàn. */
-    seededProducts: number;
-  }>("/api/mappings/create-products", {
-    method: "POST",
-    body: JSON.stringify({ channelProductIds, ...options }),
-  });
-}
+// 05/12/2026 anh Trung BỎ tự khớp không xem lại + tạo SKU kho hàng loạt từ sàn (autoMatchMappings,
+// createProductsFromMappings, quickLinkChannel, fetchFallbackSkuItems): sinh sản phẩm kho trùng khi khách nối
+// nhiều gian — docs QUAN-LY-KHO-TAI-CAU-TRUC mục 16. Nối theo mã trùng nay chỉ còn đường CÓ XEM LẠI bên dưới
+// (previewAutoMatch → linkMappingPairs). ĐỪNG thêm lại.
 
 // ----- Thiết kế lại Sản phẩm trên sàn (05/11/2026): bỏ qua · nối theo cặp · xem trước tự khớp · tra theo đơn · lịch sử -----
 
@@ -5081,21 +5016,6 @@ export function fetchMappingLogs(params: { page?: number; pageSize?: number } = 
   return apiFetch<{ items: MappingLogEntry[]; total: number; page: number; pageSize: number; pageCount: number }>(
     `/api/mappings/logs?${qs.toString()}`
   );
-}
-
-/** Sản phẩm sàn KHÔNG có mã SKU (Hubsell đang tự sinh SPE-…), gom theo sản phẩm, để hỏi mã gốc. */
-export interface FallbackSkuItem {
-  itemId: string;
-  productName: string;
-  imageUrl: string | null;
-  channelName: ChannelName;
-  shopName: string;
-  variants: { variantName: string | null; channelSku: string; channelStock: number | null }[];
-}
-
-export function fetchFallbackSkuItems(channelId?: string) {
-  const qs = channelId ? `?channelId=${encodeURIComponent(channelId)}` : "";
-  return apiFetch<{ items: FallbackSkuItem[]; total: number }>(`/api/mappings/fallback-items${qs}`);
 }
 
 // Giả lập một đơn hàng từ sàn gửi về (gọi webhook công khai)

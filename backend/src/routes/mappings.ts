@@ -4,8 +4,6 @@ import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
 import { setStockAbsolute } from "../services/stock-ledger";
 import { availableToPush, dropPendingStockPushJobs, enqueueStockPush, getSafetyStockDefault } from "../integrations/inventory-push";
-import { PRODUCT_SYNC_REQUEST_MESSAGE, requestProductSyncNow } from "../workers/product-catalog-sync";
-import { cleanVariantName, productGroupKey, skuFromRoot } from "../lib/product-group";
 import {
   backfillOrderLinesByProducts,
   invalidateOwnerCostCaches,
@@ -59,9 +57,6 @@ router.get("/", async (req: AuthRequest, res, next) => {
     const linked = typeof req.query.linked === "string" ? req.query.linked : "";
     const search =
       typeof req.query.search === "string" ? req.query.search.trim() : "";
-    // inStock=yes (22/10/2026): bỏ phân loại sàn đang báo tồn 0 — hộp "Tự khớp +
-    // tạo SKU" dùng để lặp đúng tập sẽ tạo khi khách tích "bỏ qua tồn 0".
-    const inStock = req.query.inStock === "yes";
     // status=active|delisted (22/10/2026, khách: "Hubsell kéo cả sản phẩm đã xóa trên sàn thì
     // phải lọc được"): sàn gỡ → dòng DELISTED giữ lại (không xóa để giữ liên kết / lịch sử).
     const cpStatus =
@@ -74,7 +69,6 @@ router.get("/", async (req: AuthRequest, res, next) => {
         ...(channelName ? { channelName } : {}),
       },
       ...(channelId ? { channelId } : {}),
-      ...(inStock ? { channelStock: { not: 0 } } : {}),
       ...(search
         ? {
             OR: [
@@ -114,8 +108,8 @@ router.get("/", async (req: AuthRequest, res, next) => {
             req.ownerId!,
             req.allowedChannelIds ?? null,
             bucket
-              ? { channelName, channelId, linked: "", search, inStock, cpStatus: undefined, bucket }
-              : { channelName, channelId, linked, search, inStock, cpStatus },
+              ? { channelName, channelId, linked: "", search, cpStatus: undefined, bucket }
+              : { channelName, channelId, linked, search, cpStatus },
             page,
             pageSize
           )
@@ -128,7 +122,6 @@ router.get("/", async (req: AuthRequest, res, next) => {
           channelId,
           linked: "",
           search,
-          inStock,
           cpStatus: undefined,
         })
       : null;
@@ -367,7 +360,6 @@ interface GroupFilter {
   channelId: string;
   linked: string;
   search: string;
-  inStock: boolean;
   cpStatus?: "ACTIVE" | "DELISTED";
   bucket?: GroupBucket;
 }
@@ -395,7 +387,6 @@ function groupSql(ownerId: string, allowedChannelIds: string[] | null, f: GroupF
   if (allowedChannelIds) conds.push(Prisma.sql`c."id" IN (${Prisma.join(allowedChannelIds)})`);
   if (f.channelName) conds.push(Prisma.sql`c."channelName" = ${f.channelName}::"ChannelName"`);
   if (f.channelId) conds.push(Prisma.sql`cp."channelId" = ${f.channelId}`);
-  if (f.inStock) conds.push(Prisma.sql`(cp."channelStock" IS NULL OR cp."channelStock" <> 0)`);
   if (f.cpStatus) conds.push(Prisma.sql`cp.status = ${f.cpStatus}::"ChannelProductStatus"`);
   if (f.linked === "yes") conds.push(Prisma.sql`cp."productId" IS NOT NULL`);
   if (f.linked === "no") conds.push(Prisma.sql`cp."productId" IS NULL`);
@@ -470,91 +461,6 @@ function sortChannelRowsByGroup<
     return collator.compare(a.variantName ?? a.channelSku, b.variantName ?? b.channelSku);
   });
 }
-
-/**
- * POST /api/mappings/link-by-sku — NỐI MỘT DÒNG SÀN BẰNG MÃ GÕ TẠI CHỖ (22/10/2026,
- * khách: "nối thủ công kiểu Salework cũng được"). Body: { channelProductId, skuCode }.
- * Mã đã có trong kho → nối vào; chưa có → TẠO SKU kho mới mang đúng mã khách gõ
- * (tên, phân loại, ảnh, giá lấy từ dòng sàn; tồn ban đầu theo sàn) rồi nối.
- */
-router.post("/link-by-sku", async (req: AuthRequest, res, next) => {
-  try {
-    const { channelProductId, skuCode } = req.body ?? {};
-    if (typeof channelProductId !== "string" || !channelProductId) {
-      res.status(400).json({ error: "Thiếu sản phẩm sàn" });
-      return;
-    }
-    const sku = typeof skuCode === "string" ? skuCode.trim().toUpperCase() : "";
-    if (!sku) {
-      res.status(400).json({ error: "Gõ mã SKU kho để nối" });
-      return;
-    }
-    if (sku.length > 50) {
-      res.status(400).json({ error: "Mã SKU tối đa 50 ký tự" });
-      return;
-    }
-    const cp = await prisma.channelProduct.findFirst({
-      where: {
-        id: channelProductId,
-        channel: {
-          userId: req.ownerId!,
-          ...(req.allowedChannelIds ? { id: { in: req.allowedChannelIds } } : {}),
-        },
-      },
-      select: { id: true, productId: true },
-    });
-    if (!cp) {
-      res.status(404).json({ error: "Không tìm thấy sản phẩm sàn" });
-      return;
-    }
-    const select = { id: true, skuCode: true, productName: true, variantName: true, quantityInStock: true } as const;
-    let product = await prisma.product.findUnique({
-      where: { userId_skuCode: { userId: req.ownerId!, skuCode: sku } },
-      select,
-    });
-    let created = false;
-    let seededStock: number | null = null;
-    const prevProductId = cp.productId && cp.productId !== product?.id ? cp.productId : null;
-    if (product) {
-      if (cp.productId && cp.productId !== product.id) {
-        // Đổi nối sang SKU khác: gỡ trước rồi nối — cùng đường với nút Gỡ.
-        await prisma.channelProduct.update({ where: { id: cp.id }, data: { productId: null } });
-      }
-      await prisma.channelProduct.updateMany({ where: { id: cp.id }, data: { productId: product.id } });
-      await inheritChannelCostPrice([product.id], req.ownerId!);
-      await backfillOrderLinesByProducts(prisma, [product.id], req.ownerId!);
-      await invalidateOwnerCostCaches(req.ownerId!);
-      const seeded = await seedInitialStockFromChannel([product.id], req.ownerId!);
-      seededStock = seeded.get(product.id) ?? null;
-    } else {
-      if (cp.productId) {
-        await prisma.channelProduct.update({ where: { id: cp.id }, data: { productId: null } });
-      }
-      await createProductsFromChannelProducts(req.ownerId!, [cp.id], req.allowedChannelIds, {
-        skuById: { [cp.id]: sku },
-      });
-      product = await prisma.product.findUnique({
-        where: { userId_skuCode: { userId: req.ownerId!, skuCode: sku } },
-        select,
-      });
-      created = true;
-      seededStock = product && product.quantityInStock > 0 ? product.quantityInStock : null;
-    }
-    if (!product) {
-      res.status(500).json({ error: "Không tạo được SKU kho" });
-      return;
-    }
-    // SKU cũ trơ lại không còn gian nào → Ngừng bán (cùng luật với /link).
-    const deactivated = await deactivateOrphanProducts(
-      req.ownerId!,
-      prevProductId && prevProductId !== product.id ? [prevProductId] : []
-    );
-    void logMappingsForRows(req.ownerId!, req.userId ?? null, [cp.id], created ? "CREATE" : "LINK", "manual", product);
-    res.json({ product, created, seededStock, deactivated });
-  } catch (err) {
-    next(err);
-  }
-});
 
 /**
  * ĐỒNG BỘ LẦN ĐẦU — LẤY TỒN THEO SÀN.
@@ -654,459 +560,25 @@ async function inheritChannelCostPrice(productIds: string[], ownerId: string) {
   }
 }
 
-/**
- * POST /api/mappings/auto-match — TỰ KHỚP các SKU sàn chưa liên kết vào kho gốc
- * theo TRÙNG MÃ SKU (so không phân hoa-thường, kho lưu mã dạng UPPERCASE).
- * Body (tuỳ chọn): { channelId } — giới hạn trong một gian; bỏ trống = mọi gian.
- *
- * Chỉ đụng dòng CHƯA liên kết — liên kết tay trước đó là quyết định của người
- * dùng, auto-match không được ghi đè.
- */
-/** Lõi TỰ KHỚP theo mã SKU — dùng chung cho /auto-match và /quick-link. */
-async function autoMatchChannelProducts(
-  ownerId: string,
-  channelId: string,
-  allowedChannelIds?: string[] | null
-) {
-  const [products, unlinked] = await Promise.all([
-    prisma.product.findMany({
-      where: { userId: ownerId },
-      select: { id: true, skuCode: true },
-    }),
-    prisma.channelProduct.findMany({
-      where: {
-        productId: null,
-        ...(channelId ? { channelId } : {}),
-        channel: {
-          userId: ownerId,
-          ...(allowedChannelIds ? { id: { in: allowedChannelIds } } : {}),
-        },
-      },
-      select: { id: true, channelSku: true },
-    }),
-  ]);
-
-  const productBySku = new Map(products.map((p) => [p.skuCode.toUpperCase(), p.id]));
-
-  // Gom các dòng khớp theo productId để updateMany theo lô thay vì từng dòng.
-  const idsByProduct = new Map<string, string[]>();
-  for (const cp of unlinked) {
-    const pid = productBySku.get(cp.channelSku.trim().toUpperCase());
-    if (!pid) continue;
-    const list = idsByProduct.get(pid) ?? [];
-    list.push(cp.id);
-    idsByProduct.set(pid, list);
-  }
-
-  let matched = 0;
-  for (const [pid, ids] of idsByProduct) {
-    const r = await prisma.channelProduct.updateMany({
-      where: { id: { in: ids } },
-      data: { productId: pid },
-    });
-    matched += r.count;
-  }
-
-  await inheritChannelCostPrice([...idsByProduct.keys()], ownerId);
-  await backfillOrderLinesByProducts(prisma, [...idsByProduct.keys()], ownerId);
-  await invalidateOwnerCostCaches(ownerId);
-
-  // Các sản phẩm tồn 0 vừa được tự khớp → nhận tồn ban đầu theo số trên sàn.
-  const seeded = await seedInitialStockFromChannel([...idsByProduct.keys()], ownerId);
-
-  return {
-    matched,
-    products: idsByProduct.size,
-    scanned: unlinked.length,
-    seededProducts: seeded.size,
-  };
-}
-
-router.post("/auto-match", async (req: AuthRequest, res, next) => {
-  try {
-    const channelId =
-      typeof req.body?.channelId === "string" ? req.body.channelId : "";
-    res.json(
-      await autoMatchChannelProducts(req.ownerId!, channelId, req.allowedChannelIds)
-    );
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * Lõi TẠO SKU KHO từ các dòng sàn chưa nối rồi nối luôn — dùng chung cho
- * /create-products và /quick-link. `channelProductIds` ≤ 200 mỗi lượt.
- */
-export interface CreateProductsOptions {
-  /**
-   * MÃ GỐC khách gõ cho sản phẩm sàn KHÔNG có SKU (hộp Nối SKU nhanh, 22/10/2026,
-   * cách Salework "mã gốc + mã model"): khóa = id sản phẩm sàn (phần trước dấu
-   * "-" của externalId), giá trị = mã gốc. Mã SKU kho = MÃ GỐC-ĐUÔI-PHÂN-LOẠI.
-   * Dòng sàn giữ nguyên channelSku dự phòng (SPE-…), nối "khác mã kho".
-   */
-  rootSkus?: Record<string, string>;
-  /** Bỏ qua phân loại sàn đang báo tồn 0 (khách: "không còn tồn thì khỏi vào kho"). */
-  skipZeroStock?: boolean;
-  /** Mã SKU kho khách gõ cho TỪNG dòng sàn (nối thủ công tại dòng, /link-by-sku). */
-  skuById?: Record<string, string>;
-}
-
-/** Mã dự phòng Hubsell tự sinh khi sàn không có SKU — khách không đọc được. */
-export function isFallbackChannelSku(sku: string): boolean {
-  return /^(SPE|TTK|LZD)-\d/.test(sku);
-}
-
-async function createProductsFromChannelProducts(
-  ownerId: string,
-  channelProductIds: string[],
-  allowedChannelIds?: string[] | null,
-  options: CreateProductsOptions = {}
-) {
-  const cps = await prisma.channelProduct.findMany({
-    where: {
-      id: { in: channelProductIds },
-      productId: null, // đã liên kết rồi thì bỏ qua, không tạo trùng
-      ...(options.skipZeroStock ? { channelStock: { not: 0 } } : {}),
-      channel: {
-        userId: ownerId,
-        ...(allowedChannelIds ? { id: { in: allowedChannelIds } } : {}),
-      },
-    },
+// ============================================================
+// ⛔ ĐÃ GỠ 05/12/2026 — tự khớp không xem lại + tự tạo SKU kho từ dòng sàn
+// (anh Trung: "Tự động tạo toàn sai… loại bỏ phần tự động tạo và khớp").
+// Đo prod cùng ngày (docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 16): mã SKU kho lấy nguyên khóa `channelSku`
+// (đuôi "(phân loại)" / "#id" của sku-key.ts, sku_id trần của TikTok) nên khách nối 3–4 gian cùng hàng
+// ra 2.240 nhóm sản phẩm kho trùng, tồn bị đếm lặp. Sản phẩm kho nay CHỈ sinh ra ở Tổng kho ("Tạo sản
+// phẩm kho": tạo mới / sao chép từ sàn, hoặc Excel); trang Sản phẩm trên sàn chỉ NỐI (/link, /link-batch,
+// /auto-match/preview có xem lại). ĐỪNG thêm lại đường tự tạo SKU kho từ sàn.
+//
+// Các đường cũ trả 410 kèm câu dễ hiểu thay vì 404 trơ: tab web khách mở từ trước lượt deploy vẫn còn
+// nút cũ, bấm vào phải biết việc cần làm là tải lại trang. So khớp đúng đường dẫn nên không đụng
+// GET /auto-match/preview. Gỡ khối này được sau khi bản web cũ hết lưu hành (~01/2027).
+// ============================================================
+const RETIRED_AUTO_CREATE_PATHS = ["/auto-match", "/create-products", "/quick-link", "/fallback-items", "/link-by-sku"];
+router.all(RETIRED_AUTO_CREATE_PATHS, (_req, res) => {
+  res.status(410).json({
+    error:
+      "Hubsell đã ngừng tự tạo và tự nối sản phẩm kho từ sàn vì dễ sinh sản phẩm trùng. Anh/chị tải lại trang, bấm “Tạo sản phẩm kho” ở Tổng kho rồi nối ở trang Sản phẩm trên sàn.",
   });
-
-  let createdProducts = 0;
-  let reusedProducts = 0;
-  let linked = 0;
-  const touchedProductIds: string[] = [];
-
-  // Xử lý TUẦN TỰ theo nhóm mã SKU: nhiều dòng sàn (các phân loại đặt chung
-  // SellerSku, hay 2 gian cùng bán một mã) quy về MỘT sản phẩm kho.
-  const byUpperSku = new Map<string, typeof cps>();
-  const rootSkus = options.rootSkus ?? {};
-  for (const cp of cps) {
-    // Khách đã gõ mã gốc cho sản phẩm sàn này → mã kho đọc được thay cho SPE-….
-    const itemId = (cp.externalId ?? "").split("-")[0];
-    const root = itemId ? rootSkus[itemId]?.trim() : "";
-    const typed = options.skuById?.[cp.id]?.trim();
-    const key = typed
-      ? typed.toUpperCase()
-      : // Mã máy HOẶC sàn để trống mã (05/11/2026: phân loại TikTok không có seller_sku về với chuỗi rỗng →
-        // trước đây bị bỏ qua lặng lẽ dù khách đã gõ mã gốc) → dùng MÃ GỐC-ĐUÔI.
-        root && (isFallbackChannelSku(cp.channelSku) || !cp.channelSku.trim())
-        ? skuFromRoot(root, cleanVariantName(cp.variantName))
-        : cp.channelSku.trim().toUpperCase();
-    const list = byUpperSku.get(key) ?? [];
-    list.push(cp);
-    byUpperSku.set(key, list);
-  }
-
-  for (const [skuCode, group] of byUpperSku) {
-    if (!skuCode) continue;
-    let product = await prisma.product.findUnique({
-      where: { userId_skuCode: { userId: ownerId, skuCode } },
-      select: { id: true },
-    });
-    if (product) {
-      reusedProducts++;
-    } else {
-      // Dòng đại diện: ưu tiên dòng có giá vốn đã nhập, rồi dòng có ảnh.
-      const rep =
-        group.find((g) => Number(g.costPrice ?? 0) > 0) ??
-        group.find((g) => g.imageUrl) ??
-        group[0];
-      // Tên kho = tên MẪU + phân loại riêng (22/10/2026) — bảng Hàng hóa gom cha–con.
-      const variantName = cleanVariantName(rep.variantName);
-      product = await prisma.product.create({
-        data: {
-          userId: ownerId,
-          skuCode,
-          productName: rep.productName,
-          variantName,
-          groupKey: productGroupKey(rep.productName, variantName),
-          sellingPrice: rep.price,
-          costPrice: rep.costPrice ?? 0,
-          imageUrl: rep.imageUrl,
-          quantityInStock: 0,
-        },
-        select: { id: true },
-      });
-      createdProducts++;
-    }
-    const r = await prisma.channelProduct.updateMany({
-      where: { id: { in: group.map((g) => g.id) } },
-      data: { productId: product.id },
-    });
-    linked += r.count;
-    touchedProductIds.push(product.id);
-  }
-
-  // SKU kho dùng lại đã có giá vốn → vá đơn cũ của các SKU sàn vừa nối.
-  await backfillOrderLinesByProducts(prisma, touchedProductIds, ownerId);
-  await invalidateOwnerCostCaches(ownerId);
-
-  // SKU kho tạo mới (tồn 0) và SKU dùng lại còn tồn 0 → nhận tồn theo sàn.
-  const seeded = await seedInitialStockFromChannel(touchedProductIds, ownerId);
-
-  return {
-    createdProducts,
-    reusedProducts,
-    linked,
-    skipped: channelProductIds.length - linked,
-    seededProducts: seeded.size,
-  };
-}
-
-/**
- * POST /api/mappings/quick-link — NỐI NHANH MỘT GIAN, một cú bấm từ dialog
- * Cài đặt đồng bộ (anh Trung 05/09: luồng nối SKU đang khó dùng).
- * Body: { channelId }
- *
- * Ba bước tuần tự, cùng lõi với tab Chờ liên kết:
- *   1. Gian chưa từng kéo danh mục (0 dòng ChannelProduct) → kéo từ sàn trước
- *      (shop vài trăm SKU mất 1-2 phút vì giãn nhịp né rate limit).
- *   2. Tự khớp SKU sàn TRÙNG MÃ với SKU kho có sẵn.
- *   3. Phần còn lại tạo SKU kho từ dữ liệu sàn rồi nối, theo lô ≤200.
- * Tồn ban đầu gieo theo ShopSyncSetting.initialStockMode. Không đụng SKU đã nối.
- */
-router.post("/quick-link", async (req: AuthRequest, res, next) => {
-  try {
-    const channelId = typeof req.body?.channelId === "string" ? req.body.channelId : "";
-    if (!channelId) {
-      res.status(400).json({ error: "Thiếu channelId" });
-      return;
-    }
-    const options = parseCreateOptions(req.body);
-    const channel = await prisma.channel.findFirst({
-      where: {
-        id: channelId,
-        userId: req.ownerId!,
-        status: "ACTIVE",
-        channelName: { not: ChannelName.OFFLINE },
-        ...(req.allowedChannelIds ? { id: { in: req.allowedChannelIds } } : {}),
-      },
-    });
-    if (!channel) {
-      res.status(404).json({ error: "Không tìm thấy gian hàng đang hoạt động" });
-      return;
-    }
-
-    // 1. Chưa có danh mục → XIN worker kéo rồi dừng (03/11/2026, lát 3.7: web không kéo
-    //    danh mục trong request nữa — OOM ongbocute.vn). Gian mới nối thì worker đã tự kéo
-    //    (28/09) nên nhánh này hiếm; khách bấm Nối nhanh lại sau khi danh mục về.
-    const pulled: { scanned: number; created: number } | null = null;
-    const existing = await prisma.channelProduct.count({ where: { channelId: channel.id } });
-    if (existing === 0) {
-      const [r] = await requestProductSyncNow(req.ownerId!, [channel.id]);
-      if (!r || r.outcome === "ineligible") {
-        res.status(409).json({ error: PRODUCT_SYNC_REQUEST_MESSAGE.ineligible });
-        return;
-      }
-      res.status(202).json({
-        queued: true,
-        message: `"${channel.shopName}": đang kéo danh mục trong vài phút — xong rồi bấm Nối nhanh lại.`,
-        channel: { id: channel.id, shopName: channel.shopName, channelName: channel.channelName },
-        pulled,
-        matched: 0,
-        createdProducts: 0,
-        reusedProducts: 0,
-        linked: 0,
-        linkedTotal: 0,
-        stillUnlinked: 0,
-      });
-      return;
-    }
-
-    // 2. Tự khớp trùng mã.
-    const match = await autoMatchChannelProducts(req.ownerId!, channel.id, req.allowedChannelIds);
-
-    // 3. Tạo SKU kho cho phần còn lại, theo lô — dừng khi không tiến thêm được.
-    let createdProducts = 0;
-    let reusedProducts = 0;
-    let createdLinked = 0;
-    for (let guard = 0; guard < 50; guard++) {
-      const batch = await prisma.channelProduct.findMany({
-        where: {
-          channelId: channel.id,
-          productId: null,
-          status: "ACTIVE",
-          ...(options.skipZeroStock ? { channelStock: { not: 0 } } : {}),
-        },
-        select: { id: true },
-        take: 200,
-      });
-      if (batch.length === 0) break;
-      const r = await createProductsFromChannelProducts(
-        req.ownerId!,
-        batch.map((b) => b.id),
-        req.allowedChannelIds,
-        options
-      );
-      createdProducts += r.createdProducts;
-      reusedProducts += r.reusedProducts;
-      createdLinked += r.linked;
-      if (r.linked === 0) break;
-    }
-
-    const linkedTotal = await prisma.channelProduct.count({
-      where: { channelId: channel.id, productId: { not: null }, externalId: { not: null }, status: "ACTIVE" },
-    });
-    const stillUnlinked = await prisma.channelProduct.count({
-      where: { channelId: channel.id, productId: null, status: "ACTIVE" },
-    });
-
-    res.json({
-      channel: { id: channel.id, shopName: channel.shopName, channelName: channel.channelName },
-      pulled,
-      matched: match.matched,
-      createdProducts,
-      reusedProducts,
-      linked: match.matched + createdLinked,
-      linkedTotal,
-      stillUnlinked,
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * POST /api/mappings/create-products — TẠO SẢN PHẨM KHO từ các SKU sàn đã chọn
- * rồi liên kết luôn. Body: { channelProductIds: string[] } (≤200).
- *
- * Mã SKU kho = channelSku (trim + UPPERCASE theo quy ước kho). Trùng mã đã có
- * trong kho thì KHÔNG tạo mới mà nối vào sản phẩm sẵn có (idempotent). Giá bán/
- * ảnh/tên lấy từ sàn; giá vốn kế thừa số đã nhập ở cấp SKU sàn (nếu có), tồn = 0.
- */
-router.post("/create-products", async (req: AuthRequest, res, next) => {
-  try {
-    const { channelProductIds } = req.body ?? {};
-    if (!Array.isArray(channelProductIds) || channelProductIds.length === 0) {
-      res.status(400).json({ error: "Chưa chọn sản phẩm sàn nào" });
-      return;
-    }
-    if (channelProductIds.length > 200) {
-      res.status(400).json({ error: "Tối đa 200 sản phẩm mỗi lần tạo" });
-      return;
-    }
-    const result = await createProductsFromChannelProducts(
-      req.ownerId!,
-      channelProductIds,
-      req.allowedChannelIds,
-      parseCreateOptions(req.body)
-    );
-    // Lịch sử liên kết (05/11/2026): mỗi dòng sàn vừa được tạo SKU / nối theo mã.
-    void (async () => {
-      const rows = await prisma.channelProduct.findMany({
-        where: { id: { in: channelProductIds.map(String) }, productId: { not: null }, channel: ownerScope(req) },
-        select: { id: true, channelId: true, channelSku: true, productId: true, product: { select: { skuCode: true } } },
-      });
-      await logMappings(
-        req.ownerId!,
-        req.userId ?? null,
-        rows.map((r) => ({
-          channelId: r.channelId,
-          channelProductId: r.id,
-          channelSku: r.channelSku,
-          productId: r.productId,
-          productSku: r.product?.skuCode ?? null,
-          action: "CREATE" as const,
-          source: "batch",
-        }))
-      );
-    })().catch(() => undefined);
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-});
-
-/** Tùy chọn tạo SKU kho từ body: rootSkus {idSảnPhẩmSàn: mãGốc}, skipZeroStock. */
-function parseCreateOptions(body: unknown): CreateProductsOptions {
-  const b = (body ?? {}) as { rootSkus?: unknown; skipZeroStock?: unknown };
-  const rootSkus: Record<string, string> = {};
-  if (b.rootSkus && typeof b.rootSkus === "object") {
-    for (const [k, v] of Object.entries(b.rootSkus as Record<string, unknown>)) {
-      if (typeof v === "string" && v.trim() && k.trim()) rootSkus[k.trim()] = v.trim().slice(0, 40);
-    }
-  }
-  return { rootSkus, skipZeroStock: b.skipZeroStock === true };
-}
-
-/**
- * GET /api/mappings/fallback-items?channelId= — SẢN PHẨM SÀN KHÔNG CÓ MÃ SKU
- * (Hubsell đang phải tự sinh "SPE-…"), gom theo sản phẩm sàn, để hộp "Tự khớp +
- * tạo SKU" hỏi khách MÃ GỐC trước khi tạo (22/10/2026, cách Salework). Chỉ dòng
- * chưa nối, đang bán. Tối đa 300 sản phẩm — nhiều hơn thì khách nên đặt SKU
- * ngay trên sàn (lời khuyên gốc).
- */
-router.get("/fallback-items", async (req: AuthRequest, res, next) => {
-  try {
-    const channelId = typeof req.query.channelId === "string" ? req.query.channelId : "";
-    const rows = await prisma.channelProduct.findMany({
-      where: {
-        productId: null,
-        status: "ACTIVE",
-        externalId: { not: null },
-        channel: {
-          userId: req.ownerId!,
-          ...(req.allowedChannelIds ? { id: { in: req.allowedChannelIds } } : {}),
-        },
-        ...(channelId ? { channelId } : {}),
-        OR: [
-          { channelSku: { startsWith: "SPE-" } },
-          { channelSku: { startsWith: "TTK-" } },
-          { channelSku: { startsWith: "LZD-" } },
-        ],
-      },
-      select: {
-        channelSku: true,
-        externalId: true,
-        productName: true,
-        variantName: true,
-        imageUrl: true,
-        channelStock: true,
-        channel: { select: { id: true, channelName: true, shopName: true } },
-      },
-      orderBy: [{ productName: "asc" }, { variantName: "asc" }],
-      take: 5000,
-    });
-    const byItem = new Map<
-      string,
-      {
-        itemId: string;
-        productName: string;
-        imageUrl: string | null;
-        channelName: ChannelName;
-        shopName: string;
-        variants: { variantName: string | null; channelSku: string; channelStock: number | null }[];
-      }
-    >();
-    for (const r of rows) {
-      if (!isFallbackChannelSku(r.channelSku)) continue;
-      const itemId = (r.externalId ?? "").split("-")[0];
-      if (!itemId) continue;
-      const g = byItem.get(itemId) ?? {
-        itemId,
-        productName: r.productName,
-        imageUrl: r.imageUrl,
-        channelName: r.channel.channelName,
-        shopName: r.channel.shopName,
-        variants: [],
-      };
-      if (!g.imageUrl && r.imageUrl) g.imageUrl = r.imageUrl;
-      g.variants.push({
-        variantName: cleanVariantName(r.variantName),
-        channelSku: r.channelSku,
-        channelStock: r.channelStock,
-      });
-      byItem.set(itemId, g);
-    }
-    const items = [...byItem.values()];
-    res.json({ items: items.slice(0, 300), total: items.length });
-  } catch (err) {
-    next(err);
-  }
 });
 
 /**

@@ -6,6 +6,15 @@
 
 ---
 
+## Phiên 05/12 (~22:30 → 23:05) — Anh: "khi mà khách lần đầu vào kho. Có cần thiết phải để tự động tạo sản phẩm và nối SKU không?… khách liên kết 3-4 shop… ra nhiều sản phẩm trùng nhau", "Đo prod trước" — ĐO PROD → anh chốt BỎ ("Tự động tạo toàn sai… cứ loại bỏ phần tự động tạo và khớp đi") — ĐÃ GỠ, COMMIT + PUSH 05/12 đêm (anh: "Dọn dẹp code thừa, làm cẩn thận để không ảnh hưởng tới khách hàng, chuẩn mô hình tree, commit và push")
+
+- **Đã gỡ (~23:15):** hộp "Tự khớp + tạo SKU" ở Tổng kho + nút "Nối SKU nhanh" ở hộp Đồng bộ tồn; backend `/auto-match`, `/create-products`, `/quick-link`, `/fallback-items`, `/link-by-sku`. Dòng trống Tổng kho nay có nút "Tạo sản phẩm kho" (Tạo mới / Sao chép từ sàn) + nút "Xem video hướng dẫn" (anh xin thêm, link cũ giữ nguyên). GIỮ "Tự khớp mã trùng" có xem lại ở Sản phẩm trên sàn (em tự quyết). Anh bảo KHÔNG dọn 5.728 sản phẩm đã trùng. Năm đường cũ trả 410 kèm câu "tải lại trang…" cho tab web khách mở từ trước lượt deploy (không 404 trơ); gỡ luôn tham số lọc `inStock` chỉ hộp cũ dùng. Không migration, không đụng dữ liệu khách. Kiểm local sáng + tối 1440 / 1280, màn so sánh gian chưa nối; tsc + eslint + build backend + `next build` sạch; chưa kiểm tài khoản nhân viên. Tour kho ở /guide còn hai bước nhắc nút cũ.
+- **Số đo (Supabase SQL chỉ đọc, ~22:50):** 81 chủ shop có ≥ 2 gian sàn, 29 shop đã nối kho (65.777 sản phẩm kho; 24 % nối tới ≥ 2 gian). **2.240 nhóm trùng / 5.728 sản phẩm kho / 10 shop** (cùng tên + phân loại, khác sản phẩm kho, khác gian); 1.296 nhóm đang đếm lặp tồn. Đây là mức sàn (tên khác nhau giữa các gian không bắt được).
+- **Nguồn gốc:** dãy số id TikTok khi sàn không có mã 938 nhóm · cùng mã nhưng bị máy gắn đuôi `(phân loại)` / `#id` 893 nhóm · mã máy `SPE-` / `TTK-` / `LZD-` 383 nhóm · khách đặt mã khác nhau thật chỉ 26 nhóm. Gần như toàn bộ sản phẩm trùng từ 05/11 do nút "Tự khớp + tạo SKU" tạo (2.424 / 2.426).
+- **Hai lỗ phía mình:** (1) `createProductsFromChannelProducts` lấy nguyên `channelSku` có đuôi của `sku-key.ts` làm mã kho; (2) `isFallbackChannelSku` + `/fallback-items` không nhận `sku_id` trần của TikTok nên hộp thoại không hỏi mã gốc.
+- Đề xuất A / B / C / D của em ở mục 16.4: anh không chọn.
+- **Ghi ở:** docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 16 · memory `hubsell-tong-kho-trung-san-pham-khi-nhieu-gian-2026-12-05.md` + chỉ mục kho.
+
 ## Phiên 05/12 (~20:40 → 21:10) — Ô "Mã gốc SKU" trong Sửa bài đăng của Sao chép sản phẩm (anh: "Lúc trước có chỗ nhập SKU xong nó tự nhảy theo phân loại rồi mà", "Có, làm đi") — ĐÃ CODE, kiểm local, CHƯA commit
 
 - Ô anh nhớ vốn chỉ có ở form Tạo sản phẩm mới / Sao chép vào Tổng kho; nay thêm vào khung Sửa bài đăng (chép gian → gian). Chỉ đổi web, backend không đổi.

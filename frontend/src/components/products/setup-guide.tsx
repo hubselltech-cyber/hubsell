@@ -9,7 +9,6 @@ import {
   Link2,
   Loader2,
   Settings2,
-  Sparkles,
   Store,
   Warehouse,
 } from "lucide-react";
@@ -53,8 +52,6 @@ interface SetupGuideProps {
   syncState: SyncHeaderState | null;
   /** Sau khi kéo sản phẩm từ sàn về (bước 1). */
   onSynced: () => void | Promise<void>;
-  /** Mở hộp "Tự khớp + tạo SKU" (bước 2). */
-  onOpenOneClick: () => void;
   /** Sang tab Sản phẩm trên sàn để nối tay. */
   onOpenLinks: () => void;
   /** Mở dialog cài đặt đồng bộ tồn (bước 3 + nút Cài đặt ở header). */
@@ -69,6 +66,7 @@ interface SetupGuideProps {
  *
  *   Bước 1  Kéo sản phẩm từ sàn về      xong khi có ≥1 sản phẩm sàn
  *   Bước 2  Nối về Tổng kho             xong khi không còn sản phẩm sàn chưa nối
+ *           (05/12/2026: không còn nút tự tạo SKU kho — chỉ dẫn sang trang Sản phẩm trên sàn)
  *   Bước 3  Bật đồng bộ tồn từng gian   xong khi mọi gian Shopee/Lazada/TikTok đã bật
  *
  * Header luôn hiện (tóm tắt số + nút Cài đặt đồng bộ + nút thu/bung). Thân khối
@@ -84,7 +82,6 @@ export function SetupGuide({
   counts,
   syncState,
   onSynced,
-  onOpenOneClick,
   onOpenLinks,
   onOpenSync,
 }: SetupGuideProps) {
@@ -234,7 +231,7 @@ export function SetupGuide({
     // Gọi đúng tên tab (anh Trung 22/10 tối: tab là "Tổng kho" thì bước phải "Nối về Tổng kho").
     "Nối về Tổng kho",
     !step1Done
-      ? "Làm bước 1 trước. Sản phẩm trùng mã SKU với kho sẽ tự nối, phần còn lại Hubsell tạo SKU kho giúp."
+      ? "Làm bước 1 trước. Sau đó tạo sản phẩm kho rồi nối sản phẩm sàn về ở trang Sản phẩm trên sàn."
       : step2Done
         ? `Đã nối ${formatNumber(linked)} sản phẩm sàn về ${formatNumber(productTotal)} SKU kho. Gian nào bán, kho và mọi gian cùng trừ.`
         : `Còn ${formatNumber(unlinked)} sản phẩm sàn chưa nối về Tổng kho. Chưa nối thì đơn về không trừ được tồn và tồn kho không đẩy lên sàn.`,
@@ -244,18 +241,12 @@ export function SetupGuide({
         Xem sản phẩm trên sàn
       </Button>
     ) : (
-      <>
-        <Button size="sm" onClick={onOpenOneClick} disabled={!step1Done}>
-          <Sparkles className="size-3.5" />
-          Tự khớp + tạo SKU
-        </Button>
-        {/* Nối tay = NÚT ngang hàng với Tự khớp (anh Trung 22/10 tối: "cho nổi rõ lên giống nút tự
-            động") — khách chưa đặt SKU trên sàn đi đường này (gõ mã từng phân loại ở tab Sản phẩm trên sàn). */}
-        <Button size="sm" variant="outline" onClick={onOpenLinks} disabled={!step1Done}>
-          <Link2 className="size-3.5" />
-          Nối tay từng dòng
-        </Button>
-      </>
+      // 05/12/2026 anh Trung BỎ nút "Tự khớp + tạo SKU" (tạo hàng loạt từ sàn sinh sản phẩm trùng —
+      // docs QUAN-LY-KHO-TAI-CAU-TRUC mục 16): bước 2 chỉ còn đường sang trang Sản phẩm trên sàn để nối.
+      <Button size="sm" onClick={onOpenLinks} disabled={!step1Done}>
+        <Link2 className="size-3.5" />
+        Nối ở Sản phẩm trên sàn
+      </Button>
     )
   );
 

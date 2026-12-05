@@ -22,7 +22,6 @@ import {
   ChevronsUpDown,
   ClipboardCheck,
   ClipboardList,
-  Copy,
   FileSpreadsheet,
   Download,
   Image as ImageIcon,
@@ -34,7 +33,6 @@ import {
   Plus,
   Printer,
   Search,
-  Sparkles,
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -53,7 +51,7 @@ import {
   stockValueOf,
 } from "@/components/products/stock-value";
 import { SetupGuide, type ChannelProductCounts } from "@/components/products/setup-guide";
-import { OneClickLinkDialog } from "@/components/products/one-click-link-dialog";
+import { CreateProductMenu } from "@/components/products/create-product-menu";
 import { InlineStockEditor } from "@/components/products/inline-stock-editor";
 import { ChannelLinksPopover } from "@/components/products/channel-links-popover";
 import { PrintLabelsDialog } from "@/components/products/print-labels-dialog";
@@ -321,7 +319,9 @@ function GroupCheckbox({
  *      (05/11/2026 anh Trung bỏ dòng bung sơ đồ kho ↔ gian: nối / gỡ nối là việc
  *      của trang Sản phẩm trên sàn). Cảnh báo lệch tồn ngay trên bảng, chỉ hiện khi có lỗi.
  *   3. Tab SẢN PHẨM TRÊN SÀN (chỉ chủ shop): tầng đệm ChannelProduct để nối tay
- *      từng dòng / theo lô; cùng một hộp "Tự khớp + tạo SKU" với bước 2.
+ *      từng dòng / theo lô. (05/12/2026 anh Trung BỎ hộp "Tự khớp + tạo SKU": tạo hàng loạt từ sàn
+ *      sinh sản phẩm trùng — docs QUAN-LY-KHO-TAI-CAU-TRUC mục 16. Sản phẩm kho chỉ sinh ra từ nút
+ *      "Tạo sản phẩm kho" (tạo mới / sao chép từ sàn) hoặc Excel.)
  *   4. Tab NHẬT KÝ KHO (24/09): sổ biến động toàn shop — vì sao tồn đổi, ai làm,
  *      đơn nào trừ. Chỉ gọi API khi mở tab. Từng SKU có "Lịch sử kho" trong menu ⋯.
  *
@@ -393,10 +393,7 @@ export default function ProductsHubPage() {
   const [guideReady, setGuideReady] = useState(!isAdmin);
   const unlinkedCount = counts?.unlinked ?? 0;
 
-  // Hộp "Tự khớp + tạo SKU" — mở từ bước 2 hoặc từ dòng trống của bảng.
-  const [oneClickOpen, setOneClickOpen] = useState(false);
-  // Menu "Tạo sản phẩm kho" (05/11): Tạo mới / Sao chép từ sàn — mục sau theo lá quyền của trang đó.
-  const [createOpen, setCreateOpen] = useState(false);
+  // Menu "Tạo sản phẩm kho" (05/11, create-product-menu.tsx): Tạo mới / Sao chép từ sàn — mục sau theo lá quyền của trang đó.
   const canCopyListing = can(getStoredUser(), "operations.copy-listing");
   // Hộp chọn MỘT sản phẩm trên gian → /products/new?fromChannel=&item= (docs SAO-CHEP-SAN-PHAM mục 34).
   const [copyOpen, setCopyOpen] = useState(false);
@@ -1310,7 +1307,6 @@ export default function ProductsHubPage() {
                 counts={counts}
                 syncState={null}
                 onSynced={loadCounts}
-                onOpenOneClick={() => setOneClickOpen(true)}
                 onOpenLinks={() => router.push("/products/marketplace")}
                 onOpenSync={() => router.push("/products/marketplace?sync=1")}
               />
@@ -1450,43 +1446,9 @@ export default function ProductsHubPage() {
                     soạn từ đầu (/products/new) hoặc SAO CHÉP một sản phẩm trên gian đã nối thành SKU kho
                     ĐỘC LẬP (anh chốt cùng ngày: "sản phẩm ở Tổng kho độc lập trước, nối sau; thiếu SKU thì
                     bắt đặt") — hộp chọn sản phẩm → cùng form Tạo mới đổ sẵn → Lưu vào Tổng kho (docs
-                    SAO-CHEP-SAN-PHAM mục 34). Mục này theo lá quyền operations.copy-listing. */}
-                <Popover open={createOpen} onOpenChange={setCreateOpen}>
-                  <PopoverTrigger render={<Button />}>
-                    <Plus className="size-4" />
-                    Tạo sản phẩm kho
-                    <ChevronDown className={cn("size-4 transition-transform", createOpen && "rotate-180")} />
-                  </PopoverTrigger>
-                  <PopoverContent align="end" className="w-72 p-1">
-                    <Link
-                      href="/products/new"
-                      className="flex items-start gap-2.5 rounded-md px-2.5 py-2 text-sm transition-colors hover:bg-muted"
-                      onClick={() => setCreateOpen(false)}
-                    >
-                      <Plus className="mt-0.5 size-4 shrink-0 text-slate-500" />
-                      <span className="min-w-0">
-                        <span className="block font-medium">Tạo sản phẩm mới</span>
-                        <span className={cn(TEXT_SUB, "block")}>Soạn từ đầu, đăng lên gian hoặc chỉ lưu vào Tổng kho.</span>
-                      </span>
-                    </Link>
-                    {canCopyListing && (
-                      <button
-                        type="button"
-                        className="flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted"
-                        onClick={() => {
-                          setCreateOpen(false);
-                          setCopyOpen(true);
-                        }}
-                      >
-                        <Copy className="mt-0.5 size-4 shrink-0 text-slate-500" />
-                        <span className="min-w-0">
-                          <span className="block font-medium">Sao chép sản phẩm từ sàn</span>
-                          <span className={cn(TEXT_SUB, "block")}>Sao chép một sản phẩm từ gian hàng trên sàn làm một sản phẩm độc lập trong Tổng kho.</span>
-                        </span>
-                      </button>
-                    )}
-                  </PopoverContent>
-                </Popover>
+                    SAO-CHEP-SAN-PHAM mục 34). Mục này theo lá quyền operations.copy-listing.
+                    05/12/2026: menu tách thành create-product-menu.tsx để dòng trống của bảng dùng chung. */}
+                <CreateProductMenu canCopy={canCopyListing} onCopy={() => setCopyOpen(true)} />
               </div>
             </div>
             {/* Hàng chip lọc LUÔN hiện khi kho có SKU (anh Trung 22/10 tối: khách shop váy không thấy
@@ -1633,16 +1595,28 @@ export default function ProductsHubPage() {
                     ) : status === "inactive" ? (
                       <p>Chưa có SKU nào ngừng kinh doanh.</p>
                     ) : isAdmin && unlinkedCount > 0 ? (
+                      // 05/12/2026 anh Trung: BỎ nút "Tự khớp + tạo SKU" ở đây (tạo hàng loạt từ sàn sinh sản phẩm
+                      // trùng khi khách nối nhiều gian — docs QUAN-LY-KHO-TAI-CAU-TRUC mục 16). Khách tự tạo sản
+                      // phẩm kho (tạo mới / sao chép từ sàn), rồi nối ở trang Sản phẩm trên sàn.
                       <>
+                        <p className="text-base font-medium text-foreground">Tổng kho chưa có sản phẩm nào</p>
                         <p>
-                          Kho chưa có SKU nào, nhưng đang có{" "}
-                          <b className="text-foreground">{formatNumber(unlinkedCount)}</b> sản
-                          phẩm trên sàn chưa nối về. Nối là có kho ngay, tồn lấy theo sàn.
+                          Tạo sản phẩm kho trước, rồi vào{" "}
+                          <Link href="/products/marketplace" className="font-medium text-primary hover:underline">Sản phẩm trên sàn</Link>{" "}
+                          nối <b className="text-foreground">{formatNumber(unlinkedCount)}</b> sản phẩm đang bán về kho.
                         </p>
-                        <Button size="sm" onClick={() => setOneClickOpen(true)}>
-                          <Sparkles className="size-3.5" />
-                          Tự khớp + tạo SKU
-                        </Button>
+                        {/* Nút video cho khách lần đầu (anh Trung 05/12: "Thêm nút xem video hướng dẫn khu vực màn hình
+                            chính đó cho khách lần đầu, còn vị trí đang để hiện tại vẫn cứ để đó") — link nhỏ trên hàng
+                            chip lọc không hiện khi kho trống nên màn này cần nút riêng. */}
+                        <div className="flex flex-wrap justify-center gap-2">
+                          <CreateProductMenu align="center" canCopy={canCopyListing} onCopy={() => setCopyOpen(true)} />
+                          <GuideVideoLink
+                            asButton
+                            videoId={WAREHOUSE_VIDEO_ID}
+                            title="Hướng dẫn Quản lý kho"
+                            hint="Video hướng dẫn: tạo sản phẩm kho, nối sản phẩm trên sàn, đồng bộ tồn lên các gian"
+                          />
+                        </div>
                       </>
                     ) : isAdmin && !guideReady ? (
                       // Chưa biết shop có gian sàn hay chỉ bán tại cửa hàng thì chưa nói việc kế tiếp — tránh nháy câu sai.
@@ -1673,10 +1647,20 @@ export default function ProductsHubPage() {
                         </p>
                       </>
                     ) : isAdmin && (counts?.all ?? 0) === 0 ? (
-                      <p>
-                        Chưa có sản phẩm nào. Vào <Link href="/products/marketplace" className="font-medium text-primary hover:underline">Sản phẩm trên sàn</Link> bấm
-                        “Đồng bộ từ sàn” để lấy hàng từ gian đã nối, hoặc “Tạo sản phẩm kho” / nhập Excel nếu bán ngoài sàn.
-                      </p>
+                      <>
+                        <p>
+                          Chưa có sản phẩm nào. Vào <Link href="/products/marketplace" className="font-medium text-primary hover:underline">Sản phẩm trên sàn</Link> bấm
+                          “Đồng bộ từ sàn” để lấy hàng từ gian đã nối, hoặc “Tạo sản phẩm kho” / nhập Excel nếu bán ngoài sàn.
+                        </p>
+                        <div className="flex justify-center">
+                          <GuideVideoLink
+                            asButton
+                            videoId={WAREHOUSE_VIDEO_ID}
+                            title="Hướng dẫn Quản lý kho"
+                            hint="Video hướng dẫn: tạo sản phẩm kho, nối sản phẩm trên sàn, đồng bộ tồn lên các gian"
+                          />
+                        </div>
+                      </>
                     ) : (
                       <p>Chưa có sản phẩm nào. Bấm “Tạo sản phẩm kho” hoặc nhập Excel để bắt đầu.</p>
                     )}
@@ -1945,19 +1929,6 @@ export default function ProductsHubPage() {
 
       {/* Sao chép sản phẩm từ sàn → SKU kho độc lập (docs SAO-CHEP-SAN-PHAM mục 34) */}
       {canCopyListing && <CopyFromChannelDialog open={copyOpen} onOpenChange={setCopyOpen} />}
-
-      {/* Bước 2 "Tự khớp + tạo SKU" — cùng hộp với tab Sản phẩm trên sàn */}
-      {isAdmin && (
-        <OneClickLinkDialog
-          open={oneClickOpen}
-          onOpenChange={setOneClickOpen}
-          unlinkedCount={unlinkedCount}
-          onDone={() => {
-            load();
-            loadCounts();
-          }}
-        />
-      )}
     </AppShell>
   );
 }

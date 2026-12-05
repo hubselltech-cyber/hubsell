@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { CircleHelp } from "lucide-react";
+import { CircleHelp, CirclePlay } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 
 /** Video hướng dẫn anh Trung tự quay (YouTube) — dùng chung cho trang tính năng + /guide. */
@@ -32,19 +33,37 @@ export function YoutubeEmbed({ videoId, title, autoplay = false }: { videoId: st
  * (hộp nổi + nút X), khách không phải rời trang sang /guide (anh Trung 17/10).
  * Đóng hộp = gỡ iframe nên video dừng hẳn.
  */
-export function GuideVideoLink({ videoId, title, hint }: { videoId: string; title: string; hint?: string }) {
+export function GuideVideoLink({
+  videoId,
+  title,
+  hint,
+  asButton = false,
+}: {
+  videoId: string;
+  title: string;
+  hint?: string;
+  /** Dạng NÚT "Xem video hướng dẫn" cho màn trống của khách lần đầu (anh Trung 05/12/2026) — mặc định là link nhỏ trên hàng tab. */
+  asButton?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
-        title={hint}
-      >
-        <CircleHelp className="size-3.5" />
-        Video hướng dẫn
-      </button>
+      {asButton ? (
+        <Button type="button" variant="outline" className="text-foreground" onClick={() => setOpen(true)} title={hint}>
+          <CirclePlay className="size-4 text-red-600 dark:text-red-400" />
+          Xem video hướng dẫn
+        </Button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
+          title={hint}
+        >
+          <CircleHelp className="size-3.5" />
+          Video hướng dẫn
+        </button>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="gap-3 sm:max-w-4xl">
           <DialogTitle className="pr-8">{title}</DialogTitle>

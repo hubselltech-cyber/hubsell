@@ -93,7 +93,7 @@ export function HubStoryStrip() {
       </div>
 
       {/* Chú thích mờ, không nền không viền (anh Trung 06/09: dải vàng chướng
-          mắt) — ý "cùng mã SKU" đã được nhắc lại ở bước 2 và hộp Tự khớp. */}
+          mắt) — ý "cùng mã SKU" đã được nhắc lại ở bước 2. */}
       <p data-tour="hub-sku-hint" className={cn(TEXT_SUB, "flex items-start gap-1.5 px-1")}>
         <Lightbulb className="mt-0.5 size-3.5 shrink-0" />
         <span>

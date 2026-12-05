@@ -992,3 +992,75 @@ Anh Trung: "Nếu như người bán sử dụng nhiều giá vốn khác nhau c
   - Lát D (1280, 1440 sáng + tối): giá vốn chung 40.000, phân loại thứ hai sửa 45.500, phân loại thứ ba xóa trắng → "Chỉ lưu vào Tổng kho" → DB: 40.000 / 45.500 / 0; Tổng kho hiện khoảng giá 40.000 ~ 45.500.
 - **CHƯA kiểm:** tài khoản nhân viên trên giao diện (mới có test máy chủ); luồng Đăng lên gian thật của form Tạo mới (cùng hàm ghi kho, chưa bấm thật); nhập Excel giá vốn + Mapping trên giao diện với lát A; hộp lát B với vài trăm dòng lệch; hộp lát B trên điện thoại phải cuộn ngang mới thấy hai cột giá; prod.
 - Ca "chỉ có SKU chưa lấy được giá, không có gì để áp" mới dựng bằng dữ liệu giả lập ở trình duyệt (chặn câu trả lời xem trước), chưa có shop thử đúng ca đó.
+
+## 16. Nút "Tự khớp + tạo SKU" sinh sản phẩm kho trùng khi khách nối nhiều gian — đọc mã + đo prod 05/12/2026 → anh chốt BỎ, ĐÃ GỠ (mục 16.5; COMMIT + PUSH 05/12 đêm)
+
+Anh Trung 05/12: "khi mà khách lần đầu vào kho. Có cần thiết phải để tự động tạo sản phẩm và nối SKU không? Anh đang thấy khách liên kết 3-4 shop trong đó có các sản phẩm giống nhau. Mà tạo như thế có khi sẽ ra nhiều sản phẩm trùng nhau đấy" → "Đo prod trước".
+
+### 16.1 Máy đang làm gì (đã đọc mã)
+
+- Không tự chạy. Khách bấm nút chính "Tự khớp + tạo SKU" ở bước 2 của khối Tổng kho (`setup-guide.tsx`) hoặc ở dòng trống của bảng (`products/page.tsx`) → hộp `one-click-link-dialog.tsx` → `/api/mappings/auto-match` rồi `/create-products` (`routes/mappings.ts`, `createProductsFromChannelProducts`).
+- Mã SKU kho = `channelSku` của dòng sàn (viết hoa, cắt khoảng trắng). Các gian chỉ quy về MỘT sản phẩm kho khi trùng đúng chuỗi này.
+- Mỗi sản phẩm kho mới nhận tồn ban đầu theo số trên sàn (`seedInitialStockFromChannel`).
+
+### 16.2 Số đo prod 05/12 ~22:50 (Supabase SQL chỉ đọc, chỉ số đếm)
+
+Phạm vi: chủ shop có từ 2 gian sàn đang hoạt động (không tính gian quầy), sản phẩm kho đang kinh doanh.
+
+| Chỉ số | Số |
+|---|---|
+| Chủ shop có ≥ 2 gian sàn | 81 |
+| … trong đó đã nối ít nhất một sản phẩm kho | 29 |
+| Sản phẩm kho đã nối của 29 shop này | 65.777 |
+| … nối tới ≥ 2 gian (đúng ý Tổng kho) | 15.869 (24 %) |
+| … chỉ nối một gian | 49.908 |
+| **Nhóm trùng** (cùng tên + cùng phân loại, khác sản phẩm kho, nằm ở các gian khác nhau) | **2.240 nhóm / 5.728 sản phẩm kho / 10 shop** |
+| … nhóm có từ 2 sản phẩm đang có tồn > 0 (tồn bị đếm lặp) | 1.296 |
+
+Đây là mức SÀN: chỉ bắt được cặp trùng nguyên văn tên + phân loại; cùng hàng mà hai gian đặt tên khác nhau thì không đếm được.
+
+Nguồn gốc 2.240 nhóm trùng:
+
+| Nguồn | Nhóm | Sản phẩm kho | Shop |
+|---|---|---|---|
+| Mã là dãy số id của TikTok (sàn không có mã người bán) | 938 | 2.030 | 5 |
+| Cùng một mã, nhưng một bên bị máy gắn đuôi `(phân loại)` / `#id` | 893 | 2.379 | 3 |
+| Mã máy `SPE-` / `TTK-` / `LZD-` (sàn không có mã) | 383 | 1.267 | 4 |
+| Khách thật sự đặt mã khác nhau | 26 | 52 | 2 |
+
+Theo shop (không ghi tên): 3.201 · 1.912 · 218 · 180 · 88 · 64 · 50 · 9 · 4 · 2 sản phẩm trùng. Trong các sản phẩm trùng tạo từ 05/11 (ngày có bảng `mapping_logs`), 2.424 / 2.426 có dòng `CREATE` của nút tạo hàng loạt; ca mới nhất tạo 05/12 (218 sản phẩm).
+
+Toàn hệ thống: 11.023 sản phẩm kho / 23 shop mang mã có đuôi máy gắn; 12.151 sản phẩm kho / 28 shop mang mã là dãy số id TikTok.
+
+### 16.3 Hai lỗ ở phía mình (đã xác nhận bằng mã)
+
+1. **Đuôi chống trùng trong gian đi thẳng vào mã kho.** `marketplace/sku-key.ts` gắn `(phân loại)` / `#id` vào `channelSku` khi một gian có nhiều dòng cùng mã (sự cố Hi.Bé 15/10). `createProductsFromChannelProducts` lấy nguyên chuỗi đó làm mã kho, không qua `baseSkuOf`. Khách ĐÃ đặt cùng mã ở hai gian vẫn ra hai sản phẩm kho, và mã kho mang cả đuôi `#187212607671`.
+2. **TikTok không có mã người bán thì khóa là `sku_id` trần** (`tiktokChannelSku`), còn `isFallbackChannelSku` chỉ nhận `SPE-` / `TTK-` / `LZD-`. Bước hỏi "mã gốc" của hộp thoại và `/fallback-items` bỏ sót toàn bộ nhóm này → mã kho là dãy 19 số, khách không được hỏi.
+
+### 16.4 Đề xuất của em (anh KHÔNG chọn — xem 16.5)
+
+- Giữ nút tạo từ sàn: khách vài trăm → vài nghìn SKU không tạo tay được; 24 % sản phẩm kho của nhóm nhiều gian đang gộp đúng.
+- A. Coi dãy số id TikTok là mã máy (sửa `isFallbackChannelSku` + `/fallback-items`) để hộp thoại hỏi mã gốc.
+- B. Khi tạo, dòng mang đuôi máy gắn mà cùng mã gốc + cùng phân loại với sản phẩm kho / dòng sàn khác thì quy về một sản phẩm kho; cùng mã gốc mà khác phân loại (ca Hi.Bé) giữ tách như nay. Vẫn là trùng mã, không phải khớp mềm.
+- C. Tài khoản có ≥ 2 gian: bước "tạo phần còn lại" không tạo cho dòng sàn không có mã; giữ ở "Cần nối" kèm hộp báo số lượng + nút Bỏ qua cảnh báo.
+- D. Dọn 5.728 sản phẩm đã trùng: CHƯA đề xuất cách — gộp sản phẩm kho đụng tồn, giá vốn, nhật ký kho; cần khảo sát riêng.
+
+### 16.5 Anh chốt 05/12 đêm: BỎ tự tạo + tự khớp — ĐÃ LÀM, COMMIT + PUSH 05/12 đêm (anh: "Dọn dẹp code thừa, làm cẩn thận để không ảnh hưởng tới khách hàng, chuẩn mô hình tree, commit và push")
+
+Anh Trung: "Anh nghĩ nên bỏ. Chỉ thay thế bằng nút tạo sản phẩm kho, khi kích vào thì ra tạo mới hoặc sao chép. Thế thôi. Tự động tạo toàn sai." → "Mà thôi k cần dọn mã trùng. cứ loại bỏ phần tự động tạo và khớp đi". Đề xuất A / B / C ở 16.4 hủy; D (dọn 5.728 sản phẩm đã trùng) anh bảo KHÔNG cần.
+
+**Đã gỡ:**
+- Web: hộp "Tự khớp + tạo SKU" (`one-click-link-dialog.tsx`, xóa tệp) ở dòng trống Tổng kho và bước 2 của khối 3 bước (khối vẫn đang ẩn); nút "Nối SKU nhanh" + hộp hỏi + nút trong màn so sánh của hộp Đồng bộ tồn theo gian (`sync-settings-dialog.tsx`); các hàm `autoMatchMappings`, `createProductsFromMappings`, `quickLinkChannel`, `fetchFallbackSkuItems` trong `lib/api.ts`.
+- Backend `routes/mappings.ts`: `POST /auto-match` (tự khớp không xem lại), `POST /create-products`, `POST /quick-link`, `GET /fallback-items`, `POST /link-by-sku` (gõ mã tại dòng, chưa có thì tạo — web đã thôi gọi từ 05/11) cùng lõi `createProductsFromChannelProducts`, `autoMatchChannelProducts`, `isFallbackChannelSku`, và tham số lọc `inStock=yes` của `GET /api/mappings` (chỉ hộp cũ dùng). App mobile chưa từng gọi các đường này (đã soát lịch sử git).
+- **Lót cho tab cũ của khách:** năm đường trên KHÔNG trả 404 trơ mà trả **410** kèm câu "Hubsell đã ngừng tự tạo và tự nối sản phẩm kho từ sàn… tải lại trang, bấm Tạo sản phẩm kho ở Tổng kho rồi nối ở trang Sản phẩm trên sàn" (`RETIRED_AUTO_CREATE_PATHS` trong `routes/mappings.ts`) — tab web mở từ trước lượt deploy còn nút cũ, hộp cũ hiện nguyên câu này trong thông báo. So khớp đúng đường dẫn nên `GET /auto-match/preview` không bị đụng (đã thử local: 5 đường cũ 410, xem trước 200). Gỡ khối này được sau ~01/2027.
+- **Không đụng dữ liệu:** không migration, không sửa / xóa sản phẩm kho hay liên kết nào đang có; nối tay, nối theo lô, gieo tồn ban đầu khi nối giữ nguyên.
+
+**Thay bằng:** dòng trống của Tổng kho (kho trống, đang có sản phẩm sàn chưa nối) hiện câu "Tạo sản phẩm kho trước, rồi vào Sản phẩm trên sàn nối N sản phẩm đang bán về kho" + nút **Tạo sản phẩm kho** (menu Tạo sản phẩm mới / Sao chép sản phẩm từ sàn — cùng nút với thanh công cụ, tách thành `create-product-menu.tsx`) + nút **Xem video hướng dẫn** (anh: "Thêm cho anh nút xem video hướng dẫn khu vực màn hình chính đó cho khách lần đầu. còn vị trí đang để hiện tại vẫn cứ để đó" — `GuideVideoLink asButton`, video kho `WAREHOUSE_VIDEO_ID`; cũng đặt ở dòng trống "có gian nhưng chưa kéo danh mục"). Link "Video hướng dẫn" trên hàng chip lọc giữ nguyên.
+
+**Giữ lại (em tự quyết, anh chưa nói tới):** nút "Tự khớp mã trùng" ở trang Sản phẩm trên sàn (`/auto-match/preview` → khách xem lại → `/link-batch`). Nó chỉ NỐI vào sản phẩm kho khách đã tự tạo, không tạo gì; bỏ nốt thì khách vài nghìn SKU phải nối tay từng dòng.
+
+**Hệ quả đã báo anh:** "Sao chép sản phẩm từ sàn" mỗi lần MỘT sản phẩm; đường đưa nhiều hàng vào kho một lượt chỉ còn Excel.
+
+**Kiểm:** tsc + eslint web sạch, `npm run build` backend sạch. Local (shop thử kho trống, 3 gian, 18 sản phẩm sàn chưa nối): Tổng kho trống sáng + tối ở 1440, 1280 không cuộn ngang; menu mở đủ hai mục; nút video mở đúng video; hộp Đồng bộ tồn không còn "Nối SKU nhanh"; trang Sản phẩm trên sàn mở bình thường. Màn so sánh của gian chưa nối SKU nào (gắn token giả cho gian thử): hiện câu "Đóng hộp này, nối sản phẩm của gian về Tổng kho ở bảng Sản phẩm trên sàn, xong quay lại đây bật" + nút Đóng. `next build` web sạch. **CHƯA kiểm:** tài khoản nhân viên trên giao diện (nhánh dòng trống của nhân viên không đổi mã); app mobile (không đổi mã).
+
+**Còn lệch, chưa sửa:** tour "Quản lý kho" ở `/guide` (ảnh + lời đọc 25/09) vẫn có hai bước bảo bấm "Tự khớp + tạo SKU", và `frontend/scripts/capture-guide-tour-assets.js` còn bước bấm nút đó — tour đã lệch từ khi khối 3 bước bị ẩn 05/11, sửa phải chụp lại ảnh + thu lại lời (mục kho của `/guide` đã có video YouTube đứng trước). Khối 3 bước `setup-guide.tsx` + `hub-story-strip.tsx` vẫn ẨN chờ anh quyết xóa hay làm lại (cờ `SHOW_SETUP_GUIDE`), lượt này chỉ gỡ nút tự tạo trong đó.
