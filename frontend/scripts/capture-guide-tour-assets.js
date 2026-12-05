@@ -1,6 +1,7 @@
 /**
- * Chụp ảnh GIAO DIỆN THẬT + TỌA ĐỘ mục tiêu cho 3 TOUR ĐỘNG của trang
- * Hướng dẫn sử dụng (/guide): Quản lý kho, Đơn hàng & dòng tiền, Hóa đơn.
+ * Chụp ảnh GIAO DIỆN THẬT + TỌA ĐỘ mục tiêu cho 2 TOUR ĐỘNG của trang
+ * Hướng dẫn sử dụng (/guide): Đơn hàng & dòng tiền, Hóa đơn.
+ * (Tour "Quản lý kho" đã XÓA 06/12/2026 — mục kho ở /guide chỉ còn video.)
  * (Tour "Liên kết gian hàng" tái dùng bộ ảnh onboarding — không chụp ở đây.)
  *
  * Cùng cơ chế capture-onboarding-assets.js: mở frontend thật (localhost:3000)
@@ -10,13 +11,9 @@
  * In ra TỌA ĐỘ % của từng mục tiêu — dán vào lib/guide-tours.ts mỗi lần
  * chụp lại, kẻo con trỏ ảo chỉ trật chỗ.
  *
- * Chạy: node scripts/capture-guide-tour-assets.js [kho|donhang|hoadon]
- * (không truyền = chụp cả 3). Cần frontend dev server ở localhost:3000; KHÔNG
+ * Chạy: node scripts/capture-guide-tour-assets.js [donhang|hoadon]
+ * (không truyền = chụp cả 2). Cần frontend dev server ở localhost:3000; KHÔNG
  * cần backend — mọi /api/* bị chặn trả mock.
- *
- * TOUR KHO (làm lại 06/09 theo hub Hàng hóa 3 tầng): mock có TRẠNG THÁI thay
- * đổi giữa các ảnh (chưa kéo SP → đã kéo, chưa nối → đã nối, chưa bật → đã bật)
- * để khối "Kho trung tâm Hubsell" tự chuyển bước; mục tiêu lấy qua data-tour.
  */
 const { chromium } = require("playwright");
 const path = require("path");
@@ -204,93 +201,17 @@ const taxDeclaration = {
   truncated: false,
 };
 
-// ===== TRẠNG THÁI KHO thay đổi giữa các ảnh của tour kho =====
-// fresh: gian đã nối, chưa kéo SP → bước 1 sáng.  pulled: đã kéo, còn 54 chưa
-// nối → bước 2.  linked: nối hết, chưa bật đồng bộ → bước 3.  done: đã bật.
-const syncChannel = (enabled) => ({
+// ===== Hàng hóa: MỘT trạng thái cố định =====
+// Các trang của tour đơn hàng / hóa đơn vẫn có chỗ gọi API kho (khung trang, bộ lọc) → giữ đúng
+// dữ liệu chúng nhận trước giờ: đã kéo danh mục, 42 / 96 đã nối, chưa bật đồng bộ, chưa dùng vị trí.
+const whCounts = { all: 96, linked: 42, unlinked: 54 };
+const syncChannel = {
   id: "c1", channelName: "SHOPEE", shopName: "Sunny Closet", connected: true,
-  stockSyncEnabled: enabled, stockSyncEnabledAt: enabled ? "2026-09-06T09:00:00.000Z" : null,
-  linkedCount: 0, lastReconcileAt: enabled ? "2026-09-06T12:00:00.000Z" : null,
-  lastReconcileMismatch: enabled ? 0 : null,
-});
-const WH_STATES = {
-  fresh: { products: [], counts: { all: 0, linked: 0, unlinked: 0 }, cps: [], enabled: false, linkedCount: 0 },
-  pulled: { products, counts: { all: 96, linked: 42, unlinked: 54 }, cps: channelProducts, enabled: false, linkedCount: 42 },
-  linked: { products, counts: { all: 96, linked: 96, unlinked: 0 }, cps: [], enabled: false, linkedCount: 96 },
-  done: { products, counts: { all: 96, linked: 96, unlinked: 0 }, cps: [], enabled: true, linkedCount: 96 },
-};
-let wh = WH_STATES.pulled;
-const syncPreview = () => ({
-  channel: { id: "c1", channelName: "SHOPEE", shopName: "Sunny Closet" },
-  refreshed: true, refreshError: null, safetyStockDefault: 0,
-  summary: { total: 96, match: 91, up: 3, down: 2, unknown: 0, willZero: 0, unlinked: 0 },
-  items: [
-    { channelSku: "BLT002-CAFE14", channelProductName: "Túi Xách Nữ Công Sở Sunny BLT002", skuCode: "BLT002-CAFE14", productName: "Túi Xách Nữ Công Sở Sunny BLT002", quantityInStock: 41, holdQuantity: 0, safetyStock: 0, hubsell: 41, onChannel: 38, state: "up", pending: false },
-    { channelSku: "AK001-GACON", channelProductName: "JumpSuit bé yêu AK001", skuCode: "AK001-GACON", productName: "JumpSuit bé yêu AK001", quantityInStock: 68, holdQuantity: 3, safetyStock: 0, hubsell: 65, onChannel: 70, state: "down", pending: false },
-    { channelSku: "SNC01-LOGO", channelProductName: "Túi đeo chéo Sunny CHIBI SNC02", skuCode: "SNC01-LOGO", productName: "Túi đeo chéo Sunny CHIBI SNC02", quantityInStock: 1023, holdQuantity: 0, safetyStock: 0, hubsell: 1023, onChannel: 1023, state: "match", pending: false },
-  ],
-  truncated: false,
-});
-
-// ===== VỊ TRÍ CHỨA HÀNG (đợt B 24/09) — off: chưa dùng; on: cây Kho › Kệ =====
-const mkLoc = (id, parentId, name, code, sortOrder, extra = {}) => ({
-  id, parentId, name, code, sortOrder, isDefault: false, isReturnDefault: false, sellable: true,
-  createdAt: "2026-09-24T09:00:00.000Z", path: name, skuCount: 0, totalQuantity: 0, ...extra,
-});
-const LOC_STATE = {
-  off: { items: [], enabled: false },
-  on: {
-    enabled: true,
-    items: [
-      mkLoc("l1", null, "Kho chính", "KHO-CHINH", 0, { isDefault: true, skuCount: 4, totalQuantity: 1079 }),
-      mkLoc("l2", null, "Kho 2", "K2", 1, { skuCount: 2, totalQuantity: 60 }),
-      mkLoc("l3", "l2", "Kệ A1", "KE-A1", 2, { path: "Kho 2 › Kệ A1", skuCount: 1, totalQuantity: 40 }),
-      mkLoc("l4", "l2", "Kệ A2", "KE-A2", 3, { path: "Kho 2 › Kệ A2", skuCount: 1, totalQuantity: 20 }),
-      mkLoc("l5", null, "Nhận hoàn", "HOAN", 4, { isReturnDefault: true, sellable: false }),
-    ],
-  },
-};
-let locs = LOC_STATE.off;
-const STOCK_LEVELS = {
-  p1: [{ locationId: "l1", quantity: 41 }],
-  p2: [{ locationId: "l1", quantity: 983 }, { locationId: "l3", quantity: 40 }],
-  p3: [{ locationId: "l1", quantity: 48 }, { locationId: "l4", quantity: 20 }],
-  p4: [{ locationId: "l1", quantity: 7 }],
-};
-const withLevels = (list) =>
-  locs.enabled ? list.map((p) => ({ ...p, stockLevels: STOCK_LEVELS[p.id] ?? [] })) : list;
-
-// ===== NHẬT KÝ KHO (tab Nhật ký kho, 24/09) =====
-const mkLog = (id, p, changeQuantity, type, reason, createdAt, actor, balanceAfter, order = null, loc = "Kho chính") => ({
-  id, productId: p.id, skuCode: p.skuCode, productName: p.productName, changeQuantity, type, reason,
-  createdAt, actor, balanceAfter, location: { id: "l1", name: loc }, order,
-});
-const staff = { id: "u1", name: "Chủ shop" };
-const inventoryLogs = {
-  items: [
-    mkLog("g1", products[0], -1, "SYNC", "Đơn 2508250SNKXR7T trừ kho", "2026-09-25T02:41:00.000Z", null, 41,
-      { id: "o1", orderCode: "2508250SNKXR7T", channelName: "SHOPEE", shopName: "Sunny Closet" }),
-    mkLog("g2", products[2], 30, "IMPORT", "Nhập lô hàng xưởng ngày 25/09", "2026-09-25T01:15:00.000Z", staff, 68),
-    mkLog("g3", products[1], -40, "TRANSFER", "Cất lên kệ: Kho chính → Kệ A1", "2026-09-24T09:30:00.000Z", staff, 1023),
-    mkLog("g4", products[3], -2, "ADJUST", "Kiểm kê tại Kho chính: sổ 9 → đếm 7", "2026-09-23T10:05:00.000Z",
-      { id: "u2", name: "Nhân viên kho" }, 7),
-    mkLog("g5", products[0], 1, "SYNC", "Đơn 2508210ZTR55KM hủy — trả về kho", "2026-09-22T14:20:00.000Z", null, 42,
-      { id: "o6", orderCode: "2508210ZTR55KM", channelName: "SHOPEE", shopName: "Sunny Closet" }),
-  ],
-  total: 5, page: 1, pageSize: 20, pageCount: 1,
+  stockSyncEnabled: false, stockSyncEnabledAt: null,
+  linkedCount: 42, lastReconcileAt: null, lastReconcileMismatch: null,
 };
 
-// ===== PHIẾU KIỂM KÊ (trang /products/stocktake) =====
-const stocktakeSheet = () => ({
-  location: locs.enabled ? { id: "l1", name: "Kho chính" } : null,
-  rows: products.map((p) => ({
-    productId: p.id, skuCode: p.skuCode, productName: p.productName, isActive: true,
-    book: locs.enabled ? STOCK_LEVELS[p.id][0].quantity : p.quantityInStock,
-  })),
-  truncated: false,
-});
-
-const ONLY = process.argv[2]; // kho | donhang | hoadon | undefined
+const ONLY = process.argv[2]; // donhang | hoadon | undefined
 
 (async () => {
   const browser = await chromium.launch();
@@ -324,36 +245,27 @@ const ONLY = process.argv[2]; // kho | donhang | hoadon | undefined
         locked: false, lockedReason: null, upgradePlans: [], payment: null, pendingUpgradeRequest: null,
       });
     }
-    // Hàng hóa (trạng thái wh đổi giữa các ảnh của tour kho)
+    // Hàng hóa (một trạng thái cố định — xem khối mock phía trên)
     if (url.includes("/api/inventory/sync-settings"))
       return json({
-        channels: [{ ...syncChannel(wh.enabled), linkedCount: wh.linkedCount }],
-        enabledCount: wh.enabled ? 1 : 0, safetyStockDefault: 0, initialStockMode: "MAX",
+        channels: [syncChannel],
+        enabledCount: 0, safetyStockDefault: 0, initialStockMode: "MAX",
         lowStockDefault: 0, updatedAt: null, pendingJobs: 0,
       });
-    if (url.includes("/api/inventory/sync-channels/") && url.endsWith("/preview")) return json(syncPreview());
     if (url.includes("/api/inventory/sync-alerts")) return json([]);
     if (url.includes("/api/inventory/sync-logs")) return json([]);
     if (url.includes("/api/inventory/sync-pending")) return json({ pending: 0 });
     if (url.includes("/channel-links")) return json([]);
-    if (url.includes("/api/stock-locations")) return json(locs);
-    if (url.includes("/api/inventory/logs")) return json(inventoryLogs);
-    if (url.includes("/api/inventory/stocktake/sheet")) return json(stocktakeSheet());
-    if (url.includes("/api/products")) {
-      // Ô quét mã ở Phiếu nhiều mã / Cất lên kệ / Kiểm kê tìm theo ?search=
-      const q = (new URL(url).searchParams.get("search") || "").trim().toUpperCase();
-      const items = withLevels(
-        q ? wh.products.filter((p) => p.skuCode.toUpperCase().includes(q) || p.productName.toUpperCase().includes(q)) : wh.products
-      );
+    if (url.includes("/api/stock-locations")) return json({ items: [], enabled: false });
+    if (url.includes("/api/products"))
       return json({
-        items, total: items.length, page: 1, pageSize: 10,
-        pageCount: items.length ? 1 : 0, safetyStockDefault: 0, lowStockDefault: 0,
+        items: products, total: products.length, page: 1, pageSize: 10,
+        pageCount: 1, safetyStockDefault: 0, lowStockDefault: 0,
       });
-    }
     if (url.includes("/api/mappings"))
       return json({
-        items: wh.cps, total: wh.counts.all, page: 1, pageSize: 20,
-        pageCount: wh.cps.length ? 5 : 0, counts: wh.counts,
+        items: channelProducts, total: whCounts.all, page: 1, pageSize: 20,
+        pageCount: 5, counts: whCounts,
       });
     // Đơn hàng
     if (url.includes("/api/orders")) return json(orderList);
@@ -410,180 +322,7 @@ const ONLY = process.argv[2]; // kho | donhang | hoadon | undefined
       h: r(((y2 - y1) / VIEW.height) * 100),
     };
   };
-  const targets = { kho: {}, donhang: {}, hoadon: {} };
-
-  // ================= TOUR KHO =================
-  // Mốc data-tour do hub Hàng hóa gắn sẵn (hub-story-strip.tsx, setup-guide.tsx).
-  // 25/09 làm lại 14 bước: 9 bước thiết lập cũ + phiếu nhiều mã, nhật ký kho,
-  // vị trí chứa hàng (cây Kho › Kệ), cất lên kệ, kiểm kê (đợt Hàng hóa 24/09).
-  const tour = (name) => page.locator('[data-tour="' + name + '"]');
-  const gotoProducts = async (state, waitText) => {
-    wh = WH_STATES[state];
-    await page.goto("http://localhost:3000/products", { waitUntil: "domcontentloaded" });
-    await page.getByText(waitText).first().waitFor({ timeout: 30000 });
-    await page.waitForTimeout(1200);
-  };
-  const scanEnter = async (input, code) => {
-    await input.fill(code);
-    await page.waitForTimeout(450); // chờ gợi ý (200ms debounce) rồi Enter tra đúng mã
-    await input.press("Enter");
-    await page.waitForTimeout(500);
-  };
-  if (!ONLY || ONLY === "kho") {
-    // Khối thiết lập luôn BUNG khi chụp (xóa lựa chọn thu gọn nếu có)
-    await page.addInitScript(() => localStorage.removeItem("hubsell_hub_guide_open"));
-
-    // Ảnh 1: trạng thái MỚI — gian đã nối, chưa kéo SP (bước 1 sáng): nguyên lý + cùng mã + bước 1
-    await gotoProducts("fresh", "Kho trung tâm Hubsell");
-    targets.kho.navProducts = await pct(page.getByRole("link", { name: "Hàng hóa" }));
-    targets.kho.story = await pct(tour("hub-story"));
-    targets.kho.skuHint = await pct(tour("hub-sku-hint"));
-    targets.kho.step1Btn = await pct(tour("setup-step-1").getByRole("button", { name: "Kéo sản phẩm về" }));
-    await page.screenshot({ path: path.join(OUT, "kho-guide-start.png") });
-
-    // Ảnh 2: ĐÃ KÉO, còn 54 chưa nối (bước 2 sáng) → nút Tự khớp + tạo SKU
-    await gotoProducts("pulled", "BLT002-CAFE14");
-    const step2Btn = tour("setup-step-2").getByRole("button", { name: "Tự khớp + tạo SKU" });
-    targets.kho.step2Btn = await pct(step2Btn);
-    await page.screenshot({ path: path.join(OUT, "kho-guide-link.png") });
-
-    // Ảnh 3: hộp Tự khớp + tạo SKU (2 mức)
-    await step2Btn.click();
-    const fullBtn = page.getByRole("button", { name: "Tự khớp + tạo SKU còn lại" });
-    await fullBtn.waitFor({ timeout: 10000 });
-    await page.waitForTimeout(700);
-    targets.kho.dialogFullBtn = await pct(fullBtn);
-    targets.kho.dialogMatchBtn = await pct(page.getByRole("button", { name: "Chỉ tự khớp trùng mã" }));
-    await page.screenshot({ path: path.join(OUT, "kho-oneclick-dialog.png") });
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(500);
-
-    // Ảnh 4: tab Sản phẩm trên sàn (PageTabs, role=tab) — tick 2 dòng → thanh liên kết hàng loạt
-    const tabLinks = page.getByRole("tab", { name: /^Sản phẩm trên sàn/ });
-    targets.kho.tabLinks = await pct(tabLinks);
-    await tabLinks.click();
-    await page.getByText("SNC01-CHIBI").first().waitFor({ timeout: 30000 });
-    await page.waitForTimeout(900);
-    await page.getByLabel("Chọn SNC01-CHIBI").check();
-    await page.getByLabel("Chọn SNC02-LOVE").check();
-    await page.waitForTimeout(600);
-    targets.kho.bulkBar = await pct(page.getByLabel("Liên kết hàng loạt"));
-    // Tick ô làm trang cuộn xuống — kéo về đầu để dải tab còn trong ảnh (thanh hàng loạt cố định đáy).
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForTimeout(400);
-    await page.screenshot({ path: path.join(OUT, "kho-bulk.png") });
-
-    // Ảnh 5: ĐÃ NỐI HẾT, chưa bật đồng bộ (bước 3 sáng) → nút Bật đồng bộ
-    await gotoProducts("linked", "BLT002-CAFE14");
-    const step3Btn = tour("setup-step-3").getByRole("button", { name: "Bật đồng bộ" });
-    targets.kho.step3Btn = await pct(step3Btn);
-    await page.screenshot({ path: path.join(OUT, "kho-guide-sync.png") });
-
-    // Ảnh 6: dialog đồng bộ — gạt công tắc gian → màn so số → nút Bật & đẩy
-    await step3Btn.click();
-    const sw = page.getByLabel("Bật/tắt đồng bộ tồn cho Sunny Closet");
-    await sw.waitFor({ timeout: 10000 });
-    await page.waitForTimeout(600);
-    targets.kho.switchShop = await pct(sw);
-    await sw.click();
-    const enableBtn = page.getByRole("button", { name: /^Bật & đẩy/ });
-    await enableBtn.waitFor({ timeout: 10000 });
-    await page.waitForTimeout(800);
-    targets.kho.btnEnable = await pct(enableBtn);
-    await page.screenshot({ path: path.join(OUT, "kho-sync-dialog.png") });
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(400);
-
-    // Ảnh 7: ĐÃ XONG — khối thu thành một dòng "Đã thiết lập", bảng là việc chính
-    await gotoProducts("done", "BLT002-CAFE14");
-    targets.kho.guideHeader = await pct(tour("setup-guide"));
-    targets.kho.colSellOn = await pct(page.getByText("Bán trên").first());
-    targets.kho.rowImport = await pct(page.getByLabel("Nhập kho BLT002-CAFE14"));
-    targets.kho.btnReceive = await pct(page.getByText("Phiếu nhiều mã", { exact: true }).first());
-    targets.kho.btnStocktake = await pct(page.getByText("Kiểm kê", { exact: true }).first());
-    targets.kho.btnLocations = await pct(page.getByRole("button", { name: "Thêm vị trí chứa hàng" }));
-    targets.kho.tabLogs = await pct(page.getByRole("tab", { name: /^Nhật ký kho/ }));
-    await page.screenshot({ path: path.join(OUT, "kho-inventory.png") });
-
-    // Từ đây shop ĐÃ DÙNG vị trí chứa hàng (Kho chính + Kho 2 › Kệ A1/A2 + ô Nhận hoàn)
-    locs = LOC_STATE.on;
-
-    // Ảnh 8: PHIẾU NHIỀU MÃ (/products/receive) — quét 2 mã, mỗi mã một dòng
-    await page.goto("http://localhost:3000/products/receive", { waitUntil: "domcontentloaded" });
-    const rcScan = page.getByPlaceholder("Gõ hoặc quét mã SKU rồi Enter…");
-    await rcScan.waitFor({ timeout: 30000 });
-    await page.waitForTimeout(800);
-    await scanEnter(rcScan, "BLT002-CAFE14");
-    await scanEnter(rcScan, "AK001-GACON");
-    await scanEnter(rcScan, "AK001-GACON"); // quét trùng → cộng dồn
-    const rcSubmit = page.getByRole("button", { name: "Nhập kho", exact: true });
-    await rcSubmit.waitFor();
-    await page.waitForTimeout(600);
-    targets.kho.rcScan = await pct(rcScan);
-    targets.kho.rcTable = await pct(page.locator("table").first());
-    targets.kho.rcSubmit = await pct(rcSubmit);
-    targets.kho.rcTypeExport = await pct(page.getByRole("button", { name: "Xuất hàng" }));
-    await page.screenshot({ path: path.join(OUT, "kho-receive.png") });
-
-    // Ảnh 9: NHẬT KÝ KHO — tab thứ 3: ai làm, tồn sau, vị trí, đơn gây ra
-    await gotoProducts("done", "BLT002-CAFE14");
-    await page.getByRole("tab", { name: /^Nhật ký kho/ }).click();
-    await page.getByText("Nhập lô hàng xưởng ngày 25/09").waitFor({ timeout: 30000 });
-    await page.waitForTimeout(900);
-    targets.kho.logsTable = await pct(page.locator("table").first());
-    targets.kho.logsChips = await pct(page.getByRole("button", { name: "Chuyển vị trí" }));
-    await page.screenshot({ path: path.join(OUT, "kho-logs.png") });
-
-    // Ảnh 10: HỘP VỊ TRÍ CHỨA HÀNG — cây Kho chính / Kho 2 › Kệ A1, A2 / Nhận hoàn
-    await gotoProducts("done", "BLT002-CAFE14");
-    const locBtn = page.getByRole("button", { name: /^Vị trí \(/ });
-    await locBtn.click();
-    const dlg = page.getByRole("dialog");
-    await dlg.getByText("Kệ A2").first().waitFor({ timeout: 10000 });
-    await page.waitForTimeout(700);
-    targets.kho.locTree = await pct(dlg.locator("div.rounded-lg.border").first());
-    targets.kho.locAddForm = await pct(dlg.locator("form").first());
-    targets.kho.locBulk = await pct(dlg.getByText("Sinh nhiều kệ / tầng một lượt"));
-    targets.kho.locPrint = await pct(dlg.getByText("In tem vị trí"));
-    await page.screenshot({ path: path.join(OUT, "kho-locations.png") });
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(400);
-
-    // Ảnh 11: CẤT LÊN KỆ (/products/putaway) — chọn kệ, quét 2 SKU
-    await page.goto("http://localhost:3000/products/putaway", { waitUntil: "domcontentloaded" });
-    const paTo = page.locator("#pa-to");
-    await paTo.waitFor({ timeout: 30000 });
-    await page.waitForTimeout(600);
-    await paTo.selectOption("l3");
-    const paScan = page.getByPlaceholder(/Quét SKU để cất vào/);
-    await paScan.waitFor();
-    await scanEnter(paScan, "SNC01-LOGO");
-    await scanEnter(paScan, "BLT002-CAFE14");
-    const paSubmit = page.getByRole("button", { name: "Cất lên kệ", exact: true });
-    await paSubmit.waitFor();
-    await page.waitForTimeout(600);
-    targets.kho.paTo = await pct(paTo);
-    targets.kho.paScan = await pct(paScan);
-    targets.kho.paTable = await pct(page.locator("table").first());
-    targets.kho.paSubmit = await pct(paSubmit);
-    await page.screenshot({ path: path.join(OUT, "kho-putaway.png") });
-
-    // Ảnh 12: KIỂM KÊ (/products/stocktake) — đếm 2 mã, 1 mã lệch
-    await page.goto("http://localhost:3000/products/stocktake", { waitUntil: "domcontentloaded" });
-    await page.getByText("BLT002-CAFE14").first().waitFor({ timeout: 30000 });
-    await page.waitForTimeout(800);
-    const countInputs = page.locator("table input");
-    await countInputs.nth(0).fill("39");
-    await countInputs.nth(1).fill("983");
-    await page.waitForTimeout(500);
-    targets.kho.stLocation = await pct(page.locator("#st-location"));
-    targets.kho.stScan = await pct(page.getByPlaceholder(/Quét hoặc gõ mã SKU rồi Enter/));
-    targets.kho.stTable = await pct(page.locator("table").first());
-    targets.kho.stDiffChip = await pct(page.getByRole("button", { name: /^Chỉ hiện lệch/ }));
-    targets.kho.stSubmit = await pct(page.getByRole("button", { name: /^Chốt kiểm kê/ }));
-    await page.screenshot({ path: path.join(OUT, "kho-stocktake.png") });
-    locs = LOC_STATE.off;
-  }
+  const targets = { donhang: {}, hoadon: {} };
 
   // ================= TOUR ĐƠN HÀNG =================
   if (!ONLY || ONLY === "donhang") {

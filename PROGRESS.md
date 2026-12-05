@@ -6,6 +6,15 @@
 
 ---
 
+## Phiên 06/12 (~00:05 → 01:00) — Anh: "Có, sửa tour" rồi "Xóa hẳn" (tour kho + slide kho cũ) — ĐÃ COMMIT 06/12, CHƯA PUSH
+
+- **Em báo sai, đã kiểm lại:** khách không thấy tour kho 14 bước từ 29/11 (mục kho ở `/guide` phát video YouTube thay tour). Video khớp luồng mới (đã đọc lời trong `tools/dung-video/vi-du/tong-kho-2026-11-29.edit.json`), không nhắc nút đã gỡ.
+- **Thứ khách thấy mà sai:** câu mô tả mục kho + nút "Bản slide chi tiết" (bộ slide 19/09 tả "Hàng hóa", tab "Chờ liên kết", "Tự khớp + tạo SKU toàn bộ") → sửa câu mô tả theo 3 bước của video, gỡ nút.
+- **Anh "Xóa hẳn" → đã xóa:** `WAREHOUSE_TOUR` (`lib/guide-tours.ts`) + mục `kho` ở `/guide/render`; 12 ảnh `guide-assets/tour/kho-*.png`; 14 tệp lời `guide-assets/voice/kho/`; `public/huong-dan-quan-ly-kho.html` + 4 ảnh riêng của nó + `scripts/capture-warehouse-assets.js`; phần kho trong 4 script (`capture-guide-tour-assets`, `generate-guide-voice`, `render-tour-video`, `render-tour-thumbnails`); 4 mốc `data-tour` trong hai khối đang ẩn. `GuideSection.tour` thành tùy chọn.
+- **Kiểm:** tsc + eslint + `next build` sạch, `node --check` 4 script; local `/guide` 11 mục đủ, mục kho chỉ còn video, tour Đơn hàng vẫn chạy, tệp đã xóa trả 404. KHÔNG chạy thật script chụp (sẽ ghi đè ảnh tour khác). Chưa lên prod.
+- **⏳ Chờ anh:** bảo push (anh mới bảo commit).
+- **Ghi ở:** docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 16.6 · memory `hubsell-tong-kho-trung-san-pham-khi-nhieu-gian-2026-12-05.md`.
+
 ## Phiên 05/12 (~22:30 → 23:05) — Anh: "khi mà khách lần đầu vào kho. Có cần thiết phải để tự động tạo sản phẩm và nối SKU không?… khách liên kết 3-4 shop… ra nhiều sản phẩm trùng nhau", "Đo prod trước" — ĐO PROD → anh chốt BỎ ("Tự động tạo toàn sai… cứ loại bỏ phần tự động tạo và khớp đi") — ĐÃ GỠ, COMMIT + PUSH 05/12 đêm (anh: "Dọn dẹp code thừa, làm cẩn thận để không ảnh hưởng tới khách hàng, chuẩn mô hình tree, commit và push")
 
 - **Đã gỡ (~23:15):** hộp "Tự khớp + tạo SKU" ở Tổng kho + nút "Nối SKU nhanh" ở hộp Đồng bộ tồn; backend `/auto-match`, `/create-products`, `/quick-link`, `/fallback-items`, `/link-by-sku`. Dòng trống Tổng kho nay có nút "Tạo sản phẩm kho" (Tạo mới / Sao chép từ sàn) + nút "Xem video hướng dẫn" (anh xin thêm, link cũ giữ nguyên). GIỮ "Tự khớp mã trùng" có xem lại ở Sản phẩm trên sàn (em tự quyết). Anh bảo KHÔNG dọn 5.728 sản phẩm đã trùng. Năm đường cũ trả 410 kèm câu "tải lại trang…" cho tab web khách mở từ trước lượt deploy (không 404 trơ); gỡ luôn tham số lọc `inStock` chỉ hộp cũ dùng. Không migration, không đụng dữ liệu khách. Kiểm local sáng + tối 1440 / 1280, màn so sánh gian chưa nối; tsc + eslint + build backend + `next build` sạch; chưa kiểm tài khoản nhân viên. Tour kho ở /guide còn hai bước nhắc nút cũ.
@@ -14,6 +23,7 @@
 - **Hai lỗ phía mình:** (1) `createProductsFromChannelProducts` lấy nguyên `channelSku` có đuôi của `sku-key.ts` làm mã kho; (2) `isFallbackChannelSku` + `/fallback-items` không nhận `sku_id` trần của TikTok nên hộp thoại không hỏi mã gốc.
 - Đề xuất A / B / C / D của em ở mục 16.4: anh không chọn.
 - **Ghi ở:** docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 16 · memory `hubsell-tong-kho-trung-san-pham-khi-nhieu-gian-2026-12-05.md` + chỉ mục kho.
+- **Sau push:** commit `4f4685fe`; backend Render `/health` trả đúng `4f4685fe` (~23:50 05/12). Soi prod bằng tài khoản công ty: gói mã web không còn `mappings/create-products` / `fallback-items` / `mappings/quick-link`, có câu dòng trống + nút "Xem video hướng dẫn"; menu "Tạo sản phẩm kho" mở đủ 2 mục; `POST /mappings/quick-link` → 410 kèm câu hướng dẫn, `GET /mappings/auto-match/preview` → 200. CHƯA nhìn trên prod: dòng trống của shop chưa có sản phẩm kho (tài khoản công ty đã có hàng — mới soi local), hộp Đồng bộ tồn, tài khoản nhân viên. Tab cũ phải tải lại mới nhận gói mới (lần mở đầu còn gói cũ trong bộ đệm).
 
 ## Phiên 05/12 (~20:40 → 21:10) — Ô "Mã gốc SKU" trong Sửa bài đăng của Sao chép sản phẩm (anh: "Lúc trước có chỗ nhập SKU xong nó tự nhảy theo phân loại rồi mà", "Có, làm đi") — ĐÃ CODE, kiểm local, CHƯA commit
 

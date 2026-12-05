@@ -49,7 +49,7 @@ Anh chốt: (a) đưa tab "Tổng kho" ra sidebar, đứng ngay trên "Hàng hó
 **Cùng sáng 05/11 — thanh công cụ Tổng kho 9 món → 4 nút** (anh: "xếp một hàng khó nhìn, màn nhỏ khó thao tác; có cần chuyển bớt xuống dòng dưới không?"). Em phản biện: xuống dòng chỉ chuyển chỗ chật sang hàng bộ lọc; gom theo tần suất thì hơn. Anh chốt. Hàng 1 còn: Tìm kiếm · **Đồng bộ tồn kho** (giữ ngoài vì có viên số) · menu **Nhập – Xuất – Kiểm kê ▾** (Phiếu nhiều mã, Kiểm kê, Cất lên kệ khi bật vị trí, kẻ ngang, Vị trí chứa hàng cho chủ shop) · menu **Excel ▾** (Nhập Excel mở hộp cũ qua prop `open`/`trigger={false}`, Xuất Excel) · **Tạo sản phẩm kho ▾**. Hàng 2 bộ lọc giữ nguyên. Dưới `sm` nhãn menu kho rút thành "Kho". Tên menu trùng mục sidebar dự kiến ở mục 3 — khi tách trang riêng chỉ việc dời đi. Kiểm local 1280 + 1440 sáng/tối: một hàng không gãy ở 1280.
 
 **Chưa đụng (ghi để khỏi quên):**
-- Tour "Quản lý kho" ở `/guide` (`lib/guide-tours.ts`, 14 bước, ảnh 25/09) vẫn tả "Hàng hóa" + khối 3 bước đã ẩn → làm lại cùng lúc anh quyết mục 2 (ảnh đã lệch UI từ trước).
+- ~~Tour "Quản lý kho" ở `/guide` (`lib/guide-tours.ts`, 14 bước, ảnh 25/09) vẫn tả "Hàng hóa" + khối 3 bước đã ẩn~~ → ĐÃ XÓA 06/12 (mục 16.6); mục kho ở `/guide` chỉ còn video.
 - Mobile (`StockPage.tsx`) còn 3 câu "trang Hàng hóa trên web" → sửa chữ khi có đợt OTA kế.
 - HQ Gói dịch vụ: nhãn module `products: "Hàng hóa"` (admin/plans) giữ — là tên module, phủ cả hai trang.
 
@@ -1063,4 +1063,27 @@ Anh Trung: "Anh nghĩ nên bỏ. Chỉ thay thế bằng nút tạo sản phẩm
 
 **Kiểm:** tsc + eslint web sạch, `npm run build` backend sạch. Local (shop thử kho trống, 3 gian, 18 sản phẩm sàn chưa nối): Tổng kho trống sáng + tối ở 1440, 1280 không cuộn ngang; menu mở đủ hai mục; nút video mở đúng video; hộp Đồng bộ tồn không còn "Nối SKU nhanh"; trang Sản phẩm trên sàn mở bình thường. Màn so sánh của gian chưa nối SKU nào (gắn token giả cho gian thử): hiện câu "Đóng hộp này, nối sản phẩm của gian về Tổng kho ở bảng Sản phẩm trên sàn, xong quay lại đây bật" + nút Đóng. `next build` web sạch. **CHƯA kiểm:** tài khoản nhân viên trên giao diện (nhánh dòng trống của nhân viên không đổi mã); app mobile (không đổi mã).
 
-**Còn lệch, chưa sửa:** tour "Quản lý kho" ở `/guide` (ảnh + lời đọc 25/09) vẫn có hai bước bảo bấm "Tự khớp + tạo SKU", và `frontend/scripts/capture-guide-tour-assets.js` còn bước bấm nút đó — tour đã lệch từ khi khối 3 bước bị ẩn 05/11, sửa phải chụp lại ảnh + thu lại lời (mục kho của `/guide` đã có video YouTube đứng trước). Khối 3 bước `setup-guide.tsx` + `hub-story-strip.tsx` vẫn ẨN chờ anh quyết xóa hay làm lại (cờ `SHOW_SETUP_GUIDE`), lượt này chỉ gỡ nút tự tạo trong đó.
+**Còn lệch:** khối 3 bước `setup-guide.tsx` + `hub-story-strip.tsx` vẫn ẨN chờ anh quyết xóa hay làm lại (cờ `SHOW_SETUP_GUIDE`), lượt này chỉ gỡ nút tự tạo trong đó. Tour kho: xem 16.6.
+
+### 16.6. Mục kho ở `/guide` sau khi gỡ (06/12 ~00:20, anh: "Có, sửa tour")
+
+Em báo anh "tour kho ở `/guide` còn hai bước nhắc nút đã gỡ" — **câu đó SAI**, kiểm lại mới thấy:
+
+- **Khách KHÔNG thấy tour 14 bước** từ 29/11: mục kho ở `/guide` có `youtubeId` nên phát video YouTube thay tour động. `WAREHOUSE_TOUR` chỉ còn sân khấu quay `/guide/render?tour=kho` đọc.
+- **Video (cái khách thấy, cũng là cái nút "Xem video hướng dẫn" mở) KHỚP luồng mới.** Đọc lời trong `tools/dung-video/vi-du/tong-kho-2026-11-29.edit.json`: lấy sản phẩm từ sàn → tạo sản phẩm trong Tổng kho bằng Sao chép từ sàn → nối ở Sản phẩm trên sàn → bật đồng bộ; không câu nào nhắc "Tự khớp + tạo SKU".
+- **Thứ khách thấy mà sai** là hai chỗ khác: (1) câu mô tả mục ("kéo sản phẩm từ sàn về, nối SKU vào một kho duy nhất…"); (2) nút "Bản slide chi tiết" mở `/huong-dan-quan-ly-kho.html` (19/09): 7 slide tả menu "Hàng hóa", tab "Chờ liên kết", nút "Tự khớp + tạo SKU toàn bộ", "Cài đặt → Sync ngay toàn bộ" — không cái nào còn trên giao diện.
+
+**Đã sửa:** câu mô tả mục kho đổi theo đúng 3 bước của video; gỡ `deckSrc` của mục kho (nút "Bản slide chi tiết" biến mất).
+
+**Anh chốt "Xóa hẳn" (06/12 ~00:40) — đã xóa, commit 06/12 (anh bảo commit; chưa push):**
+
+- Dữ liệu `WAREHOUSE_TOUR` (14 bước) trong `lib/guide-tours.ts`; mục `kho` ở `/guide/render`; `GuideSection.tour` thành tùy chọn (mục chỉ có video không cần tour).
+- 12 ảnh `public/guide-assets/tour/kho-*.png`, 14 tệp lời `public/guide-assets/voice/kho/`.
+- Bộ slide `public/huong-dan-quan-ly-kho.html` + 4 ảnh chỉ nó dùng (`products-bulk-bar`, `products-inventory`, `products-link-tab`, `sync-settings-dialog`) + `scripts/capture-warehouse-assets.js` (script chụp ảnh cho slide). `deck.css` / `deck.js` GIỮ (ba bộ slide khác còn dùng).
+- Phần kho trong `scripts/capture-guide-tour-assets.js` (khối chụp + dữ liệu mẫu nhiều trạng thái; API kho giữ MỘT trạng thái cố định đúng như tour đơn hàng / hóa đơn nhận trước giờ), `generate-guide-voice.js`, `render-tour-video.js`, `render-tour-thumbnails.js`.
+- 4 mốc `data-tour` trong `hub-story-strip.tsx` / `setup-guide.tsx` (chỉ script chụp tour kho đọc; hai khối này vẫn ẩn chờ anh quyết).
+- Đã rà trước khi xóa: web, backend, app mobile, repo landing không nơi nào khác trỏ tới các tệp trên. Đường `/huong-dan-quan-ly-kho.html` từ nay trả 404 (ai còn giữ link cũ ngoài hệ thống sẽ gặp 404 — em không biết có ai không).
+
+Sau này muốn có lại tour kho thì làm mới từ đầu theo 3 bước của video: tạo sản phẩm kho → nối ở Sản phẩm trên sàn → bật đồng bộ.
+
+**Kiểm:** tsc + eslint sạch, `next build` sạch, `node --check` 4 script sạch (KHÔNG chạy thật script chụp vì sẽ ghi đè ảnh tour đơn hàng / hóa đơn). Local: `/guide?muc=warehouse` hiện câu mới + khung video, không còn nút slide; 10 mục còn lại đủ nhãn (số bước / Video); tour Đơn hàng vẫn tải đủ ảnh + còn nút slide của nó; tệp slide kho, ảnh và lời tour kho trả 404; `/guide/render?tour=kho` ra trang trắng, không lỗi. Chưa push nên chưa lên prod.

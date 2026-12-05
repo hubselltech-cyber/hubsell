@@ -1,10 +1,10 @@
 /**
- * Sinh MP3 thuyết minh cho 3 tour động của trang Hướng dẫn sử dụng (/guide):
- * Quản lý kho (8), Đơn hàng & dòng tiền (6), Hóa đơn (7) — giọng NỮ tiếng Việt
+ * Sinh MP3 thuyết minh cho các tour động của trang Hướng dẫn sử dụng (/guide):
+ * Đơn hàng & dòng tiền, Hóa đơn, Lazada, TikTok… — giọng NỮ tiếng Việt
  * vi-VN-HoaiMyNeural, cùng giọng với tour onboarding.
  * (Tour Liên kết gian hàng tái dùng public/onboarding/voice/ — không sinh ở đây.)
  *
- * Ra file public/guide-assets/voice/{kho|donhang|hoadon}/step-N.mp3.
+ * Ra file public/guide-assets/voice/{donhang|hoadon|…}/step-N.mp3.
  * LỜI THOẠI phải khớp title/desc trong lib/guide-tours.ts — sửa bước nào thì
  * sửa câu tương ứng rồi chạy lại script. File thừa (tour rút bớt bước) tự xóa.
  *
@@ -12,7 +12,7 @@
  * generate-onboarding-voice.js: truyền câu qua --file UTF-8 (qua --text argv
  * bị NoAudioReceived), dịch vụ flaky nên retry 4 lượt + nghỉ giữa các call.
  *
- * Chạy: node scripts/generate-guide-voice.js [kho|donhang|hoadon|lazada|tiktok|taichinh|giutien|ads|tiktokads|nhansu] [số bước]
+ * Chạy: node scripts/generate-guide-voice.js [donhang|hoadon|lazada|tiktok|taichinh|giutien|ads|tiktokads|nhansu] [số bước]
  * (không truyền = sinh mọi tour; thêm số bước = chỉ sinh lại một câu). Tour `ads` / `tiktokads` đọc bằng GenMax (xem GENMAX bên dưới).
  */
 const { spawnSync } = require("child_process");
@@ -67,23 +67,6 @@ async function genmaxTts(text, dest, cfg) {
 }
 
 const TOURS = {
-  // 06/09 làm lại theo hub Hàng hóa 3 tầng: nguyên lý trước, rồi 3 bước thiết lập.
-  kho: [
-    "Trước khi bắt tay vào làm, hãy nắm nguyên lý. Mở Quản lý Kho, chọn Hàng hóa. Khối đầu trang kể câu chuyện: kho Hubsell là trung tâm, một SKU kho nối tới nhiều gian hàng, và mọi gian luôn hiện cùng một số Có thể bán. Shop A bán một đơn, kho và Shop B, Shop C cùng trừ một. Nhập kho, mọi gian cùng lên.",
-    "Điều quan trọng nhất: cùng một sản phẩm bán trên nhiều shop thì đặt cùng mã SKU trên sàn. Trùng mã là Hubsell tự khớp về một SKU kho. Khác mã thì phải nối tay và dễ nhầm.",
-    "Bước một. Bấm Kéo sản phẩm về. Danh mục của mọi gian đã kết nối được kéo về Hubsell, kèm giá bán và tồn kho trên sàn. Sau này sàn có hàng mới thì bấm lại.",
-    "Bước hai. Khối thiết lập tự chuyển sang bước hai và cho biết còn bao nhiêu sản phẩm sàn chưa nối về kho. Bấm Tự khớp và tạo SKU.",
-    "Hộp thoại cho chọn hai mức. Chỉ tự khớp trùng mã, nếu muốn an toàn tuyệt đối. Hoặc Tự khớp và tạo SKU còn lại: phần chưa trùng mã, Hubsell tạo SKU kho mới từ chính dữ liệu sàn rồi nối luôn, tồn ban đầu lấy theo số trên sàn.",
-    "Muốn tự quyết từng dòng, mở tab Sản phẩm trên sàn. Tick các dòng thuộc cùng một mẫu, thanh công cụ hiện dưới đáy: chọn SKU gốc rồi bấm Liên kết, hoặc bấm Tạo SKU kho cho hàng chưa có trong kho.",
-    "Bước ba. Nối xong, khối chuyển sang bước ba. Bấm Bật đồng bộ để mở hộp chọn gian. Bật từng gian sau khi so số.",
-    "Gạt công tắc của gian hàng. Hubsell đọc tồn thật trên sàn, đặt cạnh số Có thể bán để bạn duyệt trước. Bấm Bật và đẩy. Từ đó kho đổi số là mọi gian đổi theo, và mỗi sáu giờ hệ thống tự đối soát, sửa lệch.",
-    "Xong ba bước, khối thiết lập tự thu thành một dòng. Từ đây bảng Tồn kho là việc hằng ngày. Cột Bán trên cho biết mỗi SKU đang nối những gian nào, cột Có thể bán đã trừ phần đang giữ cho đơn. Mũi tên xanh và đỏ cuối dòng là nhập, xuất nhanh từng mã; dấu ba chấm mở lịch sử, ngừng kinh doanh.",
-    "Nhập hàng nhiều mã một lúc thì bấm Phiếu nhiều mã. Gõ hoặc quét mã SKU rồi Enter, mỗi mã một dòng, quét trùng thì cộng dồn. Sửa số lượng nếu cần, chọn nơi nhập, ghi một lý do chung rồi bấm Nhập kho. Chuyển sang chip Xuất hàng khi làm phiếu xuất.",
-    "Tab Nhật ký kho trả lời câu hỏi vì sao tồn đổi. Mỗi dòng ghi mã SKU, số thay đổi, tồn sau, vị trí, loại biến động, lý do, đơn hàng gây ra, và ai làm: thao tác tay ghi tên người, tự động ghi Hệ thống. Lọc theo loại, theo mã, theo khoảng ngày.",
-    "Thuê thêm kho nhỏ, hay muốn biết hàng nằm kệ nào? Bấm Thêm vị trí chứa hàng. Tồn hiện có nằm ở Kho chính, vị trí mới bắt đầu từ không. Kệ thuộc kho, xếp thành cây Kho, Kệ, Tầng. Đơn bán trừ hàng theo thứ tự từ trên xuống. Ô Nhận hoàn không tính vào tồn bán. Có thể sinh nhiều kệ một lượt và in tem mã vạch dán lên kệ.",
-    "Hàng về thường nằm ở Kho chính, dỡ ra rồi mới cất lên kệ. Mở trang Cất lên kệ: quét tem kệ để chọn nơi cất, rồi quét từng SKU, quét trùng thì cộng một. Một nút chuyển hết lên kệ, nhật ký ghi từng dòng. Tổng không đổi nên sàn không bị đẩy số.",
-    "Cuối tháng kiểm kho, mở trang Kiểm kê. Chọn vị trí, bảng chỉ liệt kê những mã đang có hàng ở đó. Gõ số thực đếm, hoặc quét mã để cộng một. Bấm chip Chỉ hiện lệch để đếm lại riêng mã lệch, rồi Chốt kiểm kê. Mỗi mã lệch thành một dòng nhật ký, sàn nhận số mới. Số đang gõ dở được nhớ trong trình duyệt, lỡ tải lại trang không mất công đếm.",
-  ],
   donhang: [
     "Bước một. Mở menu Đơn hàng. Đơn của mọi sàn gom về một chỗ. Lọc theo sàn, gian hàng, đơn vị vận chuyển, loại đơn; tìm theo mã đơn, tên khách, số điện thoại hoặc mã vận đơn.",
     "Bước hai. Dải tab chia đơn theo trạng thái: Chờ xử lý, Đã xử lý, Đang giao, Đã giao thành công, và Đơn hủy, Hoàn trả, kèm số đơn từng tab. Đơn mới về tức thì qua webhook, Hubsell còn tự quét mười phút một lần, chạy cả khi bạn không mở phần mềm. SKU đã nối kho thì đơn tự trừ tồn.",

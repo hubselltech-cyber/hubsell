@@ -29,7 +29,6 @@ import {
   LAZADA_TOUR,
   ORDERS_TOUR,
   TIKTOK_TOUR,
-  WAREHOUSE_TOUR,
   FINANCE_TOUR,
   MONEY_GUARD_TOUR,
   ADS_TOUR,
@@ -57,7 +56,8 @@ interface GuideSection {
   icon: LucideIcon;
   title: string;
   description: string;
-  tour: GuideTour;
+  /** Tour động từng bước. Mục chỉ có video (youtubeId) thì bỏ trống. */
+  tour?: GuideTour;
   /** Bộ slide chi tiết (deck HTML cũ) — mở ở tab mới; tour mới không có deck. */
   deckSrc?: string;
   /**
@@ -98,9 +98,9 @@ const SECTIONS: GuideSection[] = [
     icon: Package,
     title: "Quản lý kho & liên kết sản phẩm",
     description:
-      "Nguyên lý kho trung tâm trước, rồi 3 bước thiết lập: kéo sản phẩm từ sàn về, nối SKU vào một kho duy nhất, bật đồng bộ tồn lên mọi gian.",
-    tour: WAREHOUSE_TOUR,
-    deckSrc: "/huong-dan-quan-ly-kho.html",
+      "Nguyên lý kho trung tâm trước, rồi 3 bước: tạo sản phẩm trong Tổng kho, nối sản phẩm trên sàn về kho, bật đồng bộ tồn lên mọi gian.",
+    // CHỈ có video. 06/12/2026 anh Trung: "Xóa hẳn" tour động 14 bước + bộ slide của mục này —
+    // cả hai tả khối 3 bước đã ẩn và nút "Tự khớp + tạo SKU" đã gỡ (docs QUAN-LY-KHO-TAI-CAU-TRUC 16.6).
     youtubeId: WAREHOUSE_VIDEO_ID,
   },
   {
@@ -210,7 +210,7 @@ function GuideAccordionItem({
               )}
             >
               <PlaySquare className="size-3" />
-              {section.youtubeId ? "Video" : `${section.tour.steps.length} bước`}
+              {section.youtubeId || !section.tour ? "Video" : `${section.tour.steps.length} bước`}
             </span>
           </span>
           <span className={cn(TEXT_SUB, "mt-0.5 block")}>
@@ -248,13 +248,13 @@ function GuideAccordionItem({
           <div className="mx-auto max-w-3xl px-4 py-5">
             {section.youtubeId ? (
               <YoutubeEmbed videoId={section.youtubeId} title={`Hướng dẫn: ${section.title}`} />
-            ) : (
+            ) : section.tour ? (
               <TourPlayer
                 steps={section.tour.steps}
                 voiceDir={section.tour.voiceDir}
                 alt={`Hướng dẫn: ${section.title}`}
               />
-            )}
+            ) : null}
           </div>
         </div>
       )}
