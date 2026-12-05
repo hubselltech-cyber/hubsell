@@ -5,6 +5,7 @@
 // ============================================================
 
 import type { ChannelName, CopyListingJobStatus, CopyListingTarget, CopyListingTargetStatus } from "@/lib/api";
+import { stripDiacritics } from "@/lib/text";
 
 export const PLATFORM_ORDER: ChannelName[] = ["SHOPEE", "TIKTOK", "LAZADA", "OFFLINE"];
 
@@ -41,6 +42,47 @@ export function duplicateSkus(skus: string[]): Set<string> {
     seen.add(k);
   }
   return dup;
+}
+
+/** "Đen, M" → "DEN-M" (khớp backend lib/product-group.ts variantSkuSuffix). */
+export function variantSkuSuffix(name: string): string {
+  return stripDiacritics(name)
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** Mã gốc viết hoa, khoảng trắng thành gạch nối. */
+function skuRootBase(root: string): string {
+  return root.trim().toUpperCase().replace(/\s+/g, "-");
+}
+
+/** Mã phân loại theo mã gốc: "TC113" + "Đen, M" → "TC113-DEN-M"; không có tên phân loại → chính mã gốc. */
+export function skuFromRoot(root: string, name: string): string {
+  const base = skuRootBase(root);
+  const suffix = variantSkuSuffix(name);
+  return suffix ? `${base}-${suffix}` : base;
+}
+
+/**
+ * Mã theo mã gốc cho CẢ danh sách phân loại của một bài (khung Sửa bài đăng, 05/12/2026), theo đúng vị trí:
+ *   · tên phân loại đã mở đầu bằng mã gốc (người bán đặt tên phân loại kiểu "TLNHUY02-VÀNG", mã gốc "TLNHUY")
+ *     thì dùng thẳng tên đã chuẩn hóa, không lặp mã gốc ("TLNHUY02-VANG", không phải "TLNHUY-TLNHUY02-VANG");
+ *   · hai phân loại ra cùng một mã (tên chỉ khác dấu / ký tự đặc biệt) thì dòng sau thêm "-2", "-3"…
+ * Mã gốc trống → mảng chuỗi rỗng.
+ */
+export function skusFromRoot(root: string, names: (string | null)[]): string[] {
+  const base = skuRootBase(root);
+  if (!base) return names.map(() => "");
+  const used = new Set<string>();
+  return names.map((name) => {
+    const suffix = variantSkuSuffix(name ?? "");
+    const code = !suffix ? base : suffix.startsWith(base) ? suffix : `${base}-${suffix}`;
+    let out = code;
+    for (let n = 2; used.has(out); n += 1) out = `${code}-${n}`;
+    used.add(out);
+    return out;
+  });
 }
 
 /** Phân loại khách GIỮ để đăng (khớp activeVariants backend). */

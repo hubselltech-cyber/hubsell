@@ -6,6 +6,23 @@
 
 ---
 
+## Phiên 05/12 (~20:40 → 21:10) — Ô "Mã gốc SKU" trong Sửa bài đăng của Sao chép sản phẩm (anh: "Lúc trước có chỗ nhập SKU xong nó tự nhảy theo phân loại rồi mà", "Có, làm đi") — ĐÃ CODE, kiểm local, CHƯA commit
+
+- Ô anh nhớ vốn chỉ có ở form Tạo sản phẩm mới / Sao chép vào Tổng kho; nay thêm vào khung Sửa bài đăng (chép gian → gian). Chỉ đổi web, backend không đổi.
+- Gõ mã gốc → phân loại chưa có mã tự nhận mã gốc + tên phân loại, phân loại đã có mã sàn giữ nguyên; nút **Áp lại mã theo mã gốc** đặt lại mọi dòng, nút **Dùng lại mã sàn nguồn** quay về. Tên phân loại đã mở đầu bằng mã gốc thì không lặp mã gốc (`TLNHUY02-VANG`).
+- Câu cảnh báo trùng mã nói rõ "lấy nguyên từ sàn nguồn" khi mã trùng có sẵn từ sàn.
+- **Kiểm:** tsc + eslint sạch; local đợt thử `thu-ma-goc-0512` (14 phân loại cùng mã + 9 phân loại thiếu mã), lưu xuống DB đúng, soi sáng 1600 + tối 1280. CHƯA chạy gian thật.
+- **Còn chờ anh:** đề xuất A (hạ rào `sku_exists` thành cảnh báo) và C (sửa câu lỗi) của mục 38.
+- **Ghi ở:** docs/SAO-CHEP-SAN-PHAM.md mục 38.1 · memory `hubsell-sao-chep-chep-du-lieu-nguon-2026-12-02.md`.
+
+## Phiên 05/12 (~20:00 → 20:35) — Anh: "Sao chép sản phẩm… không còn phần nhập SKU? Bây giờ toàn tự tạo SKU dẫn tới trùng SKU sản phẩm sẵn trên sàn" (ảnh TLNHUY) — CHỈ KHẢO SÁT, CHƯA SỬA MÃ, chờ anh chốt
+
+- **Ô nhập SKU vẫn còn, Hubsell không tự tạo mã.** `TLNHUY` × 14 là mã thật trên sàn: Shopee ANO Official Store item `26422060650` từ 08/08, TikTok and.not.or item `1735878348290753972` từ 16/09 (đo prod, Supabase SQL chỉ đọc).
+- **Lỗi thật của sản phẩm này:** lượt 14:53 03/12 Shopee → TikTok ANO Official bị TikTok từ chối khi duyệt "Potential knockoff violation" (nghi hàng nhái), không phải SKU. Lượt trong ảnh (15:03 03/12) đang Chờ đăng, đủ điều kiện.
+- **Chỗ yếu thật:** luật `sku_exists` do Hubsell tự đặt đang giữ 48 bài Chờ đăng / 8 shop (40 ngày); trùng mã giữa các phân loại không có nút sửa nhanh; câu lỗi "đổi SKU ở sản phẩm nguồn" chỉ sai chỗ.
+- **Đề xuất A / B / C chờ anh chốt.** CHƯA kiểm Shopee / TikTok có từ chối mã trùng với sản phẩm khác trong gian không.
+- **Ghi ở:** docs/SAO-CHEP-SAN-PHAM.md mục 38 · memory `hubsell-sao-chep-chep-du-lieu-nguon-2026-12-02.md` (đoạn 05/12).
+
 ## Phiên 04/12 (~21:00 → 22:00) — Landing: trang mới `/ban-hang-tai-quay` "Bán tại quầy" (anh: "update thêm trang 'Bán tại quầy' vào hubsell landing… có hình ảnh mô phỏng web và app") — ĐÃ LÊN hubsell.vn (landing `768335d`; anh: "Commit và push")
 
 - **Trang** theo khuôn chung 8 trang tính năng: H1 "Bán hàng tại quầy, chung một kho với Shopee, TikTok Shop"; hình đầu trang = màn bán trên máy tính + màn bán trên app điện thoại vẽ bằng HTML, dữ liệu giả; 6 khối (quét · thu tiền QR · công nợ khách · chung kho với sàn · bán bằng điện thoại · cuối ngày / kết ca); bảng "Máy tính và điện thoại làm được gì" nói đúng phần app chưa có; 7 hỏi đáp (gồm "đơn quầy không tính vào giới hạn đơn của gói", "mất mạng: cần Internet").

@@ -6,7 +6,7 @@
 // cho MỌI gian đích của sản phẩm. Giới hạn tên / mô tả / ảnh gom từ luật các sàn đích.
 // ============================================================
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { X } from "lucide-react";
 
@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
 
 import { ImageGrid, useImageUploads } from "./image-grid";
 import { FieldLabel, WARN_INPUT } from "./primitives";
-import { duplicateSkus, MAX_LISTING_IMAGES, WARNING_LABELS } from "./shared";
+import { duplicateSkus, MAX_LISTING_IMAGES, skusFromRoot, WARNING_LABELS } from "./shared";
 
 /** Ảnh chèn trong mô tả hiện tối đa ngần này (sàn nhận 12 ảnh đầu). */
 const DESC_IMAGE_PREVIEW = 12;
@@ -45,6 +45,14 @@ export function SourceEditor({ job, batchId, editable }: { job: CopyListingJob; 
   const [description, setDescription] = useState(s.description);
   const [variantEdits, setVariantEdits] = useState<Record<number, SourceVariantEdit>>({});
   const [saving, setSaving] = useState(false);
+  /**
+   * Mã gốc SKU (05/12/2026, anh: "lúc trước có chỗ nhập SKU xong nó tự nhảy theo phân loại" — ô này vốn chỉ có ở form
+   * Tạo sản phẩm mới): gõ mã gốc → phân loại CHƯA có mã tự nhận mã theo tên phân loại; phân loại đã có mã sàn giữ nguyên
+   * cho tới khi khách bấm "Áp lại mã theo mã gốc" (`rootOverride`) — khi đó mọi dòng theo mã gốc, gõ tay từng ô vẫn thắng.
+   */
+  const [rootSku, setRootSku] = useState("");
+  const [rootOverride, setRootOverride] = useState(false);
+  const rootCodes = useMemo(() => (rootSku.trim() ? skusFromRoot(rootSku, s.variants.map((v) => v.name)) : null), [rootSku, s.variants]);
   /** Ảnh bài đăng (anh chốt 30/10: khách xóa ảnh cũ / tải ảnh mới ngay tại đây, tối đa 9). Lưu → thay toàn bộ danh sách. */
   const photos = useImageUploads(s.images, MAX_LISTING_IMAGES);
   const imagesDirty = photos.urls.length !== s.images.length || photos.urls.some((u, i) => u !== s.images[i]);
@@ -55,25 +63,45 @@ export function SourceEditor({ job, batchId, editable }: { job: CopyListingJob; 
   const [descWidths, setDescWidths] = useState<Record<string, number>>({});
   const descNarrow = (url: string) => (descWidths[url] ?? DESC_IMAGE_MIN_WIDTH) < DESC_IMAGE_MIN_WIDTH;
 
-  const variantPatch = Object.entries(variantEdits)
-    .map(([i, e]) => ({ index: Number(i), ...e }))
-    .filter(
-      (e) =>
-        (e.price !== undefined && e.price !== s.variants[e.index]?.price) ||
-        (e.stock !== undefined && e.stock !== s.variants[e.index]?.stock) ||
-        (e.sku !== undefined && e.sku.trim() !== s.variants[e.index]?.sku) ||
-        (e.excluded !== undefined && e.excluded !== Boolean(s.variants[e.index]?.excluded))
-    );
+  /** Mã SKU đang hiện ở một dòng: ô khách gõ tay → mã sàn nguồn / mã theo mã gốc (thứ tự theo `rootOverride`). */
+  const variantSku = (i: number) => {
+    const typed = variantEdits[i]?.sku;
+    if (typed !== undefined) return typed;
+    const fromSource = s.variants[i]?.sku ?? "";
+    const fromRoot = rootCodes?.[i] ?? "";
+    return rootOverride ? fromRoot || fromSource : fromSource || fromRoot;
+  };
+  // Phần gửi đi: chỉ ô KHÁC bản đã lưu — mã lấy theo giá trị đang hiện (gồm cả mã sinh từ mã gốc, không chỉ ô gõ tay).
+  const variantPatch = s.variants
+    .map((v, i) => {
+      const e = variantEdits[i] ?? {};
+      const sku = variantSku(i).trim();
+      return {
+        index: i,
+        ...(e.price !== undefined && e.price !== v.price ? { price: e.price } : {}),
+        ...(e.stock !== undefined && e.stock !== v.stock ? { stock: e.stock } : {}),
+        ...(sku !== (v.sku ?? "").trim() ? { sku } : {}),
+        ...(e.excluded !== undefined && e.excluded !== Boolean(v.excluded) ? { excluded: e.excluded } : {}),
+      };
+    })
+    .filter((e) => Object.keys(e).length > 1);
   const dirty = title !== s.title || description !== s.description || variantPatch.length > 0 || imagesDirty || descImagesDirty;
   const setVariant = (i: number, k: "price" | "stock", raw: string) =>
     setVariantEdits((m) => ({ ...m, [i]: { ...(m[i] ?? {}), [k]: raw === "" ? 0 : Math.max(0, Number(raw) || 0) } }));
   const setVariantSku = (i: number, raw: string) => setVariantEdits((m) => ({ ...m, [i]: { ...(m[i] ?? {}), sku: raw } }));
   const variantExcluded = (i: number) => variantEdits[i]?.excluded ?? Boolean(s.variants[i]?.excluded);
   const toggleExcluded = (i: number) => setVariantEdits((m) => ({ ...m, [i]: { ...(m[i] ?? {}), excluded: !variantExcluded(i) } }));
-  const variantSku = (i: number) => variantEdits[i]?.sku ?? s.variants[i]?.sku ?? "";
   const activeIdx = s.variants.map((_, i) => i).filter((i) => !variantExcluded(i));
   const skuMissingCount = activeIdx.filter((i) => !variantSku(i).trim()).length;
   const skuDuplicate = duplicateSkus(activeIdx.map(variantSku)).size > 0;
+  /** Trùng mã có sẵn từ sàn nguồn (chưa ai sửa) — nói rõ để khách không tưởng Hubsell tự đặt. */
+  const skuDuplicateFromSource = job.sourceType === "CHANNEL" && duplicateSkus(activeIdx.map((i) => s.variants[i]?.sku ?? "")).size > 0;
+  /** Còn dòng đang đăng chưa theo mã gốc → hiện nút "Áp lại mã theo mã gốc". */
+  const rootPending = rootCodes != null && activeIdx.some((i) => variantSku(i).trim() !== rootCodes[i]);
+  const applyRootToAll = () => {
+    setRootOverride(true);
+    setVariantEdits((m) => Object.fromEntries(Object.entries(m).map(([k, e]) => [k, { ...e, sku: undefined }])));
+  };
 
   /**
    * Tự đặt mã cho phân loại chưa có: chữ cái đầu các từ trong tên (≤6 ký tự, không dấu) + số thứ tự,
@@ -93,7 +121,7 @@ export function SourceEditor({ job, batchId, editable }: { job: CopyListingJob; 
       const next = { ...m };
       let n = 0;
       s.variants.forEach((v, i) => {
-        if ((next[i]?.sku ?? v.sku).trim()) return;
+        if (variantSku(i).trim()) return;
         let code: string;
         do {
           n += 1;
@@ -129,6 +157,8 @@ export function SourceEditor({ job, batchId, editable }: { job: CopyListingJob; 
       toast.success("Đã cập nhật bài đăng cho mọi gian đích của sản phẩm này.");
       await invalidate(qk.copyListingBatch(batchId));
       setVariantEdits({});
+      setRootSku("");
+      setRootOverride(false);
     } catch (err) {
       toast.error(apiErrorMessage(err));
     } finally {
@@ -249,9 +279,35 @@ export function SourceEditor({ job, batchId, editable }: { job: CopyListingJob; 
             )}
             {skuDuplicate && (
               <span className="text-sm text-amber-700" title={WARNING_LABELS.sku_duplicate.detail}>
-                Có mã SKU trùng nhau — Shopee/TikTok vẫn đăng được, Lazada từ chối; nối kho từng phân loại cần mã riêng.
+                {skuDuplicateFromSource && !rootOverride ? "Mã SKU lấy nguyên từ sàn nguồn, đang trùng nhau" : "Có mã SKU trùng nhau"} — Shopee/TikTok vẫn
+                đăng được, Lazada từ chối; nối kho từng phân loại cần mã riêng.
+                {s.variants.length > 1 && " Muốn mỗi phân loại một mã: gõ Mã gốc SKU bên dưới."}
               </span>
             )}
+          </div>
+        )}
+        {/* Mã gốc SKU: chỉ khi bài có nhiều phân loại (sản phẩm đơn gõ thẳng ô Mã SKU). */}
+        {editable && s.variants.length > 1 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pb-1">
+            <label className="inline-flex items-center gap-2">
+              <span className={TEXT_TABLE_HEAD}>Mã gốc SKU</span>
+              <Input className="h-8 w-44 font-mono uppercase placeholder:normal-case" placeholder="Vd: TC113" value={rootSku} onChange={(e) => setRootSku(e.target.value)} />
+            </label>
+            {rootPending && (
+              <Button size="xs" variant="outline" title="Đặt lại mã của MỌI phân loại theo mã gốc, kể cả phân loại đang mang mã của sàn nguồn" onClick={applyRootToAll}>
+                Áp lại mã theo mã gốc
+              </Button>
+            )}
+            {rootOverride && s.variants.some((v) => (v.sku ?? "").trim()) && (
+              <Button size="xs" variant="ghost" onClick={() => setRootOverride(false)}>
+                Dùng lại mã sàn nguồn
+              </Button>
+            )}
+            <span className={cn(TEXT_SUB, "whitespace-normal")}>
+              {rootOverride
+                ? "Mọi phân loại đang lấy mã theo mã gốc + tên phân loại; sửa tay từng ô vẫn được."
+                : "Phân loại chưa có mã tự nhận mã theo mã gốc + tên phân loại; phân loại đã có mã của sàn nguồn giữ nguyên."}
+            </span>
           </div>
         )}
         <div className="overflow-hidden rounded-lg border border-slate-200 bg-card">

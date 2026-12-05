@@ -1285,3 +1285,57 @@ Shopee viên xám "Phân loại chưa có mã SKU" (không chặn).
 
 **CHƯA:** lượt đăng thật / giả lập đi hết đường với phân loại trống mã (bước ghi nhận sau đăng mới có test thuần); chưa nhìn trên prod bài
 đang chờ hết kẹt; adapter Shopee / TikTok bỏ trường mã khi trống là mã có sẵn từ lát 1b, chưa từng chạy thật vì luật chặn đứng trước.
+
+## 38. KHẢO SÁT: "không còn phần nhập SKU, toàn tự tạo SKU, trùng SKU sản phẩm sẵn trên sàn dẫn tới lỗi" (05/12/2026 tối, anh chuyển ảnh TLNHUY) — CHỈ KHẢO SÁT, CHƯA SỬA MÃ, chờ anh chốt
+
+Ảnh anh gửi: lượt TikTok and.not.or → TikTok ANO Official, khung Sửa bài đăng, 14 phân loại, cột Mã SKU đều `TLNHUY`.
+
+**Đã kiểm (mã + prod, Supabase SQL chỉ đọc 20:15–20:30 05/12):**
+- **Ô nhập SKU vẫn còn** (`source-editor.tsx` dòng 294, sửa được khi bài còn Chờ đăng / Lỗi; chính ảnh anh gửi là ô gõ được). Lần sửa
+  02/12 (`99f7ce84`) chỉ đổi một câu chữ ở tệp này. Dòng vàng "n phân loại chưa có mã SKU" + nút "Tự đặt mã cho phân loại thiếu" chỉ
+  hiện khi CÓ ô trống — bài này không trống ô nào nên không thấy.
+- **Hubsell không tự tạo mã.** Nguồn TikTok đọc nguyên `seller_sku`; nguồn Shopee đọc `model_sku`, trống thì lấy mã tổng `item_sku`
+  (02/12). `TLNHUY` × 14 là mã THẬT trên sàn: Shopee ANO Official Store item `26422060650` từ 08/08 (mã tổng của bài là `TLNHUY03`,
+  14 phân loại đều `TLNHUY`), TikTok and.not.or item `1735878348290753972` từ 16/09 — trước khi có tính năng sao chép (29/10).
+- **Lỗi thật của sản phẩm này không phải SKU.** Lượt 14:53 03/12 Shopee → TikTok ANO Official: sàn nhận bài (sản phẩm
+  `1738899306603513646`), rồi TikTok từ chối khi duyệt: "Potential knockoff violation" (nghi hàng nhái). Lượt 15:03 03/12 trong ảnh
+  (TikTok → TikTok ANO Official): Chờ đăng, đủ điều kiện, chưa bấm đăng. Gian ANO Official đã có sẵn 6 bài TLNHUY01–06 (mỗi bài 2 màu,
+  mã `TLNHUY02-VÀNG`…) từ 29/09.
+- Từ lúc đẩy bản 02/12 tới 20:30 05/12 cả hệ thống chỉ có 3 dòng gian đích, đều của anh (1 đã đăng, 1 lỗi nghi hàng nhái, 1 chờ).
+
+**Chỗ yếu THẬT tìm được (40 ngày, 753 dòng gian đích / 18 shop):**
+1. **Luật `sku_exists` ("SKU đã có trên gian đích") là rào Hubsell tự đặt** (`job-edit.existingSkusOn` + `rules.ts` dòng 202): 48 bài
+   đang Chờ đăng / 8 shop kẹt vì nó (bài mới nhất 02/12). Lý do có rào: sau khi đăng, `linkNewListing` ghi `ChannelProduct` theo khóa
+   (gian, mã) nên sẽ đè dòng của sản phẩm cũ. Rào còn thủng: sản phẩm cũ trùng mã mang khóa có đuôi (`TLNHUY (TLNHUY02-VÀNG)`) nên so
+   bằng không khớp. Riêng ca TLNHUY: nếu anh sửa mã thành `TLNHUY02-VÀNG`… thì sẽ đụng đúng rào này vì gian đích đã có các mã đó.
+2. **Trùng mã giữa các phân loại không có nút sửa nhanh** — nút "Tự đặt mã" chỉ lo ô trống; 14 ô trùng phải gõ tay từng ô.
+3. Câu lỗi `error-text.ts` dòng 198 bảo "đổi SKU ở sản phẩm nguồn" trong khi sửa được ngay ở Sửa bài đăng. 4 dòng lỗi kiểu này / 3 shop,
+   gần nhất 27/11; CHƯA xem nguyên văn sàn nào báo.
+
+**Đề xuất (chờ anh):** (A) `sku_exists` trên Shopee / TikTok hạ thành cảnh báo, sau đăng không ghi đè dòng cũ (để lượt kéo danh mục đưa
+về, như phân loại trùng mã); Lazada giữ chặn. (B) Dòng cảnh báo trùng mã thêm một nút đặt mã riêng theo tên phân loại + ghi rõ "mã lấy
+nguyên từ sàn nguồn". (C) Sửa câu lỗi dòng 198. CHƯA kiểm: Shopee / TikTok có từ chối mã trùng với sản phẩm KHÁC trong gian không.
+
+### 38.1 Ô "Mã gốc SKU" trong Sửa bài đăng (05/12/2026 ~21:00; anh: "Lúc trước có chỗ nhập SKU xong nó tự nhảy theo phân loại rồi mà", "Có, làm đi") — ĐÃ CODE, kiểm local, CHƯA commit
+
+Ô anh nhớ là "Mã gốc SKU" của form Tạo sản phẩm mới / Sao chép sản phẩm từ sàn vào Tổng kho (`manual-product-form.tsx`); khung Sửa
+bài đăng của luồng chép gian → gian chưa từng có (đã soát `git log -S`). Nay thêm vào (đề xuất B của mục 38); A và C CHƯA làm.
+
+- **Luật (chỉ FE, backend không đổi — vẫn nhận `variants[].sku` qua `updateJobSource`):**
+  - Ô chỉ hiện khi bài còn sửa được và có từ 2 phân loại.
+  - Gõ mã gốc → phân loại CHƯA có mã tự nhận mã theo mã gốc + tên phân loại (`TC113` + "Đen, M" → `TC113-DEN-M`); phân loại đã có mã
+    sàn nguồn GIỮ nguyên (cùng luật với form Sao chép vào Tổng kho).
+  - Nút **Áp lại mã theo mã gốc** (hiện khi còn dòng chưa theo mã gốc): mọi phân loại theo mã gốc, bỏ ô đã gõ tay; sau đó gõ lại mã gốc
+    thì cả bảng nhảy theo. Nút **Dùng lại mã sàn nguồn** để quay về. Gõ tay một ô luôn thắng.
+  - Tên phân loại đã mở đầu bằng mã gốc (ca TLNHUY: tên "TLNHUY02-VÀNG", mã gốc "TLNHUY") → dùng thẳng tên đã chuẩn hóa
+    (`TLNHUY02-VANG`), không lặp mã gốc. Hai phân loại ra cùng mã → dòng sau thêm `-2`, `-3`.
+  - Lưu xong ô mã gốc tự trống. Chưa chặn độ dài / ký tự (khung này trước giờ không chặn).
+- **Câu cảnh báo trùng mã:** nguồn là gian và mã trùng có sẵn từ sàn → "Mã SKU lấy nguyên từ sàn nguồn, đang trùng nhau — …" + chỉ sang
+  ô Mã gốc SKU.
+- **Tệp:** `copy-listing/shared.ts` (`variantSkuSuffix`, `skuFromRoot` chuyển từ form Tạo mới sang dùng chung, thêm `skusFromRoot`);
+  `source-editor.tsx` (`rootSku`, `rootOverride`, `variantSku`, phần gửi đi tính theo mã ĐANG HIỆN); `manual-product-form.tsx` chỉ đổi import.
+- **Kiểm:** tsc + eslint sạch (web không có bộ test). Local (demo, đợt `thu-ma-goc-0512` seed tay, Shopee → Lazada giả lập): bài 14 phân
+  loại cùng mã `TLNHUY` — gõ `tlnhuy` các dòng giữ nguyên + hiện nút; bấm Áp lại → `TLNHUY02-VANG` … `TLNHUY09-BAC`, hết cảnh báo trùng;
+  Lưu → DB đúng 14 mã, ô mã gốc trống lại. Bài 9 phân loại (1 có mã, 8 trống) — gõ `aokhoac` → 8 dòng trống nhận `AOKHOAC-DEN-L` …,
+  dòng có mã giữ `AOKHOAC-CU-01`, hết dòng "8 phân loại chưa có mã". Soi sáng 1600 + tối 1280: không tràn ngang.
+- **CHƯA:** chạy trên gian thật; soi mobile (khung này chỉ có ở web); rào `sku_exists` (A) vẫn chặn nếu mã mới trùng mã đã có trên gian đích.

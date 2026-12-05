@@ -30,7 +30,6 @@ import {
 } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { qk } from "@/lib/query-keys";
-import { stripDiacritics } from "@/lib/text";
 import { TEXT_SUB, TEXT_TABLE_HEAD } from "@/lib/typography";
 import { useApiQuery } from "@/lib/use-api-query";
 import { cn } from "@/lib/utils";
@@ -39,7 +38,7 @@ import { ImageGrid, uploadImageFile, useImageUploads } from "./image-grid";
 import { ManualPlatformCheck } from "./manual-platform-check";
 import { ManualVariantTable, type ManualVariantEdit } from "./manual-variant-table";
 import { BAD_INPUT, FieldLabel, RequiredPill, WARN_INPUT } from "./primitives";
-import { isFallbackSku, SKU_PATTERN, SKU_PATTERN_LOOSE, type MissingContext } from "./shared";
+import { isFallbackSku, SKU_PATTERN, SKU_PATTERN_LOOSE, skuFromRoot, type MissingContext } from "./shared";
 
 // ---------------------------------------------------------------- Chuẩn chung (khớp backend rules.ts)
 
@@ -76,19 +75,6 @@ interface OptionDraft {
   name: string;
   values: string[];
   input: string;
-}
-
-/** "Đen, M" → "DEN-M" (khớp backend lib/product-group.ts variantSkuSuffix). */
-function variantSkuSuffix(name: string): string {
-  return stripDiacritics(name)
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-function skuFromRoot(root: string, name: string): string {
-  const base = root.trim().toUpperCase().replace(/\s+/g, "-");
-  const suffix = variantSkuSuffix(name);
-  return suffix ? `${base}-${suffix}` : base;
 }
 
 function cartesian(options: { name: string; values: string[] }[]): string[] {
