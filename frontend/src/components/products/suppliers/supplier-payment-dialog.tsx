@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Money } from "@/components/ui/money";
 import {
   ApiError,
+  deleteSupplierOpeningDebt,
   deleteSupplierPayment,
   fetchStockVoucher,
   markVoucherUnpaid,
@@ -31,6 +32,10 @@ import { cn } from "@/lib/utils";
  * Hộp này = thanh toán MỘT phiếu: ba con số (giá trị · đã trả · còn nợ), ghi một lần trả, lịch sử các lần
  * trả (xóa được khi ghi nhầm). Phiếu chưa theo dõi (lập trước 08/11 / nhân viên lập) có thêm nút "Ghi nợ toàn
  * bộ". Chỉ người thấy tài chính mở được (nút chỉ hiện với họ; API cũng chặn). KHÔNG đụng Dòng tiền.
+ *
+ * 06/12/2026 (công nợ mục 43): hộp này cũng trả tiền cho KHOẢN NỢ ĐẦU KỲ (chứng từ kind OPENING_DEBT, số DK-…, không
+ * có dòng hàng) — cùng đường ghi trả / xóa lần trả, chỉ đổi chữ; thêm nút "Xóa khoản nợ này" khi chưa có lần trả nào
+ * (ghi sai số tiền = xóa rồi ghi lại).
  */
 export function SupplierPaymentDialog({ voucherId, onOpenChange }: { voucherId: string | null; onOpenChange: (open: boolean) => void }) {
   return (
@@ -95,12 +100,16 @@ function Body({ data, onClose }: { data: StockVoucherDetail; onClose: () => void
   const tracked = v.paidAmount != null;
   const paid = v.paidAmount ?? 0;
   const remaining = tracked ? (v.debt ?? 0) : total;
+  const opening = v.kind === "OPENING_DEBT";
+  /** "Phiếu" với phiếu nhập, "Khoản" với nợ đầu kỳ — cho các câu báo. */
+  const noun = opening ? "Khoản" : "Phiếu";
 
   const [amount, setAmount] = useState(() => (remaining > 0 ? String(remaining) : ""));
   const [date, setDate] = useState(todayInput);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   const amountNum = Number(amount) || 0;
   const amountInvalid = amountNum <= 0 || amountNum > remaining;
@@ -115,7 +124,7 @@ function Body({ data, onClose }: { data: StockVoucherDetail; onClose: () => void
     try {
       const paidAt = date ? new Date(`${date}T12:00:00`).toISOString() : undefined;
       const r = await recordSupplierPayment(v.id, { amount: amountNum, paidAt, note: note.trim() || undefined });
-      toast.success((r.debt ?? 0) > 0 ? `Đã ghi trả ${formatNumber(amountNum)} đ — còn nợ ${formatNumber(r.debt ?? 0)} đ` : `Phiếu ${v.code} đã trả đủ`);
+      toast.success((r.debt ?? 0) > 0 ? `Đã ghi trả ${formatNumber(amountNum)} đ — còn nợ ${formatNumber(r.debt ?? 0)} đ` : `${noun} ${v.code} đã trả đủ`);
       await refresh();
       setNote("");
       setAmount((r.debt ?? 0) > 0 ? String(r.debt) : "");
@@ -154,19 +163,44 @@ function Body({ data, onClose }: { data: StockVoucherDetail; onClose: () => void
     }
   }
 
+  /** Xóa cả khoản nợ đầu kỳ ghi nhầm (chỉ khi chưa có lần trả). Chứng từ biến mất → đóng hộp rồi mới làm tươi danh sách. */
+  async function removeOpening() {
+    setBusy(true);
+    try {
+      await deleteSupplierOpeningDebt(v.id);
+      toast.success(`Đã xóa khoản nợ đầu kỳ ${v.code}`);
+      onClose();
+      await invalidate(qk.stockVouchersAll(), qk.suppliersAll());
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Không xóa được", { duration: 8000 });
+      setConfirmRemove(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <DialogHeader>
         <DialogTitle>
-          Thanh toán phiếu <span className="font-mono">{v.code}</span>
+          {opening ? "Trả nợ đầu kỳ" : "Thanh toán phiếu"} <span className="font-mono">{v.code}</span>
         </DialogTitle>
         <DialogDescription>
-          Nhà cung cấp: <b className="text-foreground">{v.supplierName ?? "—"}</b>. Ghi từng lần trả tiền cho phiếu này; không ảnh hưởng Dòng tiền.
+          Nhà cung cấp: <b className="text-foreground">{v.supplierName ?? "—"}</b>.{" "}
+          {opening
+            ? "Khoản nợ có từ trước khi dùng Hubsell — ghi từng lần trả tiền; không ảnh hưởng tồn kho và Dòng tiền."
+            : "Ghi từng lần trả tiền cho phiếu này; không ảnh hưởng Dòng tiền."}
         </DialogDescription>
       </DialogHeader>
 
+      {opening && v.reason !== "Nợ đầu kỳ" && (
+        <p className="break-words text-sm text-slate-700">
+          <span className={TEXT_SUB}>Ghi chú:</span> {v.reason}
+        </p>
+      )}
+
       <div className="grid grid-cols-3 gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
-        <Figure label="Giá trị phiếu" value={total} />
+        <Figure label={opening ? "Nợ đầu kỳ" : "Giá trị phiếu"} value={total} />
         <Figure label="Đã trả" value={paid} muted={!tracked} />
         <Figure label="Còn nợ" value={remaining} tone={remaining > 0 ? "warn" : "ok"} />
       </div>
@@ -205,7 +239,7 @@ function Body({ data, onClose }: { data: StockVoucherDetail; onClose: () => void
             <span className={cn(TEXT_SUB, "tabular-nums")}>
               {amount && amountInvalid
                 ? amountNum > remaining
-                  ? `Phiếu chỉ còn nợ ${formatNumber(remaining)} đ`
+                  ? `${noun} này chỉ còn nợ ${formatNumber(remaining)} đ`
                   : "Số tiền phải lớn hơn 0"
                 : amountNum > 0
                   ? `Sau lần này còn nợ ${formatNumber(remaining - amountNum)} đ`
@@ -225,7 +259,7 @@ function Body({ data, onClose }: { data: StockVoucherDetail; onClose: () => void
           </div>
         </div>
       ) : (
-        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">Phiếu này đã trả đủ cho nhà cung cấp.</p>
+        <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{noun} này đã trả đủ cho nhà cung cấp.</p>
       )}
 
       {data.payments.length > 0 && (
@@ -276,7 +310,25 @@ function Body({ data, onClose }: { data: StockVoucherDetail; onClose: () => void
         </div>
       )}
 
-      <DialogFooter>
+      <DialogFooter className={cn(opening && data.payments.length === 0 && "sm:justify-between")}>
+        {opening &&
+          data.payments.length === 0 &&
+          (confirmRemove ? (
+            <Button variant="destructive" disabled={busy} onClick={() => void removeOpening()}>
+              Xác nhận xóa khoản nợ
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              className="text-muted-foreground hover:text-rose-700"
+              disabled={busy}
+              title="Ghi nhầm nhà cung cấp hoặc số tiền: xóa khoản này rồi ghi lại"
+              onClick={() => setConfirmRemove(true)}
+            >
+              <Trash2 className="size-4" />
+              Xóa khoản nợ này
+            </Button>
+          ))}
         <Button variant="outline" disabled={busy} onClick={onClose}>
           Đóng
         </Button>

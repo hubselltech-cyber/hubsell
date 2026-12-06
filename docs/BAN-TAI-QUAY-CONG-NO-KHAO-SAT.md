@@ -1781,3 +1781,89 @@ Sau lát 1 (mục 41) web đã có màn chọn, nhưng khách mới mở APP v�
 2. Chủ shop mới chưa chọn gì mà bấm thẳng tab Kho / Đơn hàng thấy câu máy chủ "Bạn cần kết nối ít nhất một gian hàng…" — câu này dùng chung web + app, viết từ lúc chưa có lối cửa hàng.
 3. Form app chưa có ảnh và phân loại (làm trên web).
 4. OTA: chỉ đổi mã JS, không gói native mới → đi OTA runtime 1.6.1 được; máy chủ đã có cờ từ `d1594260`. Chờ anh bảo.
+
+## 43. Nợ đầu kỳ NHÀ CUNG CẤP — phương án + ĐÃ CODE, commit 06/12, CHƯA push, chưa lên prod (06/12/2026, anh Trung: "khách muốn thêm công nợ nhà cung cấp sẵn thì làm thế nào? Có trước khi dùng phần mềm" → "Lên phương án thiết kế đi em" → "Duyệt, làm đi")
+
+### 43.1 Hiện trạng (đã đọc mã 06/12, đừng đọc lại)
+
+- Nợ khách: có **Ghi nợ đầu kỳ** (`customer_debt_entries.kind = OPENING`, mục 24). Nợ nhà cung cấp: **không có** — nợ chỉ là đuôi của phiếu nhập (`stock_vouchers.paidAmount / debtAmount`, kho mục 8). Dòng "Nợ đầu kỳ … cho cả khách và NCC" ở bảng mục 18 mới làm nửa khách.
+- Mọi con số "còn nợ nhà cung cấp" trên web đều đọc MỘT chỗ: `stock_vouchers` có `type = IMPORT`, `supplierId` khác rỗng, `debtAmount > 0` — `GET /api/inventory/suppliers` (cột Còn nợ + `totalDebt`), `GET /api/inventory/vouchers` (`debt=1`, `debtSummary`), tab Nợ nhà cung cấp của màn Công nợ, tab Nhà cung cấp + Phiếu kho của Tổng kho. Trả tiền = `POST /vouchers/:id/payments` (khóa dòng phiếu, không cho trả quá số còn nợ).
+- App mobile không đọc phiếu kho / nợ nhà cung cấp (không tệp nào trong `hubsell-mobile/src` gọi).
+- Cách tạm đang chỉ cho khách: lập phiếu nhập tồn đầu của nhà đó, chọn "Trả một phần" sao cho còn nợ = nợ cũ. Hỏng khi đã nhập tồn rồi (cộng tồn hai lần) hoặc nợ lớn hơn giá trị hàng đang tồn.
+
+### 43.2 Ba hướng đã cân
+
+| Hướng | Cách | Được | Mất |
+|---|---|---|---|
+| **A (chọn)** | Khoản nợ đầu kỳ là MỘT CHỨNG TỪ trong `stock_vouchers`, không có dòng hàng, mang cột phân loại mới | Không bảng mới; mọi tổng nợ, tab, hộp Trả tiền, xóa lần trả chạy sẵn, không thể lệch số giữa hai màn; sau này làm "trả một cục, tự gạt phiếu cũ trước" chỉ duyệt một danh sách | Bảng "phiếu kho" chứa một loại chứng từ không phải kho → phải chặn 3 chỗ (43.3) |
+| B | Sổ nợ nhà cung cấp riêng kiểu sổ nợ khách (dòng sổ + bảng phân bổ), trả vào tổng nợ | Đúng mô hình đối thủ (KiotViet, Sapo), có điều chỉnh, có số dư từng dòng | Phải chuyển nợ đang nằm trên phiếu nhập sang sổ mới hoặc chạy hai nguồn song song; đổi cả hộp Trả tiền; gấp ~5 lần công, không cần cho yêu cầu này |
+| C | Bảng nhỏ `supplier_opening_debts` + đường trả riêng | Tên bảng sạch | Mọi chỗ cộng nợ phải cộng HAI nguồn (4 chỗ máy chủ) + hộp trả thứ hai → đúng kiểu "hai màn hai con số" đã tránh từ 08/11 |
+
+Em chọn A. Hướng B để dành cho lúc khách thật sự cần trả một cục cho nhà cung cấp (đã ghi là điểm yếu ở mục 5); khi đó A không cản đường vì mọi chứng từ phải trả đã nằm chung một bảng.
+
+### 43.3 Dữ liệu + máy chủ
+
+- **Migration (một cột, không bảng mới, không cần RLS mới):** `stock_vouchers.kind TEXT NOT NULL DEFAULT 'STOCK'` — giá trị thứ hai `'OPENING_DEBT'`. Thêm cột có mặc định hằng = chỉ sửa siêu dữ liệu, không viết lại bảng.
+- **Một khoản nợ đầu kỳ =** một dòng `stock_vouchers`: `kind = OPENING_DEBT`, `type = IMPORT`, `lineCount = 0`, `totalQuantity = 0`, `lines = []`, `totalCost = số nợ`, `paidAmount = 0`, `debtAmount = số nợ`, `supplierId` + `supplierName`, `reason` = ghi chú (rỗng thì "Nợ đầu kỳ"), `createdAt` = ngày phát sinh khách chọn (không được ở tương lai), số chứng từ `DK-yyMMdd-XXXX`. KHÔNG ghi `purchase_lines`, KHÔNG ghi sổ kho, KHÔNG đẩy tồn → tồn kho, giá vốn, báo cáo nhập hàng, Báo cáo dòng tiền không đổi một số nào.
+- **Một nhà cung cấp ghi được nhiều khoản** (mỗi hóa đơn giấy cũ một khoản, ghi chú số hóa đơn) — giống bên khách.
+- **Đường mới** (`routes/inventory-suppliers.ts`, chỉ `canSeeFinancials`; thêm vào `lib/supplier-debt-gate.ts` để người chỉ có lá `finance.debts` gọi được):
+  - `POST /api/inventory/suppliers/opening-debt { supplierId | supplierName, amount, date?, note?, clientRef }` — nhà cung cấp chưa có thì tạo tại chỗ bằng `resolveSupplier` sẵn có (không phải mở thêm `POST /suppliers` cho lá tài chính). Số tiền dùng `parsePaymentAmount` (số nguyên > 0, trần 10 tỷ như một lần trả), ngày dùng `parseDocDate` của sổ nợ khách.
+  - **Chống ghi hai lần:** id chứng từ suy ra từ `ownerId + clientRef` (băm) → bấm đúp / gửi lại đụng khóa chính, máy chủ trả lại đúng chứng từ lần đầu (`replayed`), không cần cột hay chỉ mục mới.
+  - `DELETE /api/inventory/vouchers/:id/opening-debt` — xóa khoản ghi nhầm, CHỈ khi chưa có lần trả nào (có rồi → 400 "xóa các lần trả trước", cùng luật với bỏ nhà cung cấp khỏi phiếu). Ghi sai số tiền = xóa rồi ghi lại; không có nút sửa.
+- **Ba chỗ phải chặn** (vì chứng từ không có dòng hàng):
+  1. `PATCH /vouchers/:id` (sửa nhà cung cấp / giá nhập) tính lại giá trị từ các dòng → sẽ ra 0 và xóa sạch nợ. Chứng từ `OPENING_DEBT` → 400.
+  2. `GET /vouchers`: trả thêm `kind`; người không thấy tài chính không thấy chứng từ `OPENING_DEBT`; lọc `type=IMPORT` (chip "Phiếu nhập") chỉ lấy `kind = STOCK`.
+  3. Bản in `/print/stock-voucher/[id]`: chứng từ `OPENING_DEBT` không in (bảng hàng rỗng) — hiện một câu thay cho trang in.
+- Trả tiền, xóa lần trả, tổng nợ theo nhà, `debtSummary`: **không sửa dòng nào** — chứng từ mới đã thỏa đúng điều kiện đang lọc.
+
+### 43.4 Màn — khách gặp gì
+
+1. **Quản lý Tài chính › Công nợ › tab "Nợ nhà cung cấp":** nút **Ghi nợ đầu kỳ** trên đầu tab, cạnh ô tìm (bảng chỉ hiện nhà đang nợ nên nút không thể nằm trên dòng). Màn rỗng thêm câu "Đã nợ nhà cung cấp từ trước khi dùng Hubsell? Bấm Ghi nợ đầu kỳ."
+2. **Hộp "Ghi nợ đầu kỳ nhà cung cấp"** (khuôn `DebtDocDialog` bên khách): Nhà cung cấp (`SupplierPicker` của phiếu nhập — tìm trong danh sách hoặc gõ tên mới, không dùng `<select>` vì tới 500 nhà) · Số tiền (`CurrencyInput`) · Ngày phát sinh (≤ hôm nay) · Ghi chú. Dưới ô tiền: "Sau khi ghi, shop nợ <tên> X." Một dòng nhỏ: "Không cộng tồn kho, không đổi giá vốn."
+3. **Sau khi ghi:** nhà cung cấp hiện trong bảng; mở ra thấy khoản `DK-…` mang nhãn **Nợ đầu kỳ** cạnh các phiếu nhập còn nợ, dòng chữ "Nợ đầu kỳ X · đã trả Y · Còn nợ Z", nút **Trả tiền** mở đúng hộp trả tiền đang có. Tiêu đề cột "Phiếu còn nợ" → "Khoản còn nợ".
+4. **Hộp trả tiền** với chứng từ nợ đầu kỳ: tiêu đề "Trả nợ đầu kỳ `DK-…`", ô "Giá trị phiếu" → "Nợ đầu kỳ", thêm nút **Xóa khoản nợ này** (chỉ khi chưa có lần trả, hỏi lại một bước).
+5. **Tổng kho:** tab Nhà cung cấp tự cộng khoản đầu kỳ vào cột Còn nợ (không sửa gì). Tab Phiếu kho: chứng từ hiện với nhãn loại **Nợ đầu kỳ**, cột Số mã / Số lượng để "—", không nút sửa, không nút in, bấm dòng mở hộp trả tiền — để chip "Còn nợ NCC · n" đếm bao nhiêu thì bảng hiện bấy nhiêu. KHÔNG thêm nút ghi nợ đầu kỳ bên Tổng kho.
+
+### 43.5 Ngoài phạm vi lát này
+
+Điều chỉnh tăng / giảm nợ nhà cung cấp · trả một cục tự phân bổ · bản in · app mobile · nhập nợ đầu kỳ hàng loạt bằng Excel. Trả tiền nhà cung cấp vẫn KHÔNG vào Báo cáo dòng tiền (anh chốt 08/11) — lát này không đụng số tài chính nào nên không cần mô phỏng trước / sau.
+
+### 43.6 Kiểm khi làm
+
+- Test trên database: ghi → tổng nợ nhà tăng đúng; gửi lại cùng `clientRef` không ghi thêm; trả một phần / trả đủ / trả quá (400); xóa khi đã có lần trả (400) và khi chưa có (mất khỏi tổng); `PATCH /vouchers/:id` bị chặn; người chỉ có lá `finance.debts` ghi được, người có lá kho mà không thấy tài chính bị 403 và không thấy chứng từ trong Phiếu kho; tồn kho + `purchase_lines` + sổ kho không đổi.
+- Web: `tsc`, eslint, `npm run build`; soi local tab Nợ nhà cung cấp + Phiếu kho + hộp ở 1280 → 1700, sáng + tối, tên nhà cung cấp 60 ký tự, số 10 chữ số; gửi ảnh theo trình tự khách gặp.
+
+### 43.7 Ba điểm đã chốt (anh Trung 06/12: "Duyệt, làm đi" — nhận cả ba đề xuất)
+
+1. Khoản nợ đầu kỳ **có hiện trong Tổng kho › Phiếu kho**, nhãn riêng "Nợ đầu kỳ".
+2. Ghi sai số tiền: **xóa rồi ghi lại**, không có nút sửa.
+3. Đầu số chứng từ **`DK-`** (đầu kỳ).
+
+### 43.8 ĐÍNH CHÍNH — điểm "Tổng phải trả lệch nhà đã ngừng dùng" em nêu lúc trình phương án là SAI
+
+Lúc đọc em chỉ nhìn máy chủ (danh sách mặc định bỏ nhà ngừng dùng) mà chưa nhìn hàm gọi phía web. `fetchSuppliers` trong `frontend/src/lib/api.ts` LUÔN gửi `includeInactive=1` → tab Nợ nhà cung cấp vẫn hiện nhà đã ngừng dùng nếu còn nợ, tổng và các dòng khớp nhau. Không có gì phải sửa.
+
+### 43.9 ĐÃ LÀM (06/12/2026 tối, máy local — đã commit 06/12, chưa push, chưa lên prod)
+
+**Máy chủ**
+- Migration `20261206120000_stock_voucher_kind`: `stock_vouchers.kind TEXT NOT NULL DEFAULT 'STOCK'` (đã áp vào database local bằng `prisma db execute`; prod sẽ nhận khi deploy).
+- `lib/stock-voucher.ts`: hằng `VOUCHER_KIND_STOCK` / `VOUCHER_KIND_OPENING_DEBT`, `openingDebtCode` (`DK-yyMMdd-XXXX`), `openingDebtVoucherIds` (3 id suy ra từ chủ shop + khóa chống bấm đúp — id thứ hai, thứ ba chỉ dùng khi 4 ký tự cuối đụng số chứng từ khác cùng ngày), `parseOpeningDebtInput`.
+- `routes/inventory-suppliers.ts`: `POST /suppliers/opening-debt` (201; gửi lại cùng khóa → 200 `replayed`, không tạo thêm nhà cung cấp), `DELETE /vouchers/:id/opening-debt` (400 khi đã có lần trả hoặc khi là phiếu nhập kho thật), `PATCH /vouchers/:id` từ chối chứng từ nợ đầu kỳ.
+- `routes/inventory.ts`: `GET /vouchers` + `GET /vouchers/:id` trả thêm `kind`; có lọc loại (`type=`) hoặc người không thấy tài chính → chỉ `kind = STOCK`; người không thấy tài chính mở thẳng chứng từ nợ đầu kỳ → 404.
+- `lib/supplier-debt-gate.ts`: thêm hai đường mới cho lá `finance.debts`.
+- Trả tiền / xóa lần trả / tổng nợ theo nhà / `debtSummary`: không sửa dòng nào.
+
+**Web**
+- `components/finance/debts/supplier-opening-debt-dialog.tsx` (mới) + nút **Ghi nợ đầu kỳ** ở `supplier-debts-tab.tsx`; ghi xong tự mở dòng nhà cung cấp vừa ghi. Cột "Phiếu còn nợ" → "Khoản còn nợ".
+- `suppliers/supplier-payment-dialog.tsx`: chứng từ nợ đầu kỳ đổi tiêu đề / nhãn, hiện ghi chú, thêm **Xóa khoản nợ này** (hai bước, chỉ khi chưa có lần trả).
+- `products/stock-voucher-table.tsx`: nhãn loại "Nợ đầu kỳ", Số mã / Số lượng "—", không nút sửa / in, bấm dòng mở hộp trả tiền.
+- `app/print/stock-voucher/[id]/page.tsx`: chứng từ nợ đầu kỳ hiện một câu chỉ đường, không mở hộp in.
+- `suppliers/supplier-picker.tsx`: thêm tham số `newHint` (câu dưới ô khi gõ tên mới).
+
+**Đã kiểm**
+- Test: `routes/__tests__/supplier-opening-debt-http-db.test.ts` (6 ca trên database: quyền; ghi + gửi lại cùng khóa + kho / `purchase_lines` không đổi; danh sách + chi tiết; chặn sửa phiếu; trả một phần / trả quá / xóa khi có lần trả / xóa được sau khi gỡ lần trả; phiếu nhập thật không xóa được) + 5 ca hàm thuần trong `lib/__tests__/stock-voucher.test.ts`. Chạy nhóm kho / phiếu / nhà cung cấp / công nợ: 9 tệp, 91 ca đạt. CHƯA chạy toàn bộ bộ test backend.
+- `tsc` hai phía sạch; eslint web sạch trên tệp đụng tới (backend không có cấu hình eslint); `npm run build` backend + `next build` web chạy qua.
+- Soi local (tài khoản reviewer "Hubsell Demo Store", backend :4010, web :3010): màn rỗng → hộp ghi (tên nhà cung cấp 59 ký tự gõ mới, số 9.876.543.210) → dòng `DK-…` hiện ngay dưới nhà cung cấp cùng một phiếu nhập còn nợ và một khoản đã trả một phần; hộp trả tiền của khoản đã trả một phần (không có nút xóa) và khoản chưa trả (có nút xóa); xóa hai bước trên Phiếu kho → chip "Còn nợ NCC" 4 → 3; trang in ra câu chỉ đường; chọn nhà có sẵn trong hộp → câu "sau khi ghi" cộng đúng nợ cũ. Đo ô tràn ở 1280 / 1440 / 1700: không có; chế độ tối (nút thật) ở 1700: bảng + hộp đọc được.
+- **Chưa kiểm:** tài khoản kế toán chỉ có lá `finance.debts` và nhân viên kho trên GIAO DIỆN (máy chủ đã có test); cỡ điện thoại; prod.
+
+**Dữ liệu mẫu còn trên database local** (để anh xem màn): shop "Hubsell Demo Store" có 2 nhà cung cấp, 2 khoản `DK-…`, 1 lần trả 500.000 và một phiếu giả `PN-261205-SEED` (chèn thẳng vào bảng, KHÔNG có dòng hàng, không đụng tồn). Dọn khi anh xem xong.

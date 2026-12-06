@@ -31,15 +31,19 @@ export default function StockVoucherPrintPage() {
 
   const q = useApiQuery({ queryKey: qk.stockVoucher(id), queryFn: () => fetchStockVoucher(id), enabled: Boolean(id), staleTime: Infinity });
   const data = q.data;
+  // Khoản nợ đầu kỳ nhà cung cấp (06/12/2026, công nợ mục 43) nằm chung bảng phiếu kho nhưng không có dòng hàng →
+  // không có gì để in. Ai mở thẳng địa chỉ này thì thấy một câu chỉ đường, không tự mở hộp in.
+  const isOpeningDebt = data?.voucher.kind === "OPENING_DEBT";
 
   useEffect(() => {
     if (!data || printed.current) return;
     printed.current = true;
+    if (isOpeningDebt) return;
     // ?preview=1 = chỉ xem, không tự mở hộp in (soi giao diện / khách muốn xem trước rồi bấm In).
     if (new URLSearchParams(window.location.search).has("preview")) return;
     const t = setTimeout(() => window.print(), 400);
     return () => clearTimeout(t);
-  }, [data]);
+  }, [data, isOpeningDebt]);
 
   const v = data?.voucher;
   const isImport = v?.type === "IMPORT";
@@ -66,9 +70,15 @@ export default function StockVoucherPrintPage() {
 
       <div className="no-print" style={{ display: "flex", gap: 8, alignItems: "center", padding: "10px 16px", borderBottom: "1px solid #ddd", background: "#fafafa", fontSize: 13 }}>
         <span style={{ flex: 1, color: "#444" }}>
-          {v ? `Phiếu ${v.code} — nếu hộp in không tự mở, bấm In.` : q.error ? `Không tải được phiếu: ${q.error}` : "Đang tải phiếu…"}
+          {isOpeningDebt
+            ? `${v?.code ?? ""} là khoản nợ đầu kỳ nhà cung cấp, không có bản in — xem và trả tiền ở Quản lý Tài chính › Công nợ › Nợ nhà cung cấp.`
+            : v
+              ? `Phiếu ${v.code} — nếu hộp in không tự mở, bấm In.`
+              : q.error
+                ? `Không tải được phiếu: ${q.error}`
+                : "Đang tải phiếu…"}
         </span>
-        <button type="button" onClick={() => window.print()} disabled={!v} style={btn(true)}>
+        <button type="button" onClick={() => window.print()} disabled={!v || isOpeningDebt} style={btn(true)}>
           In
         </button>
         <button type="button" onClick={() => window.close()} style={btn(false)}>
@@ -76,7 +86,7 @@ export default function StockVoucherPrintPage() {
         </button>
       </div>
 
-      {v && at && (
+      {v && at && !isOpeningDebt && (
         <div className="sheet" style={{ maxWidth: "190mm", margin: "16px auto", padding: "12mm 10mm", boxShadow: "0 0 0 1px #e5e5e5" }}>
           {/* Đầu phiếu */}
           <div style={{ display: "flex", justifyContent: "space-between", gap: 16 }}>

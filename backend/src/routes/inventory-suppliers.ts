@@ -4,6 +4,11 @@ import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
 import { canSeeFinancials } from "../middleware/auth";
 import {
+  OPENING_DEBT_REASON,
+  VOUCHER_KIND_OPENING_DEBT,
+  openingDebtCode,
+  openingDebtVoucherIds,
+  parseOpeningDebtInput,
   parsePaymentAmount,
   parsePurchasePrice,
   payableFields,
@@ -406,6 +411,11 @@ supplierRouter.patch("/vouchers/:id", async (req: AuthRequest, res, next) => {
       res.status(400).json({ error: "Chỉ phiếu nhập mới có nhà cung cấp và giá nhập" });
       return;
     }
+    // Khoản nợ đầu kỳ (mục 43) không có dòng hàng: đường này tính lại giá trị từ các dòng → sẽ ra 0 và xóa sạch nợ.
+    if (v.kind === VOUCHER_KIND_OPENING_DEBT) {
+      res.status(400).json({ error: "Khoản nợ đầu kỳ không sửa được ở đây — ghi nhầm thì xóa khoản này rồi ghi lại ở Công nợ › Nợ nhà cung cấp" });
+      return;
+    }
     const b = req.body ?? {};
     const touchSupplier = "supplierId" in b || "supplierName" in b;
     let supplier: { id: string; name: string } | null = v.supplierId ? { id: v.supplierId, name: v.supplierName ?? "" } : null;
@@ -647,6 +657,146 @@ supplierRouter.delete("/vouchers/:id/payments/:paymentId", async (req: AuthReque
     });
     console.log(`[supplier-debt] ${v0.code}: xóa lần trả ${pid}, còn nợ ${Number(result.debtAmount ?? 0)} (${req.userId ?? "?"})`);
     res.json({ ok: true, ...payableOf(result) });
+  } catch (err) {
+    const e = err as Error & { statusCode?: number };
+    if (e.statusCode) {
+      res.status(e.statusCode).json({ error: e.message });
+      return;
+    }
+    next(err);
+  }
+});
+
+// ============================================================
+// NỢ ĐẦU KỲ NHÀ CUNG CẤP (06/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 43).
+// Khách đã nợ nhà cung cấp từ TRƯỚC khi dùng Hubsell → ghi một chứng từ không có dòng hàng (kind = OPENING_DEBT)
+// ngay trong stock_vouchers: tổng nợ theo nhà, tab Nợ nhà cung cấp, hộp trả tiền, xóa lần trả đều chạy sẵn trên
+// chứng từ này. KHÔNG cộng tồn, KHÔNG đổi giá vốn, KHÔNG ghi purchase_lines, KHÔNG vào Dòng tiền.
+// Một nhà cung cấp ghi được nhiều khoản (mỗi hóa đơn giấy cũ một khoản). Chỉ người thấy tài chính.
+// ============================================================
+
+// POST /api/inventory/suppliers/opening-debt  { supplierId | supplierName, amount, date?, note?, clientRef? }
+// clientRef = khóa chống bấm đúp do trình duyệt sinh: gửi lại cùng khóa → trả lại chứng từ lần đầu (replayed).
+supplierRouter.post("/suppliers/opening-debt", async (req: AuthRequest, res, next) => {
+  try {
+    if (!canSeeFinancials(req)) {
+      res.status(403).json({ error: "Chỉ người được xem tài chính mới ghi được công nợ nhà cung cấp" });
+      return;
+    }
+    const ownerId = req.ownerId!;
+    const parsed = parseOpeningDebtInput(req.body);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const input = parsed.value;
+    const ids = openingDebtVoucherIds(ownerId, input.clientRef);
+    const supplierDebtOf = async (supplierId: string) =>
+      Number(
+        (
+          await prisma.stockVoucher.aggregate({
+            where: { ownerId, type: InventoryLogType.IMPORT, supplierId, debtAmount: { gt: 0 } },
+            _sum: { debtAmount: true },
+          })
+        )._sum.debtAmount ?? 0
+      );
+    const replay = async () => {
+      const v = await prisma.stockVoucher.findFirst({ where: { ownerId, id: { in: ids }, kind: VOUCHER_KIND_OPENING_DEBT } });
+      if (!v || !v.supplierId) return false;
+      res.json({
+        ok: true,
+        replayed: true,
+        voucher: { id: v.id, code: v.code },
+        supplier: { id: v.supplierId, name: v.supplierName ?? "" },
+        amount: Number(v.totalCost),
+        supplierDebt: await supplierDebtOf(v.supplierId),
+      });
+      return true;
+    };
+    // Lần bấm này đã ghi rồi (bấm đúp / mạng chập chờn gửi lại) → không tạo nhà cung cấp, không ghi thêm.
+    if (input.clientRef && (await replay())) return;
+
+    const r = await resolveSupplier(ownerId, req.body ?? {});
+    if (!r.ok) {
+      res.status(400).json({ error: r.error });
+      return;
+    }
+    const supplier = r.supplier;
+    if (!supplier) {
+      res.status(400).json({ error: "Chọn hoặc gõ tên nhà cung cấp" });
+      return;
+    }
+    let created: { id: string; code: string } | null = null;
+    for (const id of ids) {
+      const code = openingDebtCode(id, input.occurredAt);
+      try {
+        await prisma.stockVoucher.create({
+          data: {
+            id,
+            ownerId,
+            code,
+            type: InventoryLogType.IMPORT,
+            kind: VOUCHER_KIND_OPENING_DEBT,
+            reason: input.note ?? OPENING_DEBT_REASON,
+            lineCount: 0,
+            totalQuantity: 0,
+            totalCost: new Prisma.Decimal(input.amount),
+            lines: [],
+            createdById: req.userId ?? null,
+            createdAt: input.occurredAt,
+            supplierId: supplier.id,
+            supplierName: supplier.name,
+            paidAmount: new Prisma.Decimal(0),
+            debtAmount: new Prisma.Decimal(input.amount),
+          },
+        });
+        created = { id, code };
+        break;
+      } catch (err) {
+        if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")) throw err;
+        // Đụng khóa: hoặc chính lần bấm này vừa được một yêu cầu song song ghi xong (trả lại nó), hoặc 4 ký tự
+        // cuối trùng số chứng từ khác cùng ngày (thử id dự phòng kế tiếp).
+        if (input.clientRef && (await replay())) return;
+      }
+    }
+    if (!created) {
+      res.status(409).json({ error: "Chưa ghi được khoản nợ đầu kỳ. Bấm lại — hệ thống không ghi trùng." });
+      return;
+    }
+    console.log(`[supplier-debt] ${created.code}: nợ đầu kỳ ${input.amount} của ${supplier.name} (${req.userId ?? "?"})`);
+    res.status(201).json({
+      ok: true,
+      replayed: false,
+      voucher: created,
+      supplier,
+      amount: input.amount,
+      supplierDebt: await supplierDebtOf(supplier.id),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/inventory/vouchers/:id/opening-debt — xóa một khoản nợ đầu kỳ GHI NHẦM. Chỉ khi chưa có lần trả nào
+// (có rồi → xóa các lần trả trước, cùng luật với bỏ nhà cung cấp khỏi phiếu). Sai số tiền = xóa rồi ghi lại.
+supplierRouter.delete("/vouchers/:id/opening-debt", async (req: AuthRequest, res, next) => {
+  try {
+    const v0 = await loadPayableVoucher(req, res);
+    if (!v0) return;
+    if (v0.kind !== VOUCHER_KIND_OPENING_DEBT) {
+      res.status(400).json({ error: "Chỉ xóa được khoản nợ đầu kỳ — phiếu nhập kho không xóa ở đây" });
+      return;
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "stock_vouchers" WHERE "id" = ${v0.id} FOR UPDATE`;
+      const paid = await tx.supplierPayment.count({ where: { voucherId: v0.id } });
+      if (paid > 0) {
+        throw Object.assign(new Error("Khoản nợ này đã có lần trả tiền — xóa các lần trả trước rồi mới xóa được khoản nợ"), { statusCode: 400 });
+      }
+      await tx.stockVoucher.delete({ where: { id: v0.id } });
+    });
+    console.log(`[supplier-debt] ${v0.code}: xóa khoản nợ đầu kỳ ${Number(v0.totalCost)} của ${v0.supplierName ?? "—"} (${req.userId ?? "?"})`);
+    res.json({ ok: true });
   } catch (err) {
     const e = err as Error & { statusCode?: number };
     if (e.statusCode) {

@@ -4784,6 +4784,11 @@ model StockVoucher {
   paidAmount    Decimal?         @db.Decimal(14, 2)
   /// = totalCost − paidAmount (≥ 0), ghi sẵn để lọc "còn nợ" và cộng theo nhà cung cấp; NULL khi không theo dõi.
   debtAmount    Decimal?         @db.Decimal(14, 2)
+  /// LOẠI CHỨNG TỪ (06/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 43): STOCK = phiếu nhập / xuất kho
+  /// như cũ | OPENING_DEBT = khoản NỢ ĐẦU KỲ nhà cung cấp (nợ có từ trước khi dùng Hubsell) — KHÔNG có dòng hàng
+  /// (lineCount 0, lines []), totalCost = số nợ, số chứng từ DK-yyMMdd-XXXX, createdAt = ngày phát sinh. Nằm chung
+  /// bảng để mọi tổng "còn nợ" và hộp trả tiền chạy sẵn; không ghi sổ kho, không ghi purchase_lines.
+  kind          String           @default("STOCK")
 
   @@unique([ownerId, code])
   @@index([ownerId, createdAt])

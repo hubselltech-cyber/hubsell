@@ -31,6 +31,9 @@ import { cn } from "@/lib/utils";
  * cấp sang (`supplierFilter`), và nút sửa nhà cung cấp / giá nhập trên phiếu nhập cho người thấy tài chính.
  * 08/11 (mục 8, công nợ NCC bản hẹp): cột Thanh toán (Đã trả đủ / Còn nợ X / Chưa ghi), chip lọc "Còn nợ NCC"
  * có số đếm, nút Ghi trả tiền mở hộp thanh toán từng phiếu. Chỉ người thấy tài chính.
+ * 06/12 (công nợ mục 43): khoản NỢ ĐẦU KỲ nhà cung cấp (kind OPENING_DEBT, số DK-…) nằm chung danh sách để chip
+ * "Còn nợ NCC" đếm bao nhiêu thì bảng hiện bấy nhiêu — nhãn loại riêng, không có số mã / số lượng, không sửa, không
+ * in; bấm dòng mở hộp trả tiền. Máy chủ chỉ trả các khoản này cho người thấy tài chính.
  */
 
 type TypeFilter = "" | StockVoucherType;
@@ -43,6 +46,7 @@ const TYPE_META: Record<StockVoucherType, { label: string; className: string }> 
   IMPORT: { label: "Nhập kho", className: "border-emerald-200 bg-emerald-50 text-emerald-700" },
   EXPORT: { label: "Xuất kho", className: "border-rose-200 bg-rose-50 text-rose-700" },
 };
+const OPENING_DEBT_META = { label: "Nợ đầu kỳ", className: "border-slate-300 bg-slate-100 text-slate-700" };
 const PAGE_SIZES = [20, 50, 100];
 
 function dayStartIso(d: Date) {
@@ -220,9 +224,10 @@ export function StockVoucherTable({
                 </TableHeader>
                 <TableBody>
                   {rows.map((r) => {
-                    const meta = TYPE_META[r.type];
+                    const opening = r.kind === "OPENING_DEBT";
+                    const meta = opening ? OPENING_DEBT_META : TYPE_META[r.type];
                     return (
-                      <TableRow key={r.id} className="cursor-pointer" onClick={() => openVoucherPrint(r.id)}>
+                      <TableRow key={r.id} className="cursor-pointer" onClick={() => (opening ? setPayId(r.id) : openVoucherPrint(r.id))}>
                         <TableCell className="font-mono text-xs font-medium text-foreground">{r.code}</TableCell>
                         <TableCell className="text-xs text-muted-foreground tabular-nums">{formatDateTime(r.createdAt)}</TableCell>
                         <TableCell>
@@ -235,8 +240,10 @@ export function StockVoucherTable({
                           {r.supplierName ?? <span className="text-muted-foreground">—</span>}
                         </TableCell>
                         {showLocation && <TableCell className="text-sm text-muted-foreground">{r.locationName ?? "—"}</TableCell>}
-                        <TableCell className="text-right tabular-nums">{formatNumber(r.lineCount)}</TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">{formatNumber(r.totalQuantity)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{opening ? <span className="text-muted-foreground">—</span> : formatNumber(r.lineCount)}</TableCell>
+                        <TableCell className="text-right font-medium tabular-nums">
+                          {opening ? <span className="font-normal text-muted-foreground">—</span> : formatNumber(r.totalQuantity)}
+                        </TableCell>
                         {seesCost && (
                           <TableCell className="text-right tabular-nums">{r.totalCost != null ? <Money value={r.totalCost} /> : "—"}</TableCell>
                         )}
@@ -253,7 +260,7 @@ export function StockVoucherTable({
                               size="sm"
                               className={cn("h-8 w-8 p-0", r.debt != null && r.debt > 0 && "text-amber-700 hover:text-amber-800")}
                               title={`Ghi trả tiền nhà cung cấp cho ${r.code}`}
-                              aria-label={`Ghi trả tiền nhà cung cấp cho phiếu ${r.code}`}
+                              aria-label={`Ghi trả tiền nhà cung cấp cho ${opening ? "khoản nợ đầu kỳ" : "phiếu"} ${r.code}`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setPayId(r.id);
@@ -262,7 +269,7 @@ export function StockVoucherTable({
                               <HandCoins className="size-4" />
                             </Button>
                           )}
-                          {seesCost && r.type === "IMPORT" && (
+                          {seesCost && r.type === "IMPORT" && !opening && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -277,19 +284,21 @@ export function StockVoucherTable({
                               <Pencil className="size-4" />
                             </Button>
                           )}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 w-8 p-0"
-                            title={`In phiếu ${r.code}`}
-                            aria-label={`In phiếu ${r.code}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openVoucherPrint(r.id);
-                            }}
-                          >
-                            <Printer className="size-4" />
-                          </Button>
+                          {!opening && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 w-8 p-0"
+                              title={`In phiếu ${r.code}`}
+                              aria-label={`In phiếu ${r.code}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openVoucherPrint(r.id);
+                              }}
+                            >
+                              <Printer className="size-4" />
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     );

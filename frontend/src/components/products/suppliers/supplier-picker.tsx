@@ -28,12 +28,15 @@ export function SupplierPicker({
   id,
   className,
   disabled,
+  newHint = "Nhà cung cấp mới — sẽ lưu vào danh bạ khi ghi phiếu.",
 }: {
   value: SupplierChoice | null;
   onChange: (v: SupplierChoice | null) => void;
   id?: string;
   className?: string;
   disabled?: boolean;
+  /** Câu dưới ô khi tên vừa gõ chưa có trong danh bạ — nơi dùng ngoài phiếu nhập đổi chữ cho đúng việc. */
+  newHint?: string;
 }) {
   const [open, setOpen] = useState(false);
   const q = useApiQuery({ queryKey: qk.supplierOptions(), queryFn: fetchSupplierOptions });
@@ -99,7 +102,7 @@ export function SupplierPicker({
           ))}
         </ul>
       )}
-      {isNew && (!open || filtered.length === 0) && <p className={cn(TEXT_SUB, "absolute left-0 top-full mt-1 whitespace-nowrap")}>Nhà cung cấp mới — sẽ lưu vào danh bạ khi ghi phiếu.</p>}
+      {isNew && (!open || filtered.length === 0) && <p className={cn(TEXT_SUB, "absolute left-0 top-full mt-1 whitespace-nowrap")}>{newHint}</p>}
     </div>
   );
 }

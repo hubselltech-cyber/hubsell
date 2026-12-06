@@ -28,6 +28,8 @@ import {
   payableFields,
   stockVoucherCode,
   sumVoucherCost,
+  VOUCHER_KIND_OPENING_DEBT,
+  VOUCHER_KIND_STOCK,
   type StockVoucherLine,
 } from "../lib/stock-voucher";
 import { resolveSupplier, supplierRouter } from "./inventory-suppliers";
@@ -514,9 +516,13 @@ router.get("/vouchers", async (req: AuthRequest, res, next) => {
     const supplierId = typeof q.supplierId === "string" && q.supplierId ? q.supplierId : null;
     // debt=1: chỉ phiếu nhập còn nợ nhà cung cấp (08/11/2026, mục 8).
     const onlyDebt = q.debt === "1";
+    const seesCost = canSeeFinancials(req);
     const where: Prisma.StockVoucherWhereInput = {
       ownerId: req.ownerId!,
       ...(type ? { type } : {}),
+      // Khoản nợ đầu kỳ nhà cung cấp (kind OPENING_DEBT, 06/12/2026, công nợ mục 43) nằm chung bảng nhưng không phải
+      // phiếu kho: lọc "Phiếu nhập" / "Phiếu xuất" không lấy, và người không thấy tài chính không thấy.
+      ...(type || !seesCost ? { kind: VOUCHER_KIND_STOCK } : {}),
       ...(supplierId ? { supplierId } : {}),
       ...(onlyDebt ? { debtAmount: { gt: 0 } } : {}),
       ...(search
@@ -530,7 +536,6 @@ router.get("/vouchers", async (req: AuthRequest, res, next) => {
         : {}),
       ...(from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
     };
-    const seesCost = canSeeFinancials(req);
     const [total, rows, debtAgg] = await Promise.all([
       prisma.stockVoucher.count({ where }),
       prisma.stockVoucher.findMany({
@@ -542,6 +547,7 @@ router.get("/vouchers", async (req: AuthRequest, res, next) => {
           id: true,
           code: true,
           type: true,
+          kind: true,
           reason: true,
           locationName: true,
           lineCount: true,
@@ -574,6 +580,7 @@ router.get("/vouchers", async (req: AuthRequest, res, next) => {
         id: r.id,
         code: r.code,
         type: r.type,
+        kind: r.kind,
         reason: r.reason,
         locationName: r.locationName,
         lineCount: r.lineCount,
@@ -601,12 +608,13 @@ router.get("/vouchers", async (req: AuthRequest, res, next) => {
 // GET /api/inventory/vouchers/:id — đủ dòng để in (ảnh chụp lúc lập).
 router.get("/vouchers/:id", async (req: AuthRequest, res, next) => {
   try {
+    const seesCost = canSeeFinancials(req);
     const v = await prisma.stockVoucher.findFirst({ where: { id: String(req.params.id), ownerId: req.ownerId! } });
-    if (!v) {
+    // Khoản nợ đầu kỳ nhà cung cấp chỉ là số tiền — người không thấy tài chính coi như không có.
+    if (!v || (v.kind === VOUCHER_KIND_OPENING_DEBT && !seesCost)) {
       res.status(404).json({ error: "Không tìm thấy phiếu kho" });
       return;
     }
-    const seesCost = canSeeFinancials(req);
     const [owner, creator, supplier, payments] = await Promise.all([
       prisma.user.findUnique({ where: { id: v.ownerId }, select: { fullName: true, phone: true, email: true } }),
       v.createdById ? prisma.user.findUnique({ where: { id: v.createdById }, select: { fullName: true } }) : null,
@@ -631,6 +639,7 @@ router.get("/vouchers/:id", async (req: AuthRequest, res, next) => {
         id: v.id,
         code: v.code,
         type: v.type,
+        kind: v.kind,
         reason: v.reason,
         locationName: v.locationName,
         lineCount: v.lineCount,

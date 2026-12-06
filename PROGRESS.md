@@ -6,6 +6,24 @@
 
 ---
 
+## Phiên 06/12 (tối) — Anh: "Duyệt, làm đi" — NỢ ĐẦU KỲ NHÀ CUNG CẤP: ĐÃ CODE + COMMIT 06/12 (anh bấm commit), CHƯA PUSH, chưa lên prod
+
+- **Đã làm:** cột `stock_vouchers.kind` (migration `20261206120000_stock_voucher_kind`); `POST /api/inventory/suppliers/opening-debt` + `DELETE /api/inventory/vouchers/:id/opening-debt`; chặn sửa phiếu / danh sách / chi tiết / bản in với chứng từ nợ đầu kỳ; lá `finance.debts` gọi được hai đường mới. Web: nút + hộp **Ghi nợ đầu kỳ** ở Công nợ › Nợ nhà cung cấp, hộp trả tiền đổi chữ + nút **Xóa khoản nợ này**, Phiếu kho có nhãn "Nợ đầu kỳ".
+- **Kiểm:** 6 ca HTTP trên database + 5 ca hàm thuần mới; nhóm kho / phiếu / nhà cung cấp / công nợ 91 ca đạt; `tsc` hai phía, eslint web, `npm run build` backend + `next build` web qua; soi local sáng + tối ở 1280 / 1440 / 1700 theo đúng luồng khách (ghi → trả → xóa → Phiếu kho → trang in). CHƯA chạy toàn bộ bộ test backend; CHƯA soi giao diện bằng tài khoản kế toán / nhân viên kho; chưa lên prod.
+- **Đính chính:** điểm "Tổng phải trả cộng cả nhà ngừng dùng mà bảng không hiện" em nêu lúc trình phương án là sai — web luôn gọi kèm nhà ngừng dùng, không lệch.
+- **Sơ suất của em:** giữa chừng gõ nhầm một lệnh `git checkout -- .` trong `frontend/` (sẽ bỏ hết thay đổi chưa commit ở đó); lệnh bị chặn trước khi chạy, đã kiểm `git status` — không mất gì.
+- **Còn trên máy local:** dữ liệu mẫu ở shop "Hubsell Demo Store" (2 nhà cung cấp, 2 khoản `DK-…`, 1 phiếu giả `PN-261205-SEED`); hai máy chủ local :4010 / :3010 đang chạy.
+- **Ghi ở:** docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 43.7 → 43.9 · docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 8.1 (đoạn 06/12) · docs/README.md · memory `hubsell-ban-tai-quay-cong-no-2026-12-02` + `kho-index`.
+
+## Phiên 06/12 (trưa) — Anh: "khách muốn thêm công nợ nhà cung cấp sẵn thì làm thế nào? Có trước khi dùng phần mềm" → "Lên phương án thiết kế đi em" — PHƯƠNG ÁN XONG (đã code ở phiên tối, mục trên)
+
+- **Hiện trạng (đọc mã):** nợ khách có Ghi nợ đầu kỳ; nợ nhà cung cấp chỉ sinh từ phiếu nhập chưa trả đủ → khách chuyển từ phần mềm khác sang không nhập được nợ cũ. Cách tạm đã chỉ: lập phiếu nhập tồn đầu, "Trả một phần" sao cho còn nợ = nợ cũ (hỏng khi đã nhập tồn hoặc nợ lớn hơn giá trị hàng tồn; CHƯA chạy thử trên màn).
+- **Phương án chọn (A):** khoản nợ đầu kỳ = một chứng từ không dòng hàng trong `stock_vouchers` + cột mới `kind` (`STOCK` | `OPENING_DEBT`), số `DK-yyMMdd-XXXX`; 2 đường mới (ghi, xóa khi chưa có lần trả), chặn 3 chỗ (sửa phiếu, danh sách phiếu, bản in). Mọi tổng nợ + hộp Trả tiền chạy sẵn, không đụng tồn / giá vốn / Dòng tiền. Nút **Ghi nợ đầu kỳ** ở Công nợ › tab Nợ nhà cung cấp.
+- **Đã bỏ:** sổ nợ nhà cung cấp riêng kiểu sổ khách (quá to cho yêu cầu này) và bảng nhỏ riêng (hai nguồn cộng nợ).
+- **Chờ anh chốt 3 điểm:** có hiện trong Tổng kho › Phiếu kho không · sai số tiền thì xóa ghi lại hay cần nút sửa · đầu số `DK-`.
+- ~~Thấy khi đọc: "Tổng phải trả" cộng cả nhà đã ngừng dùng nhưng bảng không hiện nhà đó~~ — SAI, đã đính chính ở phiên tối.
+- **Ghi ở:** docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 43 · docs/README.md · memory `hubsell-ban-tai-quay-cong-no-2026-12-02` + `kho-index`. Commit chung với phần code ở phiên tối.
+
 ## Phiên 06/12 (~08:50 → 09:20) — Anh: "chỉ cần thêm tooltip kiểu những đơn hàng chứa sku đã bị xóa hoặc thay thế thì bỏ qua thông báo này" — ĐÃ COMMIT 06/12, CHƯA PUSH
 
 - **Anh hỏi:** có phương án nào cho ca khách đã nhập giá vốn mà Báo cáo dòng tiền vẫn bắt nhập (đơn chứa sản phẩm đã xóa, còn lịch sử đơn). Em đọc mã: sản phẩm gỡ sau ngày nối gian chỉ sang DELISTED, vẫn nhập giá được; ca kẹt là id Hubsell chưa từng thấy trong danh mục (kiểu Nguyệt Ký 02/11, Sao Khuê 09/11). Em nêu 4 hướng, khuyến nghị ô nhập giá cho mã không còn trên sàn; **anh chốt chỉ thêm tooltip**.

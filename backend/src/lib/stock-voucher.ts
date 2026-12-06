@@ -5,8 +5,10 @@
 // cùng lúc không đụng số (anh Trung gật 05/11).
 // ============================================================
 
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { InventoryLogType } from "@prisma/client";
+
+import { parseDocDate } from "./customer-debt-input";
 
 export type VoucherType = Extract<InventoryLogType, "IMPORT" | "EXPORT">;
 
@@ -55,13 +57,18 @@ export function newVoucherId(): string {
   return `sv${randomBytes(11).toString("hex")}`;
 }
 
-/** PN-yyMMdd-XXXX (nhập) / PX-yyMMdd-XXXX (xuất), ngày theo giờ Việt Nam. */
-export function stockVoucherCode(type: VoucherType, id: string, at: Date): string {
+/** Đuôi số chứng từ: yyMMdd theo giờ Việt Nam + 4 ký tự cuối id. */
+function voucherCodeTail(id: string, at: Date): string {
   const vn = new Date(at.getTime() + 7 * 60 * 60 * 1000);
   const yy = String(vn.getUTCFullYear()).slice(-2);
   const mm = String(vn.getUTCMonth() + 1).padStart(2, "0");
   const dd = String(vn.getUTCDate()).padStart(2, "0");
-  return `${type === "IMPORT" ? "PN" : "PX"}-${yy}${mm}${dd}-${id.slice(-4).toUpperCase()}`;
+  return `${yy}${mm}${dd}-${id.slice(-4).toUpperCase()}`;
+}
+
+/** PN-yyMMdd-XXXX (nhập) / PX-yyMMdd-XXXX (xuất), ngày theo giờ Việt Nam. */
+export function stockVoucherCode(type: VoucherType, id: string, at: Date): string {
+  return `${type === "IMPORT" ? "PN" : "PX"}-${voucherCodeTail(id, at)}`;
 }
 
 /**
@@ -118,4 +125,62 @@ export function parseVoucherPayment(
     return { ok: true, paid: amount };
   }
   return { ok: false, error: "Cách thanh toán không hợp lệ" };
+}
+
+// ============================================================
+// NỢ ĐẦU KỲ NHÀ CUNG CẤP (06/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 43).
+// Khách chuyển từ phần mềm khác sang đã nợ nhà cung cấp từ trước → ghi thành MỘT CHỨNG TỪ không có dòng hàng,
+// nằm chung bảng stock_vouchers (kind = OPENING_DEBT): mọi tổng "còn nợ" và hộp trả tiền của mục 8 chạy sẵn,
+// không có nguồn nợ thứ hai để hai màn lệch số. Không ghi sổ kho, không ghi purchase_lines, không vào Dòng tiền.
+// ============================================================
+
+export const VOUCHER_KIND_STOCK = "STOCK";
+export const VOUCHER_KIND_OPENING_DEBT = "OPENING_DEBT";
+/** Lý do in trên chứng từ khi khách không gõ ghi chú. */
+export const OPENING_DEBT_REASON = "Nợ đầu kỳ";
+const OPENING_DEBT_NOTE_MAX = 200;
+/** Số id dự phòng cho một lần bấm — chỉ dùng tới id thứ hai khi 4 ký tự cuối đụng số chứng từ khác cùng ngày. */
+const OPENING_DEBT_ID_TRIES = 3;
+
+/** DK-yyMMdd-XXXX (đầu kỳ), ngày = ngày phát sinh theo giờ Việt Nam. */
+export function openingDebtCode(id: string, at: Date): string {
+  return `DK-${voucherCodeTail(id, at)}`;
+}
+
+/**
+ * Các id chứng từ SUY RA từ (chủ shop, khóa chống bấm đúp của trình duyệt): cùng một lần bấm gửi lại bao nhiêu lần
+ * cũng ra đúng các id này → đụng khóa chính, máy chủ trả lại chứng từ lần đầu thay vì ghi thêm một khoản nợ.
+ * Không có clientRef (client cũ / gọi tay) → id ngẫu nhiên, không chống trùng được.
+ */
+export function openingDebtVoucherIds(ownerId: string, clientRef: string | null): string[] {
+  if (!clientRef) return [newVoucherId()];
+  return Array.from({ length: OPENING_DEBT_ID_TRIES }, (_, i) => `sv${createHash("sha256").update(`${ownerId}|${clientRef}|${i}`).digest("hex").slice(0, 22)}`);
+}
+
+export interface OpeningDebtInput {
+  amount: number;
+  /** Ngày phát sinh (hôm nay = đúng lúc ghi; ngày cũ = 12:00 trưa hôm đó, giờ Việt Nam). */
+  occurredAt: Date;
+  /** null = khách không gõ ghi chú. */
+  note: string | null;
+  clientRef: string | null;
+}
+
+/** Thân POST /api/inventory/suppliers/opening-debt (phần không phải nhà cung cấp). */
+export function parseOpeningDebtInput(body: unknown, now: Date = new Date()): { ok: true; value: OpeningDebtInput } | { ok: false; error: string } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const amount = parsePaymentAmount(b.amount);
+  if (amount === null) return { ok: false, error: "Số tiền nợ phải lớn hơn 0" };
+  const occurredAt = parseDocDate(b.date, now);
+  if (!occurredAt.ok) return { ok: false, error: occurredAt.error };
+  if (b.note !== undefined && b.note !== null && typeof b.note !== "string") return { ok: false, error: "Ghi chú phải là chữ" };
+  const note = typeof b.note === "string" && b.note.trim() ? b.note.trim().slice(0, OPENING_DEBT_NOTE_MAX) : null;
+  let clientRef: string | null = null;
+  if (b.clientRef !== undefined && b.clientRef !== null && b.clientRef !== "") {
+    if (typeof b.clientRef !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(b.clientRef)) {
+      return { ok: false, error: "Mã chống trùng không hợp lệ. Tải lại trang rồi thử lại." };
+    }
+    clientRef = b.clientRef;
+  }
+  return { ok: true, value: { amount, occurredAt: occurredAt.value, note, clientRef } };
 }

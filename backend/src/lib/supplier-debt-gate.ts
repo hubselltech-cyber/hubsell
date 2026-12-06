@@ -17,6 +17,8 @@ const SUPPLIER_DEBT_ROUTES: { method: string; path: RegExp }[] = [
   { method: "POST", path: /^\/vouchers\/[^/]+\/payments\/?$/ }, // ghi một lần trả NCC
   { method: "DELETE", path: /^\/vouchers\/[^/]+\/payments\/[^/]+\/?$/ }, // xóa lần trả ghi nhầm
   { method: "POST", path: /^\/vouchers\/[^/]+\/payable\/?$/ }, // ghi nợ toàn bộ phiếu
+  { method: "POST", path: /^\/suppliers\/opening-debt\/?$/ }, // ghi nợ đầu kỳ (06/12/2026, mục 43)
+  { method: "DELETE", path: /^\/vouchers\/[^/]+\/opening-debt\/?$/ }, // xóa khoản nợ đầu kỳ ghi nhầm
 ];
 
 /** `path` là đường SAU tiền tố /api/inventory (req.path trong router đã mount). */

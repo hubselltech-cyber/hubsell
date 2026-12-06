@@ -5099,11 +5099,14 @@ export function adjustInventoryBulk(data: {
 // ----- PHIẾU NHẬP / XUẤT KHO (05/11/2026, docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 4) -----
 
 export type StockVoucherType = "IMPORT" | "EXPORT";
+/** STOCK = phiếu nhập / xuất kho; OPENING_DEBT = khoản nợ đầu kỳ nhà cung cấp, không có dòng hàng (06/12/2026, công nợ mục 43). */
+export type StockVoucherKind = "STOCK" | "OPENING_DEBT";
 
 export interface StockVoucherSummary {
   id: string;
   code: string;
   type: StockVoucherType;
+  kind: StockVoucherKind;
   reason: string;
   locationName: string | null;
   lineCount: number;
@@ -5187,6 +5190,36 @@ export function deleteSupplierPayment(voucherId: string, paymentId: string) {
     `/api/inventory/vouchers/${encodeURIComponent(voucherId)}/payments/${encodeURIComponent(paymentId)}`,
     { method: "DELETE" }
   );
+}
+
+// ----- NỢ ĐẦU KỲ NHÀ CUNG CẤP (06/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 43) -----
+
+/**
+ * Ghi một khoản nợ nhà cung cấp có từ TRƯỚC khi dùng Hubsell. `date` = yyyy-MM-dd (không gửi = hôm nay).
+ * `clientRef` = khóa chống bấm đúp sinh một lần cho mỗi lần mở hộp: gửi lại cùng khóa → `replayed`, không ghi thêm.
+ */
+export function recordSupplierOpeningDebt(data: {
+  supplierId?: string;
+  supplierName?: string;
+  amount: number;
+  date?: string;
+  note?: string;
+  clientRef: string;
+}) {
+  return apiFetch<{
+    ok: true;
+    replayed: boolean;
+    voucher: { id: string; code: string };
+    supplier: SupplierBrief;
+    amount: number;
+    /** Tổng còn nợ nhà cung cấp này sau khi ghi. */
+    supplierDebt: number;
+  }>("/api/inventory/suppliers/opening-debt", { method: "POST", body: JSON.stringify(data) });
+}
+
+/** Xóa một khoản nợ đầu kỳ ghi nhầm — chỉ được khi chưa có lần trả nào. */
+export function deleteSupplierOpeningDebt(voucherId: string) {
+  return apiFetch<{ ok: true }>(`/api/inventory/vouchers/${encodeURIComponent(voucherId)}/opening-debt`, { method: "DELETE" });
 }
 
 // ----- NHÀ CUNG CẤP + BÁO CÁO NHẬP HÀNG (05/11/2026, docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 5) -----

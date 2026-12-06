@@ -2,8 +2,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Search, X } from "lucide-react";
 
+import { SupplierOpeningDebtDialog } from "@/components/finance/debts/supplier-opening-debt-dialog";
 import { SupplierPaymentDialog } from "@/components/products/suppliers/supplier-payment-dialog";
 import { Refreshing } from "@/components/shared/refreshing";
 import { TablePager, useStoredPageSize } from "@/components/shared/table-pager";
@@ -29,11 +30,16 @@ const PAGE_SIZE_KEY = "hubsell_debt_suppliers_page_size";
  * tiền của Tổng kho. Số liệu vì thế luôn khớp tab Nhà cung cấp / Phiếu kho bên Tổng kho.
  * Tiền trả nhà cung cấp KHÔNG vào Báo cáo dòng tiền (đã nằm trong giá vốn hàng bán) — anh Trung chốt 08/11.
  * Danh sách nhà cung cấp về một lần (đường sẵn có của Tổng kho) → bảng cắt trang 20 / 50 / 100 ngay trên trình duyệt.
+ *
+ * 06/12/2026 (mục 43): nút "Ghi nợ đầu kỳ" cho khoản nợ có từ TRƯỚC khi shop dùng Hubsell. Khoản đó là một chứng từ
+ * không có dòng hàng (kind OPENING_DEBT, số DK-…) nằm chung bảng với phiếu nhập → hiện ngay dưới nhà cung cấp, cạnh
+ * các phiếu nhập còn nợ, và trả bằng đúng hộp trả tiền. Không cộng tồn, không đổi giá vốn.
  */
 export function SupplierDebtsTab() {
   const [searchInput, setSearchInput] = React.useState("");
   const [openId, setOpenId] = React.useState<string | null>(null);
   const [payingVoucher, setPayingVoucher] = React.useState<string | null>(null);
+  const [openingOpen, setOpeningOpen] = React.useState(false);
 
   const q = useApiQuery({ queryKey: qk.suppliers({}), queryFn: () => fetchSuppliers({}) });
   const data = q.data;
@@ -47,6 +53,8 @@ export function SupplierDebtsTab() {
     [data, needle]
   );
   const owingCount = React.useMemo(() => (data?.items ?? []).filter((s) => (s.debt ?? 0) > 0).length, [data]);
+  const debtById = React.useMemo(() => new Map((data?.items ?? []).map((s) => [s.id, s.debt ?? 0])), [data]);
+  const canWrite = Boolean(data) && !data?.costHidden;
 
   const [pageSize, setPageSize] = useStoredPageSize(PAGE_SIZE_KEY);
   const [page, setPage] = React.useState(1);
@@ -72,25 +80,33 @@ export function SupplierDebtsTab() {
             Nhà cung cấp còn nợ <span className="ml-1 text-lg font-semibold tabular-nums text-slate-900">{data ? formatNumber(owingCount) : "…"}</span>
           </p>
         </div>
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            className="h-8 w-64 pl-8 pr-8 text-sm"
-            placeholder="Tìm nhà cung cấp…"
-            aria-label="Tìm nhà cung cấp"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value.slice(0, 60))}
-            autoComplete="off"
-          />
-          {searchInput && (
-            <button
-              type="button"
-              aria-label="Xóa từ khóa"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              onClick={() => setSearchInput("")}
-            >
-              <X className="size-4" />
-            </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="h-8 w-64 pl-8 pr-8 text-sm"
+              placeholder="Tìm nhà cung cấp…"
+              aria-label="Tìm nhà cung cấp"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value.slice(0, 60))}
+              autoComplete="off"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                aria-label="Xóa từ khóa"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                onClick={() => setSearchInput("")}
+              >
+                <X className="size-4" />
+              </button>
+            )}
+          </div>
+          {canWrite && (
+            <Button size="sm" className="h-8" onClick={() => setOpeningOpen(true)} title="Ghi khoản nợ nhà cung cấp có từ trước khi dùng Hubsell">
+              <Plus className="size-4" />
+              Ghi nợ đầu kỳ
+            </Button>
           )}
         </div>
       </div>
@@ -111,7 +127,7 @@ export function SupplierDebtsTab() {
                 <Link href="/products" className="font-medium text-slate-900 underline underline-offset-4">
                   lập phiếu nhập ở Tổng kho
                 </Link>
-                .
+                . Đã nợ nhà cung cấp từ trước khi dùng Hubsell? Bấm <b className="font-medium text-slate-900">Ghi nợ đầu kỳ</b>.
               </p>
             )}
           </div>
@@ -122,7 +138,9 @@ export function SupplierDebtsTab() {
                 <thead className="sticky top-0 z-10 bg-card">
                   <tr className={cn(TEXT_SUB, "border-b text-left")}>
                     <th className="px-3 py-2.5 font-medium">Nhà cung cấp</th>
-                    <th className="w-36 px-2 py-2.5 text-right font-medium">Phiếu còn nợ</th>
+                    <th className="w-36 px-2 py-2.5 text-right font-medium" title="Số phiếu nhập và khoản nợ đầu kỳ chưa trả đủ">
+                      Khoản còn nợ
+                    </th>
                     <th className="w-44 px-3 py-2.5 text-right font-medium" title="Xếp nợ nhiều nhất lên đầu">
                       Còn nợ
                     </th>
@@ -144,6 +162,16 @@ export function SupplierDebtsTab() {
       )}
 
       <SupplierPaymentDialog voucherId={payingVoucher} onOpenChange={(open) => !open && setPayingVoucher(null)} />
+      <SupplierOpeningDebtDialog
+        open={openingOpen}
+        debtById={debtById}
+        onDone={(supplierId) => {
+          // Mở sẵn nhà vừa ghi và bỏ từ khóa đang lọc để khoản mới nằm ngay trước mắt.
+          setSearchInput("");
+          setOpenId(supplierId);
+        }}
+        onClose={() => setOpeningOpen(false)}
+      />
     </div>
   );
 }
@@ -193,29 +221,46 @@ function SupplierRows({
             ) : vouchers.loading || !vouchers.data ? (
               <p className="py-2 text-sm text-muted-foreground">Đang tải phiếu…</p>
             ) : vouchers.data.items.length === 0 ? (
-              <p className="py-2 text-sm text-muted-foreground">Không còn phiếu nào nợ.</p>
+              <p className="py-2 text-sm text-muted-foreground">Không còn khoản nào nợ.</p>
             ) : (
               <ul className="divide-y">
-                {vouchers.data.items.map((v) => (
-                  <li key={v.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
-                    <span className="w-40 shrink-0 font-mono text-xs text-slate-900">{v.code}</span>
-                    <span className={cn(TEXT_SUB, "w-32 shrink-0 tabular-nums")}>{formatDateTime(v.createdAt)}</span>
-                    <span className="min-w-0 flex-1 tabular-nums text-slate-700">
-                      Giá trị nhập <Money value={v.totalCost ?? 0} /> · đã trả <Money value={v.paidAmount ?? 0} />
-                    </span>
-                    <span className="shrink-0 font-medium tabular-nums text-amber-700">
-                      Còn nợ <Money value={v.debt ?? 0} />
-                    </span>
-                    <Button variant="outline" size="sm" onClick={() => onPay(v.id)}>
-                      Trả tiền
-                    </Button>
-                  </li>
-                ))}
+                {vouchers.data.items.map((v) => {
+                  const opening = v.kind === "OPENING_DEBT";
+                  // Ghi chú của khoản nợ đầu kỳ nằm ở "lý do"; không gõ thì máy chủ ghi sẵn "Nợ đầu kỳ" — không lặp lại.
+                  const openingNote = opening && v.reason !== "Nợ đầu kỳ" ? v.reason : "";
+                  return (
+                    <li key={v.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm">
+                      <span className="w-40 shrink-0 font-mono text-xs text-slate-900">{v.code}</span>
+                      <span className={cn(TEXT_SUB, "w-32 shrink-0 tabular-nums")}>
+                        {opening ? new Date(v.createdAt).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" }) : formatDateTime(v.createdAt)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate tabular-nums text-slate-700" title={openingNote || undefined}>
+                        {opening ? (
+                          <>
+                            <span className="mr-2 inline-flex rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">Nợ đầu kỳ</span>
+                            <Money value={v.totalCost ?? 0} /> · đã trả <Money value={v.paidAmount ?? 0} />
+                            {openingNote && <span className={cn(TEXT_SUB, "ml-2")}>· {openingNote}</span>}
+                          </>
+                        ) : (
+                          <>
+                            Giá trị nhập <Money value={v.totalCost ?? 0} /> · đã trả <Money value={v.paidAmount ?? 0} />
+                          </>
+                        )}
+                      </span>
+                      <span className="shrink-0 font-medium tabular-nums text-amber-700">
+                        Còn nợ <Money value={v.debt ?? 0} />
+                      </span>
+                      <Button variant="outline" size="sm" onClick={() => onPay(v.id)}>
+                        Trả tiền
+                      </Button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             {vouchers.data && vouchers.data.total > vouchers.data.items.length && (
               <p className={cn(TEXT_SUB, "py-1.5")}>
-                Đang hiện {formatNumber(vouchers.data.items.length)} / {formatNumber(vouchers.data.total)} phiếu còn nợ — xem đủ ở Tổng kho › Phiếu kho, lọc theo nhà
+                Đang hiện {formatNumber(vouchers.data.items.length)} / {formatNumber(vouchers.data.total)} khoản còn nợ — xem đủ ở Tổng kho › Phiếu kho, lọc theo nhà
                 cung cấp này.
               </p>
             )}

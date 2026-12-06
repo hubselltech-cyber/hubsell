@@ -539,6 +539,8 @@ cho cột Giá trị, bản in và công nợ.
 - Bản in phiếu GIỮ cột Mã SKU, KHÔNG in mã vạch 13 số, không in cả hai (mã vạch là mã nội bộ cho tem / máy quét; NCC và kế toán chỉ biết SKU; A4 không dư chỗ). Đừng đề xuất lại.
 - KHÔNG chặn hộp Ghi trả tiền với phiếu chưa ghi giá nhập ("chắc không cần"): công nợ phiếu không có giá nhập tính trên giá vốn mặc định theo đúng luật một con số; khách muốn chuẩn thì gõ giá nhập.
 
+**06/12/2026 — `stock_vouchers` có thêm cột `kind`** (`STOCK` | `OPENING_DEBT`): khoản NỢ ĐẦU KỲ nhà cung cấp là một chứng từ không có dòng hàng nằm chung bảng này (số `DK-…`, `lineCount` 0, `totalCost` = số nợ) để mọi tổng "còn nợ" và hộp trả tiền ở trên chạy sẵn. Mã mới đọc `stock_vouchers` như PHIẾU KHO (đếm phiếu, cộng giá trị nhập, in, sửa dòng) phải lọc `kind = 'STOCK'`. Chi tiết: [BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) mục 43.
+
 
 ## 9. Kiểm kê bằng máy quét — quét liên tục, con trỏ ở lại ô quét (09/11/2026; ĐÃ PUSH `8315c2f3` + `dbb672c9`, prod OK — xem 10.4)
 
