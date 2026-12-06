@@ -19,7 +19,7 @@ import {
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 
 import { MissingCostPrompt } from "@/components/finance/missing-cost-prompt";
-import { missingCostHref } from "@/components/finance/missing-cost-note";
+import { MissingCostHint, missingCostHref } from "@/components/finance/missing-cost-note";
 import { LedgerPendingNotice, TruncatedNotice } from "@/components/finance/truncated-notice";
 import { AccessDenied } from "@/components/shared/access-denied";
 import { AppShell } from "@/components/shell/app-shell";
@@ -798,7 +798,12 @@ export default function DashboardPage() {
                     }
                     subtitle={
                       missingCostOrders > 0
-                        ? `${formatNumber(missingCostOrders)} đơn chưa có giá vốn — đang tính với giá vốn 0 đ`
+                        ? (
+                          <>
+                            {formatNumber(missingCostOrders)} đơn chưa có giá vốn — đang tính với giá vốn 0 đ
+                            <MissingCostHint />
+                          </>
+                        )
                         : margin !== undefined
                           ? `Biên lợi nhuận ${margin}%`
                           : "Sau giá vốn & chi phí"

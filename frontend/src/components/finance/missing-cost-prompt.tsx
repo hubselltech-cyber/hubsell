@@ -137,15 +137,17 @@ export function MissingCostPrompt({
               một lần để Hubsell tính hòa vốn từng SKU và lãi/lỗ từng đơn.
             </DialogDescription>
             <p className="text-sm text-muted-foreground">
-              Đã nhập đủ giá vốn mà vẫn thấy dòng này?{" "}
+              Đã nhập đủ giá vốn mà vẫn thấy dòng này? Đó là đơn chứa SKU đã bị
+              xóa hoặc thay thế trên sàn, có thể bỏ qua. Cần tính lại cho đúng
+              thì{" "}
               <button
                 type="button"
                 className="font-medium text-sky-700 underline-offset-2 hover:underline"
                 onClick={askSupport}
               >
-                Gửi yêu cầu hỗ trợ
-              </button>{" "}
-              để Hubsell kiểm tra giúp.
+                gửi yêu cầu hỗ trợ
+              </button>
+              .
             </p>
           </DialogHeader>
         </div>

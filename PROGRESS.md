@@ -6,7 +6,15 @@
 
 ---
 
-## Phiên 06/12 (~00:05 → 01:00) — Anh: "Có, sửa tour" rồi "Xóa hẳn" (tour kho + slide kho cũ) — ĐÃ COMMIT 06/12, CHƯA PUSH
+## Phiên 06/12 (~08:50 → 09:20) — Anh: "chỉ cần thêm tooltip kiểu những đơn hàng chứa sku đã bị xóa hoặc thay thế thì bỏ qua thông báo này" — ĐÃ COMMIT 06/12, CHƯA PUSH
+
+- **Anh hỏi:** có phương án nào cho ca khách đã nhập giá vốn mà Báo cáo dòng tiền vẫn bắt nhập (đơn chứa sản phẩm đã xóa, còn lịch sử đơn). Em đọc mã: sản phẩm gỡ sau ngày nối gian chỉ sang DELISTED, vẫn nhập giá được; ca kẹt là id Hubsell chưa từng thấy trong danh mục (kiểu Nguyệt Ký 02/11, Sao Khuê 09/11). Em nêu 4 hướng, khuyến nghị ô nhập giá cho mã không còn trên sàn; **anh chốt chỉ thêm tooltip**.
+- **Đã làm (web):** dấu hỏi cạnh dòng "N đơn chưa có giá vốn" ở Báo cáo dòng tiền, Lãi/Lỗ thực hiện, Tổng quan (`MissingCostHint` trong `components/finance/missing-cost-note.tsx`); hộp nhắc `missing-cost-prompt.tsx` nói luôn "đơn chứa SKU đã bị xóa hoặc thay thế trên sàn, có thể bỏ qua", giữ lối gửi yêu cầu hỗ trợ.
+- **Không đổi:** số đếm, cờ thiếu giá vốn, lợi nhuận, backend, app mobile (hộp nhắc trên app chưa có câu này).
+- **Kiểm:** tsc + eslint sạch; local Báo cáo dòng tiền kỳ 10/07–08/08 (2 đơn thiếu giá vốn): hộp nhắc ra câu mới, rê chuột vào dấu hỏi ra tooltip. CHƯA soi Tổng quan, Lãi/Lỗ thực hiện, chế độ tối; chưa chạy `next build`.
+- **Ghi ở:** docs/MO-HINH-CAY-SAN-PHAM-SAN.md mục 13 (đoạn 06/12) · memory `hubsell-gia-von-sua-khong-ap-don-cu`.
+
+## Phiên 06/12 (~00:05 → 01:00) — Anh: "Có, sửa tour" rồi "Xóa hẳn" (tour kho + slide kho cũ) — COMMIT `e21b6205` + PUSH 06/12 ~01:20, WEB ĐÃ LÊN PROD
 
 - **Em báo sai, đã kiểm lại:** khách không thấy tour kho 14 bước từ 29/11 (mục kho ở `/guide` phát video YouTube thay tour). Video khớp luồng mới (đã đọc lời trong `tools/dung-video/vi-du/tong-kho-2026-11-29.edit.json`), không nhắc nút đã gỡ.
 - **Thứ khách thấy mà sai:** câu mô tả mục kho + nút "Bản slide chi tiết" (bộ slide 19/09 tả "Hàng hóa", tab "Chờ liên kết", "Tự khớp + tạo SKU toàn bộ") → sửa câu mô tả theo 3 bước của video, gỡ nút.

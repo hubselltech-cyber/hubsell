@@ -709,6 +709,22 @@ sao lưu `backend/scripts/out/nguyetky-costprice-backup-2026-11-02.txt`) + web t
 dải lọc theo kỳ và toast "Áp giá vốn cho đơn cũ" khi còn dòng không khớp. Nếu lặp ở gian khác mới tính nhánh hẹp
 "id mồ côi → cùng SPU + cùng mã".
 
+**06/12/2026 — anh Trung chốt: chỉ thêm lời giải thích, không làm ô nhập giá cho mã mồ côi.** Anh hỏi phương án cho ca "khách
+đã nhập giá vốn mà Dòng tiền vẫn bắt nhập" (đơn chứa sản phẩm đã xóa trên sàn). Em nêu 4 hướng (A: ô nhập giá cho "sản phẩm
+không còn trên sàn" ở màn lọc theo kỳ, ghi thẳng dòng đơn đang 0 đ; B: tự khớp cùng SPU + cùng mã; C: tách số trong lời nhắc;
+D: giữ vá tay) và khuyến nghị A. Anh chốt: "chỉ cần thêm tooltip kiểu những đơn hàng chứa sku đã bị xóa hoặc thay thế thì bỏ
+qua thông báo này". Đã làm (web, commit 06/12, chưa push):
+
+- Dấu hỏi cạnh dòng "N đơn chưa có giá vốn — đang tính với giá vốn 0 đ" ở Báo cáo dòng tiền, Lãi/Lỗ thực hiện, Tổng quan
+  (`MissingCostHint` + hằng `MISSING_COST_REMOVED_SKU_HINT` trong `frontend/src/components/finance/missing-cost-note.tsx`).
+- Hộp nhắc `missing-cost-prompt.tsx`: câu "Đã nhập đủ giá vốn mà vẫn thấy dòng này?" nay trả lời luôn "đơn chứa SKU đã bị xóa
+  hoặc thay thế trên sàn, có thể bỏ qua", lối gửi yêu cầu hỗ trợ giữ lại cho ai cần tính lại cho đúng.
+- Không đổi: số đếm, cờ `missingCostPrice`, lợi nhuận (đơn đó vẫn tính giá vốn 0 đ), backend, app mobile.
+
+Đã đọc mã khi trả lời anh: backend không có đường nào xóa cứng `ChannelProduct` (sản phẩm gỡ sau ngày nối gian chỉ sang
+DELISTED, vẫn nhập giá được ở "Tất cả, kể cả đã gỡ"); ca kẹt thật chỉ là id Hubsell chưa từng thấy trong danh mục. Chưa đo prod
+diện rộng.
+
 ## 14. Ảnh của lá Shopee = ảnh PHÂN LOẠI, không phải ảnh bìa sản phẩm (29/11/2026, push `b15e053c`)
 
 **Ca thật:** khách báo đơn Shopee có "CAM 250ml" + "XANH 250ml" hiện hai dòng cùng một ảnh trên app, dù trên Shopee người bán
