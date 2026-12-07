@@ -591,7 +591,7 @@ Lịch: **22/10 08:00** nhắc kiểm 3 SQL 5c (bóng đủ 3 ngày) — nhắc 
 | Trước Pha D (làm được khi đã quyết bật lát 2) | **Pha D lát 0 — chuẩn bị, chưa bật gì:** (1) chuyển 3 việc phụ vào đường mới: hỏi lại ước tính escrow Shopee cho đơn đổi trạng thái (`changedOrderCodes` → `syncShopeePendingEscrowEstimates`), chuông giao thất bại Lazada (`noticeLazadaDeliveryFail`), thẻ HQ độ trễ đọc `sync_cursors` thay mốc nước cũ; (2) SQL so lệch hai đường theo mã đơn từng gian (`shippingStatus`/`returnStatus`/`totalAmount`/số dòng hàng); (3) công tắc tắt quét đơn đường cũ THEO GIAN (worker `order-auto-sync` bỏ qua tầng đơn của gian có cờ, webhook giữ nguyên), mặc định tắt | không đụng prod cho tới khi bật cờ |
 | 7 ngày song song không lệch | **Pha D**: bật công tắc từng gian → gỡ mã cũ, trần trang rải rác, cờ; docs hợp đồng đọc sàn thay DONG-BO-GIAI-DOAN-3 mục 1 | mỗi bước có số trước–sau |
 | Sau đơn | Luồng hoàn / tài chính (ví, escrow, sao kê) / Ads / sản phẩm qua máy đọc con trỏ | theo thứ tự mục 5 |
-| ✅ **07/12 — KÉO LÊN TRƯỚC Pha D** (anh chốt "Làm lát 1") | Việc webhook TikTok đi qua cổng, bị bóp thì xếp lại thay vì ngủ trong slot — **mục 5f** | mã xong, mặc định TẮT; bật theo gian bằng biến môi trường |
+| ✅ **07/12 — KÉO LÊN TRƯỚC Pha D** (anh chốt "Làm lát 1") | Việc webhook TikTok đi qua cổng, bị bóp thì xếp lại thay vì ngủ trong slot — **mục 5f** | LÊN PROD `6ec28040` 07/12; BẬT 5 gian 15:03 (biến worker `TIKTOK_WEBHOOK_GATEWAY_SHOPS`); ⏳ đo 1 giờ + 24 giờ rồi `all` |
 
 ### 5f. Lát 1 của "Sau đơn" kéo lên trước: việc webhook TikTok qua cổng, không ngủ trong slot (07/12/2026)
 
@@ -645,6 +645,24 @@ webhook đạt; `tsc` + `npm run build` sạch. **CHƯA chạy với sàn thật
    - `evt.dead` và cảnh báo "sự kiện TikTok … xử lý thất bại" của 5 gian không tăng; đơn của 5 gian vẫn về (so `webhook_events` SUCCESS).
 4. Đạt thì đổi biến thành `all`. **Lưu ý:** mới bật 5 gian thì gian khác bị bóp sau này vẫn ngủ trong slot — hết hẳn head-of-line phải `all`.
 5. **Đường lui:** xóa biến (hoặc `off`) → worker khởi động lại, mọi gian về làn RAM cũ.
+
+**Đã bật 07/12/2026 15:03 (5 gian ở bước 2) — số đo đầu:**
+
+| Mốc (giờ VN) | Việc chờ `evt.order` | Cũ nhất | Chạy trung bình / việc | Hộp thư PENDING |
+|---|---|---|---|---|
+| 14:48 — trước khi đổi | 4.382 | 65′ | 2,91 s | 8.253 |
+| 14:59 — bản `6ec28040` lên, biến chưa đặt | (không đo) | | | |
+| 15:03 — đặt biến, worker khởi động lại | | | | |
+| 15:06 | 1.157 | 16′ | 0,68 s | |
+| 15:09 | 53 | 0,5′ | 0,54 s | 177 |
+| 15:13 | 0 | — | 0,31 s (chờ TB 1,4 s, tối đa 23 s; 0 việc ≥ 3 s) | 0 |
+
+- 5 gian bật, 90 phút trước: Phạm Uyên QC 583 việc × 11,47 s; Sỉ Nghi 85 Store 207 × 9,80 s; CỐM Boutique1 129 × 8,22 s; JEAN ĐỘC LẠ 223 × 5,45 s; OTP 125 × 3,07 s (tối đa 15–27 s). Sau khi bật: 0,25–0,85 s, tối đa 2,2 s (một việc 7,2 s của JEAN lúc vừa khởi động lại).
+- `api_rate_keys` có đủ 5 khóa `TIKTOK:<app>|shop:<mã gian>` tạo 15:03:09–15:03:17, hits 0, failures 0, không bị chặn. Không có khóa app / endpoint (đúng: `RATE_LIMITS.app` rỗng, chưa 429 nào ở lệnh đơn).
+- Log `[Event-queue] HOÃN`: ~40 dòng 15:08–15:09, tất cả `throttled` 3 giây (lần 1–2) ở Phạm Uyên QC và JEAN ĐỘC LẠ — cổng giữ trần 3 lượt / giây của gian khi 4 slot cùng rút hàng tồn của một gian; KHÔNG phải sàn 429. Việc hoãn đều chạy xong (38 việc có `deferrals` > 0 đã `completed`), 0 `retry` / `failed` / `evt.dead`, 0 dòng `webhook_events` FAILED.
+- Một việc của JEAN ĐỘC LẠ rơi vào trạng thái `retry` (attempts 0) vì đang chạy dở lúc worker khởi động lại — pg-boss tự chạy lại 15:11, xong.
+- 429 `36009002` ở `returns/search` / `cancellations/search` của lượt quét nền sau khi bật vẫn ra đều (làn RAM có gian về 0,20–0,38 lượt / giây lúc 15:04–15:10) — đúng dự kiến, thuộc lát 2.
+- **Giới hạn của phép đo này:** hai lần khởi động lại (14:59, 15:03) đặt lại làn RAM của MỌI gian về 3 lượt / giây, nên việc rút 4.382 việc trong ~10 phút có công của khởi động lại; gian TikTok chưa bật cũng đang 0,34 s / việc. Bằng chứng riêng của lát 1 phải đợi: sàn bóp tiếp nhiều giờ mà việc của 5 gian vẫn dưới ~1 giây và hàng đợi không dồn. ⏳ đo lại sau 1 giờ + 24 giờ (bước 3) rồi mới sang bước 4 (`all`).
 
 ## 6. Cách bảo đảm "không làm điều chưa chắc"
 
