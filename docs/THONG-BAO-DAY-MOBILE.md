@@ -231,5 +231,7 @@ trước mỗi lệnh gọi). Trên mã cũ: 20 lượt song song → 20 chuông
 **Lên prod 07/12 20:50** (commit `ed772592`): migration xong 20:49:39, worker + web đều lên bản mới. 10 phút sau: 1 dòng thuê bao đã ghi
 `expiryNotifiedKey`, 0 chuông gói mới (nền 90 phút trước deploy: 43 dòng). Mẫu còn mỏng — ⏳ đo lại tối 08/12: cụm cùng phút phải = 0.
 
-**Chưa làm:** 758 bản trùng CHƯA ĐỌC (1.006 dòng / 182 khách, giữ mỗi khách + tiêu đề một bản thì còn 248; đếm 21:01 07/12) đang nằm trong
-chuông của khách chưa dọn — xóa dữ liệu prod, chờ anh bảo.
+**Đã dọn bản trùng cũ ~21:37 07/12** (anh: "Dọn đi"): 753 bản chưa đọc (703 `plan_expiry` + 50 `plan_quota`), giữ bản mới nhất của mỗi
+(khách, loại, tiêu đề) = 247 bản; kiểm lại sau xóa còn trùng 0. Không đụng bản đã đọc và loại chuông khác.
+
+**Còn lại:** ⏳ đo lại tối 08/12 (cụm cùng phút phải = 0).
