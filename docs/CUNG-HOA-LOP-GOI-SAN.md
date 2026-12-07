@@ -591,7 +591,7 @@ Lịch: **22/10 08:00** nhắc kiểm 3 SQL 5c (bóng đủ 3 ngày) — nhắc 
 | Trước Pha D (làm được khi đã quyết bật lát 2) | **Pha D lát 0 — chuẩn bị, chưa bật gì:** (1) chuyển 3 việc phụ vào đường mới: hỏi lại ước tính escrow Shopee cho đơn đổi trạng thái (`changedOrderCodes` → `syncShopeePendingEscrowEstimates`), chuông giao thất bại Lazada (`noticeLazadaDeliveryFail`), thẻ HQ độ trễ đọc `sync_cursors` thay mốc nước cũ; (2) SQL so lệch hai đường theo mã đơn từng gian (`shippingStatus`/`returnStatus`/`totalAmount`/số dòng hàng); (3) công tắc tắt quét đơn đường cũ THEO GIAN (worker `order-auto-sync` bỏ qua tầng đơn của gian có cờ, webhook giữ nguyên), mặc định tắt | không đụng prod cho tới khi bật cờ |
 | 7 ngày song song không lệch | **Pha D**: bật công tắc từng gian → gỡ mã cũ, trần trang rải rác, cờ; docs hợp đồng đọc sàn thay DONG-BO-GIAI-DOAN-3 mục 1 | mỗi bước có số trước–sau |
 | Sau đơn | Luồng hoàn / tài chính (ví, escrow, sao kê) / Ads / sản phẩm qua máy đọc con trỏ | theo thứ tự mục 5 |
-| ✅ **07/12 — KÉO LÊN TRƯỚC Pha D** (anh chốt "Làm lát 1") | Việc webhook TikTok đi qua cổng, bị bóp thì xếp lại thay vì ngủ trong slot — **mục 5f** | LÊN PROD `6ec28040` 07/12; BẬT 5 gian 15:03 (biến worker `TIKTOK_WEBHOOK_GATEWAY_SHOPS`); ⏳ đo 1 giờ + 24 giờ rồi `all` |
+| ✅ **07/12 — KÉO LÊN TRƯỚC Pha D** (anh chốt "Làm lát 1") | Việc webhook TikTok đi qua cổng, bị bóp thì xếp lại thay vì ngủ trong slot — **mục 5f** | LÊN PROD `6ec28040` 07/12; BẬT 5 gian 15:03, **`all` từ 20:15:50 07/12** (biến worker `TIKTOK_WEBHOOK_GATEWAY_SHOPS`); ⏳ đo 24 giờ đầu của `all` |
 
 ### 5f. Lát 1 của "Sau đơn" kéo lên trước: việc webhook TikTok qua cổng, không ngủ trong slot (07/12/2026)
 
@@ -663,6 +663,24 @@ webhook đạt; `tsc` + `npm run build` sạch. **CHƯA chạy với sàn thật
 - Một việc của JEAN ĐỘC LẠ rơi vào trạng thái `retry` (attempts 0) vì đang chạy dở lúc worker khởi động lại — pg-boss tự chạy lại 15:11, xong.
 - 429 `36009002` ở `returns/search` / `cancellations/search` của lượt quét nền sau khi bật vẫn ra đều (làn RAM có gian về 0,20–0,38 lượt / giây lúc 15:04–15:10) — đúng dự kiến, thuộc lát 2.
 - **Giới hạn của phép đo này:** hai lần khởi động lại (14:59, 15:03) đặt lại làn RAM của MỌI gian về 3 lượt / giây, nên việc rút 4.382 việc trong ~10 phút có công của khởi động lại; gian TikTok chưa bật cũng đang 0,34 s / việc. Bằng chứng riêng của lát 1 phải đợi: sàn bóp tiếp nhiều giờ mà việc của 5 gian vẫn dưới ~1 giây và hàng đợi không dồn. ⏳ đo lại sau 1 giờ + 24 giờ (bước 3) rồi mới sang bước 4 (`all`).
+
+**Đo lại 20:13 (5 giờ sau khi bật 5 gian) rồi ĐỔI `all` lúc 20:15:50 07/12/2026** (anh: "Đo lại và kiểm tra đi em. nếu ok thì chuyển all"):
+
+| Nhóm, việc tạo từ 15:15 tới 20:13 | Số việc | Chạy TB | Việc ≥ 3 s | Ghi chú |
+|---|---|---|---|---|
+| 5 gian đã bật | 5.436 | 0,55 s | 60 (1,1 %) | 403 việc có hoãn, nhiều nhất 3 lần / việc |
+| 178 gian TikTok chưa bật | 18.750 | 0,91 s | 1.307 (7 %), chiếm 12.622 giây slot | 61 gian có việc ≥ 3 s; nặng nhất Minh Châu Phụ Kiện Decor 388 việc / 4.180 s |
+| Shopee + Lazada | 7.801 | 0,35 s | 106 (1,4 %) | |
+| Tất cả | 31.987 | 0,71 s | 1.473 | chờ TB 18,7 s, p95 141 s, tối đa 476 s |
+
+- **0** việc `failed` / `retry`, **0** `evt.dead`, **0** dòng `webhook_events` FAILED trong 5 giờ.
+- Độ trễ chờ theo giờ (TB / tối đa, giây): 15h 1 / 35 · 16h 2 / 89 · 17h 7 / 128 · 18h 50 / 342 · 19h 43 / 476 · 20h 0 / 3. Giờ 18–19 chờ lâu trùng với lúc gian CHƯA bật có nhiều việc ≥ 3 s nhất (537 việc / 5.307 s và 342 việc / 3.967 s) → vạ lây còn lại đến từ gian chưa bật = lý do đổi `all`.
+- Cổng gặp 429 đúng 8 lần trong 5 giờ, tất cả ở `cancellations/search` (4 khóa gian × endpoint, hits 1–3, factor 0,5, không khóa nào đang chặn lúc đo); **0 lần ở lệnh đơn**; không có khóa app hay khóa endpoint nào khác.
+- 60 việc ≥ 3 s của 5 gian đã bật: 46 việc loại 1 (TB 9 s, tối đa 19,9 s), 3 việc loại 11 (hai việc 30,4 s cùng lúc 15:35:50 = sàn trả chậm lệnh hỏi yêu cầu hủy rồi cổng hoãn). Soi một việc 19,9 s (19:26:14): dòng log kết quả đơn in ngay lúc việc bắt đầu → thời gian mất nằm SAU lệnh gọi sàn (ghi trạng thái sự kiện / chốt phiếu tồn), không phải ngủ chờ làn. Shopee + Lazada cùng kỳ cũng 1,4 % việc ≥ 3 s → em coi là nền chung (nghi database chậm buổi tối), CHƯA tìm gốc.
+
+**Sau khi đổi `all` (đo 20:19–20:22, 6 phút đầu):** 439 việc, chạy TB 0,20 s, chờ tối đa 1,4 s, 0 việc ≥ 3 s, 0 hoãn, 0 hỏng. 26 gian TikTok có khóa cổng (20 khóa mới sau 20:16), 0 failures, 0 đang chặn. Gian có việc mà không có khóa = 12 gian ngủ đông + 2 mã gian chưa nối Hubsell (việc kết thúc sớm, không gọi sàn) — mọi gian có gọi sàn đều đã đi cổng. Một dòng `webhook_events` PENDING mồ côi của gian `…315040` (tạo 20:11:50, TRƯỚC lúc đổi `all`, gian không thuộc 5 gian đã bật) — thuộc cơ chế cũ, vòng quét dòng mồ côi 10′ nhặt lại.
+
+**Còn phải đo:** 24 giờ đầu của `all` (tối 08/12): giờ 18–19 chờ tối đa có còn hàng trăm giây không; số việc hoãn / số lần hoãn cao nhất; 429 ở lệnh đơn; `evt.dead`. Đạt thì lát 1 đóng, công tắc gỡ khỏi mã cùng lát 2.
 
 ## 6. Cách bảo đảm "không làm điều chưa chắc"
 
