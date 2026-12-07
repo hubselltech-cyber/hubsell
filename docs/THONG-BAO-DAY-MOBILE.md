@@ -228,5 +228,8 @@ database trước khi gọi `notify()`. Đừng dựa vào cửa sổ chống tr
 **Test:** `backend/src/integrations/__tests__/plan-chime-dedupe.test.ts` (9 ca; giả lập nhiều tiến trình bằng cách xóa cache
 trước mỗi lệnh gọi). Trên mã cũ: 20 lượt song song → 20 chuông. Trên mã mới: 1.
 
-**Chưa làm:** các bản trùng CHƯA ĐỌC đang nằm trong chuông của khách trên prod chưa dọn (xóa dữ liệu prod — chờ anh bảo).
-Chưa đo lại prod sau deploy.
+**Lên prod 07/12 20:50** (commit `ed772592`): migration xong 20:49:39, worker + web đều lên bản mới. 10 phút sau: 1 dòng thuê bao đã ghi
+`expiryNotifiedKey`, 0 chuông gói mới (nền 90 phút trước deploy: 43 dòng). Mẫu còn mỏng — ⏳ đo lại tối 08/12: cụm cùng phút phải = 0.
+
+**Chưa làm:** 758 bản trùng CHƯA ĐỌC (1.006 dòng / 182 khách, giữ mỗi khách + tiêu đề một bản thì còn 248; đếm 21:01 07/12) đang nằm trong
+chuông của khách chưa dọn — xóa dữ liệu prod, chờ anh bảo.
