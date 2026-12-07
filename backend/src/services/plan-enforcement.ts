@@ -60,6 +60,14 @@ export const EXPIRED_GRACE_DAYS = 7;
 /** Cache trạng thái theo chủ shop — tránh COUNT đơn mỗi request. */
 const CACHE_TTL_MS = 60 * 1000;
 const cache = new Map<string, { state: OwnerPlanState; expires: number }>();
+/**
+ * Lượt tính ĐANG CHẠY của từng chủ shop (07/12/2026). Khách mở app là 8–23 request đi song
+ * song cùng trượt cache; trước đây mỗi request tự tính riêng (mỗi lượt 5–8 câu SQL, có câu
+ * đếm đơn) — giờ các request tới sau dùng chung lượt đang chạy. Đây chỉ là TIẾT KIỆM TẢI
+ * trong một tiến trình, KHÔNG phải rào chống phát chuông trùng: rào đó nằm ở database
+ * (casSubscription bên dưới) vì web và worker là các tiến trình khác nhau.
+ */
+const inflight = new Map<string, Promise<OwnerPlanState>>();
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -158,6 +166,9 @@ export interface OwnerPlanState {
  * thái tính lại ngay ở request kế tiếp thay vì chờ hết TTL. */
 export function invalidatePlanState(ownerId: string): void {
   cache.delete(ownerId);
+  // Lượt đang tính dở đã đọc dữ liệu TRƯỚC thay đổi này → request kế tiếp không được dùng
+  // chung nó, và nó cũng không được ghi kết quả cũ vào cache (xem getOwnerPlanState).
+  inflight.delete(ownerId);
 }
 
 // ---- Lịch VIỆT NAM (UTC+7, không DST): Render chạy múi giờ UTC nên mọi phép
@@ -190,6 +201,37 @@ function fmtDate(d: Date): string {
   return `${String(vn.getUTCDate()).padStart(2, "0")}/${String(vn.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
+/** "yyyy-MM-dd" theo lịch Việt Nam — phần "mỗi ngày một lần" trong khóa chuông kỳ hạn. */
+function vnDayKey(d: Date): string {
+  return vnView(d).toISOString().slice(0, 10);
+}
+
+/**
+ * GIÀNH QUYỀN trên dòng thuê bao: chỉ ghi `data` khi các cột trong `seen` vẫn y như lúc
+ * lượt tính này đọc (so-rồi-đổi trong MỘT câu UPDATE của database). Nhiều request / tiến
+ * trình cùng đọc một trạng thái rồi cùng muốn phát chuông thì đúng MỘT bên nhận true.
+ * Thua (false) = bên khác đã làm rồi, hoặc dòng đã đổi — lượt tính sau (≤ 60 giây) đọc lại
+ * và tự xử. Lỗi database cũng trả false: thà thiếu một chuông còn hơn phát trùng hay làm
+ * vỡ request đang gọi.
+ */
+async function casSubscription(
+  id: string,
+  seen: { quotaMonth?: string | null; quotaNotifiedLevel?: number; expiryNotifiedKey?: string | null },
+  data: {
+    quotaMonth?: string;
+    overQuotaSince?: Date | null;
+    quotaNotifiedLevel?: number;
+    expiryNotifiedKey?: string;
+  }
+): Promise<boolean> {
+  try {
+    const r = await prisma.subscription.updateMany({ where: { id, ...seen }, data });
+    return r.count === 1;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Trạng thái trần + kỳ hạn của MỘT chủ shop — nguồn chân lý duy nhất, dùng
  * chung cho middleware khóa API, endpoint /api/subscription/me, và chuông.
@@ -200,12 +242,26 @@ export async function getOwnerPlanState(ownerId: string): Promise<OwnerPlanState
   const hit = cache.get(ownerId);
   if (hit && hit.expires > Date.now()) return hit.state;
 
-  const state = await computeOwnerPlanState(ownerId);
+  // Đã có lượt đang tính cho chủ shop này → dùng chung, không tính thêm.
+  const running = inflight.get(ownerId);
+  if (running) return running;
 
-  // Chặn cache phình vô hạn (mỗi owner 1 phần tử — chỉ là lưới an toàn).
-  if (cache.size > 5000) cache.clear();
-  cache.set(ownerId, { state, expires: Date.now() + CACHE_TTL_MS });
-  return state;
+  const run: Promise<OwnerPlanState> = computeOwnerPlanState(ownerId)
+    .then((state) => {
+      // Chỉ ghi cache khi lượt này còn là lượt hiện hành — invalidatePlanState chen vào
+      // giữa chừng (vừa ghi nhận thanh toán…) thì kết quả này đã cũ, không được lưu 60 giây.
+      if (inflight.get(ownerId) === run) {
+        // Chặn cache phình vô hạn (mỗi owner 1 phần tử — chỉ là lưới an toàn).
+        if (cache.size > 5000) cache.clear();
+        cache.set(ownerId, { state, expires: Date.now() + CACHE_TTL_MS });
+      }
+      return state;
+    })
+    .finally(() => {
+      if (inflight.get(ownerId) === run) inflight.delete(ownerId);
+    });
+  inflight.set(ownerId, run);
+  return run;
 }
 
 async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
@@ -426,7 +482,18 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   const overagePrice = unitPrice;
   const estOverOrders = billable ? est!.overOrders : 0;
   const estAmount = billable ? est!.amount : 0;
-  if (noOrderLock && targetLevel > notifiedLevel && limit) {
+  // GIÀNH QUYỀN PHÁT trước khi phát (07/12/2026): ghi mốc mới lên dòng thuê bao bằng
+  // so-rồi-đổi; chỉ bên ghi được mới phát chuông (và thư báo sale). Trước đây phát xong mới
+  // ghi mốc nên 20 request cùng tính là 20 chuông + 20 thư HQ.
+  const wantQuotaChime = targetLevel > notifiedLevel && !!limit;
+  const quotaClaimed =
+    wantQuotaChime &&
+    (await casSubscription(
+      sub.id,
+      { quotaMonth: sub.quotaMonth, quotaNotifiedLevel: sub.quotaNotifiedLevel },
+      { quotaMonth: quotaKey, overQuotaSince: overSince, quotaNotifiedLevel: targetLevel }
+    ));
+  if (quotaClaimed && noOrderLock && limit) {
     // Gói tính tiền phần vượt: không khóa vì vượt trong chu kỳ — chỉ báo phần vượt tính thêm.
     const base = `${usedOrders.toLocaleString("vi-VN")}/${limit.toLocaleString("vi-VN")} đơn — gói ${sub.plan.name}`;
     void notify(ownerId, {
@@ -465,7 +532,7 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
         )
         .catch(() => {});
     }
-  } else if (targetLevel > notifiedLevel && limit) {
+  } else if (quotaClaimed && limit) {
     const monthLabel = monthLabelOf(now);
     const base = `${ordersThisMonth.toLocaleString("vi-VN")}/${limit.toLocaleString("vi-VN")} đơn — gói ${sub.plan.name}`;
     if (targetLevel === 80) {
@@ -495,39 +562,59 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   // (nâng gói giữa tháng) thì reset để tháng đó vẫn còn cảnh báo nếu chạm lại.
   const nextNotifiedLevel = targetLevel > notifiedLevel ? targetLevel : targetLevel === 0 ? 0 : notifiedLevel;
 
-  // ---- Chuông kỳ hạn: sắp hết hạn (≤3 ngày) và đã hết hạn. Title cố định theo
-  // ngày hết hạn → dedupe 24h chưa-đọc của notify() lo phần chống spam. ----
-  if (periodEnd && status === "ACTIVE" && daysLeft !== null && daysLeft <= 3) {
-    void notify(ownerId, {
-      type: "plan_expiry",
-      title: `Gói ${sub.plan.name}${sub.isTrial ? " (dùng thử)" : ""} hết hạn ngày ${fmtDate(periodEnd)}`,
-      body: "Gia hạn/thanh toán trước ngày hết hạn để không gián đoạn các tính năng nâng cao.",
-      link: "/settings/plan",
-    });
-  }
-  if (expired) {
-    void notify(ownerId, {
-      type: "plan_expiry",
-      title: `Gói ${sub.plan.name}${sub.isTrial ? " (dùng thử)" : ""} đã hết hạn từ ${fmtDate(periodEnd!)}`,
-      body: expiryLocked
-        ? "Các tính năng nâng cao đang tạm khóa, đồng bộ đơn hàng + tồn kho tạm ngừng — thanh toán là mở lại ngay, đơn phát sinh trong lúc ngừng được kéo bù. Dữ liệu đã có giữ nguyên."
-        : `Sau ngày ${fmtDate(expiryLockDeadline!)} các tính năng nâng cao sẽ tạm khóa và đồng bộ đơn hàng, tồn kho tạm ngừng nếu chưa gia hạn.`,
-      link: "/settings/plan",
-    });
+  // ---- Chuông kỳ hạn: sắp hết hạn (≤3 ngày) và đã hết hạn — mỗi khách TỐI ĐA MỘT chuông
+  // mỗi ngày (lịch VN), kể cả khi đã đọc. Hàm này chạy theo request của khách nên KHÔNG
+  // được dựa vào cửa sổ "bản chưa đọc trong 24 giờ" của notify(): phép kiểm đó là tìm-rồi-ghi,
+  // 20 request song song đều thấy "chưa có" và đều ghi (đo prod 07/12/2026: 1.964 dòng
+  // trùng / 56 khách / 14 ngày), và khách đọc xong là phút sau phát lại. Giờ phải giành
+  // được quyền trên dòng thuê bao (cột expiryNotifiedKey) rồi mới phát; cửa sổ của notify()
+  // vẫn còn đó làm lớp lưới thứ hai. ----
+  const expiryStage = expired
+    ? expiryLocked
+      ? "locked"
+      : "grace"
+    : periodEnd && status === "ACTIVE" && daysLeft !== null && daysLeft <= 3
+      ? "soon"
+      : null;
+  if (expiryStage && periodEnd) {
+    const expiryKey = `${expiryStage}:${periodEnd.toISOString()}:${vnDayKey(now)}`;
+    const claimed =
+      sub.expiryNotifiedKey !== expiryKey &&
+      (await casSubscription(sub.id, { expiryNotifiedKey: sub.expiryNotifiedKey }, { expiryNotifiedKey: expiryKey }));
+    if (claimed && expiryStage === "soon") {
+      void notify(ownerId, {
+        type: "plan_expiry",
+        title: `Gói ${sub.plan.name}${sub.isTrial ? " (dùng thử)" : ""} hết hạn ngày ${fmtDate(periodEnd)}`,
+        body: "Gia hạn/thanh toán trước ngày hết hạn để không gián đoạn các tính năng nâng cao.",
+        link: "/settings/plan",
+      });
+    } else if (claimed) {
+      void notify(ownerId, {
+        type: "plan_expiry",
+        title: `Gói ${sub.plan.name}${sub.isTrial ? " (dùng thử)" : ""} đã hết hạn từ ${fmtDate(periodEnd)}`,
+        body: expiryLocked
+          ? "Các tính năng nâng cao đang tạm khóa, đồng bộ đơn hàng + tồn kho tạm ngừng — thanh toán là mở lại ngay, đơn phát sinh trong lúc ngừng được kéo bù. Dữ liệu đã có giữ nguyên."
+          : `Sau ngày ${fmtDate(expiryLockDeadline!)} các tính năng nâng cao sẽ tạm khóa và đồng bộ đơn hàng, tồn kho tạm ngừng nếu chưa gia hạn.`,
+        link: "/settings/plan",
+      });
+    }
   }
 
-  // ---- Ghi lười các cột theo dõi — chỉ khi có thay đổi thật. ----
+  // ---- Ghi lười các cột theo dõi — chỉ khi có thay đổi thật. Lượt vừa giành quyền phát
+  // chuông trần đơn (thắng hay thua) thì KHÔNG ghi nữa: bên thắng đã ghi đủ ba cột, bên
+  // thua mà ghi sẽ đè mốc bằng số cũ của mình. Các lượt còn lại cũng ghi kiểu so-rồi-đổi
+  // để một lượt đọc từ trước không kéo tụt mốc mà lượt khác vừa nâng. ----
   const dirty =
     sub.quotaMonth !== quotaKey ||
     (sub.overQuotaSince?.getTime() ?? null) !== (overSince?.getTime() ?? null) ||
     sub.quotaNotifiedLevel !== nextNotifiedLevel;
-  if (dirty) {
-    await prisma.subscription
-      .update({
-        where: { id: sub.id },
-        data: { quotaMonth: quotaKey, overQuotaSince: overSince, quotaNotifiedLevel: nextNotifiedLevel },
-      })
-      .catch(() => {}); // theo dõi trần là tiện ích — không được làm vỡ request đang gọi
+  if (dirty && !wantQuotaChime) {
+    // casSubscription nuốt lỗi: theo dõi trần là tiện ích — không được làm vỡ request đang gọi
+    await casSubscription(
+      sub.id,
+      { quotaMonth: sub.quotaMonth, quotaNotifiedLevel: sub.quotaNotifiedLevel },
+      { quotaMonth: quotaKey, overQuotaSince: overSince, quotaNotifiedLevel: nextNotifiedLevel }
+    );
   }
 
   const locked = orderLocked || expiryLocked || overageLocked;

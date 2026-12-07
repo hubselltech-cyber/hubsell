@@ -3694,6 +3694,11 @@ model Subscription {
   /// Mốc chuông đã phát trong tháng (0/80/100/120) — chống spam thông báo
   /// bền hơn cửa sổ dedupe 24h của notify().
   quotaNotifiedLevel Int                @default(0)
+  /// Khóa của chuông KỲ HẠN đã phát gần nhất ("soon|grace|locked : kỳ hạn : ngày VN") —
+  /// plan-enforcement.ts giành quyền phát bằng cách đổi cột này có điều kiện (07/12/2026):
+  /// nhiều request / tiến trình cùng tính một lúc thì chỉ MỘT bên đổi được → một chuông.
+  /// Mỗi khách tối đa một chuông kỳ hạn mỗi ngày, kể cả khi đã đọc.
+  expiryNotifiedKey  String?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 

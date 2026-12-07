@@ -188,3 +188,45 @@ deep-link có `n` trong deps + `clearSearch()` (nút X trong ô tìm, về danh 
 bản 1.4.1: bấm tin "Trợ lý đã loại", tin Shopee "đã tạm dừng chiến dịch", tin đơn hủy rồi bấm X. Lint react-compiler
 vẫn báo setState-trong-effect ở các effect deep-link — cùng kiểu đã có ở `home.tsx` / `KhoScreen.tsx`, không thêm loại
 lỗi mới.
+
+## 9. Chuông gói phát trùng cả chùm — gốc và cách chặn (07/12/2026)
+
+**Anh Trung 07/12:** "có mấy khách phàn nàn nhận một lúc nhiều thông báo ra hạn gói" (ảnh app: 8 chuông "Gói Scale (dùng thử)
+hết hạn ngày 10/12" cùng phút) → "Làm chuyên nghiệp để không ảnh hưởng cả hệ thống".
+
+**Gốc.** Chuông `plan_expiry` / `plan_quota` KHÔNG do worker phát theo lịch mà phát trong lúc tính trạng thái gói
+(`computeOwnerPlanState`, `backend/src/services/plan-enforcement.ts`) — hàm chạy theo REQUEST của khách (middleware
+`requirePlanUnlocked` gắn 13 chỗ + `/api/subscription/me`). Hai lỗ chồng nhau:
+
+1. `getOwnerPlanState` chỉ có cache 60 giây, không gộp các lệnh đang tính dở → khách mở app, 8–23 request song song cùng
+   trượt cache, mỗi cái tự tính và tự phát.
+2. Chống trùng của `notify()` là tìm-rồi-ghi ("có bản CHƯA ĐỌC y hệt trong 24 giờ thì thôi") — không nguyên tử: các lệnh
+   song song đều thấy "chưa có" nên đều ghi và đều bắn push. Phụ: khách đọc xong thì ≤ 60 giây sau phát lại.
+
+**Đo prod (Supabase, chỉ đọc, 20:30 07/12).** 14 ngày: `plan_expiry` 286 cụm cùng phút / 56 khách / 1.964 dòng / cụm lớn
+nhất 23; `plan_quota` 21 cụm / 13 khách / 160 dòng / lớn nhất 17. Mọi loại chuông khác = 0 cụm (worker phát tuần tự).
+07/12: 274 dòng `plan_expiry` cho 26 khách, lẽ ra 27. Lỗi có suốt 30 ngày đo được, không phải mới.
+
+**Cách chặn (đã code, test đỏ trên mã cũ → xanh trên mã mới):**
+
+- **Giành quyền phát trên dòng thuê bao, ở database.** Hàm `casSubscription` = một câu `UPDATE … WHERE` các cột vẫn y như
+  lúc lượt tính này đọc. Nhiều request / tiến trình cùng muốn phát thì đúng một bên đổi được, bên đó mới phát.
+  - Chuông kỳ hạn: cột mới `subscriptions.expiryNotifiedKey` = `soon|grace|locked : kỳ hạn : ngày VN` → mỗi khách tối đa
+    MỘT chuông kỳ hạn mỗi ngày, kể cả đã đọc (migration `20261207210000_subscription_expiry_notified_key`).
+  - Chuông trần đơn: dùng lại `quotaMonth` + `quotaNotifiedLevel` có sẵn, nhưng ghi mốc TRƯỚC rồi mới phát (trước đây phát
+    xong mới ghi). Thư báo sale cho HQ nằm cùng nhánh nên cũng hết gửi trùng.
+  - Lần ghi lười các cột theo dõi trần cũng thành so-rồi-đổi, để một lượt đọc từ trước không kéo tụt mốc lượt khác vừa nâng.
+- **Gộp lệnh đang tính dở** (`inflight` trong `getOwnerPlanState`): chỉ để bớt tải (mỗi cụm trước đây chạy lại câu đếm đơn
+  N lần), KHÔNG phải rào chống trùng. `invalidatePlanState` gỡ luôn lượt đang chạy, và lượt bị gỡ không được ghi kết quả
+  cũ vào cache.
+- **Cố ý KHÔNG đụng `notify()`** — hàm dùng chung của mọi loại chuông; số đo cho thấy các loại khác không dính. Cửa sổ
+  24 giờ của nó vẫn còn, làm lớp lưới thứ hai cho chuông gói.
+
+**Luật rút ra:** chuông nào phát từ đường REQUEST (không phải worker tuần tự) thì phải giành quyền bằng so-rồi-đổi ở
+database trước khi gọi `notify()`. Đừng dựa vào cửa sổ chống trùng của `notify()`, cũng đừng dùng khóa trong RAM.
+
+**Test:** `backend/src/integrations/__tests__/plan-chime-dedupe.test.ts` (9 ca; giả lập nhiều tiến trình bằng cách xóa cache
+trước mỗi lệnh gọi). Trên mã cũ: 20 lượt song song → 20 chuông. Trên mã mới: 1.
+
+**Chưa làm:** các bản trùng CHƯA ĐỌC đang nằm trong chuông của khách trên prod chưa dọn (xóa dữ liệu prod — chờ anh bảo).
+Chưa đo lại prod sau deploy.
