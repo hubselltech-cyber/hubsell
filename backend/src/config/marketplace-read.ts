@@ -137,6 +137,13 @@ export const RATE_LIMITS: {
       perSec: envNum("GATEWAY_SHOPEE_ADS_SHOP_ALLCPC_PER_MIN", 0.2) / 60,
       burst: 1,
     },
+    // Lát 1 mục 5e (07/12/2026): hỏi yêu cầu hủy theo đơn trong việc webhook type 11 của TikTok. CHỈ ĐO + LÙI KHI 429
+    // (perSec 0 = không chặn trước). Căn cứ: 5 lần nghẽn hàng đợi bền 26/10 → 07/12, 429 `36009002` đều rơi vào
+    // returns/search và cancellations/search trong khi lệnh chi tiết đơn của cùng gian vẫn qua (07/12: 36 dòng / 12 phút,
+    // 0 dòng ở endpoint đơn) → trần theo endpoint, không phải cả gian. Có dòng này thì 429 chỉ lùi khóa gian × endpoint
+    // (luật A2: 60 s × 2^n, trần 15′ — số đo cho Ads Shopee, với TikTok là TỰ CHỌN, đo lại sau khi bật), việc kéo chi tiết
+    // đơn của gian không bị kéo theo. returns/search thêm ở lát 2 (lúc lượt quét hoàn đi qua cổng).
+    "TIKTOK /return_refund/202309/cancellations/search": { perSec: 0, burst: 1 },
   },
   shopEndpointPrefix: {
     // Mọi endpoint Ads Shopee khác: CHỈ ĐO + LÙI KHI 429 (perSec 0 = không chặn trước), KHÔNG chặn trước.

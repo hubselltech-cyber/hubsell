@@ -6,13 +6,30 @@
 
 ---
 
-## Phiên 06/12 (tối) — Anh: "Duyệt, làm đi" — NỢ ĐẦU KỲ NHÀ CUNG CẤP: ĐÃ CODE + COMMIT 06/12 (anh bấm commit), CHƯA PUSH, chưa lên prod
+## Phiên 07/12 (chiều) — Anh: "Làm lát 1" — VIỆC WEBHOOK TIKTOK QUA CỔNG, KHÔNG NGỦ TRONG SLOT: MÃ XONG, CHƯA COMMIT, CHƯA LÊN PROD, mặc định TẮT
+
+- **Anh hỏi trước khi chốt:** "Kéo làm trước thì giải quyết được gì và rủi ro là gì?" → em trả lời (hết vạ lây giữa các gian, 429 ở đâu lùi ở đó, trạng thái trong database; không hết 429 của quét hoàn / hủy; 5 rủi ro) → anh: "Làm lát 1". Đây là đảo thứ tự kế hoạch đại tu lớp gọi sàn (5e "Sau đơn" kéo lên trước Pha D), anh chốt 07/12.
+- **Đã làm:** `integrations/tiktok/gateway-scope.ts` (phạm vi + công tắc `TIKTOK_WEBHOOK_GATEWAY_SHOPS`); `callApi` lệnh đọc trong phạm vi đi `callMarketplace`, gọi một lần, không chờ làn RAM; trần gian × endpoint cho `cancellations/search` + `classifyTiktok` lùi đúng endpoint; `handleTiktokOrderJob` bọc hai lệnh gọi sàn; `runOrderEventJob` bắt `GatewayDeferError` → xếp lại việc hẹn giờ, không đốt lượt thử. Đường cũ giữ nguyên hành vi khi biến chưa đặt.
+- **Kiểm:** 22 ca mới (3 tệp) + 1 ca chạy thật pg-boss trên database dev; 48 tệp / 551 ca nhóm TikTok + cổng + hàng đợi + webhook đạt; `tsc` + `npm run build` backend sạch. CHƯA chạy toàn bộ bộ test backend; CHƯA chạy với sàn thật; CHƯA lên prod.
+- **Chờ anh:** commit + push; rồi anh đặt biến trên worker Render cho 5 gian nặng nhất (mã gian + các bước đo + đường lui ở docs 5f) → đạt thì `all`. Lát 2 (quét hoàn / hủy qua cổng, gỡ làn RAM) chưa làm, chờ anh gọi.
+- **Ghi ở:** docs/CUNG-HOA-LOP-GOI-SAN.md mục 5e (dòng mới) + 5f · memory `hubsell-su-co-hang-doi-ben-bella-look-lan-nhip-2026-10-26` + `hubsell-cung-hoa-lop-goi-san` + `ha-tang-index` + `feedback-khong-de-xuat-sua-khi-dai-tu-da-chot`.
+
+## Phiên 07/12 (14:12) — Anh gửi ảnh HQ đỏ Hàng đợi bền: "hàng đợi bền bị chậm và khách cũng kêu là đơn bị về chậm" — CHỈ ĐO, CHƯA SỬA, chờ anh chốt
+
+- **Số đo (SQL chỉ đọc Supabase + log Render worker, 14:13–14:17):** 4.690 → 4.771 việc `evt.order` chờ, không tự rút; trễ từ 9 giờ sáng (trung vị 26′), 13h trung vị 88′; hôm qua tối đa 6–7′. 4 slot kín 100 %: 24 % số việc (TikTok, 3–25 giây mỗi việc) ăn 88 % giây slot; 69 % số việc xong dưới 1 giây. Không mất dữ liệu, 0 lỗi, database rảnh.
+- **Gốc:** vẫn lỗ thiết kế đã biết từ 26/10 — 429 của `returns/search` / `cancellations/search` hạ làn nhịp RAM của gian xuống 0,2 lượt/giây, việc webhook của gian đó ngủ ngay trong 4 slot pg-boss. Khác 4 lần trước: 5 gian cùng chạm đáy (Phạm Uyên QC nặng nhất, 29 % slot), 36 dòng 429 trong 12 phút, kéo cả ngày.
+- **Chưa đo:** gian nào dính 429; vì sao hôm nay dày hơn hôm qua.
+- **Thuộc:** `docs/CUNG-HOA-LOP-GOI-SAN.md` 5e "Sau đơn" (anh chốt 27/10 giữ thứ tự). Em nêu lại một lần đề nghị kéo mảnh này lên trước Pha D vì tiền đề đã đổi. Cầm máu không đụng mã: tăng `QUEUE_EVT_ORDER_CONCURRENCY` trên worker (anh tự đổi nếu chọn). Chờ anh chốt.
+- **Ghi ở:** docs/HQ-SUC-KHOE.md mục 07/12 · docs/CUNG-HOA-LOP-GOI-SAN.md mục 7 · memory `hubsell-su-co-hang-doi-ben-bella-look-lan-nhip-2026-10-26` + `ha-tang-index`. Chưa commit.
+
+## Phiên 06/12 (tối) — Anh: "Duyệt, làm đi" — NỢ ĐẦU KỲ NHÀ CUNG CẤP: COMMIT `916d5fa3` + PUSH 06/12 23:16, ĐÃ LÊN PROD (chưa nhìn màn prod)
 
 - **Đã làm:** cột `stock_vouchers.kind` (migration `20261206120000_stock_voucher_kind`); `POST /api/inventory/suppliers/opening-debt` + `DELETE /api/inventory/vouchers/:id/opening-debt`; chặn sửa phiếu / danh sách / chi tiết / bản in với chứng từ nợ đầu kỳ; lá `finance.debts` gọi được hai đường mới. Web: nút + hộp **Ghi nợ đầu kỳ** ở Công nợ › Nợ nhà cung cấp, hộp trả tiền đổi chữ + nút **Xóa khoản nợ này**, Phiếu kho có nhãn "Nợ đầu kỳ".
 - **Kiểm:** 6 ca HTTP trên database + 5 ca hàm thuần mới; nhóm kho / phiếu / nhà cung cấp / công nợ 91 ca đạt; `tsc` hai phía, eslint web, `npm run build` backend + `next build` web qua; soi local sáng + tối ở 1280 / 1440 / 1700 theo đúng luồng khách (ghi → trả → xóa → Phiếu kho → trang in). CHƯA chạy toàn bộ bộ test backend; CHƯA soi giao diện bằng tài khoản kế toán / nhân viên kho; chưa lên prod.
 - **Đính chính:** điểm "Tổng phải trả cộng cả nhà ngừng dùng mà bảng không hiện" em nêu lúc trình phương án là sai — web luôn gọi kèm nhà ngừng dùng, không lệch.
 - **Sơ suất của em:** giữa chừng gõ nhầm một lệnh `git checkout -- .` trong `frontend/` (sẽ bỏ hết thay đổi chưa commit ở đó); lệnh bị chặn trước khi chạy, đã kiểm `git status` — không mất gì.
-- **Còn trên máy local:** dữ liệu mẫu ở shop "Hubsell Demo Store" (2 nhà cung cấp, 2 khoản `DK-…`, 1 phiếu giả `PN-261205-SEED`); hai máy chủ local :4010 / :3010 đang chạy.
+- **Sau push (anh: "Push luôn"; dòng này chưa commit):** commit `916d5fa3` 23:13, push master ~23:16 06/12. 23:18:47 backend Render `/health` trả `916d5fa3` (máy chủ chỉ lên sau `prisma migrate deploy` → suy ra cột `stock_vouchers.kind` đã vào prod; em CHƯA nhìn thẳng database prod); hai đường mới trả 401 khi chưa đăng nhập. 23:19 gói mã trang `/finance/debts` trên `app.hubsell.vn` đã có đường `suppliers/opening-debt` và nút "Xóa khoản nợ này" (dò chuỗi trong chunk JS). CHƯA đăng nhập nhìn màn prod, chưa ghi thử khoản nào trên prod.
+- **Máy local (dòng này chưa commit):** ĐÃ DỌN 06/12 ~23:35 (anh: "Dọn đi"): xóa 3 chứng từ, 1 lần trả, 2 nhà cung cấp mẫu ở shop "Hubsell Demo Store" trên database local; tắt hai máy chủ local :4010 / :3010.
 - **Ghi ở:** docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 43.7 → 43.9 · docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 8.1 (đoạn 06/12) · docs/README.md · memory `hubsell-ban-tai-quay-cong-no-2026-12-02` + `kho-index`.
 
 ## Phiên 06/12 (trưa) — Anh: "khách muốn thêm công nợ nhà cung cấp sẵn thì làm thế nào? Có trước khi dùng phần mềm" → "Lên phương án thiết kế đi em" — PHƯƠNG ÁN XONG (đã code ở phiên tối, mục trên)
@@ -24,12 +41,26 @@
 - ~~Thấy khi đọc: "Tổng phải trả" cộng cả nhà đã ngừng dùng nhưng bảng không hiện nhà đó~~ — SAI, đã đính chính ở phiên tối.
 - **Ghi ở:** docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 43 · docs/README.md · memory `hubsell-ban-tai-quay-cong-no-2026-12-02` + `kho-index`. Commit chung với phần code ở phiên tối.
 
-## Phiên 06/12 (~08:50 → 09:20) — Anh: "chỉ cần thêm tooltip kiểu những đơn hàng chứa sku đã bị xóa hoặc thay thế thì bỏ qua thông báo này" — ĐÃ COMMIT 06/12, CHƯA PUSH
+## Phiên 06/12 (→ 09:53) — Anh: "Hubsell chưa quản lý được đa kho… sàn phân về tỉnh Nam Định thì kho Hubsell cũng phải trừ ở vị trí kho Nam Định" — KHẢO SÁT XONG, CHƯA CODE
+
+- **Anh nêu:** khách (gian TikTok 2 kho lấy hàng khác tỉnh) cần đơn sàn phân về kho nào thì Hubsell trừ đúng kho đó; "khảo sát kỹ, khảo sát cả các bên có làm được không"; "có thể đẩy lên làm con bài chiến lược nhắm tới tệp nhiều cửa hàng". Anh sửa cách hiểu của em: "Xưởng chỉ là cái tên", cửa hàng cũng là một kho.
+- **Đã làm:** đọc mã sổ kho + đẩy tồn + đọc đơn; đọc tài liệu API chính thức 3 sàn; khảo sát 9 phần mềm trong nước + 6 công cụ khu vực (tài liệu công khai, chưa thử tài khoản thật); đo prod 2 câu chỉ đọc trên Supabase.
+- **Kết quả chính:**
+  - Hubsell đã có cây vị trí + tồn theo vị trí + sổ kho nhận `locationId`; THIẾU: lưu kho sàn trên đơn, trừ theo kho sàn, bảng nối kho sàn ↔ vị trí, đẩy tồn theo từng kho (đang cộng mọi kho khi kéo về và đẩy TỔNG vào một kho).
+  - Cả 3 sàn trả mã kho trên đơn (TikTok cấp đơn, Shopee + Lazada cấp dòng hàng) và nhận tồn nhiều kho trong một lệnh → không thêm lượt gọi sàn. TikTok mở cho mọi nhà bán (45 kho), Shopee theo whitelist (30 kho).
+  - Prod: 3 shop bật vị trí (2 shop ≥ 2 kho gốc); 4 gian có ≥ 2 kho sàn (TikTok 3, Shopee 1), không gian nào bật đồng bộ tồn cấp gian → rủi ro "đẩy tổng vào một kho" chưa ai dính (chưa kiểm công tắc từng sản phẩm).
+  - Đối thủ: Haravan làm đủ vòng (Shopee + TikTok), Sapo đủ cho Shopee, Nhanh.vn + Ginee phần lớn — đều phải nhờ hãng bật hoặc cấu hình nhiều bước; KiotViet, Pancake, Salework KHÔNG làm được; Sapo / KiotViet / Nhanh thu 200–375 nghìn mỗi cửa hàng mỗi tháng.
+- **Chưa làm / chưa kiểm:** 7 giả thuyết phải đo bằng đơn thật (mục 7 của tài liệu); chưa biết tên phần mềm khách đang dùng; tab Supabase trong Chrome còn mở (câu lệnh chưa lưu).
+- **Chờ anh chốt (mục 9):** có làm + cho chạy lát 0 (script chỉ đọc trên prod); phạm vi tới lát 4 hay tới quầy nhiều cửa hàng; kho sàn chưa nối thì đẩy 0 hay để yên; có khóa theo gói không.
+- **Ghi ở:** docs/DA-KHO-THEO-KHO-SAN-KHAO-SAT.md (mới) · docs/README.md · memory `hubsell-da-kho-theo-kho-san-2026-12-06` + `kho-index`. Chưa commit.
+
+## Phiên 06/12 (~08:50 → 09:20) — Anh: "chỉ cần thêm tooltip kiểu những đơn hàng chứa sku đã bị xóa hoặc thay thế thì bỏ qua thông báo này" — COMMIT `9525608c` + PUSH 06/12 09:29
 
 - **Anh hỏi:** có phương án nào cho ca khách đã nhập giá vốn mà Báo cáo dòng tiền vẫn bắt nhập (đơn chứa sản phẩm đã xóa, còn lịch sử đơn). Em đọc mã: sản phẩm gỡ sau ngày nối gian chỉ sang DELISTED, vẫn nhập giá được; ca kẹt là id Hubsell chưa từng thấy trong danh mục (kiểu Nguyệt Ký 02/11, Sao Khuê 09/11). Em nêu 4 hướng, khuyến nghị ô nhập giá cho mã không còn trên sàn; **anh chốt chỉ thêm tooltip**.
 - **Đã làm (web):** dấu hỏi cạnh dòng "N đơn chưa có giá vốn" ở Báo cáo dòng tiền, Lãi/Lỗ thực hiện, Tổng quan (`MissingCostHint` trong `components/finance/missing-cost-note.tsx`); hộp nhắc `missing-cost-prompt.tsx` nói luôn "đơn chứa SKU đã bị xóa hoặc thay thế trên sàn, có thể bỏ qua", giữ lối gửi yêu cầu hỗ trợ.
 - **Không đổi:** số đếm, cờ thiếu giá vốn, lợi nhuận, backend, app mobile (hộp nhắc trên app chưa có câu này).
 - **Kiểm:** tsc + eslint sạch; local Báo cáo dòng tiền kỳ 10/07–08/08 (2 đơn thiếu giá vốn): hộp nhắc ra câu mới, rê chuột vào dấu hỏi ra tooltip. CHƯA soi Tổng quan, Lãi/Lỗ thực hiện, chế độ tối; chưa chạy `next build`.
+- **Sau push (anh: "Push luôn"; dòng này chưa commit):** `next build` frontend sạch trước khi push; chỉ một commit lên (`e21b6205..9525608c`), không kèm backend. Vercel lên ~09:31: mã trang `/finance/analytics` trên `app.hubsell.vn` đã chứa câu tooltip mới (dò chuỗi trong chunk JS, không đăng nhập nên CHƯA nhìn màn prod).
 - **Ghi ở:** docs/MO-HINH-CAY-SAN-PHAM-SAN.md mục 13 (đoạn 06/12) · memory `hubsell-gia-von-sua-khong-ap-don-cu`.
 
 ## Phiên 06/12 (~00:05 → 01:00) — Anh: "Có, sửa tour" rồi "Xóa hẳn" (tour kho + slide kho cũ) — COMMIT `e21b6205` + PUSH 06/12 ~01:20, WEB ĐÃ LÊN PROD
@@ -38,7 +69,7 @@
 - **Thứ khách thấy mà sai:** câu mô tả mục kho + nút "Bản slide chi tiết" (bộ slide 19/09 tả "Hàng hóa", tab "Chờ liên kết", "Tự khớp + tạo SKU toàn bộ") → sửa câu mô tả theo 3 bước của video, gỡ nút.
 - **Anh "Xóa hẳn" → đã xóa:** `WAREHOUSE_TOUR` (`lib/guide-tours.ts`) + mục `kho` ở `/guide/render`; 12 ảnh `guide-assets/tour/kho-*.png`; 14 tệp lời `guide-assets/voice/kho/`; `public/huong-dan-quan-ly-kho.html` + 4 ảnh riêng của nó + `scripts/capture-warehouse-assets.js`; phần kho trong 4 script (`capture-guide-tour-assets`, `generate-guide-voice`, `render-tour-video`, `render-tour-thumbnails`); 4 mốc `data-tour` trong hai khối đang ẩn. `GuideSection.tour` thành tùy chọn.
 - **Kiểm:** tsc + eslint + `next build` sạch, `node --check` 4 script; local `/guide` 11 mục đủ, mục kho chỉ còn video, tour Đơn hàng vẫn chạy, tệp đã xóa trả 404. KHÔNG chạy thật script chụp (sẽ ghi đè ảnh tour khác). Chưa lên prod.
-- **⏳ Chờ anh:** bảo push (anh mới bảo commit).
+- **Sau push (anh: "Push luôn"; dòng này chưa commit):** Vercel lên sau ~2 phút. Prod `app.hubsell.vn`: tệp slide kho, ảnh và lời tour kho trả 404; slide + ảnh tour Đơn hàng, `deck.css` vẫn 200; `/guide` mục kho hiện câu mới + khung video `o2CglAt7WLo`, không còn nút slide, 11 mục đủ nhãn. Lượt này không đổi backend.
 - **Ghi ở:** docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 16.6 · memory `hubsell-tong-kho-trung-san-pham-khi-nhieu-gian-2026-12-05.md`.
 
 ## Phiên 05/12 (~22:30 → 23:05) — Anh: "khi mà khách lần đầu vào kho. Có cần thiết phải để tự động tạo sản phẩm và nối SKU không?… khách liên kết 3-4 shop… ra nhiều sản phẩm trùng nhau", "Đo prod trước" — ĐO PROD → anh chốt BỎ ("Tự động tạo toàn sai… cứ loại bỏ phần tự động tạo và khớp đi") — ĐÃ GỠ, COMMIT + PUSH 05/12 đêm (anh: "Dọn dẹp code thừa, làm cẩn thận để không ảnh hưởng tới khách hàng, chuẩn mô hình tree, commit và push")
@@ -51,7 +82,15 @@
 - **Ghi ở:** docs/QUAN-LY-KHO-TAI-CAU-TRUC.md mục 16 · memory `hubsell-tong-kho-trung-san-pham-khi-nhieu-gian-2026-12-05.md` + chỉ mục kho.
 - **Sau push:** commit `4f4685fe`; backend Render `/health` trả đúng `4f4685fe` (~23:50 05/12). Soi prod bằng tài khoản công ty: gói mã web không còn `mappings/create-products` / `fallback-items` / `mappings/quick-link`, có câu dòng trống + nút "Xem video hướng dẫn"; menu "Tạo sản phẩm kho" mở đủ 2 mục; `POST /mappings/quick-link` → 410 kèm câu hướng dẫn, `GET /mappings/auto-match/preview` → 200. CHƯA nhìn trên prod: dòng trống của shop chưa có sản phẩm kho (tài khoản công ty đã có hàng — mới soi local), hộp Đồng bộ tồn, tài khoản nhân viên. Tab cũ phải tải lại mới nhận gói mới (lần mở đầu còn gói cũ trong bộ đệm).
 
-## Phiên 05/12 (~20:40 → 21:10) — Ô "Mã gốc SKU" trong Sửa bài đăng của Sao chép sản phẩm (anh: "Lúc trước có chỗ nhập SKU xong nó tự nhảy theo phân loại rồi mà", "Có, làm đi") — ĐÃ CODE, kiểm local, CHƯA commit
+## Phiên 05/12 (~21:00 → 21:45) — Nội dung "Bán tại quầy chỉ cần điện thoại" (anh: "làm dạng nội dung cho tính năng bán hàng tại quầy. Nhắm tới việc không cần phải đầu tư thiết bị mà thực hiện ngay trên điện thoại. Em lên kịch bản, hình ảnh chân thực của app") — NHÁP, KHÔNG commit
+
+- **Kịch bản (Ý từng đoạn, 45–60 s):** `hubsell-marketing/kenh/tiktok/KICH-BAN-BAN-TAI-QUAY-DIEN-THOAI-2026-12-05.md` — 4 câu hỏi đầu tệp, mạch: móc "chỉ cần điện thoại" → nỗi đau (⏳ anh kể ca thật, em không có ca trong ghi chép) → chọn hàng → tiền thừa / QR đúng số tiền → gửi phiếu Zalo → tổng kết ngày + chung kho → câu hỏi. Có mục ⛔ Không nói (hóa đơn điện tử quầy, mất mạng, in thẳng máy nhiệt, tự khớp chuyển khoản, trả hàng / ca / thu nợ trên app), chú thích, bình luận ghim, trả lời sẵn.
+- **Ảnh:** thư mục `ban-tai-quay-dien-thoai-2026-12-05/` cạnh tệp: `man-app/` 11 ảnh APP THẬT (Expo web giả lập 390×844, nét x3) + `khung-9x16/` 7 khung 1080×1920 (ảnh bìa + 6 bước) + `_cong-cu/` (seed shop thử local `pos-mkt@hubsell.test` "Tiệm áo nhà An", script chụp + ghép). Dữ liệu GIẢ, ảnh sản phẩm vẽ SVG.
+- Lúc chụp: bật lại nút "Gửi phiếu" (giả lập web tự ẩn) và **cố ý hỏng CRC mã VietQR** để người xem không chuyển nhầm vào số tài khoản bịa — chỉ vá gói JS trong lượt chụp, không đổi mã app.
+- **⏳ Trước khi quay / đăng:** thử camera quét trên máy thật; kiểm Android 1.6.1 Google Play đã duyệt chưa.
+- **Ghi ở:** memory `hubsell-noi-dung-ban-tai-quay-dien-thoai-2026-12-05.md` + chỉ mục marketing.
+
+## Phiên 05/12 (~20:32 → 20:45) — Ô "Mã gốc SKU" trong Sửa bài đăng của Sao chép sản phẩm (anh: "Lúc trước có chỗ nhập SKU xong nó tự nhảy theo phân loại rồi mà", "Có, làm đi", "Push đi") — COMMIT `344d8b07`, PUSH 20:45 05/12, CHƯA chạy gian thật
 
 - Ô anh nhớ vốn chỉ có ở form Tạo sản phẩm mới / Sao chép vào Tổng kho; nay thêm vào khung Sửa bài đăng (chép gian → gian). Chỉ đổi web, backend không đổi.
 - Gõ mã gốc → phân loại chưa có mã tự nhận mã gốc + tên phân loại, phân loại đã có mã sàn giữ nguyên; nút **Áp lại mã theo mã gốc** đặt lại mọi dòng, nút **Dùng lại mã sàn nguồn** quay về. Tên phân loại đã mở đầu bằng mã gốc thì không lặp mã gốc (`TLNHUY02-VANG`).
@@ -60,13 +99,43 @@
 - **Còn chờ anh:** đề xuất A (hạ rào `sku_exists` thành cảnh báo) và C (sửa câu lỗi) của mục 38.
 - **Ghi ở:** docs/SAO-CHEP-SAN-PHAM.md mục 38.1 · memory `hubsell-sao-chep-chep-du-lieu-nguon-2026-12-02.md`.
 
-## Phiên 05/12 (~20:00 → 20:35) — Anh: "Sao chép sản phẩm… không còn phần nhập SKU? Bây giờ toàn tự tạo SKU dẫn tới trùng SKU sản phẩm sẵn trên sàn" (ảnh TLNHUY) — CHỈ KHẢO SÁT, CHƯA SỬA MÃ, chờ anh chốt
+## Phiên 05/12 (~20:00 → 20:31) — Anh: "Sao chép sản phẩm… không còn phần nhập SKU? Bây giờ toàn tự tạo SKU dẫn tới trùng SKU sản phẩm sẵn trên sàn" (ảnh TLNHUY) — CHỈ KHẢO SÁT, CHƯA SỬA MÃ, chờ anh chốt
 
 - **Ô nhập SKU vẫn còn, Hubsell không tự tạo mã.** `TLNHUY` × 14 là mã thật trên sàn: Shopee ANO Official Store item `26422060650` từ 08/08, TikTok and.not.or item `1735878348290753972` từ 16/09 (đo prod, Supabase SQL chỉ đọc).
 - **Lỗi thật của sản phẩm này:** lượt 14:53 03/12 Shopee → TikTok ANO Official bị TikTok từ chối khi duyệt "Potential knockoff violation" (nghi hàng nhái), không phải SKU. Lượt trong ảnh (15:03 03/12) đang Chờ đăng, đủ điều kiện.
 - **Chỗ yếu thật:** luật `sku_exists` do Hubsell tự đặt đang giữ 48 bài Chờ đăng / 8 shop (40 ngày); trùng mã giữa các phân loại không có nút sửa nhanh; câu lỗi "đổi SKU ở sản phẩm nguồn" chỉ sai chỗ.
 - **Đề xuất A / B / C chờ anh chốt.** CHƯA kiểm Shopee / TikTok có từ chối mã trùng với sản phẩm khác trong gian không.
 - **Ghi ở:** docs/SAO-CHEP-SAN-PHAM.md mục 38 · memory `hubsell-sao-chep-chep-du-lieu-nguon-2026-12-02.md` (đoạn 05/12).
+
+## Phiên 05/12 (~13:25 → 13:40) — Khách gian Shopee "Soc-HÀNG THÁI NHÀ BÈ": "không lấy hết chi phí quảng cáo hôm qua" (app 33.744 đ, Seller Center 95,9k) — ĐÃ TÌM RA GỐC, CHƯA SỬA MÃ, chờ anh chốt
+
+- **Khách đúng.** Đo prod (Supabase SQL chỉ đọc), gian `cmx1e2udf0wtrn63vtzm29gkr`: dòng `AdSpend` ngày 04/12 = 33.744, ghi lúc **16:31 04/12** rồi không kéo lại; `lastAdsSyncAt` 16:32 04/12, lượt kế `nextAdsSyncAt` **17:53 05/12**. 33.744 là số tiêu tới 16:31, phần 16:31 → 24:00 chưa về.
+- **Gốc (thiết kế, không phải lỗi sàn / 429 / ủy quyền):** gian có 90 dòng `AdsCampaign` đều `ended` / `closed` → xung đếm `watching = 0` → `adsPriority = 3` ("nối Ads, không chiến dịch") → xung nhẹ chỉ gọi danh sách id, **chi phí cấp shop chỉ kéo ở tầng lịch sử 24 giờ / lần** (`FULL_HOURS_NO_CAMPAIGN`). Giả định ghi trong mã "không có chiến dịch thì chi tiêu không đổi" SAI với gian chạy loại quảng cáo mà API danh sách không trả (Chiến Dịch Nhóm / Shop+, bẫy đã biết 19/10): gian này vẫn tiêu 18–98 nghìn / ngày.
+- **Đã loại:** Hubsell Ads ACTIVE (nối 29/11 12:20), không lùi lịch, không lỗi; dòng Ads trên app = đúng `AdSpend` (33.744, thuế 8 % = 2.700) nên không phải do luật "trừ phần đã trích trong đơn".
+- **Phạm vi prod:** 13 gian Shopee ACTIVE lớp 3 có nối Hubsell Ads, **6 gian có tiêu tiền** 02–04/12 (tổng 1,2 triệu / 3 ngày; lớp 1–2: 103 gian, 75,4 triệu). Các gian này sáng nào xem "Hôm qua" cũng thiếu phần tiêu sau giờ kéo.
+- **Số hôm qua của khách tự đúng** sau lượt 17:53 hôm nay; muốn sớm hơn: khách mở Trợ lý quảng cáo Shopee trên web → Làm mới (kéo luôn tầng lịch sử).
+- **Đề xuất (chờ anh):** gian lớp 3 mà `AdSpend` 2 ngày gần nhất > 0 thì tầng lịch sử chạy 6 giờ như lớp 2. Thêm khoảng 3 lệnh `get_all_cpc_ads_daily_performance` / gian / ngày, hiện 6 gian.
+- **Ghi ở:** docs/ADS-NHIP-CANH-BAO.md mục 14 · memory `hubsell-ads-shopee-lop-3-chi-phi-keo-24h-2026-12-05.md`.
+
+## Phiên 05/12 (~09:45 → 10:15) — Rà thư Shopee + tạo Live API Partner Key mới cho app Hubsell 2040029 (anh: "Làm ngay hôm nay", "Em bấm luôn đi. làm hết đi")
+
+- **Thư Shopee 04/12:** từ 14/12/2026 Shopee bỏ ticket qua email (hỏi qua AI Assistant / Raise Ticket trên console); 00:00 12/12 → 02:00 13/12 `order_status_push` có thể chậm, Hubsell đã có worker kéo đơn 10 phút theo `update_time` nên không cần sửa. Mục BR / ID / SG không liên quan.
+- **Rà tài khoản Open Platform:** tên công ty + MST + SĐT khớp; thư thông báo về hubselltech@gmail.com; Identity Verification = Unverified (để nguyên).
+- **Đã reset key 10:07 05/12** (key cũ chọn sống 72 giờ → **tắt 10:07 08/12**, key mới hết hạn 06/06/2027). Anh tự dán `SHOPEE_PARTNER_KEY` mới vào Render (em không được dán key); em bấm Restart service cả `hubsell-backend-sg` + `hubsell-worker-sg` lúc 10:11. Log sau khởi động lại: worker instance mới chạy, không có lỗi chữ ký Shopee.
+- **CHƯA chắc chắn:** trong 72 giờ cả key cũ lẫn key mới đều chạy, nên log sạch chưa chứng minh Render đã nhận key mới. Anh tự bấm con mắt ở `SHOPEE_PARTNER_KEY` trên Render, so 8 ký tự đầu với key trên Shopee. Nếu sai → dán lại trước 10:07 08/12.
+- **10:20 05/12 anh soi Render: `SHOPEE_PARTNER_KEY` vẫn là key cũ (`shpk7670…`)** — lần dán đầu chưa lưu được (có thể do em chuyển tab Render sang Events khi anh chưa bấm lưu). Đang chờ anh dán lại.
+- **✅ 10:25–10:28 05/12 anh dán lại + lưu:** Render ghi "Environment updated by you", backend deploy live 10:25, worker live 10:28 (instance mới `d68pn`). Log 1 giờ: 0 lỗi chữ ký Shopee; instance mới gọi Shopee bình thường (đối soát, rút ví, vận đơn, ước tính phí). Suy luận: biến đã đổi khỏi key cũ + Shopee chỉ nhận key cũ hoặc mới → đang chạy key mới. Chứng cứ cuối cùng: sau 10:07 08/12 vẫn không có lỗi chữ ký.
+- **Sai của em:** bấm reset 10:07 nên mốc tắt key cũ rơi giữa giờ bán; lẽ ra tính rơi vào ~1h sáng. Đã ghi bài học.
+- **Ghi ở:** memory `hubsell-shopee-integration.md` (3 đoạn cuối) + `feedback-moc-cat-chuyen-roi-vao-gio-vang.md`.
+
+## Phiên 04/12 (đêm) — Anh: "dọn dẹp khách này. Xóa data base" (khách dùng thử đã rời bỏ, 1 gian TikTok 136.724 đơn) — CHƯA XÓA GÌ, chờ anh quyết
+
+- **Đã đo prod (Supabase SQL chỉ đọc):** 136.724 đơn (khoảng 10,6 % bảng đơn), 159.806 dòng hàng, sổ cái 136.724 + 159.806, 81.136 bản kê TikTok, 5.659 thông báo, 4.337 chiến dịch, 2.260 sản phẩm sàn; ước 0,65 GB / 8,46 GB. GMV khoảng 10,8 tỷ (nằm trong báo cáo nhà đầu tư HQ). Chưa từng trả tiền, không phiếu Sổ quỹ, không nhân viên, không tài khoản khác nối cùng gian. Khóa ngoại prod đều CASCADE / SET NULL; `notifications` phải xóa riêng.
+- **Anh hỏi "xóa có đỡ băng thông không":** gần như không. Gian ngủ đông từ 08/11 nên worker đã thôi gọi sàn. Thứ còn chạy là webhook (7.800 – 10.100 / ngày riêng gian này), và xóa dữ liệu không dừng được: gian mất khỏi DB thì webhook vẫn tới, vẫn ghi `webhook_events` + xếp việc.
+- **Số phụ đo được:** 24 giờ có khoảng 111.500 webhook, trong đó khoảng 59.000 (53 %) của gian ngủ đông / không có trong DB / đã ngắt. Chưa đo phần này chiếm bao nhiêu CPU / IO. Chỉ ghi số, không đề xuất sửa.
+- **Vướng:** Điều khoản, Quy chế Điều 16 khoản 1 (ii), trang Thanh toán, hồ sơ Bộ Công Thương khoản 16 đều ghi "hết hạn gói thì dữ liệu không bị xóa". Lượt trả lời đầu em chưa đọc mấy câu này mà đã nghiêng về "Xóa hết"; lượt sau em rút lại và báo anh.
+- **Cách xóa nếu anh vẫn chốt:** xóa đơn theo lô (câu lệnh của `services/channel-delete.ts`), rồi xóa dòng `User`, rồi `notifications`.
+- **Ghi ở:** docs/GOI-NGU-DONG-GIAN-HET-HAN.md mục 8 · memory `hubsell-xoa-du-lieu-khach-roi-bo-2026-12-04.md`.
 
 ## Phiên 04/12 (~21:00 → 22:00) — Landing: trang mới `/ban-hang-tai-quay` "Bán tại quầy" (anh: "update thêm trang 'Bán tại quầy' vào hubsell landing… có hình ảnh mô phỏng web và app") — ĐÃ LÊN hubsell.vn (landing `768335d`; anh: "Commit và push")
 
@@ -89,6 +158,15 @@
 - **Đã đẩy (18:02 04/12):** commit `62b04fb9` lên master (máy chủ + web không đổi dòng nào) + OTA kênh production, runtime 1.6.1, Android + iOS, nhóm `5bd93617-5201-4bf5-bdf7-627076bddd3e`. Dựng từ cây sạch tạm tại đúng `62b04fb9` (cây chính còn thay đổi chưa commit của việc khác — không lẫn vào bản khách nhận); đã kiểm `eas update:list`: bản này đứng đầu nhánh production. Rút lại = republish nhóm `859d7db4`.
 - **Ai nhận:** chỉ máy đang chạy bản 1.6.1. Máy còn 1.6.0 KHÔNG nhận (OTA riêng cho 1.6.0 vẫn chờ anh chốt, em không tự làm). Khách phải tắt hẳn app rồi mở lại HAI lần mới chạy bản mới.
 - **Ghi ở:** docs/DONG-GOI-BAN-GIAO.md mục 7 · docs/MOBILE-CHUAN-BI-HANG-IN-PHIEU.md mục 4 · memory `hubsell-dong-goi-ban-giao.md`, `hubsell-mobile-chuan-bi-hang-in-phieu-2026-11-19.md`, `mobile-index.md`.
+
+---
+
+## Phiên 04/12 (~17:20 → 17:35) — Tra "lỗi đăng nhập" của khách gửi báo cáo tự động 17:18 (chỉ đọc prod, không sửa mã / dữ liệu)
+
+- **Báo cáo "tắt đột ngột" 17:18** (iPhone, app 1.6.0 bản 02/12 20:04): lại `1-1-1`, bản 1.6.0 chưa có nhật ký lần mở → không biết chết thật hay dấu cũ. Đây là báo cáo tự động thứ 5 kể từ 02/12.
+- **Gốc "lỗi đăng nhập":** khách đăng ký trên app 26/11 với email gõ nhầm đuôi `.con`. Phiên đăng nhập sống cứng 7 ngày (`middleware/auth.ts` `TOKEN_EXPIRES_IN`) hết hạn sáng 03/12 → app về màn đăng nhập → khách gõ đúng `.com` thì không khớp (đăng nhập so email tuyệt đối) → thư quên mật khẩu không tới → khách tạo tài khoản thứ hai 03/12 10:48. Mốc giờ khớp; chưa có nhật ký đăng nhập nên chưa chắc 100 %.
+- **Hệ quả:** cùng một gian TikTok đang ACTIVE ở cả hai tài khoản, cả hai đều kéo đơn (gọi sàn gấp đôi). Toàn hệ thống có 14 gian ACTIVE ở ≥ 2 tài khoản — chưa rà.
+- **Chưa làm:** chưa đổi dữ liệu prod, chưa sửa mã (cảnh báo email gõ nhầm lúc đăng ký, chặn / cảnh báo nối một gian vào tài khoản thứ hai, gia hạn phiên — mục cuối đã chốt gom vào đợt cập nhật app). Ghi chi tiết: memory `hubsell-mobile-chong-vang-bao-loi-2026-12-02`.
 
 ---
 

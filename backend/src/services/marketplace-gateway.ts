@@ -244,7 +244,12 @@ export function classifyShopee(err: unknown): Classified {
 
 export function classifyTiktok(err: unknown): Classified {
   // Docs TikTok: đơn vị cô lập nhỏ nhất là App × gian → tầng gian; Retry-After có thì tôn trọng.
-  if (err instanceof TiktokRateLimitError) return { kind: "rate_limit", scope: "shop", retryAfterMs: err.info.retryAfterMs };
+  // Riêng endpoint đã khai trần GIAN × ENDPOINT (RATE_LIMITS.shopEndpoint, 07/12/2026): sàn còn trần riêng theo
+  // endpoint mà 429 không nói tầng nào → "unknown" để cổng lùi đúng khóa gian × endpoint ấy, lệnh khác của gian vẫn đi.
+  if (err instanceof TiktokRateLimitError) {
+    const scope = shopEndpointLimit("TIKTOK", err.info.path) ? "unknown" : "shop";
+    return { kind: "rate_limit", scope, retryAfterMs: err.info.retryAfterMs };
+  }
   const m = msgOf(err);
   if (/36009002|HTTP 429/i.test(m)) return { kind: "rate_limit", scope: "shop" };
   if (AUTH_RE.test(m)) return { kind: "auth" };

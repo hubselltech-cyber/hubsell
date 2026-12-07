@@ -266,6 +266,24 @@ Số HQ 15:50: 221 gian (TikTok 116 · Shopee 102 · Lazada 3), 272 chủ shop (
 - **Dòng tiền mức 1:** xem docs/CASH-FLOW-DESIGN.md mục "Làm mới: bỏ qua gian vừa đồng bộ".
 - **Đo lại sau khi lên prod (chưa làm được trước đó):** log `LÂU GET /api/admin` còn kéo theo cú khựng đồng loạt không (đây mới là phép thử giả thuyết "bể 5 kết nối" — hiện mới trùng giờ); dòng `[Dòng tiền làm mới]` đếm lượt tự động bỏ qua được mấy gian.
 
+## 07/12/2026 14:12 — HQ đỏ "Hàng đợi bền" 4.813 việc chờ, cũ nhất 72′; anh: "khách cũng kêu là đơn bị về chậm" (CHỈ ĐO: SQL chỉ đọc Supabase + log Render worker; chưa sửa gì, chưa đổi cài đặt nào)
+
+Lần thứ 5 của cùng một lỗ thiết kế (làn nhịp TikTok trong RAM, xem `docs/CUNG-HOA-LOP-GOI-SAN.md` mục 7 ghi chú 26/10), nhưng **nặng hơn hẳn 4 lần trước**: trễ cả ngày chứ không chỉ buổi sáng, nhiều gian cùng chạm đáy chứ không chỉ một gian.
+
+**Số đo (14:13–14:17 VN):**
+
+- `pgboss.job` `evt.order`: 4.690 → 4.771 việc chờ trong 3 phút (KHÔNG tự rút), cũ nhất 13:04–13:06, 4 đang chạy, 0 thử lại, 0 lỗi. Không mất dữ liệu — sự kiện nằm bền, chỉ trễ.
+- Trễ chờ theo giờ hôm nay (trung vị / tối đa, phút): 08h 0 / 19 · 09h 26 / 43 · 10h 18 / 25 · 11h 27 / 39 · 12h 59 / 77 · 13h 88 / 92 · 14h 74 / 80. Hôm qua 06/12 giờ xấu nhất chỉ tối đa 6–7′.
+- 60 phút gần nhất: 5.720 việc xong, tổng thời gian chạy 14.399 giây = đúng 4 slot × 3.600 giây → **4 slot kín 100 %**. 3.940 việc (69 %) xong dưới 1 giây, chỉ dùng 900 giây (6 %). 1.374 việc từ 3 giây trở lên (24 %) dùng 12.743 giây (**88 %**).
+- Theo gian (60 phút, xếp theo giây slot): Phạm Uyên QC 461 việc × 9,1 s = 4.202 s (29 %) · Sỉ Nghi 85 Store 200 × 9,4 s · OTP - Quà tặng Handmade 170 × 7,0 s · JEAN ĐỘC LẠ 200 × 5,9 s · CỐM Boutique1 89 × 5,8 s. Bốn gian đầu = 59 % slot. Toàn TikTok. Bella Look hôm nay 536 việc × 0,5 s (bình thường).
+- Thời gian việc dài nhất lặp ở 20,0–20,1 giây = 4 slot × 5 giây (đáy làn 0,2 lượt/giây) → việc NGỦ chờ làn trong slot, không phải sàn hay database chậm. Database: 1 kết nối đang chạy, 18 rảnh, 0 khóa chờ.
+- Log Render worker 14:03–14:15: 36 dòng `[TikTok] QUA TAI … HTTP 429 code 36009002` trong 12 phút (≈ 26 `returns/search`, 10 `cancellations/search`), "nhịp gian còn 0,20–1,50/s". Các lần trước 18–50 dòng **mỗi giờ**.
+- Ngày thường cũng đã sát: 06/12 mỗi giờ 5.000–5.700 việc × 1,5–1,7 s ≈ 60 % của 4 slot.
+
+**Chưa đo:** gian nào dính 429 (dòng log không in tên gian); vì sao hôm nay 429 dày hơn hôm qua (chưa đếm 429 ngày 06/12).
+
+**Thuộc pha nào:** `docs/CUNG-HOA-LOP-GOI-SAN.md` mục 5e dòng "Sau đơn" (việc webhook + quét hoàn / hủy TikTok qua cổng N4 / N5, không ngủ trong slot). Anh chốt 27/10 giữ thứ tự này; tiền đề lúc đó là ~8 gian TikTok trễ 15–45′ một buổi sáng. Hôm nay tiền đề đã khác (trễ 88′ giữa trưa cho gian của cả ba sàn, khách kêu) → em nêu lại MỘT lần đề nghị kéo mảnh này lên trước Pha D. Chờ anh chốt.
+
 ## 5. Giao diện `/admin/health` (lá quyền mới `hq.health`, sidebar "Sức khỏe")
 
 1. **Hàng KPI** (StatCard sẵn): Gian hoạt động (chip theo sàn) · Chủ shop hoạt động ·

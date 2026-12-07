@@ -26,6 +26,8 @@ import {
   tiktokRateLimitDeps,
   type TiktokCallKind,
 } from "./rate-limit";
+import { currentTiktokGatewayScope } from "./gateway-scope";
+import { callMarketplace } from "../../services/marketplace-gateway";
 
 // ---------- Kiểu dữ liệu TikTok trả về ----------
 
@@ -199,80 +201,139 @@ export async function callApi<T>(
 ): Promise<T> {
   const method = opts.method ?? "GET";
   const kind = opts.kind ?? tiktokCallKind(method, opts.path);
-  const laneKey = opts.shopCipher ?? "(app)";
-  const maxRetries = (opts.retryWhenThrottled ?? kind === "read") ? TIKTOK_RATE_LIMIT.MAX_RETRIES : 0;
   const bodyStr =
     opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
+
+  // Lát 1 mục 5e (07/12/2026, ./gateway-scope.ts): lệnh ĐỌC của đúng gian đang ở
+  // trong phạm vi "đi qua cổng" → không chờ làn RAM, không nghỉ-thử-lại tại chỗ.
+  // Cổng xin lượt ở Postgres, gọi MỘT lần; sàn báo quá tải thì cổng lùi đúng khóa
+  // và ném GatewayDeferError cho nơi gọi xếp lại việc. Lệnh ghi và lệnh của gian
+  // khác (phạm vi lọt sang việc nền) vẫn đi đường cũ ở dưới.
+  const scope = currentTiktokGatewayScope();
+  if (scope && kind === "read" && opts.shopCipher === scope.shopCipher) {
+    return callMarketplace(
+      { platform: "TIKTOK", app: cfg.appKey, shop: scope.shop, endpoint: opts.path },
+      async () => {
+        const r = await sendTiktokOnce<T>(opts, cfg, method, bodyStr);
+        if (r.ok) return r.data;
+        console.warn(
+          `[TikTok] QUA TAI ${opts.path} (${kind}) HTTP ${r.httpStatus} code ${r.code ?? "-"} request_id ${r.requestId ?? "-"} retry-after ${r.retryAfterMs ?? "-"} — qua cổng (gian ${scope.shop}), không thử lại tại chỗ`
+        );
+        throw new TiktokRateLimitError(
+          { path: opts.path, kind, httpStatus: r.httpStatus, code: r.code, requestId: r.requestId, retryAfterMs: r.retryAfterMs, attempts: 1 },
+          `TikTok API lỗi (code ${r.code ?? r.httpStatus}): ${r.message || "Too many requests"} — sàn báo quá tải`
+        );
+      },
+      scope.gatewayDeps
+    );
+  }
+
+  const laneKey = opts.shopCipher ?? "(app)";
+  const maxRetries = (opts.retryWhenThrottled ?? kind === "read") ? TIKTOK_RATE_LIMIT.MAX_RETRIES : 0;
 
   for (let attempt = 0; ; attempt++) {
     await acquireTiktokSlot(laneKey, kind);
 
-    // Ký lại mỗi lượt: chữ ký gắn với timestamp lúc gửi.
-    const query: Record<string, string | number> = {
-      app_key: cfg.appKey,
-      timestamp: Math.floor(Date.now() / 1000),
-      ...(opts.shopCipher ? { shop_cipher: opts.shopCipher } : {}),
-      ...(opts.query ?? {}),
-    };
-    query.sign = signRequest(cfg.appSecret, opts.path, query, bodyStr);
-    const qs = new URLSearchParams(
-      Object.entries(query).map(([k, v]) => [k, String(v)] as [string, string])
-    ).toString();
-    const url = `${TIKTOK_ENDPOINTS.api}${opts.path}?${qs}`;
+    const r = await sendTiktokOnce<T>(opts, cfg, method, bodyStr);
+    if (r.ok) return r.data;
 
-    const res = await platformFetch("TIKTOK", url, {
-      method,
-      headers: {
-        "content-type": "application/json",
-        "x-tts-access-token": opts.accessToken,
-      },
-      body: bodyStr,
-    });
-
-    let json: TikTokEnvelope<T> | null;
-    try {
-      json = (await res.json()) as TikTokEnvelope<T>;
-    } catch (err) {
-      // 429 có thể không kèm thân JSON; lỗi đọc thân ở phản hồi khác thì giữ nguyên như cũ.
-      if (res.status !== 429) throw err;
-      json = null;
-    }
-
-    if (isTiktokThrottleSignal(res.status, json?.code)) {
-      const rps = noteTiktokThrottled(laneKey, kind);
-      const retryAfterMs = parseRetryAfterMs(res.headers?.get?.("retry-after"), tiktokRateLimitDeps.now());
-      const giveUp = attempt >= maxRetries;
-      const waitMs = giveUp ? 0 : tiktokBackoffMs(attempt, retryAfterMs, tiktokRateLimitDeps.random());
-      // Ghi cả HTTP status lẫn mã nghiệp vụ + request_id (sàn đòi khi mở ticket).
-      console.warn(
-        `[TikTok] QUA TAI ${opts.path} (${kind}) HTTP ${res.status} code ${json?.code ?? "-"} request_id ${json?.request_id ?? "-"} retry-after ${retryAfterMs ?? "-"} — nhịp gian còn ${rps.toFixed(2)}/s, ` +
-          (giveUp ? `dừng sau ${attempt} lượt thử lại` : `thử lại lần ${attempt + 1} sau ${waitMs} ms`)
-      );
-      if (giveUp) {
-        throw new TiktokRateLimitError(
-          {
-            path: opts.path,
-            kind,
-            httpStatus: res.status,
-            code: json?.code ?? null,
-            requestId: json?.request_id ?? null,
-            retryAfterMs,
-            attempts: attempt + 1,
-          },
-          `TikTok API lỗi (code ${json?.code ?? res.status}): ${json?.message || "Too many requests"} — sàn báo quá tải, đã thử lại ${attempt} lần`
-        );
-      }
-      await tiktokRateLimitDeps.sleep(waitMs);
-      continue;
-    }
-
-    if (!json || json.code !== 0) {
-      throw new Error(
-        `TikTok API lỗi (code ${json?.code ?? "?"}): ${json?.message || "không rõ"}`
+    const rps = noteTiktokThrottled(laneKey, kind);
+    const giveUp = attempt >= maxRetries;
+    const waitMs = giveUp ? 0 : tiktokBackoffMs(attempt, r.retryAfterMs, tiktokRateLimitDeps.random());
+    // Ghi cả HTTP status lẫn mã nghiệp vụ + request_id (sàn đòi khi mở ticket).
+    console.warn(
+      `[TikTok] QUA TAI ${opts.path} (${kind}) HTTP ${r.httpStatus} code ${r.code ?? "-"} request_id ${r.requestId ?? "-"} retry-after ${r.retryAfterMs ?? "-"} — nhịp gian còn ${rps.toFixed(2)}/s, ` +
+        (giveUp ? `dừng sau ${attempt} lượt thử lại` : `thử lại lần ${attempt + 1} sau ${waitMs} ms`)
+    );
+    if (giveUp) {
+      throw new TiktokRateLimitError(
+        {
+          path: opts.path,
+          kind,
+          httpStatus: r.httpStatus,
+          code: r.code,
+          requestId: r.requestId,
+          retryAfterMs: r.retryAfterMs,
+          attempts: attempt + 1,
+        },
+        `TikTok API lỗi (code ${r.code ?? r.httpStatus}): ${r.message || "Too many requests"} — sàn báo quá tải, đã thử lại ${attempt} lần`
       );
     }
-    return json.data;
+    await tiktokRateLimitDeps.sleep(waitMs);
   }
+}
+
+/** Kết quả MỘT lượt gửi: dữ liệu, hoặc tín hiệu quá tải của sàn (HTTP 429 / mã 36009002). */
+type TiktokAttempt<T> =
+  | { ok: true; data: T }
+  | {
+      ok: false;
+      httpStatus: number;
+      code: number | null;
+      requestId: string | null;
+      message: string | null;
+      retryAfterMs: number | null;
+    };
+
+/**
+ * Ký + gửi ĐÚNG MỘT lượt, bóc lớp bao. Quá tải → trả tín hiệu cho nơi gọi quyết
+ * định (đường cũ: hạ làn RAM rồi nghỉ-thử-lại; qua cổng: ném cho cổng lùi). Lỗi
+ * nghiệp vụ khác ném ngay.
+ */
+async function sendTiktokOnce<T>(
+  opts: ApiCallOptions,
+  cfg: TikTokConfig,
+  method: "GET" | "POST" | "PUT",
+  bodyStr: string | undefined
+): Promise<TiktokAttempt<T>> {
+  // Ký lại mỗi lượt: chữ ký gắn với timestamp lúc gửi.
+  const query: Record<string, string | number> = {
+    app_key: cfg.appKey,
+    timestamp: Math.floor(Date.now() / 1000),
+    ...(opts.shopCipher ? { shop_cipher: opts.shopCipher } : {}),
+    ...(opts.query ?? {}),
+  };
+  query.sign = signRequest(cfg.appSecret, opts.path, query, bodyStr);
+  const qs = new URLSearchParams(
+    Object.entries(query).map(([k, v]) => [k, String(v)] as [string, string])
+  ).toString();
+  const url = `${TIKTOK_ENDPOINTS.api}${opts.path}?${qs}`;
+
+  const res = await platformFetch("TIKTOK", url, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      "x-tts-access-token": opts.accessToken,
+    },
+    body: bodyStr,
+  });
+
+  let json: TikTokEnvelope<T> | null;
+  try {
+    json = (await res.json()) as TikTokEnvelope<T>;
+  } catch (err) {
+    // 429 có thể không kèm thân JSON; lỗi đọc thân ở phản hồi khác thì giữ nguyên như cũ.
+    if (res.status !== 429) throw err;
+    json = null;
+  }
+
+  if (isTiktokThrottleSignal(res.status, json?.code)) {
+    return {
+      ok: false,
+      httpStatus: res.status,
+      code: json?.code ?? null,
+      requestId: json?.request_id ?? null,
+      message: json?.message ?? null,
+      retryAfterMs: parseRetryAfterMs(res.headers?.get?.("retry-after"), tiktokRateLimitDeps.now()),
+    };
+  }
+
+  if (!json || json.code !== 0) {
+    throw new Error(
+      `TikTok API lỗi (code ${json?.code ?? "?"}): ${json?.message || "không rõ"}`
+    );
+  }
+  return { ok: true, data: json.data };
 }
 
 // ---------- Sau uỷ quyền: lấy gian hàng + shop_cipher ----------

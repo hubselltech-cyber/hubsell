@@ -27,6 +27,8 @@ import { syncTiktokCancelRequests } from "./cancel-requests";
 import { createSyncAlert } from "../shopee/inventory-sync";
 import { describeChannelFailure } from "../../services/sync-alert-text";
 import { HIBERNATED_SKIP_NOTE, isHibernated } from "../../services/plan-hibernation";
+import { isGatewayDefer } from "../../services/marketplace-gateway";
+import { runInTiktokGatewayScope, tiktokWebhookViaGateway } from "./gateway-scope";
 
 /**
  * Loại sự kiện webhook TikTok Shop (trường `type`, dạng số) — ĐỐI CHIẾU bảng
@@ -110,7 +112,17 @@ export async function handleTiktokOrderJob(
   // Chủ shop hết gói quá ân hạn: sàn vẫn đẩy (route đã ack 200), mình không ghi đơn.
   if (isHibernated(channel)) return HIBERNATED_SKIP_NOTE;
 
-  const result = await processTiktokOrderEvent(channel, orderId);
+  // Lát 1 mục 5e (07/12/2026): gian đã bật công tắc thì hai lệnh đọc sàn của việc này
+  // (chi tiết đơn, hỏi yêu cầu hủy) đi qua cổng — sàn bóp thì việc được XẾP LẠI
+  // (workers/event-queue.ts bắt GatewayDeferError), không ngủ giữ slot của hàng đợi.
+  // Phạm vi bọc ĐÚNG từng lệnh gọi sàn, không bọc finishStockPush (việc đẩy tồn
+  // sang gian khác khởi động từ đó không được thừa hưởng phạm vi của gian này).
+  const cipher = channel.shopCipher;
+  const viaGateway = cipher != null && tiktokWebhookViaGateway(shopId);
+  const callSan = <T>(fn: () => Promise<T>): Promise<T> =>
+    viaGateway ? runInTiktokGatewayScope({ shop: shopId, shopCipher: cipher }, fn) : fn();
+
+  const result = await callSan(() => processTiktokOrderEvent(channel, orderId));
   console.log(
     `[Webhook TikTok] ${eventType != null ? `type=${eventType} ` : ""}đơn ${orderId} (shop ${shopId}) →`,
     JSON.stringify({ ...result, stockTicket: undefined, productIds: result.productIds?.length })
@@ -120,12 +132,18 @@ export async function handleTiktokOrderJob(
   // Type 11 = đổi trạng thái YÊU CẦU HỦY (khách xin / rút / sàn chốt): chi tiết
   // đơn không nói yêu cầu đang chờ → hỏi cancellations/search đúng đơn này để
   // bật/hạ cờ "khách xin hủy" (23/10/2026). Lỗi ở đây không làm hỏng việc đơn.
+  // Qua cổng mà sàn đang bóp endpoint này: KHÔNG nuốt như lỗi thường (đường cũ đã
+  // nghỉ-thử-lại 5 lần tại chỗ trước khi bỏ; qua cổng chỉ gọi một lần) — giữ lại,
+  // chốt phiếu tồn xong thì ném cho hàng đợi xếp lại cả việc: lượt sau kéo lại đơn
+  // (ghi đè cùng dữ liệu) rồi hỏi lại yêu cầu hủy.
+  let deferred: unknown = null;
   if (String(eventType) === String(TIKTOK_WEBHOOK_TYPE.CANCELLATION_STATUS_CHANGE)) {
     try {
-      const c = await syncTiktokCancelRequests(channel, { orderIds: [orderId] });
+      const c = await callSan(() => syncTiktokCancelRequests(channel, { orderIds: [orderId] }));
       console.log(`[Webhook TikTok] Yêu cầu hủy đơn ${orderId}: +${c.flagged} bật cờ, ${c.unflagged} hạ cờ (${c.scanned} yêu cầu)`);
     } catch (err) {
-      console.error(`[Webhook TikTok] Lỗi hỏi yêu cầu hủy đơn ${orderId}:`, (err as Error).message);
+      if (isGatewayDefer(err)) deferred = err;
+      else console.error(`[Webhook TikTok] Lỗi hỏi yêu cầu hủy đơn ${orderId}:`, (err as Error).message);
     }
   }
 
@@ -136,6 +154,7 @@ export async function handleTiktokOrderJob(
   // phiếu ngay trong giao dịch đơn; ở đây chốt phiếu SAU khi giao dịch đã commit.
   // Lỗi đẩy sàn có retry + cảnh báo riêng, không kéo việc đơn chạy lại.
   await finishStockPush(result.stockTicket);
+  if (deferred) throw deferred;
   return null;
 }
 

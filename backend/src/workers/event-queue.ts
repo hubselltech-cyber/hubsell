@@ -40,6 +40,8 @@ import {
 import { enqueue, hasLiveJob, QUEUES, registerWorker } from "../lib/queue";
 import { EVT_ORDER_MAX_ATTEMPTS, evtOrderConcurrency, POLL_FAST_SECONDS, POLL_SLOW_SECONDS } from "../lib/queue-config";
 import { prisma } from "../lib/prisma";
+import { GATEWAY } from "../config/marketplace-read";
+import { isGatewayDefer, type GatewayDeferError } from "../services/marketplace-gateway";
 import {
   findStalePendingOrderEvents,
   markEventById,
@@ -88,6 +90,45 @@ const errorMessage = (err: unknown): string => String((err as Error)?.message ??
  */
 const UNKNOWN_SOURCE_DEFER_SECONDS = 30;
 
+// ---------- Hoãn việc khi cổng gọi sàn chưa cho gọi (lát 1 mục 5e, 07/12/2026) ----------
+// Việc webhook của gian đang bị sàn bóp trước đây NGỦ chờ làn ngay trong slot (4 slot
+// chung cho mọi gian, cả ba sàn) → gian khác chờ theo. Nay handler ném GatewayDeferError,
+// việc được xếp lại hẹn giờ và slot trả ngay cho việc khác.
+
+/**
+ * Hẹn lại sau bao nhiêu giây khi cổng báo phải chờ `waitMs`. Hàm thuần.
+ *   · Sàn dưới = GATEWAY.MAX_INLINE_WAIT_MS: cổng chỉ ném hoãn khi phải chờ lâu hơn
+ *     mức đó (ngắn hơn thì nó đã ngủ tại chỗ) → quay lại sớm hơn là quay lại đúng
+ *     lúc còn nghẽn.
+ *   · Trần = trần lùi theo gian của cổng (GATEWAY.SHOP_BACKOFF.capMs, 15 phút).
+ *   · Cộng lệch ngẫu nhiên 0–20 % (TỰ CHỌN): các việc của một gian bị hoãn cùng
+ *     lúc không quay lại cùng một giây.
+ */
+export function orderEventDeferSeconds(waitMs: number, rand: number): number {
+  const base = Math.min(Math.max(waitMs, GATEWAY.MAX_INLINE_WAIT_MS), GATEWAY.SHOP_BACKOFF.capMs);
+  return Math.ceil((base * (1 + 0.2 * rand)) / 1000);
+}
+
+/**
+ * Xếp lại việc vừa bị cổng hoãn. Việc mới cùng khóa gộp: đã có một việc CHỜ của
+ * đơn này (sự kiện đến sau tạo ra) thì không tạo thêm — việc đó sẽ kéo đơn. Dòng
+ * webhook_events giữ PENDING, không đổi số lượt thử; còn việc sống nên vòng quét
+ * dòng mồ côi không đụng.
+ */
+async function deferOrderEventJob(job: OrderEventJob, err: GatewayDeferError): Promise<void> {
+  const seconds = orderEventDeferSeconds(err.waitMs, Math.random());
+  const deferrals = (job.deferrals ?? 0) + 1;
+  const sent = await enqueue(
+    QUEUES.evtOrder,
+    { ...job, deferrals },
+    { key: orderEventKey(job), startAfterSeconds: seconds }
+  );
+  console.warn(
+    `[Event-queue] HOÃN ${job.source} đơn ${job.orderId} (shop ${job.shopId}) ${seconds} giây, lần ${deferrals}` +
+      `${sent.queued ? "" : " — đã có việc chờ của đơn này, không tạo thêm"}: ${err.reason} ${err.key}`
+  );
+}
+
 /** Xử lý một việc evt.order. Tách khỏi phần đăng ký để test gọi thẳng. */
 export async function runOrderEventJob(job: OrderEventJob, retryCount: number): Promise<void> {
   const handler = ORDER_HANDLERS[job.source];
@@ -103,6 +144,12 @@ export async function runOrderEventJob(job: OrderEventJob, retryCount: number): 
     const note = await handler(job);
     await markOrderEventsDone(job, attempt, note);
   } catch (err) {
+    // Cổng gọi sàn bảo "chưa gọi được, quay lại sau": KHÔNG phải một lượt hỏng —
+    // xếp lại việc rồi kết thúc êm, không đốt lượt thử, không ghi lỗi vào dòng.
+    if (isGatewayDefer(err)) {
+      await deferOrderEventJob(job, err);
+      return;
+    }
     // Ghi lỗi vào dòng sự kiện là phụ; không được che lỗi gốc.
     await markOrderEventsError(job, attempt, errorMessage(err)).catch((e) =>
       console.error("[Event-queue] Không ghi được lỗi vào webhook_events:", errorMessage(e))

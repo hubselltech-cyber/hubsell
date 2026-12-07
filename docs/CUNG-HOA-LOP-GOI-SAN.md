@@ -591,6 +591,60 @@ Lịch: **22/10 08:00** nhắc kiểm 3 SQL 5c (bóng đủ 3 ngày) — nhắc 
 | Trước Pha D (làm được khi đã quyết bật lát 2) | **Pha D lát 0 — chuẩn bị, chưa bật gì:** (1) chuyển 3 việc phụ vào đường mới: hỏi lại ước tính escrow Shopee cho đơn đổi trạng thái (`changedOrderCodes` → `syncShopeePendingEscrowEstimates`), chuông giao thất bại Lazada (`noticeLazadaDeliveryFail`), thẻ HQ độ trễ đọc `sync_cursors` thay mốc nước cũ; (2) SQL so lệch hai đường theo mã đơn từng gian (`shippingStatus`/`returnStatus`/`totalAmount`/số dòng hàng); (3) công tắc tắt quét đơn đường cũ THEO GIAN (worker `order-auto-sync` bỏ qua tầng đơn của gian có cờ, webhook giữ nguyên), mặc định tắt | không đụng prod cho tới khi bật cờ |
 | 7 ngày song song không lệch | **Pha D**: bật công tắc từng gian → gỡ mã cũ, trần trang rải rác, cờ; docs hợp đồng đọc sàn thay DONG-BO-GIAI-DOAN-3 mục 1 | mỗi bước có số trước–sau |
 | Sau đơn | Luồng hoàn / tài chính (ví, escrow, sao kê) / Ads / sản phẩm qua máy đọc con trỏ | theo thứ tự mục 5 |
+| ✅ **07/12 — KÉO LÊN TRƯỚC Pha D** (anh chốt "Làm lát 1") | Việc webhook TikTok đi qua cổng, bị bóp thì xếp lại thay vì ngủ trong slot — **mục 5f** | mã xong, mặc định TẮT; bật theo gian bằng biến môi trường |
+
+### 5f. Lát 1 của "Sau đơn" kéo lên trước: việc webhook TikTok qua cổng, không ngủ trong slot (07/12/2026)
+
+**Vì sao đảo thứ tự.** Lần nghẽn thứ 5 (07/12, số ở `docs/HQ-SUC-KHOE.md` mục 07/12): 4.771 việc chờ không tự rút, đơn của gian cả ba sàn
+trễ trung vị 88′, khách kêu. Chốt 27/10 ("giữ thứ tự, chấp nhận ~8 gian trễ 15–45′ mỗi sáng") dựa trên tiền đề không còn đúng. Em nêu
+một lần có số, anh chốt 07/12: **"Làm lát 1"**. Lát 2 (lượt quét hoàn / hủy TikTok qua cổng, gỡ làn RAM) CHƯA làm, chờ anh gọi.
+
+**Lát 1 làm gì (mã):**
+
+| Mảnh | Tệp | Nội dung |
+|---|---|---|
+| Phạm vi "đi qua cổng" | `integrations/tiktok/gateway-scope.ts` | `runInTiktokGatewayScope({shop, shopCipher}, fn)` (AsyncLocalStorage) + công tắc `tiktokWebhookViaGateway(shopId)` đọc `TIKTOK_WEBHOOK_GATEWAY_SHOPS` |
+| Một cửa gọi sàn | `integrations/tiktok/client.ts` `callApi` | Lệnh ĐỌC của đúng gian đang trong phạm vi → `callMarketplace` (khóa `TIKTOK:<app>\|shop:<mã gian>`), gọi MỘT lần, không chờ làn RAM, không nghỉ-thử-lại tại chỗ. Lệnh ghi, lệnh của gian khác, lệnh ngoài phạm vi: đường cũ y nguyên (tách `sendTiktokOnce`, vòng thử lại cũ giữ nguyên hành vi) |
+| 429 ở đâu lùi ở đó | `config/marketplace-read.ts` + `classifyTiktok` | Thêm trần gian × endpoint (chỉ đo + lùi, `perSec 0`) cho `cancellations/search`; `classifyTiktok` trả "unknown" với endpoint có dòng ấy → cổng lùi khóa gian × endpoint (luật A2), lệnh chi tiết đơn của gian vẫn đi. Endpoint khác của TikTok vẫn lùi khóa gian như cũ (gốc 1 s, đúng docs sàn) |
+| Việc webhook | `integrations/tiktok/webhook-queue.ts` | Gian bật công tắc: `processTiktokOrderEvent` + `syncTiktokCancelRequests` chạy trong phạm vi; `finishStockPush` chạy NGOÀI phạm vi. Cổng hoãn lúc hỏi yêu cầu hủy (type 11) → vẫn chốt phiếu tồn rồi mới ném hoãn |
+| Xếp lại việc | `workers/event-queue.ts` | `runOrderEventJob` bắt `GatewayDeferError` → `enqueue` lại cùng khóa gộp, hẹn `orderEventDeferSeconds` giây, kết thúc êm: không đốt lượt thử (hàng đợi chỉ cho 2 lần thử lại rồi báo chủ shop), không ghi lỗi vào `webhook_events` |
+
+**Ba điểm thiết kế phải nhớ:**
+
+1. **Hoãn không phải lượt hỏng.** Việc gốc kết thúc "xong", một việc MỚI cùng khóa nằm chờ với giờ hẹn. Đơn đã có việc chờ (sự kiện đến sau)
+   thì không tạo thêm. Dòng sự kiện giữ PENDING, còn việc sống nên vòng quét dòng mồ côi không đụng. HQ "việc chờ" chỉ đếm việc sẵn sàng
+   (`ready`), việc hẹn giờ nằm ở `deferred` — gian bị bóp lộ ra ở "hộp thư đến cũ nhất", đúng sự thật.
+2. **Không có bão xếp lại.** Giờ hẹn ≥ thời gian cổng báo chờ (làm tròn LÊN giây), sàn dưới 2 s (= `GATEWAY.MAX_INLINE_WAIT_MS`: ngắn hơn
+   thì cổng tự ngủ tại chỗ), trần 15′, lệch thêm 0–20 % (tự chọn) → mỗi việc quay lại nhiều nhất một lần mỗi kỳ lùi của khóa.
+3. **Phạm vi không lọt sang gian khác.** Phạm vi đi theo chuỗi async nên việc nền khởi động từ bên trong có thể thừa hưởng; `callApi` chỉ
+   đi cổng khi `shopCipher` của lệnh trùng cipher của phạm vi, và `finishStockPush` cố ý gọi ngoài phạm vi.
+
+**Số tự chọn, chưa đo:** lùi gian × endpoint `cancellations/search` dùng luật A2 (60 s × 2^n, trần 15′ — đo cho Ads Shopee, chưa đo cho
+TikTok); lệch giờ hẹn 0–20 %. Trần gian TikTok 3 lượt/giây là số có từ Pha B. Trong lúc lát 2 chưa làm, một gian có HAI nguồn nhịp đọc
+(cổng cho webhook + làn RAM cho quét nền), tổng tối đa 6 lượt/giây — còn trong khoảng 3–10 sàn gợi ý, nhưng phải nhìn 429 ở `/order/202309/orders` sau khi bật.
+
+**Không giải quyết:** sàn vẫn 429 `returns/search` / `cancellations/search` của lượt quét nền (lát 2 + máy đọc con trỏ); chia đều slot giữa
+các gian (N6) — một gian dồn sự kiện vẫn chiếm slot, nhưng mỗi việc chỉ giữ slot tối đa vài giây thay vì 20 giây.
+
+**Test (07/12, máy em):** `tiktok-gateway-scope.test.ts` 8 ca (làn RAM ở đáy vẫn gọi ngay; 429 gọi đúng một lần, làn RAM không bị hạ; 429
+`cancellations/search` không chặn chi tiết đơn; lệnh gian khác / lệnh ghi về đường cũ), `event-queue-defer.test.ts` 7 ca,
+`tiktok-webhook-gateway.test.ts` 6 ca, thêm 1 ca chạy thật pg-boss + database dev trong `tiktok-webhook-inbox.test.ts` (việc hoãn → dòng
+PENDING 0 lượt thử → tới giờ chạy lại xong ở lượt 1, không vào `evt.dead`, không cảnh báo). 48 tệp / 551 ca nhóm TikTok + cổng + hàng đợi +
+webhook đạt; `tsc` + `npm run build` sạch. **CHƯA chạy với sàn thật, CHƯA lên prod.**
+
+**Cách bật (anh làm trên Render, service `hubsell-worker-sg` → Environment):**
+
+1. Lên mã với biến CHƯA đặt = không đổi hành vi gì. Kiểm `/health` mang SHA mới, worker không lỗi khởi động.
+2. Đặt `TIKTOK_WEBHOOK_GATEWAY_SHOPS` = 5 gian nặng nhất ngày 07/12 (mã gian phía sàn, cách nhau dấu phẩy):
+   `7494658873292655439` (Phạm Uyên QC), `7494958864767879598` (Sỉ Nghi 85 Store), `7496012534472411202` (OTP - Quà tặng Handmade),
+   `7496208219653835248` (JEAN ĐỘC LẠ), `7494979286404598159` (CỐM Boutique1). Lưu biến = Render khởi động lại worker (1–3 phút; sự kiện nằm bền, không mất).
+3. Đo sau 1 giờ và 24 giờ (SQL chỉ đọc + log worker):
+   - thời gian chạy trung bình mỗi việc của 5 gian đó (`pgboss.job` `evt.order` `completed_on − started_on` theo `data->>'shopId'`): kỳ vọng từ 6–9 s về dưới ~1 s;
+   - log `[Event-queue] HOÃN` (đếm, xem số lần hoãn có tăng mãi ở một đơn không), `qua cổng` (429 ở endpoint nào), `[gateway] 429`;
+   - `api_rate_keys` khóa `TIKTOK:%|shop:%` (failures, blockedUntilMs);
+   - `evt.dead` và cảnh báo "sự kiện TikTok … xử lý thất bại" của 5 gian không tăng; đơn của 5 gian vẫn về (so `webhook_events` SUCCESS).
+4. Đạt thì đổi biến thành `all`. **Lưu ý:** mới bật 5 gian thì gian khác bị bóp sau này vẫn ngủ trong slot — hết hẳn head-of-line phải `all`.
+5. **Đường lui:** xóa biến (hoặc `off`) → worker khởi động lại, mọi gian về làn RAM cũ.
 
 ## 6. Cách bảo đảm "không làm điều chưa chắc"
 
@@ -615,6 +669,7 @@ Lịch: **22/10 08:00** nhắc kiểm 3 SQL 5c (bóng đủ 3 ngày) — nhắc 
     khác trễ") nhưng xếp luồng hoàn/webhook SAU Pha D đơn (5e "Sau đơn"). Sự cố chứng minh thứ tự đó để hở: hai mảnh đường cũ
     (quét hoàn + việc webhook) chung một làn RAM. Việc kế do anh chốt — xem memory `hubsell-su-co-hang-doi-ben-bella-look-lan-nhip-2026-10-26`.
     **27/10 10:20 tái phát lần 2** (980–1.011 việc chờ, Bella Look 9,6 s/việc sau lượt quét 10:03; tự rút ~50′). **Anh chốt 27/10: KHÔNG lát sửa riêng, giữ thứ tự đại tu đã chốt** — mảnh này làm ở 5e "Sau đơn" (sau Pha D); tới đó chấp nhận đơn TikTok ~8 gian trễ 15–45′ mỗi sáng ~10:00. Không nhắc lại. **02/11 10:20 tái phát lần 3** (2.147 chờ, hộp thư 3.325, cả 4 slot Bella Look 4,9 s/việc; log 09:32–10:20: 44 dòng 429 `returns/search`, nhịp gian 0,29–1,5/s; nhịp ra tụt 66–74/5′ lúc 09:20–09:35 = 4 slot × 18 s rồi hồi) — không sửa, theo chốt 27/10; chỉ ghi nhận.
+    **07/12 14:12 lần 5, nặng hơn hẳn** (số đầy đủ ở `docs/HQ-SUC-KHOE.md` mục 07/12): 4.771 việc chờ không tự rút, trễ trung vị 88′ lúc 13h, trễ từ 9 giờ sáng tới chiều; 4 slot kín 100 %, 24 % số việc (TikTok ngủ chờ làn) ăn 88 % giây slot; 5 gian cùng chạm đáy (Phạm Uyên QC, Sỉ Nghi 85 Store, OTP - Quà tặng Handmade, JEAN ĐỘC LẠ, CỐM Boutique1), không còn là một gian; 36 dòng 429 `returns/search` + `cancellations/search` trong 12 phút. Khách kêu đơn về chậm. Tiền đề của chốt 27/10 ("~8 gian trễ 15–45′ mỗi sáng") không còn đúng → em nêu lại MỘT lần đề nghị kéo mảnh này lên trước Pha D; chờ anh chốt.
 
 ## 8. Liên hệ tài liệu khác
 

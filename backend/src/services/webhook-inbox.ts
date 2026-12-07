@@ -59,6 +59,11 @@ export interface OrderEventJob {
    * gộp; việc gộp giữ loại của sự kiện ĐẦU (đơn vẫn được kéo lại đầy đủ).
    */
   eventType?: string;
+  /**
+   * Số lần việc này đã bị cổng gọi sàn hoãn rồi xếp lại (workers/event-queue.ts,
+   * 07/12/2026) — chỉ để đọc log. KHÔNG nằm trong khóa gộp, không phải số lượt thử.
+   */
+  deferrals?: number;
 }
 
 /** Khóa gộp việc: một đơn của một shop trên một sàn. */

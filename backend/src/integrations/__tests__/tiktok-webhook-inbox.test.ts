@@ -27,6 +27,7 @@ import { startQueue, stopQueue } from "../../lib/queue";
 import { registerEventQueueWorkers, runDeadEventJob } from "../../workers/event-queue";
 import { createStockFixture, type StockFixture } from "./fixtures";
 import { getOrderDetail } from "../tiktok/client";
+import { GatewayDeferError } from "../../services/marketplace-gateway";
 
 vi.mock("../tiktok/client", async (importOriginal) => {
   const mod = await importOriginal<typeof import("../tiktok/client")>();
@@ -36,6 +37,10 @@ vi.mock("../tiktok/client", async (importOriginal) => {
 process.env.TIKTOK_APP_KEY ??= "test-app-key";
 process.env.TIKTOK_APP_SECRET ??= "test-app-secret";
 process.env.TIKTOK_SERVICE_ID ??= "test-service";
+// Việc hẹn giờ (ca "cổng hoãn") chỉ được nhặt ở nhịp hỏi lưới đỡ khi có LISTEN/NOTIFY
+// — mặc định 30 giây; test rút còn 5 giây (pg-boss đòi không thấp hơn nhịp hỏi
+// chậm nhất của các hàng đợi, POLL_SLOW_SECONDS = 5) để không phải chờ. Prod không đổi.
+process.env.QUEUE_NOTIFY_POLL_SECONDS ??= "5";
 
 let server: Server;
 let baseUrl: string;
@@ -299,6 +304,51 @@ describe("Webhook TikTok — hộp thư đến + hàng đợi bền pg-boss", ()
     // Gọi lại lần nữa: dòng đã FAILED thì không làm gì thêm.
     await runDeadEventJob({ source: "TIKTOK", shopId: SHOP_ID, eventId });
     expect(await prisma.inventorySyncAlert.count({ where: { channelId, orderSn: null } })).toBe(1);
+  });
+
+  it("cổng gọi sàn hoãn (sàn đang bóp gian): việc được xếp lại hẹn giờ, dòng giữ PENDING với 0 lượt thử, không sang hàng đợi lỗi; tới giờ chạy lại thì xong ở lượt 1", async () => {
+    // Lát 1 mục 5e (07/12/2026): trước đây việc này NGỦ chờ làn ngay trong slot pg-boss.
+    const orderId = "TTKQ-1010";
+    const key = `TIKTOK:${SHOP_ID}:${orderId}`;
+    mockOrder(orderId, "AWAITING_SHIPMENT", 1);
+    vi.mocked(getOrderDetail).mockRejectedValueOnce(new GatewayDeferError(2_500, "rate_limit", `TIKTOK:test|shop:${SHOP_ID}`));
+    const res = await postWebhook(orderEvent(orderId, "AWAITING_SHIPMENT", 1_700_000_300_000));
+    expect(res.status).toBe(200);
+
+    // Việc gốc kết thúc êm, một việc MỚI cùng khóa nằm chờ với giờ hẹn ở tương lai.
+    type Row = { state: string; deferrals: string | null; future: boolean; retry_count: number };
+    const jobsOf = () =>
+      prisma.$queryRawUnsafe<Row[]>(
+        `SELECT state::text AS state, data->>'deferrals' AS deferrals, start_after > now() AS future, retry_count
+         FROM pgboss.job WHERE name = 'evt.order' AND singleton_key = $1`,
+        key
+      );
+    const deadline = Date.now() + 12_000;
+    let waiting: Row | undefined;
+    for (;;) {
+      waiting = (await jobsOf()).find((j) => j.state === "created" && j.deferrals === "1");
+      if (waiting || Date.now() > deadline) break;
+      await sleep(50);
+    }
+    expect(waiting, "không thấy việc được xếp lại").toBeDefined();
+    expect(waiting!.future).toBe(true);
+    expect(waiting!.retry_count).toBe(0);
+    const [pending] = await eventsOf({ shopId: SHOP_ID, entityId: orderId });
+    expect(pending.status).toBe(WebhookJobStatus.PENDING);
+    expect(pending.attempts).toBe(0);
+    expect(pending.lastError).toBeNull();
+    expect(await prisma.order.findFirst({ where: { channelId, orderCode: orderId } })).toBeNull();
+
+    // Tới giờ hẹn: việc chạy lại, sàn trả đơn → xong ở lượt 1 (hoãn không tính là lượt thử).
+    const [row] = await waitForEvents({ shopId: SHOP_ID, entityId: orderId }, (rows) => rows[0]?.status === WebhookJobStatus.SUCCESS);
+    expect(row.attempts).toBe(1);
+    expect(await prisma.order.findFirst({ where: { channelId, orderCode: orderId } })).not.toBeNull();
+    const dead = await prisma.$queryRawUnsafe<{ n: bigint }[]>(
+      `SELECT count(*) AS n FROM pgboss.job WHERE name = 'evt.dead' AND data->>'orderId' = $1`,
+      orderId
+    );
+    expect(Number(dead[0].n)).toBe(0);
+    expect(await prisma.inventorySyncAlert.count({ where: { channelId, orderSn: orderId } })).toBe(0);
   });
 
   it("hàng đợi bền chưa sẵn sàng → 503 để TikTok gửi lại, không ghi sự kiện", async () => {
