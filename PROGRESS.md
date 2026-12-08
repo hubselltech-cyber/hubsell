@@ -6,6 +6,17 @@
 
 ---
 
+## Phiên 08/12 (20:31, lịch tự chạy) — Đo 24 giờ đầu của `all` (webhook TikTok qua cổng): ĐẠT cả 4 tiêu chí — chỉ đo + ghi
+
+- **Kỳ đo:** việc `evt.order` tạo 07/12 20:16:30 → 08/12 20:16:30 giờ VN; SQL chỉ đọc trên Supabase + log worker Render qua Chrome. Không đổi biến, không sửa mã, không push.
+- **Số chính:** 127.627 việc, 100 % xong; chạy TB 0,26 s (07/12 trước `all`: 0,71 s); chờ TB 1,8 s, p95 10,9 s, tối đa 121 s (07/12: p95 141 s, tối đa 476 s); việc ≥ 3 s chỉ 29 (TikTok 11) so với 1.473 trong 5 giờ ngày 07/12.
+- **Giờ 18–19 ngày 08/12:** chờ tối đa 34 s / 68 s (07/12: 342 / 476 s) → ✅. Cao nhất trong kỳ: 13h 121 s, 08h 91 s (dồn 08:38–08:41, không gian nào ngủ trong slot).
+- **Hỏng:** 0 `failed`, 0 `evt.dead`, 0 `webhook_events` FAILED → ✅. 14 việc thử lại một lần rồi xong (12 TikTok, 2 Shopee) — lỗi gốc không còn lưu, chưa tìm.
+- **Hoãn:** 3.745 việc có hoãn; nhiều nhất 4 lần (2 việc, cả hai đã xong) → ✅ không việc nào hoãn mãi.
+- **429 lệnh đơn:** 0 (log `202309/orders (read) HTTP 429` 0 dòng; `api_rate_keys` 134 khóa gian failures 0, 26 khóa endpoint đều `cancellations/search`) → ✅.
+- **Hiện trạng 20:31:** hàng đợi 0 chờ, hộp thư PENDING 0.
+- **Còn lại (chờ anh):** đóng lát 1 + gỡ công tắc cùng lát 2; lát 2 chờ anh gọi. Chi tiết ở `docs/CUNG-HOA-LOP-GOI-SAN.md` mục 5f "Đo 24 giờ đầu của `all` — 08/12".
+
 ## Phiên 07/12 (20:35) — Anh gửi ảnh app 8 chuông "Gói Scale (dùng thử) hết hạn ngày 10/12" cùng lúc: "có mấy khách phàn nàn nhận một lúc nhiều thông báo ra hạn gói" → "Đã khảo sát kỹ chưa? Làm chuyên nghiệp để không ảnh hưởng cả hệ thống" — COMMIT `ed772592` + PUSH 20:48 07/12 (anh: "Push luôn"), ĐÃ LÊN PROD 20:50; ĐÃ DỌN 753 bản trùng chưa đọc trên prod (anh: "Dọn đi"); ⏳ đo lại sau 24 giờ (tối 08/12)
 
 - **Gốc (đọc mã):** chuông `plan_expiry` / `plan_quota` phát từ `computeOwnerPlanState` (`backend/src/services/plan-enforcement.ts`), hàm này chạy theo REQUEST của khách (middleware `requirePlanUnlocked` gắn 13 chỗ trong `app.ts` + `/api/subscription/me`). Hai lỗ chồng nhau: (1) `getOwnerPlanState` chỉ có cache 60 giây, KHÔNG gộp các lệnh đang tính dở → khách mở app, 8–20 request song song cùng trượt cache, mỗi cái tự tính và tự gọi `notify()`; (2) `notify()` (`services/notifications.ts`) chống trùng bằng "tìm bản chưa đọc trong 24 giờ rồi mới ghi" — không nguyên tử, các lệnh song song đều thấy "chưa có" nên đều ghi + đều bắn push. Phụ: chống trùng chỉ tính bản CHƯA ĐỌC → khách đọc xong thì ≤ 60 giây sau phát lại bản mới.

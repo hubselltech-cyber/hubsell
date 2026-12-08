@@ -680,7 +680,26 @@ webhook đạt; `tsc` + `npm run build` sạch. **CHƯA chạy với sàn thật
 
 **Sau khi đổi `all` (đo 20:19–20:22, 6 phút đầu):** 439 việc, chạy TB 0,20 s, chờ tối đa 1,4 s, 0 việc ≥ 3 s, 0 hoãn, 0 hỏng. 26 gian TikTok có khóa cổng (20 khóa mới sau 20:16), 0 failures, 0 đang chặn. Gian có việc mà không có khóa = 12 gian ngủ đông + 2 mã gian chưa nối Hubsell (việc kết thúc sớm, không gọi sàn) — mọi gian có gọi sàn đều đã đi cổng. Một dòng `webhook_events` PENDING mồ côi của gian `…315040` (tạo 20:11:50, TRƯỚC lúc đổi `all`, gian không thuộc 5 gian đã bật) — thuộc cơ chế cũ, vòng quét dòng mồ côi 10′ nhặt lại.
 
-**Còn phải đo:** 24 giờ đầu của `all` (tối 08/12): giờ 18–19 chờ tối đa có còn hàng trăm giây không; số việc hoãn / số lần hoãn cao nhất; 429 ở lệnh đơn; `evt.dead`. Đạt thì lát 1 đóng, công tắc gỡ khỏi mã cùng lát 2.
+**Đo 24 giờ đầu của `all` — 08/12** (lịch tự chạy `hubsell-do-24h-webhook-tiktok-qua-cong-all`, đo 20:31–20:40 08/12 giờ VN; SQL chỉ đọc trên Supabase + log worker Render, qua Chrome của anh). Kỳ: việc `evt.order` tạo từ 07/12 20:16:30 tới 08/12 20:16:30 giờ VN. **ĐẠT cả 4 tiêu chí.**
+
+| Nhóm | Số việc | Chạy TB | Chờ TB | Chờ p95 | Chờ tối đa | Việc ≥ 3 s (giây slot) |
+|---|---|---|---|---|---|---|
+| TikTok | 97.894 | 0,27 s | 2,0 s | 12,9 s | 121 s | 11 (62 s) |
+| Shopee + Lazada | 29.733 | 0,24 s | 0,8 s | 2,4 s | 85 s | 18 (132 s) |
+| Tất cả | 127.627 (100 % xong) | 0,26 s | 1,8 s | 10,9 s | 121 s | 29 (194 s) |
+
+So 5 giờ ngày 07/12 trước `all`: chạy TB 0,71 s → 0,26 s; việc ≥ 3 s 1.473 / 5 giờ → 29 / 24 giờ; chờ p95 141 s → 10,9 s; chờ tối đa 476 s → 121 s.
+
+- **Hiện trạng lúc đo (20:31):** `evt.order` 0 việc sẵn sàng / hẹn giờ / đang chạy / retry; `webhook_events` PENDING 0. (Lần đếm sau trong kỳ ra 1 active + 1 created + 4 PENDING = việc đang chạy bình thường.)
+- **Theo giờ VN (số việc · chờ TB / tối đa giây · việc TikTok ≥ 3 s):** 07/12 20h 4.247 · 0,5/22 · 7 — 21h 4.458 · 0,1/48 · 0 — 22h 3.677 · 0,4/10 · 0 — 23h 2.409 · 0,5/17 · 0; 08/12 00h–07h 1.346–3.262 / giờ, chờ tối đa ≤ 10 s, 1 việc chậm (04h); 08h 6.609 · **10,6/91** · 0; 09h 5.814 · 0,7/26; 10h 8.270 · 1,1/69; 11h 9.854 · 1,2/62; 12h 8.529 · 1,0/29; 13h 7.218 · 2,3/121; 14h 7.406 · 0,5/15; 15h 6.956 · 0,8/62; 16h 7.475 · 0,9/21; 17h 7.718 · 2,7/63; **18h 9.324 · 3,5/34 · 1; 19h 8.270 · 3,4/68 · 2** (07/12: 342 s / 476 s); 20h (tới 20:16) 1.825 · 0,1/4.
+- Giờ 08 sáng cao nhất trung bình: dồn 08:38–08:41 ~200–360 việc / phút, chờ tối đa 35–91 s, tự rút trong vài phút. Không gian nào ngủ trong slot (0 việc TikTok ≥ 3 s giờ ấy) — đỉnh vào ồ ạt, không phải vạ lây.
+- **Việc hỏng:** 0 `failed`, 0 `evt.dead`, 0 `webhook_events` FAILED (137.121 SUCCESS). 14 việc phải thử lại MỘT lần rồi xong (12 TikTok loại 1, 2 Shopee loại 3; rải 07/12 20:52 → 08/12 19:08) — là lỗi thật được pg-boss thử lại, không phải hoãn; lỗi gốc không còn (cột `output` ghi đè khi xong), CHƯA tìm.
+- **Hoãn:** 3.745 việc có `deferrals` (3,8 % việc TikTok): 1 lần 3.320 · 2 lần 403 · 3 lần 20 · **4 lần 2** (cao nhất); mọi việc có hoãn đã xong trừ 1 việc đang chờ lúc đo. Hoãn nhiều nhất giờ 19h 535, 08h 484, 18h 467, 11h 410. Log `lần 4:` đúng 2 dòng: 08:42 Phạm Uyên QC `throttled` 3 giây (cổng giữ trần gian), 08:18 gian `7496106058790898110` `rate_limit` 68 giây ở `cancellations/search`. Mọi dòng HOÃN `rate_limit` thấy trong log đều ở `cancellations/search`.
+- **`api_rate_keys` TikTok:** 134 khóa gian, hits 0, failures 0, factor 1, 0 đang chặn; 26 khóa gian × endpoint, TẤT CẢ `/return_refund/202309/cancellations/search` (tổng hits 83, factor thấp nhất 0,16, failures 0, 0 đang chặn); không khóa app, không khóa endpoint nào khác. Log Render 24 giờ: `202309/orders (read) HTTP 429` = **0 dòng** (đối chứng cùng kiểu lọc với `cancellations/search (read) HTTP 429` ra nhiều dòng). Dòng `qua cổng (gian` đều là 429 `36009002` ở `cancellations/search`.
+- **Việc chậm theo loại (≥ 3 s, cả kỳ):** Shopee loại 3 11 việc TB 6,8 s / tối đa 15,2 s; Shopee loại 4 7 việc TB 8,1 / 15,2; TikTok loại 1 10 việc TB 5,8 / 10,5; TikTok loại 11 1 việc 4,3 s. Tức ~1 % việc chậm của tối 07/12 nay còn 0,02 % — không cần tìm gốc riêng lúc này; chỉ ghi.
+- **Giới hạn phép đo:** log Render lọc "24 giờ gần nhất" tính từ lúc đọc (~20:35 08/12) nên hụt ~20 phút đầu của `all`; SQL đủ cả kỳ. Chưa đếm tổng số dòng HOÃN trong log (Render không cho đọc chữ bằng javascript) — số hoãn lấy từ `deferrals` trong `pgboss.job`.
+
+**Kết luận:** lát 1 đạt. Việc còn lại (chờ anh): đóng lát 1 và gỡ công tắc khỏi mã cùng lát 2; lát 2 (quét hoàn / hủy TikTok qua cổng, gỡ làn RAM) — 429 `cancellations/search` vẫn ra đều, thuộc lát 2.
 
 ## 6. Cách bảo đảm "không làm điều chưa chắc"
 
