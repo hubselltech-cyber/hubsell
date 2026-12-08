@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 08/12 (tối) — Anh gửi ảnh Sổ hành động của một khách: "Sàn từ chối — Lỗi sàn: error_server: Something wrong" → "Sửa nhưng vẫn phải đảm bảo làm kỹ… tên lỗi kia cũng việt hóa luôn… Làm như một senior" — COMMIT `4301b6ce` + PUSH ~21:57 08/12 (anh: "Dọn dẹp, commit và push em nhé"), máy chủ ĐÃ LÊN PROD 22:04
+## Phiên 08/12 (tối) — Anh gửi ảnh Sổ hành động của một khách: "Sàn từ chối — Lỗi sàn: error_server: Something wrong" → "Sửa nhưng vẫn phải đảm bảo làm kỹ… tên lỗi kia cũng việt hóa luôn… Làm như một senior" — COMMIT `4301b6ce` + PUSH 22:02 08/12 (anh: "Dọn dẹp, commit và push em nhé"), máy chủ ĐÃ LÊN PROD 22:04
 
 - **Gốc (đo prod, SQL chỉ đọc):** khách bấm "Nâng lên 4,6x" trên chiến dịch ĐANG TẠM DỪNG (không chi tiền từ 07/11). Toàn hệ thống 28 lệnh đổi mục tiêu ROAS = 24 xong + 4 hỏng; cả 4 lệnh hỏng đều là chiến dịch không chạy, cùng mã `error_server`. Một gian khác bấm lúc tạm dừng thì hỏng, bật lại trong Hubsell rồi bấm lại sau 11 phút thì xong → Shopee chỉ nhận lệnh sửa khi chiến dịch đang chạy. Không phải lỗi tài khoản hay quyền.
 - **Sửa:** tệp thuần mới `backend/src/integrations/shopee/ads-error-text.ts` (luật chặn theo trạng thái + bảng câu lỗi tiếng Việt). `setRoasTargetByOwner` chặn trước khi ghi sổ / gọi sàn với `paused` / `ended` / `closed` / `deleted`. `routes/ads.ts`: 4 nút chủ shop trả lỗi tiếng Việt, `action-log` thêm `errorText`, mỗi chiến dịch thêm `roasTargetWriteBlock`. Thẻ Trung tâm điều hành "sàn từ chối" dùng cùng câu. Web: nút "Nâng lên" mờ kèm câu lý do; Sổ hành động hiện câu tiếng Việt kèm "(mã sàn: …)".
