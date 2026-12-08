@@ -907,7 +907,7 @@ riêng không — ad_name trả về là tên SP ĐẦU + tên nhóm, gợi ý S
 - `setRoasTargetByOwner` không xét trạng thái (khác `pauseCampaignByOwner` / `resumeCampaignByOwner` vốn đã xét).
 - Sổ hành động + thẻ Trung tâm điều hành hiện nguyên văn mã + câu tiếng Anh của sàn.
 
-### 16.3 Đã sửa (CODE LOCAL 08/12, chưa commit / chưa push)
+### 16.3 Đã sửa (commit `4301b6ce`, push 08/12; máy chủ lên prod 22:04 08/12 theo `/health`; bản web + worker chưa kiểm)
 
 - **Tệp mới `backend/src/integrations/shopee/ads-error-text.ts`** (thuần, không DB, không gọi sàn):
   - `roasTargetWriteBlock(status)` — trả câu lý do khi `paused` / `ended` / `closed` / `deleted`, còn lại `null`.
