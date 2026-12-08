@@ -883,3 +883,79 @@ riêng không — ad_name trả về là tên SP ĐẦU + tên nhóm, gợi ý S
   `shopee-group-campaign-dialog.tsx` (popup Nhóm) + `shopee-gms-panel.tsx` (tab GMS).
 - Kiểm: tsc BE+FE sạch, eslint FE sạch, test ads (group/gms/vn-day/auto-execute/workers) xanh. Tên file trong 15.3 /
   15.7 / 15.8 ở trên là vị trí LÚC ĐÓ; vị trí hiện hành theo mục này.
+
+## 16. ĐỔI MỤC TIÊU ROAS TRÊN CHIẾN DỊCH TẠM DỪNG → `error_server` + CÂU LỖI TIẾNG VIỆT (08/12/2026, anh Trung gửi ảnh Sổ hành động của một khách: "Sàn từ chối — Lỗi sàn: error_server: Something wrong. Please try later.")
+
+### 16.1 Hiện tượng + số đo prod (SQL chỉ đọc trên Supabase, 08/12 tối)
+
+- Khách bấm **Nâng lên 4,6x** trong hộp chi tiết của một chiến dịch đấu thầu tự động. Sổ ghi `change_roas_target` /
+  `manual` / `FAILED`, lỗi `error_server: Something wrong. Please try later.` Chiến dịch đó không chi đồng nào từ 07/11 và
+  đang `paused` — tức khách bấm lúc chiến dịch đã tạm dừng.
+- Toàn hệ thống từ 30/09: 28 lệnh `change_roas_target` = 24 SUCCESS + 4 FAILED. **Cả 4 lệnh hỏng đều là chiến dịch không
+  chạy** (không có chi phí quanh ngày bấm; 2 cái nay đã `deleted`, 1 cái `paused`), cùng mã `error_server`.
+- Thí nghiệm tự nhiên trên một gian khác (23/11): bấm lúc chiến dịch tạm dừng → FAILED; chủ shop bấm **Bật lại** trong
+  Hubsell (sổ `resume` / `manual` / SUCCESS) rồi bấm lại sau 11 phút → SUCCESS. Cùng chiến dịch, cùng mục tiêu.
+- Khớp ghi nhận 24/09 (mục 7 việc 8): `change_budget` trên chiến dịch đã tạm dừng cũng trả `error_server`.
+- **Kết luận:** Shopee chỉ nhận lệnh sửa (`change_roas_target`, `change_budget`) khi chiến dịch đang chạy, và báo bằng mã
+  chung `error_server` chứ không phải `ads.edit.invalid_action`. Không phải lỗi quyền, không phải lỗi tài khoản khách.
+- **Chưa kiểm:** chiến dịch `scheduled` (chưa tới ngày chạy) có nhận lệnh không; đổi mục tiêu trên Seller Center lúc
+  chiến dịch tạm dừng có được không. Hai điều này KHÔNG có căn cứ, đừng ghi vào câu chữ cho khách.
+
+### 16.2 Lỗi phía Hubsell
+
+- Nút **Nâng lên X** hiện cho mọi chiến dịch có `roasTargetCheck` khác `ok`, kể cả chiến dịch tạm dừng / đã kết thúc.
+- `setRoasTargetByOwner` không xét trạng thái (khác `pauseCampaignByOwner` / `resumeCampaignByOwner` vốn đã xét).
+- Sổ hành động + thẻ Trung tâm điều hành hiện nguyên văn mã + câu tiếng Anh của sàn.
+
+### 16.3 Đã sửa (CODE LOCAL 08/12, chưa commit / chưa push)
+
+- **Tệp mới `backend/src/integrations/shopee/ads-error-text.ts`** (thuần, không DB, không gọi sàn):
+  - `roasTargetWriteBlock(status)` — trả câu lý do khi `paused` / `ended` / `closed` / `deleted`, còn lại `null`.
+    `scheduled` và trạng thái lạ KHÔNG chặn (chưa có căn cứ → cứ gửi, sàn từ chối thì có câu tiếng Việt).
+  - `adsWriteErrorText(error)` — đổi `"mã: lời sàn"` thành câu tiếng Việt + `(mã sàn: …)`. Mã đã có căn cứ:
+    `error_server`, `ads.edit.invalid_action`, `ads.campaign.error_daily_budget_range`, `ads_invalid_roas_target`,
+    `ads.shop.in_holiday_mode`, `error_auth`, `error_permission`, `error_param`, mọi mã `rate_limit`. Mã lạ → "Sàn từ
+    chối lệnh, lời của sàn: …" (giữ nguyên lời sàn, không đoán nghĩa). Chuỗi không mang mã sàn (câu của Hubsell, "Cổng
+    gọi sàn: …", lỗi mạng, lỗi Lazada) → trả nguyên.
+- **`setRoasTargetByOwner`**: gọi `roasTargetWriteBlock(row.status)` TRƯỚC khi ghi sổ và gọi sàn → chiến dịch không chạy
+  thì trả câu tiếng Việt, không tốn lượt gọi sàn, không để lại dòng "Sàn từ chối" trong sổ.
+- **`routes/ads.ts`**: (a) 4 đường chủ shop bấm (`resume`, `pause`, `restore-budget`, `roas-target`) trả lỗi 409 qua
+  `adsWriteErrorText`; (b) `action-log` trả thêm `errorText`, trường `error` GIỮ nguyên văn; (c) mỗi chiến dịch trong
+  `GET /api/quang-cao/shopee` có thêm `roasTargetWriteBlock` (chỉ Shopee, `null` = gửi được).
+- **`services/ops-alerts.ts`**: thẻ "Trợ lý không … được chiến dịch — sàn từ chối" hiện câu tiếng Việt. Thẻ đang MỞ chỉ
+  được cập nhật nội dung, không phát chuông lại (đã đọc `applyDetectedAlert`).
+- **FE `shopee-assistant-panel.tsx`**: nút **Nâng lên** mờ khi có `roasTargetWriteBlock`, câu lý do hiện ngay trong hộp
+  đỏ / vàng (chữ 14 px) và ở tooltip nút; Sổ hành động hiện `errorText ?? error`. `lib/api.ts` thêm hai trường tùy chọn.
+
+### 16.4 Nguyên tắc giữ an toàn — đừng phá khi sửa tiếp
+
+1. **Sổ `AdsActionLog.error` luôn là nguyên văn mã sàn.** `isAdsWriteRateLimited` (phân loại quá nhịp → DEFERRED),
+   executor và việc tra khiếu nại đều đọc chuỗi gốc. Câu tiếng Việt chỉ sinh ở mép hiển thị, không bao giờ ghi ngược vào sổ.
+2. **Hai chiều lệch phiên bản đều an toàn:** web mới + máy chủ cũ → thiếu `roasTargetWriteBlock` / `errorText` → chạy
+   y như trước. Web cũ + máy chủ mới → nút vẫn sáng, bấm thì máy chủ chặn và trả câu tiếng Việt.
+3. **Không thêm lượt gọi sàn nào**; chỉ bớt (lệnh chắc chắn hỏng không còn được gửi). Không đụng executor, luật chấm,
+   lịch xung, bảng dữ liệu. Không migration.
+4. Chặn theo trạng thái ĐANG LƯU, cùng kiểu với nút Tạm dừng / Bật lại. Khách vừa bật lại trên Seller Center thì phải
+   bấm Làm mới trước (câu lý do có nói).
+
+### 16.5 Kiểm chứng
+
+- Test mới: `ads-error-text.test.ts` (10 ca thuần) + `ads-roas-target-owner-db.test.ts` (8 ca trên DB dev, tầng gọi sàn
+  được mock: 4 trạng thái bị chặn không gọi sàn + không ghi sổ; `ongoing` / `scheduled` đi đường cũ; sàn từ chối thì sổ
+  giữ nguyên văn) + 1 ca thêm trong `ops-alerts-shopee-ads.test.ts`.
+- Chạy: 26 tệp test quảng cáo, 268 / 269 xanh. Ca đỏ là `ads-rows-ledger-db.test.ts` (so sổ cái TikTok với đơn trên DB
+  dev) — đỏ sẵn từ trước, nằm trong mức nền đã ghi 19/11 (dòng sổ cái mồ côi trên DB dev), không import tệp nào em sửa.
+- `npm run build` backend sạch; `tsc --noEmit` + eslint frontend sạch.
+- Soi màn local (`backend-http` + `frontend-http`, gian `seed-ads-demo` + 3 chiến dịch thử, đã xóa sau khi soi,
+  kèm quét dòng sổ cái mồ côi mã đơn `DEMO-ADS-*`): chiến
+  dịch tạm dừng → nút mờ + câu lý do; chiến dịch đang chạy → nút bấm được như cũ; Sổ hành động 5 dòng "Sàn từ chối" với
+  5 dạng lỗi, bảng không tràn ngang ở 1280 px; nền tối đọc được.
+- **Chưa làm:** chạy trên gian thật; soi thẻ Trung tâm điều hành trên màn (chỉ có test thuần).
+
+### 16.6 Còn treo
+
+- `seed-ads-demo.ts` đã cũ so với phép tự kiểm doanh thu (Lát 4, 18/10): cả 7 chiến dịch demo có SP đều bị xóa hòa vốn
+  ("Hubsell chỉ thấy 8% doanh thu sàn…") nên hộp mục tiêu không hiện. Lần này em dựng tạm chiến dịch thử riêng; chưa sửa seed.
+- Tab GMV Max cấp shop (`shopee-gms-panel.tsx`, lịch sử lưu ở JSON riêng) vẫn hiện lỗi nguyên văn của sàn — chưa đụng.
+- Trả lại ngân sách (`restore-budget`) trên chiến dịch tạm dừng cũng sẽ nhận `error_server`; nay khách thấy câu tiếng
+  Việt nhưng chưa chặn trước như đổi mục tiêu.

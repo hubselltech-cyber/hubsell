@@ -341,6 +341,18 @@ describe("buildAdsActionLogAlert — diễn tập / sàn từ chối / máy bậ
     expect(a?.summary).toContain("ads.edit.invalid_action");
     expect(a?.title).toContain("không tạm dừng được");
   });
+  it("thẻ sàn từ chối hiện câu tiếng Việt, vẫn kèm mã sàn để tra (08/12)", () => {
+    const a = buildAdsActionLogAlert(CAMP, {
+      ...base,
+      action: "pause",
+      mode: "live",
+      status: "FAILED",
+      error: "error_server: Something wrong. Please try later.",
+    });
+    expect(a?.summary).toContain("Lỗi sàn: Shopee chưa nhận lệnh");
+    expect(a?.summary).toContain("(mã sàn: error_server)");
+    expect(a?.summary).not.toContain("Something wrong");
+  });
   it("thẻ sàn từ chối nói đúng loại lệnh (hạ / trả ngân sách không còn bị gọi là 'tạm dừng')", () => {
     const failed = (action: string) =>
       buildAdsActionLogAlert(CAMP, { ...base, action, mode: "live", status: "FAILED", error: "ads.campaign.error_daily_budget_range" });

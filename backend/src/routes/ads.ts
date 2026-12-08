@@ -30,6 +30,7 @@ import {
   probeShopeeCampaignById,
   removeShopeeGroupCampaign,
 } from "../integrations/shopee/ads-group-campaigns";
+import { adsWriteErrorText, roasTargetWriteBlock } from "../integrations/shopee/ads-error-text";
 import { isApiBudgetError } from "../services/api-budget";
 import { loadAssistantScorecard } from "../integrations/shopee/ads-scorecard-data";
 import { getCampaignKeywordSuggestions, parseManualBidding } from "../integrations/shopee/ads-keywords";
@@ -247,6 +248,9 @@ function registerAdsPlatform(platform: AdsPlatformKey) {
           check: it.check,
           // Đợt A: mục tiêu ROAS trên sàn so với hòa vốn (below/tight/ok | null).
           roasTargetCheck: it.roasTargetCheck,
+          // 08/12: lý do KHÔNG gửi được lệnh đổi mục tiêu (chiến dịch tạm dừng / đã kết thúc) — giao diện
+          // làm mờ nút "Nâng lên" và hiện đúng câu này. null = gửi được. Chỉ Shopee có lệnh này.
+          roasTargetWriteBlock: platform === "shopee" ? roasTargetWriteBlock(c.status) : null,
           // Đợt E: đang lãi nhưng bị ngân sách chặn / mục tiêu bó — chỉ gợi ý.
           delivery: it.deliveryCheck,
           estProfit,
@@ -946,7 +950,7 @@ function registerAdsPlatform(platform: AdsPlatformKey) {
       }
       const out = await resumeCampaignByOwner(channel, campaign.id);
       if (!out.ok) {
-        res.status(409).json({ error: out.error ?? `${label} từ chối lệnh bật lại` });
+        res.status(409).json({ error: adsWriteErrorText(out.error) ?? `${label} từ chối lệnh bật lại` });
         return;
       }
       // Thẻ "Trợ lý đã tạm dừng" đóng ngay, không đợi lượt quét kế.
@@ -977,7 +981,7 @@ function registerAdsPlatform(platform: AdsPlatformKey) {
       }
       const out = await pauseCampaignByOwner(channel, campaign.id);
       if (!out.ok) {
-        res.status(409).json({ error: out.error ?? `${label} từ chối lệnh tạm dừng` });
+        res.status(409).json({ error: adsWriteErrorText(out.error) ?? `${label} từ chối lệnh tạm dừng` });
         return;
       }
       res.json({ message: "Đã tạm dừng chiến dịch", status: out.status });
@@ -1033,7 +1037,7 @@ function registerAdsPlatform(platform: AdsPlatformKey) {
       }
       const out = await restoreBudgetByOwner(channel, campaign.id);
       if (!out.ok) {
-        res.status(409).json({ error: out.error ?? `${label} từ chối lệnh đổi ngân sách` });
+        res.status(409).json({ error: adsWriteErrorText(out.error) ?? `${label} từ chối lệnh đổi ngân sách` });
         return;
       }
       res.json({ message: "Đã trả lại ngân sách", budget: out.budget });
@@ -1067,7 +1071,7 @@ function registerAdsPlatform(platform: AdsPlatformKey) {
       }
       const out = await setRoasTargetByOwner(channel, campaign.id, roasTarget);
       if (!out.ok) {
-        res.status(409).json({ error: out.error ?? `${label} từ chối lệnh đổi mục tiêu` });
+        res.status(409).json({ error: adsWriteErrorText(out.error) ?? `${label} từ chối lệnh đổi mục tiêu` });
         return;
       }
       res.json({ message: `Đã đặt mục tiêu ROAS ${out.roasTarget}x trên ${label}`, roasTarget: out.roasTarget });
@@ -1155,7 +1159,9 @@ function registerActionLog(platform: AdsPlatformKey) {
           verdict: r.verdict,
           reasons: r.reasons ? r.reasons.split("\n").filter(Boolean) : [],
           status: r.status,
+          // error = NGUYÊN VĂN mã sàn (giữ để tra khiếu nại); errorText = câu tiếng Việt cho người đọc (08/12).
           error: r.error,
+          errorText: adsWriteErrorText(r.error),
           createdAt: r.createdAt,
         })),
       });

@@ -9357,7 +9357,10 @@ export interface ShopeeAdsActionLogRow {
    *  OBSERVED = dòng ghi nhận thao tác trên sàn; DEFERRED = sàn báo gọi quá nhịp,
    *  lệnh chưa gửi được, lượt kiểm tra kế tiếp tự thử lại. */
   status: "PLANNED" | "PENDING" | "SUCCESS" | "FAILED" | "DEFERRED" | "OVERRIDDEN" | "OBSERVED";
+  /** Nguyên văn mã + lời của sàn (giữ để tra khiếu nại). */
   error: string | null;
+  /** Câu tiếng Việt của `error` cho người đọc (08/12). Máy chủ bản cũ chưa trả → dùng `error`. */
+  errorText?: string | null;
   createdAt: string;
 }
 
@@ -9759,6 +9762,9 @@ export interface ShopeeAdsCampaignRow {
   /** Đợt A: mục tiêu ROAS seller đặt trên sàn so với hòa vốn. null = không đặt
    *  (đấu thầu thủ công) hoặc chưa có hòa vốn. below = đang lỗ theo thiết kế. */
   roasTargetCheck: RoasTargetCheck | null;
+  /** 08/12: lý do KHÔNG gửi được lệnh đổi mục tiêu ROAS (chiến dịch tạm dừng / đã kết thúc) —
+   *  nút "Nâng lên" mờ và hiện câu này. null / thiếu (máy chủ bản cũ) = gửi được. */
+  roasTargetWriteBlock?: string | null;
   /** Đợt E: đang lãi nhưng bị ngân sách chặn / mục tiêu bó (null = không có gì để nới). */
   delivery?: DeliveryCheck | null;
   /** Lãi/lỗ ước tính trong kỳ = GMV broad × biên lãi − chi phí ads (cùng rổ đơn với ROAS). */

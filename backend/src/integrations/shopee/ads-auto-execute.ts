@@ -89,6 +89,7 @@ import {
 } from "./ads-assistant-rules";
 import { clearHubsellBudgetFlag, clearHubsellPauseFlag } from "./ads-pause-flag";
 import { ADS_AD_TYPE_GROUP } from "./ads-campaigns";
+import { roasTargetWriteBlock } from "./ads-error-text";
 
 /** Chiến dịch Nhóm nhiều SP (mục 15.7): Shopee từ chối mọi lệnh theo id này ngoài đọc hiệu suất. */
 const GROUP_WRITE_ERROR =
@@ -969,6 +970,11 @@ export async function setRoasTargetByOwner(
       roasTarget: target,
     };
   }
+  // 08/12: chiến dịch tạm dừng / đã kết thúc → sàn trả error_server (đo prod: 4/4 lệnh hỏng đều là
+  // chiến dịch không chạy). Chặn TRƯỚC khi ghi sổ và gọi sàn — không tốn lượt gọi, không để dòng
+  // "Sàn từ chối" khó hiểu trong sổ. Cùng kiểu chặn theo trạng thái đang lưu với pauseCampaignByOwner.
+  const blocked = roasTargetWriteBlock(row.status);
+  if (blocked) return { ok: false, error: blocked, roasTarget: target };
   const prev = row.roasTarget != null ? Number(row.roasTarget) : null;
   const referenceId = `roas-${row.id}-manual-${Date.now()}`;
   const log = await prisma.adsActionLog.create({

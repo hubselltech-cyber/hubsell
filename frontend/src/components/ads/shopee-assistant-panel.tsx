@@ -476,13 +476,20 @@ export function ShopeeAssistantModal({
                       : "Đạt mục tiêu chỉ vừa đủ hòa vốn, chưa có lãi thật."}{" "}
                     Nên đặt từ <b>{liveRoasText(campaign.roasTargetCheck.safeTarget)}</b>.
                   </p>
+                  {/* 08/12: chiến dịch tạm dừng / đã kết thúc thì sàn không nhận lệnh đổi mục tiêu — nói rõ thay vì để khách bấm rồi nhận lỗi. */}
+                  {platform === "shopee" && onSetTarget && campaign.roasTargetWriteBlock && (
+                    <p className="mt-1.5 font-medium">{campaign.roasTargetWriteBlock}</p>
+                  )}
                 </div>
                 {platform === "shopee" && onSetTarget && (
                   <Button
                     size="sm"
-                    disabled={deciding}
+                    disabled={deciding || !!campaign.roasTargetWriteBlock}
                     onClick={() => onSetTarget(campaign.roasTargetCheck?.safeTarget ?? 0)}
-                    title="Gửi lệnh đổi mục tiêu ROAS thật lên Shopee ngay — ghi vào Sổ hành động."
+                    title={
+                      campaign.roasTargetWriteBlock ??
+                      "Gửi lệnh đổi mục tiêu ROAS thật lên Shopee ngay — ghi vào Sổ hành động."
+                    }
                     className={
                       campaign.roasTargetCheck.status === "below"
                         ? "bg-red-600 text-white hover:bg-red-700"
@@ -1507,7 +1514,7 @@ export function ShopeeActionLogCard({
                           );
                         })()}
                         {l.error && (
-                          <p className="mt-1 text-red-600">Lỗi sàn: {l.error}</p>
+                          <p className="mt-1 text-red-600">Lỗi sàn: {l.errorText ?? l.error}</p>
                         )}
                       </td>
                     </tr>

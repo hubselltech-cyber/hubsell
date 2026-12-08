@@ -36,6 +36,7 @@ import {
   computeChannelAdsInsights,
 } from "../integrations/shopee/ads-insights";
 import { DEFERRED_STATUS as ADS_DEFERRED_STATUS } from "../integrations/shopee/ads-auto-execute";
+import { adsWriteErrorText } from "../integrations/shopee/ads-error-text";
 import { vnDateKey, vnDayStart } from "../lib/ads-dates";
 import { vndText as vnd } from "../lib/ads-format";
 import {
@@ -1493,7 +1494,7 @@ export function buildAdsActionLogAlert(
       type: "ads-auto-failed",
       severity: "high",
       title: `Trợ lý không ${ADS_ACTION_VERB[log.action] ?? "tạm dừng"} được chiến dịch "${name}" — ${c.platform.label} từ chối`,
-      summary: `Lúc ${vnTimeText(log.createdAt)}. ${reasons} Lỗi sàn: ${log.error ?? "không kèm lý do"}. Kiểm tra trên Seller Center rồi thao tác tay nếu cần.`,
+      summary: `Lúc ${vnTimeText(log.createdAt)}. ${reasons} Lỗi sàn: ${adsWriteErrorText(log.error) ?? "không kèm lý do"}. Kiểm tra trên Seller Center rồi thao tác tay nếu cần.`,
     };
   }
   if (log.action === "resume" && log.status === "SUCCESS" && log.mode === "live") {

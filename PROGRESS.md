@@ -6,6 +6,15 @@
 
 ---
 
+## Phiên 08/12 (tối) — Anh gửi ảnh Sổ hành động của một khách: "Sàn từ chối — Lỗi sàn: error_server: Something wrong" → "Sửa nhưng vẫn phải đảm bảo làm kỹ… tên lỗi kia cũng việt hóa luôn… Làm như một senior" — CODE LOCAL, CHƯA COMMIT / CHƯA PUSH
+
+- **Gốc (đo prod, SQL chỉ đọc):** khách bấm "Nâng lên 4,6x" trên chiến dịch ĐANG TẠM DỪNG (không chi tiền từ 07/11). Toàn hệ thống 28 lệnh đổi mục tiêu ROAS = 24 xong + 4 hỏng; cả 4 lệnh hỏng đều là chiến dịch không chạy, cùng mã `error_server`. Một gian khác bấm lúc tạm dừng thì hỏng, bật lại trong Hubsell rồi bấm lại sau 11 phút thì xong → Shopee chỉ nhận lệnh sửa khi chiến dịch đang chạy. Không phải lỗi tài khoản hay quyền.
+- **Sửa:** tệp thuần mới `backend/src/integrations/shopee/ads-error-text.ts` (luật chặn theo trạng thái + bảng câu lỗi tiếng Việt). `setRoasTargetByOwner` chặn trước khi ghi sổ / gọi sàn với `paused` / `ended` / `closed` / `deleted`. `routes/ads.ts`: 4 nút chủ shop trả lỗi tiếng Việt, `action-log` thêm `errorText`, mỗi chiến dịch thêm `roasTargetWriteBlock`. Thẻ Trung tâm điều hành "sàn từ chối" dùng cùng câu. Web: nút "Nâng lên" mờ kèm câu lý do; Sổ hành động hiện câu tiếng Việt kèm "(mã sàn: …)".
+- **Giữ an toàn:** sổ `AdsActionLog.error` vẫn là nguyên văn mã sàn (phân loại quá nhịp + tra khiếu nại đọc chuỗi gốc); câu tiếng Việt chỉ sinh ở mép hiển thị. Không migration, không thêm lượt gọi sàn, không đụng executor / luật chấm / lịch xung. Web và máy chủ lệch phiên bản chiều nào cũng chạy được.
+- **Kiểm:** 19 ca test mới; 26 tệp test quảng cáo 268 / 269 xanh (ca đỏ `ads-rows-ledger-db.test.ts` đỏ sẵn từ trước, nằm trong mức nền DB dev đã ghi 19/11, không dính tệp em sửa); `npm run build` backend + tsc / eslint frontend sạch; soi màn local nền sáng + tối, 4 ảnh đã gửi anh; gian thử đã xóa, đã quét dòng sổ cái mồ côi `DEMO-ADS-*`.
+- **Chưa làm:** commit / push; chạy trên gian thật; tab GMV Max cấp shop vẫn hiện lỗi nguyên văn; `seed-ads-demo.ts` đã cũ so với phép tự kiểm doanh thu (chưa sửa).
+- **Ghi ở:** `docs/ADS-SHOPEE-KHAI-THAC-API.md` mục 16; memory `hubsell-ads-doi-muc-tieu-roas-chien-dich-tam-dung-2026-12-08.md` (chỉ mục `quang-cao-index.md`).
+
 ## Phiên 08/12 (20:31, lịch tự chạy) — Đo 24 giờ đầu của `all` (webhook TikTok qua cổng): ĐẠT cả 4 tiêu chí — chỉ đo + ghi
 
 - **Kỳ đo:** việc `evt.order` tạo 07/12 20:16:30 → 08/12 20:16:30 giờ VN; SQL chỉ đọc trên Supabase + log worker Render qua Chrome. Không đổi biến, không sửa mã, không push.
@@ -158,6 +167,7 @@
 - **10:20 05/12 anh soi Render: `SHOPEE_PARTNER_KEY` vẫn là key cũ (`shpk7670…`)** — lần dán đầu chưa lưu được (có thể do em chuyển tab Render sang Events khi anh chưa bấm lưu). Đang chờ anh dán lại.
 - **✅ 10:25–10:28 05/12 anh dán lại + lưu:** Render ghi "Environment updated by you", backend deploy live 10:25, worker live 10:28 (instance mới `d68pn`). Log 1 giờ: 0 lỗi chữ ký Shopee; instance mới gọi Shopee bình thường (đối soát, rút ví, vận đơn, ước tính phí). Suy luận: biến đã đổi khỏi key cũ + Shopee chỉ nhận key cũ hoặc mới → đang chạy key mới. Chứng cứ cuối cùng: sau 10:07 08/12 vẫn không có lỗi chữ ký.
 - **Sai của em:** bấm reset 10:07 nên mốc tắt key cũ rơi giữa giờ bán; lẽ ra tính rơi vào ~1h sáng. Đã ghi bài học.
+- **✅ 08/12 (tối, tác vụ hẹn giờ) kiểm xong sau mốc key cũ tắt 10:07 08/12:** log Render 24 giờ worker + backend: 0 dòng `error_sign` / `Wrong sign`; "partner" chỉ khớp trường TikTok `affiliate_partner_commission`, "sign" chỉ khớp trường TikTok + thư MISA eSign. Worker ~20:53–20:55 08/12 vẫn chạy Shopee bình thường: webhook đơn Shopee, Ads-pulse Shopee, [Auto-sync] ước tính phí / đối soát / rút ví gian "ANNE_STORE", [Auth-expiry] 11 gian Shopee → key mới chạy tốt. Ghi chú phụ (không liên quan key): backend vẫn có lỗi Prisma "Unable to start a transaction" ở webhook TikTok + 1 lần statement timeout (57014) ~20:28.
 - **Ghi ở:** memory `hubsell-shopee-integration.md` (3 đoạn cuối) + `feedback-moc-cat-chuyen-roi-vao-gio-vang.md`.
 
 ## Phiên 04/12 (đêm) — Anh: "dọn dẹp khách này. Xóa data base" (khách dùng thử đã rời bỏ, 1 gian TikTok 136.724 đơn) — CHƯA XÓA GÌ, chờ anh quyết
