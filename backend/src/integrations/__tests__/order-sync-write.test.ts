@@ -22,7 +22,7 @@ vi.mock("../shopee/client", async (importOriginal) => {
 });
 
 import { prisma } from "../../lib/prisma";
-import { getOrderDetail, getOrderList, type ShopeeOrderDetail } from "../shopee/client";
+import { getOrderDetail, getOrderList, orderDetailFields, type ShopeeOrderDetail } from "../shopee/client";
 import {
   planShopeeOrderUpdate,
   syncShopeeOrders,
@@ -58,6 +58,8 @@ function shopeeExisting(over: Partial<ShopeeExistingOrder> = {}): ShopeeExisting
     paymentStatus: "PAID",
     totalAmount: dec(150000),
     shippingCarrierName: "SPX Express",
+    buyerNote: null,
+    sellerNote: null,
     carrier: Carrier.SPX,
     deliveredAt: null,
     returnStatus: ReturnStatus.NONE,
@@ -141,6 +143,57 @@ describe("planShopeeOrderUpdate — chỉ cột khác", () => {
   });
 });
 
+describe("ghi chú của đơn — lời nhắn người mua + ghi chú người bán (lib/order-note.ts)", () => {
+  it("Shopee: sàn có lời nhắn / ghi chú → ghi đúng hai cột, chữ đã làm sạch; lượt sau y nguyên → rỗng", () => {
+    const order = shopeeOrder({ message_to_seller: "  Gọi trước khi giao \r\n\r\n nhé  ", note: "Tặng móc khóa" });
+    expect(planShopeeOrderUpdate(shopeeExisting(), order, NOW)).toEqual({
+      buyerNote: "Gọi trước khi giao\nnhé",
+      sellerNote: "Tặng móc khóa",
+    });
+    const saved = shopeeExisting({ buyerNote: "Gọi trước khi giao\nnhé", sellerNote: "Tặng móc khóa" });
+    expect(planShopeeOrderUpdate(saved, order, NOW)).toEqual({});
+  });
+
+  it("Shopee: sàn KHÔNG trả hai trường (cờ note tắt, đơn không có lời nhắn) → không đụng ghi chú đang lưu", () => {
+    const saved = shopeeExisting({ buyerNote: "Gọi trước", sellerNote: "Ghi chú cũ" });
+    expect(planShopeeOrderUpdate(saved, shopeeOrder(), NOW)).toEqual({});
+  });
+
+  it("lời nhắn người mua không bị xóa bằng rỗng; ghi chú người bán bị xóa trên sàn thì xóa theo", () => {
+    const saved = shopeeExisting({ buyerNote: "Gọi trước", sellerNote: "Ghi chú cũ" });
+    expect(planShopeeOrderUpdate(saved, shopeeOrder({ message_to_seller: "", note: "" }), NOW)).toEqual({
+      sellerNote: null,
+    });
+    expect(planShopeeOrderUpdate(saved, shopeeOrder({ note: "Ghi chú mới" }), NOW)).toEqual({ sellerNote: "Ghi chú mới" });
+  });
+
+  it("TikTok: buyer_message + seller_note; sàn không trả seller_note → không đụng", () => {
+    const order = tiktokOrder({ buyer_message: "Giao giờ hành chính", seller_note: "Khách quen" });
+    expect(planTiktokOrderUpdate(tiktokExisting(), order, NOW)).toEqual({
+      buyerNote: "Giao giờ hành chính",
+      sellerNote: "Khách quen",
+    });
+    const saved = tiktokExisting({ buyerNote: "Giao giờ hành chính", sellerNote: "Khách quen" });
+    expect(planTiktokOrderUpdate(saved, tiktokOrder({ buyer_message: "" }), NOW)).toEqual({});
+    expect(planTiktokOrderUpdate(saved, tiktokOrder({ seller_note: "" }), NOW)).toEqual({ sellerNote: null });
+  });
+
+  it("Lazada: chỉ đọc buyer_note; remarks KHÔNG đọc (chưa rõ ai viết)", () => {
+    expect(
+      planLazadaOrderUpdate(lazadaExisting(), lazadaOrder({ buyer_note: "Gói quà giúp em", remarks: "abc" }), lazadaItems, NOW)
+    ).toEqual({ buyerNote: "Gói quà giúp em" });
+    expect(planLazadaOrderUpdate(lazadaExisting({ buyerNote: "x" }), lazadaOrder({ buyer_note: "" }), lazadaItems, NOW)).toEqual({});
+    expect(planLazadaOrderUpdate(lazadaExisting(), lazadaOrder({ remarks: "abc" }), lazadaItems, NOW)).toEqual({});
+  });
+
+  it("Shopee: trường `note` chỉ được xin khi bật SHOPEE_ORDER_NOTE_FIELD=1 — mặc định lệnh gọi sàn KHÔNG đổi", () => {
+    const base = orderDetailFields({});
+    expect(base.split(",")).not.toContain("note");
+    expect(orderDetailFields({ SHOPEE_ORDER_NOTE_FIELD: "0" })).toBe(base);
+    expect(orderDetailFields({ SHOPEE_ORDER_NOTE_FIELD: "1" })).toBe(`${base},note`);
+  });
+});
+
 // ---------- 1b. TikTok ----------
 
 function tiktokExisting(over: Partial<TiktokExistingOrder> = {}): TiktokExistingOrder {
@@ -158,6 +211,8 @@ function tiktokExisting(over: Partial<TiktokExistingOrder> = {}): TiktokExisting
     deliveredAt: null,
     carrier: Carrier.JT,
     shippingCarrierName: "Standard shipping · J&T Express",
+    buyerNote: null,
+    sellerNote: null,
     isSettled: false,
     returnStatus: ReturnStatus.NONE,
     returnRequestedAt: null,
@@ -224,6 +279,7 @@ function lazadaExisting(over: Partial<LazadaExistingOrder> = {}): LazadaExisting
     trackingCode: "LEX1",
     carrier: Carrier.KHAC, // "LEX VN" không khớp hãng nào → KHAC (services/shipping.ts)
     shippingCarrierName: "LEX VN",
+    buyerNote: null,
     deliveredAt: null,
     returnStatus: ReturnStatus.NONE,
     returnRequestedAt: null,
@@ -456,5 +512,40 @@ describe("syncShopeeOrders — lượt trả y nguyên không ghi, đơn đổi 
     // Lượt 4 y nguyên trạng thái đã giao → lại không ghi.
     const r4 = await syncShopeeOrders(await channel(), { daysBack: 2, timeRangeField: "update_time" });
     expect(r4).toMatchObject({ updated: 0, unchanged: 3 });
+  });
+
+  it("ghi chú của đơn qua database: tạo đơn có lời nhắn → lưu; sàn xóa ghi chú người bán → xóa theo, lời nhắn người mua giữ", async () => {
+    const sn = `TEST-SYNC-${stamp}-NOTE`;
+    const mockOne = (over: Partial<ShopeeOrderDetail>) => {
+      mocked.list.mockReset();
+      mocked.detail.mockReset();
+      mocked.list.mockResolvedValue({
+        response: { order_list: [{ order_sn: sn }], more: false },
+      } as Awaited<ReturnType<typeof getOrderList>>);
+      mocked.detail.mockResolvedValue([{ ...details("SHIPPED")[0], order_sn: sn, ...over }]);
+    };
+    const notes = () =>
+      prisma.order.findFirstOrThrow({
+        where: { channelId, orderCode: sn },
+        select: { buyerNote: true, sellerNote: true },
+      });
+    const sync = async () => syncShopeeOrders(await channel(), { daysBack: 2, timeRangeField: "update_time" });
+
+    mockOne({ message_to_seller: "  Gọi trước khi giao \r\n nhé ", note: "Tặng móc khóa" });
+    expect(await sync()).toMatchObject({ fetched: 1, created: 1 });
+    expect(await notes()).toEqual({ buyerNote: "Gọi trước khi giao\nnhé", sellerNote: "Tặng móc khóa" });
+
+    // Y nguyên → không ghi.
+    expect(await sync()).toMatchObject({ created: 0, updated: 0, unchanged: 1 });
+
+    // Sàn trả rỗng cả hai: ghi chú người bán xóa theo sàn, lời nhắn người mua GIỮ.
+    mockOne({ message_to_seller: "", note: "" });
+    expect(await sync()).toMatchObject({ updated: 1, unchanged: 0 });
+    expect(await notes()).toEqual({ buyerNote: "Gọi trước khi giao\nnhé", sellerNote: null });
+
+    // Sàn không trả hai trường (cờ note tắt) → không đụng.
+    mockOne({});
+    expect(await sync()).toMatchObject({ updated: 0, unchanged: 1 });
+    expect(await notes()).toEqual({ buyerNote: "Gọi trước khi giao\nnhé", sellerNote: null });
   });
 });

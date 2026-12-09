@@ -452,6 +452,8 @@ export interface TikTokOrder {
   is_sample_order?: boolean;
   is_replacement_order?: boolean;
   buyer_message?: string;
+  /** Ghi chú người bán gõ ở Seller Center (đọc phòng thủ — chưa soi payload thật, 09/12/2026). */
+  seller_note?: string;
   buyer_email?: string;
   user_id?: string;
   recipient_address?: TikTokRecipientAddress;

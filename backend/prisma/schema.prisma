@@ -1650,6 +1650,15 @@ model Order {
   /// order_sn nên để null. Không có = chưa sắp xếp qua Hubsell (sẽ hỏi lại sàn).
   platformPackageId   String?
 
+  /// GHI CHÚ CỦA ĐƠN DO SÀN TRẢ (09/12/2026, docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.12) — lấy
+  /// từ chính lệnh lấy đơn đang gọi, không thêm lệnh nào. Luật ghi: lib/order-note.ts.
+  /// Lời nhắn NGƯỜI MUA lúc đặt (Shopee message_to_seller, TikTok buyer_message, Lazada
+  /// buyer_note). Null = đơn không có lời nhắn / đơn đồng bộ trước 09/12/2026 (không điền bù).
+  buyerNote  String?
+  /// Ghi chú NGƯỜI BÁN gõ ở trang quản lý của sàn (Shopee note, TikTok seller_note). Người bán
+  /// xóa trên sàn → lượt đồng bộ sau xóa theo. Lazada: chưa có nguồn.
+  sellerNote String?
+
   // Số DÒNG HÀNG của đơn (đếm OrderItem, không phải tổng số lượng).
   // Lưu sẵn ở đây thay vì đếm quan hệ mỗi lần truy vấn, vì Prisma không lọc
   // được theo số lượng bản ghi con — mà kho cần lọc "đơn 1 sản phẩm" (dễ đóng,

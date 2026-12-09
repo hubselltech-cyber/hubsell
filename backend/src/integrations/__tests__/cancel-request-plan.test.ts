@@ -23,6 +23,8 @@ function shopeeExisting(over: Partial<ShopeeExistingOrder> = {}): ShopeeExisting
     paymentStatus: "PAID",
     totalAmount: new Prisma.Decimal(150000),
     shippingCarrierName: "SPX Express",
+    buyerNote: null,
+    sellerNote: null,
     carrier: Carrier.SPX,
     deliveredAt: null,
     returnStatus: ReturnStatus.NONE,

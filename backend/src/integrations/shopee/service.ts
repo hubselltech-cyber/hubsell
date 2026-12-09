@@ -8,6 +8,7 @@
 // ============================================================
 
 import { costAtSaleForLine } from "../../lib/cost-price";
+import { buyerNoteChange, orderNoteCreateFields, sellerNoteChange } from "../../lib/order-note";
 import jwt from "jsonwebtoken";
 import { DISCONNECT_REASON } from "../channel-disconnect";
 import type { Channel, Prisma } from "@prisma/client";
@@ -699,6 +700,8 @@ export const SHOPEE_EXISTING_SELECT = {
   paymentStatus: true,
   totalAmount: true,
   shippingCarrierName: true,
+  buyerNote: true,
+  sellerNote: true,
   carrier: true,
   deliveredAt: true,
   returnStatus: true,
@@ -771,6 +774,12 @@ export function planShopeeOrderUpdate(
   if (order.shipping_carrier && (always || existing.shippingCarrierName !== order.shipping_carrier)) {
     data.shippingCarrierName = order.shipping_carrier;
   }
+  // Ghi chú của đơn (lib/order-note.ts): lời nhắn người mua không xóa bằng rỗng; ghi chú
+  // người bán theo đúng sàn, sàn không trả trường thì không đụng.
+  const buyerNote = buyerNoteChange(existing.buyerNote, order.message_to_seller, always);
+  if (buyerNote !== undefined) data.buyerNote = buyerNote;
+  const sellerNote = sellerNoteChange(existing.sellerNote, order.note, always);
+  if (sellerNote !== undefined) data.sellerNote = sellerNote;
   // Chỉ TIẾN cờ hoàn NONE → AWAITING; KHÔNG đụng nếu kho đã xử lý xong
   // (RECEIVED_INTACT / CLAIM_SETTLED…) để không regress tiến độ hoàn. Kèm mốc
   // "sàn báo hoàn" để trang Đối soát đơn hoàn tính tuổi đơn.
@@ -881,6 +890,7 @@ export async function upsertShopeeOrderTx(
       ...(order.shipping_carrier
         ? { shippingCarrierName: order.shipping_carrier }
         : {}),
+      ...orderNoteCreateFields(order.message_to_seller, order.note),
       ...(returning ? { returnStatus: returning, returnRequestedAt: new Date() } : {}),
       ...(isShopeeCancelRequested(order.order_status)
         ? shopeeCancelRequestFields(order, new Date())

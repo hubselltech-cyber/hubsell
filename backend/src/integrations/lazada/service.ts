@@ -11,6 +11,7 @@
 // ============================================================
 
 import { costAtSaleForLine } from "../../lib/cost-price";
+import { buyerNoteChange, orderNoteCreateFields } from "../../lib/order-note";
 import jwt from "jsonwebtoken";
 import type { Channel, Prisma } from "@prisma/client";
 import { ChannelName, ReturnStatus, ShippingStatus } from "@prisma/client";
@@ -742,6 +743,11 @@ async function applyLazadaStockTx(
  * tổng tiền) — không đụng OrderItem để giữ nguyên snapshot. Mirror Shopee.
  * Kèm tác động tồn kho (hold/trừ/hoàn) — xem applyLazadaStockTx.
  */
+/** Lời nhắn người mua trong payload đơn Lazada (`buyer_note`) — đọc phòng thủ, chưa soi payload thật. */
+function lazadaBuyerNote(order: LazadaOrder): unknown {
+  return order.buyer_note;
+}
+
 /** Cột của đơn đã có cần đọc để lập bản ghi dự kiến (đúng các cột UPDATE có thể ghi + chi tiết ship). */
 export const LAZADA_EXISTING_SELECT = {
   id: true,
@@ -753,6 +759,7 @@ export const LAZADA_EXISTING_SELECT = {
   trackingCode: true,
   carrier: true,
   shippingCarrierName: true,
+  buyerNote: true,
   deliveredAt: true,
   returnStatus: true,
   returnRequestedAt: true,
@@ -867,6 +874,10 @@ export function planLazadaOrderUpdate(
   if (f.rawProvider && (always || existing.shippingCarrierName !== f.rawProvider)) {
     data.shippingCarrierName = f.rawProvider;
   }
+  // Lời nhắn người mua (lib/order-note.ts) — không xóa bằng rỗng. Lazada chưa có nguồn ghi chú
+  // người bán; trường `remarks` chưa rõ ai viết nên KHÔNG đọc (docs CHU-THICH-VAN-DON mục 10.12).
+  const buyerNote = buyerNoteChange(existing.buyerNote, lazadaBuyerNote(order), always);
+  if (buyerNote !== undefined) data.buyerNote = buyerNote;
   // Chỉ TIẾN cờ hoàn NONE → AWAITING; KHÔNG đụng nếu kho đã xử lý xong.
   // Kèm mốc "sàn báo hoàn" cho trang Đối soát đơn hoàn tính tuổi đơn.
   if (f.returning && existing.returnStatus === ReturnStatus.NONE) {
@@ -1016,6 +1027,7 @@ export async function upsertLazadaOrderTx(
       ...(trackingCode ? { trackingCode } : {}),
       ...(carrier ? { carrier } : {}),
       ...(rawProvider ? { shippingCarrierName: rawProvider } : {}),
+      ...orderNoteCreateFields(lazadaBuyerNote(order), undefined),
       ...(returning ? { returnStatus: returning, returnRequestedAt: new Date() } : {}),
       itemCount: lines.length,
       createdAt: order.created_at ? new Date(order.created_at) : undefined,

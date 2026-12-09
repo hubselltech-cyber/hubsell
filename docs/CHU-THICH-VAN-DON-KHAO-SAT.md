@@ -598,6 +598,48 @@ no-module-state: tổng 142 ca xanh. Em đã mở ảnh từng ca của TikTok +
 - Chưa in ra máy nhiệt thật — cỡ 5,5 pt đọc được trên màn, chưa biết trên giấy 203 dpi.
 - Ghi chú người mua / người bán chưa có trong database (bước 3) — ảnh ca K dùng dữ liệu mẫu.
 
+### 10.12 Bước 3 XONG trên local (09/12, 21:45) — lưu ghi chú người mua / người bán, CHƯA COMMIT
+
+Bước 2 đã commit ở máy `a20f19f1` (chưa push).
+
+**Làm gì:** hai cột mới `Order.buyerNote`, `Order.sellerNote` (migration `20261209220000_order_notes`, thêm cột
+NULL không mặc định, lấy khóa bảng đơn có thử lại; không chỉ mục, không điền bù đơn cũ, sổ cái đơn không đọc).
+Ghi chú lấy từ **chính các lệnh lấy đơn đang gọi — không thêm lệnh gọi sàn nào**. Một luật ghi chung cho ba sàn
+ở `backend/src/lib/order-note.ts`:
+
+- Sàn **không trả trường** → không đụng cột.
+- **Lời nhắn người mua**: chỉ ghi khi sàn có chữ, không xóa bằng rỗng.
+- **Ghi chú người bán**: theo đúng sàn — người bán xóa trên sàn thì lượt đồng bộ sau xóa theo (ghi chú cũ in lên vận đơn là sai việc).
+- Chữ được làm sạch (bỏ ký tự điều khiển, gộp khoảng trắng, giữ xuống dòng) và cắt ở **500 ký tự** (số em tự chọn).
+
+| Sàn | Lời nhắn người mua | Ghi chú người bán | Mức chắc của tên trường |
+|---|---|---|---|
+| Shopee | `message_to_seller` (em hiểu là sàn trả kèm sẵn) | `note` — phải XIN thêm trong `response_optional_fields`, **mặc định TẮT** sau biến `SHOPEE_ORDER_NOTE_FIELD=1` | `note` có trong danh sách trường xin của một SDK bên thứ ba chép lại tài liệu Shopee (cùng danh sách có `buyer_cancel_reason`, `cancel_by`, `cancel_reason` mình đang dùng chạy tốt). `message_to_seller`: chưa đọc được nguyên văn. Trang tài liệu chính thức không mở được bằng máy |
+| TikTok | `buyer_message` (đã khai sẵn trong mã) | `seller_note` | Một trang tài liệu của bên thứ ba ghi cả hai trường; trang chính thức không đọc được |
+| Lazada | `buyer_note` | chưa có nguồn | Chỉ thấy tên trường ở bảng dữ liệu của bên thứ ba. `remarks` **không đọc** vì chưa rõ người mua hay người bán viết |
+
+**Vì sao `note` của Shopee nằm sau một cờ:** đó là chỗ duy nhất của bước này làm ĐỔI lệnh gọi sàn (thêm một tên
+trường vào tham số). Nếu sàn từ chối tên trường thì mọi lượt đồng bộ đơn Shopee hỏng, nên mặc định giữ nguyên
+lệnh gọi cũ; bật bằng biến môi trường (cả web lẫn worker) sau khi đã thử một đơn thật, tắt lại không cần deploy.
+Các trường còn lại chỉ ĐỌC thêm từ dữ liệu sàn đã trả — tên sai thì chỉ là không có ghi chú, không hỏng gì.
+
+**Hiện ở đâu:** bảng đơn trên web — ngay dưới cụm sản phẩm, "Khách nhắn" tô vàng (tối đa 3 dòng), "Shop ghi" xám
+(2 dòng), rê chuột xem đủ; đơn không có ghi chú thì không chiếm chỗ (`components/orders/order-notes.tsx`). API
+danh sách đơn tự trả hai cột (đường `include`), app chưa hiện — để bước 6.
+
+**Kiểm:** tsc backend + web sạch; `npm run build` backend sạch; eslint hai tệp web sạch. Test mới: `order-note` 12
+ca, 6 ca luật ghi của ba sàn + cờ Shopee, 1 ca đi qua database local (tạo đơn có lời nhắn → lưu; y nguyên →
+không ghi; sàn xóa ghi chú người bán → xóa theo, lời nhắn giữ). Chạy `src/integrations` + `src/lib` +
+`label-print`: 2.655 qua, 6 đỏ ở 4 tệp sổ cái / xóa gian **đỏ sẵn trên máy local** (cùng 4 tệp đã ghi ở PROGRESS).
+Soi màn bảng đơn với 5 đơn demo có ghi chú ở 1280 / 1440 / 1700, sáng + tối: không tràn ngang. Lần soi nền tối
+đầu chữ gần như không đọc được (em viết biến thể `dark:` tay, trái quy ước đổi thang màu của `globals.css`) — đã bỏ.
+
+**Chưa làm / chưa kiểm:**
+- **Chưa thấy dữ liệu thật của sàn nào** — sàn giả lập không trả ghi chú; mọi tên trường ở bảng trên là theo tài liệu. Việc cần ở bước 8 (G8): đọc một đơn thật có ghi chú của từng sàn, rồi mới bật `SHOPEE_ORDER_NOTE_FIELD`.
+- Ghi chú chưa đi vào tờ in thật (khối đã có từ bước 2, nối ở bước 4).
+- Đơn cũ không có ghi chú cho tới khi sàn báo đơn đổi và được đồng bộ lại.
+- App chưa hiện ghi chú (bước 6).
+
 ### 10.7 Việc chưa chắc — nói trước
 
 - Khung vùng hàng hóa trên tem thật **chưa có số đo**; cả bước 1–7 chạy trên tem giả. Không bật cho khách trước bước 8.

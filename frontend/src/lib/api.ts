@@ -607,6 +607,10 @@ export interface Order {
   carrier: Carrier | null;
   /** Tên hãng NGUYÊN VĂN sàn trả (AhaMove, GrabExpress…) — nguồn nhận diện đơn hỏa tốc */
   shippingCarrierName: string | null;
+  /** Lời nhắn người mua để lại lúc đặt (sàn trả) — null = không có / đơn đồng bộ trước 09/12/2026 */
+  buyerNote?: string | null;
+  /** Ghi chú người bán gõ ở trang quản lý của sàn (Shopee, TikTok) */
+  sellerNote?: string | null;
   trackingCode: string | null;
   /** Mã vận đơn CHIỀU HOÀN (kiện khách gửi trả — Shopee cấp mã riêng) */
   returnTrackingCode: string | null;

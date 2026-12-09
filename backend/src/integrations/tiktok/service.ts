@@ -8,6 +8,7 @@
 // ============================================================
 
 import { costAtSaleForLine } from "../../lib/cost-price";
+import { buyerNoteChange, orderNoteCreateFields, sellerNoteChange } from "../../lib/order-note";
 import { Prisma, type Channel } from "@prisma/client";
 import { ChannelName, ShippingDisputeStatus, ShippingStatus } from "@prisma/client";
 import { DISCONNECT_REASON } from "../channel-disconnect";
@@ -533,6 +534,8 @@ export const TIKTOK_EXISTING_SELECT = {
   deliveredAt: true,
   carrier: true,
   shippingCarrierName: true,
+  buyerNote: true,
+  sellerNote: true,
   isSettled: true,
   cancelRequestedAt: true,
   returnStatus: true,
@@ -577,6 +580,10 @@ function tiktokOrderFields(order: TikTokOrder) {
         .filter(Boolean)
         .join(" · ") || null,
     carrier: carrierFromName(order.shipping_provider),
+    // Ghi chú của đơn — giá trị THÔ của sàn (undefined = sàn không trả trường); làm sạch + luật
+    // ghi ở lib/order-note.ts.
+    buyerNoteRaw: order.buyer_message,
+    sellerNoteRaw: order.seller_note,
   };
 }
 
@@ -622,6 +629,12 @@ export function planTiktokOrderUpdate(
   if (f.carrierName && (always || existing.shippingCarrierName !== f.carrierName)) {
     data.shippingCarrierName = f.carrierName;
   }
+  // Ghi chú của đơn (lib/order-note.ts): lời nhắn người mua không xóa bằng rỗng; ghi chú
+  // người bán theo đúng sàn, sàn không trả trường thì không đụng.
+  const buyerNote = buyerNoteChange(existing.buyerNote, f.buyerNoteRaw, always);
+  if (buyerNote !== undefined) data.buyerNote = buyerNote;
+  const sellerNote = sellerNoteChange(existing.sellerNote, f.sellerNoteRaw, always);
+  if (sellerNote !== undefined) data.sellerNote = sellerNote;
   // Cờ khách xin hủy hạ khi sàn CHỐT (CANCELLED = đã chấp nhận, DELIVERED = đã giao).
   // Docs nói sang AWAITING_COLLECTION khách hết quyền, nhưng thực tế 23/10 anh Trung
   // gặp khách hủy đơn đã chuẩn bị → không hạ cờ chỉ vì đơn rời Chờ xử lý;
@@ -723,6 +736,7 @@ async function upsertOrderTx(
       ...(deliveredAt ? { deliveredAt } : {}),
       ...(carrier ? { carrier } : {}),
       ...(carrierName ? { shippingCarrierName: carrierName } : {}),
+      ...orderNoteCreateFields(order.buyer_message, order.seller_note),
       itemCount: lines.length,
       createdAt: order.create_time ? new Date(order.create_time * 1000) : undefined,
     },

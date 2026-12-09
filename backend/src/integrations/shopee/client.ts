@@ -512,6 +512,10 @@ export interface ShopeeOrderDetail {
   cancel_by?: string;
   /** Lý do hủy cuối cùng (buyer, seller hay system). */
   cancel_reason?: string;
+  /** Lời nhắn người mua lúc đặt. Theo tài liệu, sàn trả kèm sẵn (không phải xin). */
+  message_to_seller?: string;
+  /** Ghi chú người bán gõ ở Seller Centre — CHỈ có khi xin trường `note` (orderDetailFields). */
+  note?: string;
 }
 
 export interface ShopeeOrderDetailData extends ShopeeEnvelope {
@@ -523,6 +527,17 @@ export interface ShopeeOrderDetailData extends ShopeeEnvelope {
 // cho cờ "khách xin hủy" — đọc docs get_order_detail, cùng lệnh gọi, không tốn call.
 const ORDER_DETAIL_FIELDS =
   "order_status,create_time,update_time,pay_time,total_amount,currency,buyer_username,recipient_address,item_list,shipping_carrier,buyer_cancel_reason,cancel_by,cancel_reason";
+
+/**
+ * Trường xin của lệnh đồng bộ đơn. SHOPEE_ORDER_NOTE_FIELD=1 → xin thêm `note` (ghi chú người
+ * bán, cùng lệnh gọi, không tốn call). MẶC ĐỊNH TẮT (09/12/2026): tên trường mới đọc ở bản chép
+ * tài liệu của bên thứ ba, CHƯA soi payload thật — sàn mà từ chối tham số thì MỌI lượt đồng bộ
+ * đơn Shopee hỏng, nên bật bằng biến môi trường sau khi đã thử một đơn thật, tắt lại không cần
+ * deploy (docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.12). Lời nhắn người mua không cần cờ này.
+ */
+export function orderDetailFields(env: NodeJS.ProcessEnv = process.env): string {
+  return env.SHOPEE_ORDER_NOTE_FIELD === "1" ? `${ORDER_DETAIL_FIELDS},note` : ORDER_DETAIL_FIELDS;
+}
 
 /** Lấy chi tiết nhiều đơn theo order_sn (tối đa 50 sn/lần). */
 export async function getOrderDetail(
@@ -537,7 +552,7 @@ export async function getOrderDetail(
     shopId,
     [
       ["order_sn_list", orderSnList.join(",")],
-      ["response_optional_fields", ORDER_DETAIL_FIELDS],
+      ["response_optional_fields", orderDetailFields()],
     ],
     "get_order_detail",
     cfg

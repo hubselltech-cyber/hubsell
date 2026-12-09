@@ -28,6 +28,7 @@ import { DataTable } from "@/components/data-table/data-table";
 import { InvoiceStatusPanel } from "@/components/invoicing/invoice-status-panel";
 import { Money } from "@/components/ui/money";
 import { BulkActionBar } from "@/components/orders/bulk-action-bar";
+import { OrderNotes } from "@/components/orders/order-notes";
 import { OrderProductsCell } from "@/components/orders/order-products-cell";
 import { LinkDrawer } from "@/components/products/channel-products/link-drawer";
 import { groupChannelProducts, type ChannelGroup } from "@/components/products/channel-products/shared";
@@ -765,10 +766,13 @@ export default function OrdersPage() {
         },
         header: "Sản phẩm",
         cell: ({ row }) => (
-          <OrderProductsCell
-            lines={row.original.items ?? []}
-            onLink={canLinkOrders ? (line) => openLinkForLine(row.original, line) : undefined}
-          />
+          <>
+            <OrderProductsCell
+              lines={row.original.items ?? []}
+              onLink={canLinkOrders ? (line) => openLinkForLine(row.original, line) : undefined}
+            />
+            <OrderNotes buyerNote={row.original.buyerNote} sellerNote={row.original.sellerNote} />
+          </>
         ),
       },
       {
