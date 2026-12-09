@@ -938,6 +938,124 @@ Lazada em không biết tên gian nào của anh. Dùng gian của khách = dùn
 **Chưa làm của bước 8:** đo 3 sàn → điền `config/label-molds.ts` → đọc một đơn thật có ghi chú mỗi sàn (G8) → bật
 `SHOPEE_ORDER_NOTE_FIELD` → OTA app.
 
+### 10.18 Bước 8 — ĐO ĐƯỢC PHIẾU THẬT (09/12 23:45 – 10/12 00:25), BA KHUÔN THẬT ĐÃ SOI + VẼ THỬ (TikTok, Shopee SPX Express, Shopee Giao Hàng Nhanh) — CHƯA BẬT, chờ anh đồng ý
+
+Anh chọn **"Script tự chọn gian"** (23:30 09/12). Năm lần sửa script, mỗi lần một commit + push (chỉ đọc, đường in
+của khách không đổi): `1c82e4d4` (chế độ `--auto`), `0a70b035` (chọn gian theo đơn mới), `a5ade355` (luật dòng mốc
+khớp tem thật), `8cb24fe6` (khuôn thử + soi khuôn), `f45ba460` (vẽ thử). Bản **gỡ cờ thử = bật khuôn** đã viết + kiểm xong ở máy nhưng **CHƯA commit / push**: lệnh
+push bị lớp kiểm soát quyền của app chặn lúc 00:35 10/12 (đổi cách in của khách trên production) → chờ anh nói rõ.
+Script chỉ đọc: lấy vận đơn bằng đúng hàm đang in, không lưu tệp, không in tên / SĐT / địa chỉ, không in tên gian
+(chỉ 6 ký tự cuối mã gian). ⚠️ Dòng "!! la" có in nguyên một mã đơn TikTok ra màn shell — không phải dữ liệu người
+mua, nhưng lần sau nên che.
+
+**Vì sao ba lượt đầu không ra phiếu**
+- Xếp gian theo TỔNG số đơn Đã xử lý là chọn trúng gian có đơn TỒN cũ: hai gian Shopee đông nhất bị sàn từ chối
+  `create_shipping_document`, gian thứ hai thiếu token. → script xếp theo đơn Đã xử lý **tạo trong 3 ngày**
+  (`PROBE_DAYS`), gian phải `ACTIVE` + có `apiToken` + `refreshToken`; gian không trả phiếu nào thì tự sang gian kế.
+- Có gian `status = ACTIVE` nhưng **không có token** (Shopee 1 gian 48 đơn, Lazada 1 gian 15 đơn trong 3 ngày) — em
+  chưa tra vì sao (gian mẫu? gian ngủ đông?), chỉ lọc ra khỏi script.
+- Lớp chữ của tem Shopee tách chữ có dấu ghép thành mảnh rời (`"N ộ i dung hàng"`), tiêu đề bảng TikTok là tiếng
+  Anh `Product Name | SKU | Seller SKU | Qty` → luật dòng mốc cũ không khớp. Nay so trên `anchorKey()` (bỏ dấu, bỏ
+  mọi khoảng trắng, chữ thường).
+
+**Hãng vận chuyển đang có đơn Đã xử lý (3 ngày, đơn / số gian còn token)**
+- Shopee: SPX Express 215 / 37 · Giao Hàng Nhanh 52 / 25 · SPX Express - Trong Ngày 13 / 4 · GHN - Hàng Cồng Kềnh
+  9 / 7 · Viettel Post 3 / 3 · điểm nhận hàng 2 / 2 · SPX Instant 1 / 1 · VTP - Hàng Cồng Kềnh 1 / 1.
+- TikTok (tên = loại giao + hãng): Standard shipping · J&T 897 / 41 · Next-day delivery · J&T 145 / 20 · Standard ·
+  "GH…" 46 / 7 · Next-day · "GH…" 30 / 2 · Bulky · J&T 19 / 2 · J&T Express 2 / 1 · Bulky · Viettel 2 / 1 (tên bị
+  cắt 22 ký tự khi in, "GH…" chưa rõ là hãng nào).
+- Lazada: **0 gian** trong 3 ngày; 30 ngày chỉ có **1 đơn / 1 gian**.
+
+**Số đo (pt, gốc dưới-trái; mọi tệp 105 × 148 mm, có lớp chữ trừ Lazada)**
+
+| Sàn · hãng | Đơn / gian | Khổ trang | Ô / bảng hàng hóa của sàn | Thứ nằm trong ô phải né |
+|---|---|---|---|---|
+| TikTok · mọi hãng đã gặp | 18 / 4 | 298,0 × 420,0 | Tiêu đề bảng: đỉnh chữ **122,4** ở MỌI đơn; chân phiếu đóng gói (Order ID, mã nhỏ) **trôi theo số món** (5,8 → 30,1); tem phía trên kết thúc ở 134,2 (Standard J&T) / 138,0 (Next-day) / 138,8 (Bulky) — đo trên tem trần `SHIPPING_LABEL` của cùng kiện | không có (cả phần dưới là phiếu đóng gói) |
+| Shopee · SPX Express | 12 / 2 (1 và 3 món) | 297,1 × 419,0 | nét kẻ trên **251,8**, dưới **102,2**, x = 9,7 … 287,3 — y hệt ở cả 12 đơn | QR **L214,7 B182,6 R285,8 T250,7**; cột phải (chữ từ x = 214,7); dòng lưu ý của sàn ở đáy ô (4 dòng, đỉnh chữ ≤ 134,8) |
+| Shopee · Giao Hàng Nhanh | 4 / 1 (đều 1 món) | 297,1 × 419,0 | nét kẻ trên **268,3**, dưới **79,0**, x = 8,2 … 287,3 | QR **L211,7 B205,8 R282,8 T264,9**; cột phải bắt đầu x = 208; dòng lưu ý đỉnh chữ 99,0 |
+| Shopee · GHN - Hàng Cồng Kềnh | 2 / 1 | 297,1 × 419,0 | trên 268,3, dưới **98,5** | QR như GHN — **chưa đủ 3 đơn** |
+| Shopee · Viettel Post | 1 / 1 | 297,1 × 419,0 | trên 249,6, dưới 94,7, x = 6,0 … 291,0 | QR L214,7 B190,1 R287,3 T246,2 — **chưa đủ 3 đơn** |
+| Lazada · J&T VN | 1 / 1 | 297,6 × 419,5 | **tem là ẢNH, không có lớp chữ** (217 nét vẽ, 4 ảnh) — script không đo được | — |
+
+**Kết luận từng giả thuyết**
+- **G1 / G2 — ĐÚNG một nửa:** vùng hàng hóa cố định **theo hãng**, KHÔNG cố định theo sàn. Tem Shopee của SPX và của
+  GHN lệch nhau 16,5 pt ở đỉnh ô, QR nằm chỗ khác → khuôn chỉ khóa theo sàn + khổ trang là che mò. Tem TikTok thì
+  cùng một bố cục cho mọi hãng / loại giao đã gặp.
+- **G3 — đúng:** trang 2 của TikTok là phần tràn của phiếu đóng gói (2 / 18 đơn, đơn 2 món tên dài).
+- **G4 — đúng** với TikTok + Shopee (có lớp chữ); **sai với Lazada** (ảnh).
+- **G5 — sai với Shopee:** trong ô "Nội dung hàng" còn QR, ngày đặt hàng và dòng lưu ý của sàn ("Kiểm tra tên sản
+  phẩm và đối chiếu Mã vận đơn…") → khung của Hubsell chỉ lấy **cột trái, phía trên dòng lưu ý**.
+- **G6 — Lazada `print_item_list: true`:** tệp trả về GIỐNG HỆT tệp đang in (1 đơn) → không có danh sách tách riêng.
+- **G7:** chữ của chính Shopee đã chạm tới cách QR 6 pt (2 mm); khung của Hubsell đặt cách QR 4,2 pt (SPX) /
+  5,2 pt (GHN) — **không đạt** mốc né 5 mm em tự đặt ở mục 6. Giữ 5 mm thì đuôi tên sản phẩm của sàn thò ra ngoài
+  khung. ⚠️ Chưa in thử máy nhiệt để quét QR.
+- **G11 — đúng:** tem trần TikTok cùng khổ, để trống 133,7–138,3 pt (47–49 mm) ở đáy.
+- **G12 — Shopee `get_shipping_document_data_info` GỌI ĐƯỢC** (SPX, 2 đơn): trả `shipping_document_info` 39 trường
+  + `recipient_address_info`. Không cần cho hướng "một tờ" đang làm; ghi lại để sau này muốn tự dựng tem.
+- **G8 (đọc đơn thật có ghi chú): CHƯA làm.**
+
+**Khuôn đã viết (`config/label-molds.ts`) — số cuối; trên production (`f45ba460`) cả ba còn `trial: true`, đường in bỏ qua**
+
+| Khóa | Áp cho | Khung L / B / R / T | Kích thước | Căn cứ từng cạnh |
+|---|---|---|---|---|
+| `tiktok-packing-slip` | TikTok, mọi hãng, bỏ trang 2 | 5 / 5 / 293 / 131 | 101,6 × 44,5 mm | đỉnh 131 = dưới mép tem thấp nhất đã gặp (134,2) 3,2 pt, trên dòng "In transit by" (đỉnh 127,9); ba cạnh còn lại sát lề vì chữ phiếu đóng gói của sàn chạy từ x = 5,8 tới 292,3, đáy tới 5,8 |
+| `shopee-spx-express` | Shopee, đúng tên "SPX Express" | 10,5 / **131** / 210,5 / 251 | 70,6 × 42,3 mm | trên: nét kẻ 251,8; trái: mép ô 9,7; phải: chữ của sàn tới 208,7, QR từ 214,7; dưới: dòng hàng thấp nhất của sàn đã gặp ở 133,3, dòng lưu ý có đỉnh chữ ~128,8 (4 dòng chữ 6 pt, dòng trên cùng ở 122,8) |
+| `shopee-ghn` | Shopee, đúng tên "Giao Hàng Nhanh" | 9 / **101,5** / 206,5 / 267,5 | 69,7 × 58,6 mm | trên: nét kẻ 268,3; trái: mép ô 8,2; phải: vạch chia cột 208; dưới: trên dòng lưu ý (đỉnh chữ 99,0) cùng khoảng hở với khuôn SPX — **chưa gặp đơn GHN nhiều món** |
+
+- Khung **tô trắng toàn bộ** rồi vẽ chú thích lên (compose.ts) → với TikTok che luôn dòng "In transit by" (hạn giao
+  cho hãng), Order ID / Package ID và mã nhỏ ở chân phiếu đóng gói — đúng như bảng gọn kiểu cũ đang làm.
+- Hãng Shopee chưa đo (SPX Trong Ngày, SPX Instant, GHN / VTP Hàng Cồng Kềnh, Viettel Post, điểm nhận hàng…) →
+  **không có khuôn → in nguyên phiếu sàn**, lượt in báo "vận đơn chưa in được chú thích".
+- `LabelMold.carriers` so ĐÚNG TÊN sau khi bỏ dấu / khoảng trắng (`carrierKey`); `renderOrderLabel` nhận
+  `carrier = Order.shippingCarrierName`.
+
+**Trình tự bật: khuôn THỬ → soi → vẽ thử → gỡ cờ** (`LabelMold.trial`; đường in bỏ qua khuôn thử)
+
+1. **Soi khuôn trên tem thật** (bản `8cb24fe6`, 00:10–00:15 10/12) — khung có cắt ngang dòng chữ, trùm mã vạch / QR,
+   cắt nét kẻ nào không:
+   - `tiktok-packing-slip`: 16 tem / 3 gian — cắt ngang 0, nét kẻ bị cắt 0; trong khung có 1 ảnh nhỏ (mã ở chân
+     phiếu đóng gói của sàn, phủ có chủ ý); mã ngoài khung gần nhất cách 260–266 pt.
+   - `shopee-spx-express`: 20 tem / 3 gian — không trùm mã / nét kẻ nào; **1 tem nhiều món có dòng hàng của sàn
+     xuống tới 133,3 pt**, thấp hơn đáy khung 136 → hạ đáy khung xuống **131**.
+   - `shopee-ghn`: 17 tem / 3 gian — cắt ngang 0, mã 0, nét kẻ 0; mã QR cách khung 5,2 pt. Đáy khung 103 → 101,5.
+2. **Vẽ thử** (bản `f45ba460`, 00:22–00:25, `PROBE_RENDER=1`): gọi ĐÚNG `renderOrderLabel` của đường in lên tem thật
+   với đơn mẫu (3 dòng; 20 dòng; 45 dòng), cho dùng khuôn thử, rồi đo lại tệp kết quả bằng cùng bộ đo:
+   - Cả ba khuôn: **viền khung vẽ ra đúng tọa độ khuôn** (lệch < 1,5 pt), trang `xoay = 0`, số trang đúng (TikTok
+     2 trang → 1; đơn mẫu 45 dòng → thêm 1 tờ kèm). Tức hệ tọa độ của bộ đo (pdf.js) và của bộ vẽ (pdf-lib) khớp
+     nhau trên tem thật của cả hai sàn.
+   - Hai dòng cảnh báo còn lại là **do bộ đo gộp dòng theo độ cao**, không phải lỗi khuôn: (a) khuôn SPX "cắt ngang
+     1 dòng y = 122,8 … 134,8, x = 11,3 … 280,8" = dòng lưu ý của sàn (chữ 6 pt, cột trái) bị gộp với ngày đặt hàng
+     (chữ 12 pt, cột phải) nên bị tính cao 12 pt; (b) "chữ vẽ thêm ngoài khung y = 139,3, x = 19,1 … 265,9" = chữ
+     của Hubsell bị gộp với dòng "Ngày đặt hàng:" của sàn ở cột phải (kết thúc đúng 265,9). Em suy ra từ số đo, **chưa
+     nhìn tệp bằng mắt**.
+3. **Gỡ cờ thử — CHƯA LÊN PROD** (đã sửa ở máy, chưa commit). Khi lên, shop đã bật "In chú thích lên vận đơn" (mẫu mới) in ra: TikTok mọi đơn; Shopee đơn
+   SPX Express + Giao Hàng Nhanh (≈ 267 / 296 đơn Shopee Đã xử lý trong 3 ngày = 90 %); hãng Shopee khác và Lazada
+   vẫn in nguyên phiếu sàn.
+
+**Đổi hành vi production KHI bật (phải biết trước khi đồng ý)**
+- Shop **đã lưu mẫu mới** mà trước đó đặt chiều cao vùng chèn TikTok ở app cũ: thôi bảng gọn kiểu cũ (chiều cao
+  shop tự đặt), chuyển sang bộ khối mới ở khung cố định 44,5 mm. Shop **chưa lưu mẫu mới** (còn mẫu cũ): y như trước.
+- `GET /api/label-template/v2` thêm `platforms[].carriers` (Shopee: `["SPX Express", "Giao Hàng Nhanh"]`, sàn khác
+  `null`); trang web thêm một câu dưới tờ xem trước Shopee: in được với đơn hãng nào, hãng khác in nguyên phiếu sàn.
+- **Xem trước Shopee sẽ CHƯA đúng cỡ thật:** hình minh họa vẫn vẽ theo tem mẫu (khung rộng 282 pt, cao 96 pt) trong khi
+  khung thật hẹp hơn, cao hơn (200 × 120 pt với SPX; 197,5 × 166 pt với GHN) → đơn nhiều món có thể ra tờ kèm sớm /
+  muộn hơn hình. Trang đã nói rõ bằng chữ; sửa đúng là vẽ lại tem mẫu Shopee theo bố cục SPX thật. TikTok thì khung
+  mẫu (281,6 × 124 pt) gần bằng khung thật (288 × 126 pt).
+- App: chưa OTA, màn app chưa có câu về hãng vận chuyển.
+
+**Chưa làm / chưa chắc sau lượt này**
+- **Chưa in thử ra giấy, chưa nhìn tệp kết quả bằng mắt, chưa quét thử QR** cạnh khung trên tem Shopee (khung cách
+  QR 4,2 pt với SPX — gần hơn mốc 5 mm). Việc đầu tiên anh nên làm: in một đơn SPX thật có bật chú thích, quét QR.
+- Khung TikTok che dòng "In transit by" (hạn giao cho hãng) của phiếu đóng gói — nếu kho cần dòng này thì phải vẽ
+  lại nó trong khung của mình (chưa làm).
+- Hãng Shopee chưa có khuôn: SPX Express - Trong Ngày, SPX Instant, GHN - Hàng Cồng Kềnh (2 đơn), Viettel Post
+  (1 đơn), VTP - Hàng Cồng Kềnh, điểm nhận hàng — cần ≥ 3 đơn mỗi hãng rồi đi lại đúng trình tự thử → soi → vẽ thử.
+- **Lazada: tem là ảnh**, cả 30 ngày chỉ có 1 đơn / 1 gian → muốn làm phải lưu tệp ra nhìn (cần anh đồng ý) hoặc
+  nhận diện bằng ảnh; hiện để nguyên phiếu sàn.
+- Tem Shopee khổ khác A6 (A5, tem ghép nhiều kiện) và tem TikTok khổ khác 298 × 420: không khớp khuôn → in nguyên.
+- Gian `ACTIVE` mà không có token (2 gian gặp trong lúc đo): chưa tra.
+- G8 (đọc đơn thật có ghi chú) + cờ `SHOPEE_ORDER_NOTE_FIELD`: chưa làm, cờ vẫn tắt. OTA app: chưa.
+
 ### 10.7 Việc chưa chắc — nói trước
 
 - Khung vùng hàng hóa trên tem thật **chưa có số đo**; cả bước 1–7 chạy trên tem giả. Không bật cho khách trước bước 8.
