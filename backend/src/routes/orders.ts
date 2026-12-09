@@ -16,7 +16,6 @@ import {
   restoreStockTx,
   shipStockTx,
 } from "../integrations/order-stock";
-import { pickLocationTextForOrders } from "../services/fulfillment/pick-location";
 import { mockSettlement } from "../marketplace/mockMarketplace";
 import { channelScope } from "../lib/channel-filter";
 import {
@@ -29,32 +28,22 @@ import {
   restOrderWhere,
 } from "../services/order-list";
 import { exactLookupWheres, lookupChannelIds, looseLookupIds } from "../services/order-lookup";
-import { getLabelArchiveSpool, getLabelStore, loadSavedLabel, LABEL_ARCHIVE_DAYS } from "../services/label-archive";
+import { getLabelStore, loadSavedLabel, LABEL_ARCHIVE_DAYS } from "../services/label-archive";
+import { applySavedLabelTemplate, buildPrintFile } from "../services/label-print";
 import { summarizePickLines } from "../lib/pick-summary";
 import { groupQueue, parseQueueStage } from "../lib/process-queue";
-import {
-  overlayLabels,
-  overlaySupported,
-  planOverlay,
-  readLabelTemplates,
-  type OverlayItem,
-  type OverlayPlan,
-} from "../services/label-overlay";
 import { parseDateRange } from "../lib/date-range";
 import { attachItemImages } from "../services/item-images";
 import {
-  CARRIER_LABEL,
   expressShippingWhere,
   isExpressShipping,
   notExpressShippingWhere,
 } from "../services/shipping";
 import {
-  buildPickListPdf,
   getFulfillmentAdapter,
-  mergePdfParts,
   readFulfillDefaults,
+  toFulfillRef,
   type FulfillChoice,
-  type FulfillOrderRef,
   UNPAID_REASON,
   humanizeArrangeError,
 } from "../services/fulfillment";
@@ -875,27 +864,6 @@ function readBulkOrderIds(
   return orderIds as string[];
 }
 
-const CHANNEL_LABEL: Record<ChannelName, string> = {
-  SHOPEE: "Shopee",
-  LAZADA: "Lazada",
-  TIKTOK: "TikTok",
-  OFFLINE: "Cửa hàng",
-};
-
-function toFulfillRef(o: {
-  id: string;
-  orderCode: string;
-  trackingCode: string | null;
-  platformPackageId: string | null;
-}): FulfillOrderRef {
-  return {
-    id: o.id,
-    orderCode: o.orderCode,
-    trackingCode: o.trackingCode,
-    platformPackageId: o.platformPackageId,
-  };
-}
-
 /** Đọc lựa chọn sắp xếp vận chuyển theo gian từ body (phòng thủ với dữ liệu lạ). */
 function readChoices(raw: unknown): Record<string, FulfillChoice> {
   const out: Record<string, FulfillChoice> = {};
@@ -1270,190 +1238,27 @@ router.post("/bulk/labels", async (req: AuthRequest, res, next) => {
       return;
     }
 
-    const rows = await prisma.order.findMany({
-      where: { id: { in: orderIds }, channel: channelScope(req) },
-      include: {
-        channel: true,
-        items: {
-          select: {
-            productName: true,
-            channelSku: true,
-            quantity: true,
-            productId: true,
-            variantName: true,
-            externalId: true,
-          },
-        },
-      },
+    const result = await buildPrintFile({
+      ownerId: req.ownerId!,
+      channelWhere: channelScope(req),
+      orderIds,
+      labels: wantLabels,
+      pickList: wantPickList,
     });
-    if (rows.length === 0) {
+    if (result.kind === "not-found") {
       res.status(404).json({ error: "Không tìm thấy đơn hàng nào" });
       return;
     }
-    // Vị trí lấy hàng cho phiếu nhặt (đợt 2): chỉ khi shop dùng vị trí.
-    const locationText = wantPickList
-      ? await pickLocationTextForOrders(
-          req.ownerId!,
-          rows.map((r) => ({
-            id: r.id,
-            productIds: r.items.map((i) => i.productId).filter((x): x is string => Boolean(x)),
-          }))
-        )
-      : new Map<string, Map<string, string>>();
-    // Giữ đúng thứ tự seller chọn trên bảng
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    const orders = orderIds.map((id) => byId.get(id)).filter((r): r is NonNullable<typeof r> => Boolean(r));
-
-    const labelPdfs = new Map<string, Buffer>();
-    /** PDF gộp nhiều đơn của sàn, đặt ở vị trí đơn đầu tiên của phần gộp. */
-    const combinedByFirst = new Map<string, Buffer>();
-    const inCombined = new Set<string>();
-    /** Nguyên các tệp gộp sàn trả — để chép vào kho vận đơn đã in (gian bật công tắc). */
-    const combinedParts: { orderIds: string[]; pdf: Buffer }[] = [];
-    const failed: { orderCode: string; reason: string }[] = [];
-
-    if (wantLabels) {
-      const groups = new Map<string, typeof orders>();
-      for (const o of orders) {
-        if (o.shippingStatus !== ShippingStatus.PROCESSED && o.shippingStatus !== ShippingStatus.SHIPPING) {
-          failed.push({
-            orderCode: o.orderCode,
-            reason:
-              o.shippingStatus === ShippingStatus.PENDING
-                ? "Chưa chuẩn bị hàng — sàn chưa cấp vận đơn"
-                : "Đơn không ở trạng thái in được vận đơn",
-          });
-          continue;
-        }
-        groups.set(o.channelId, [...(groups.get(o.channelId) ?? []), o]);
-      }
-      await Promise.all(
-        [...groups.values()].map(async (list) => {
-          const channel = list[0].channel;
-          const adapter = getFulfillmentAdapter(channel.channelName);
-          if (!adapter) return; // offline: không có vận đơn sàn, chỉ phiếu nhặt
-          try {
-            // Không in kèm phiếu xuất hàng → cho sàn trả MỘT file cho nhiều đơn
-            // (Shopee 50 đơn/lượt) thay vì tải từng đơn — nhanh hơn ~10 lần.
-            const r = await adapter.fetchLabels(channel, list.map(toFulfillRef), { combined: !wantPickList });
-            for (const [id, pdf] of r.pdfs) labelPdfs.set(id, pdf);
-            for (const part of r.combined ?? []) {
-              if (part.orderIds.length === 0) continue;
-              combinedByFirst.set(part.orderIds[0], part.pdf);
-              combinedParts.push(part);
-              for (const id of part.orderIds) inCombined.add(id);
-            }
-            for (const f of r.failed) failed.push({ orderCode: f.orderCode, reason: f.reason });
-            // Mã vận đơn/kiện khám phá được trong lúc lấy phiếu → lưu lại
-            for (const [id, d] of r.discovered) {
-              await prisma.order.update({
-                where: { id },
-                data: {
-                  ...(d.trackingCode ? { trackingCode: d.trackingCode } : {}),
-                  ...(d.packageId ? { platformPackageId: d.packageId } : {}),
-                },
-              });
-              const o = byId.get(id);
-              if (o && d.trackingCode) o.trackingCode = d.trackingCode;
-            }
-          } catch (err) {
-            const reason = err instanceof Error ? err.message : "Không lấy được vận đơn từ sàn";
-            for (const o of list) failed.push({ orderCode: o.orderCode, reason });
-          }
-        })
-      );
-    }
-
-    // CHÈN BẢNG SẢN PHẨM GỌN (19/11/2026, services/label-overlay): chỉ áp cho vận đơn tải RIÊNG
-    // từng đơn của sàn đã có luật và chủ shop đang bật mẫu. Ở đây chỉ LẬP KẾ HOẠCH (dòng hàng +
-    // vùng chèn); bảng được vẽ lúc ghép tệp (mergePdfParts) nên `labelPdfs` vẫn là tệp GỐC của
-    // sàn — kho vận đơn đã in lưu bản gốc. Lỗi chèn không làm hỏng lượt in.
-    const overlayPlans = new Map<string, OverlayPlan>();
-    const overlayOrders = orders.filter((o) => labelPdfs.has(o.id) && overlaySupported(o.channel.channelName));
-    if (overlayOrders.length > 0) {
-      const owner = await prisma.user.findUnique({
-        where: { id: req.ownerId! },
-        select: { labelTemplates: true },
-      });
-      const templates = readLabelTemplates(owner?.labelTemplates);
-      for (const platform of new Set(overlayOrders.map((o) => o.channel.channelName))) {
-        if (!templates[platform]?.enabled) continue;
-        const list = overlayOrders.filter((o) => o.channel.channelName === platform);
-        const plans = await planOverlay({
-          platform,
-          template: templates[platform],
-          pdfs: new Map(list.map((o) => [o.id, labelPdfs.get(o.id)!])),
-          itemsByOrder: new Map<string, OverlayItem[]>(list.map((o) => [o.id, o.items])),
-        });
-        for (const [id, plan] of plans) overlayPlans.set(id, plan);
-      }
-    }
-
-    const parts = [];
-    for (const o of orders) {
-      const label = labelPdfs.get(o.id) ?? combinedByFirst.get(o.id) ?? null;
-      const pickList = wantPickList
-        ? await buildPickListPdf({
-            orderCode: o.orderCode,
-            channelLabel: CHANNEL_LABEL[o.channel.channelName] ?? o.channel.channelName,
-            shopName: o.channel.shopName,
-            trackingCode: o.trackingCode,
-            carrierLabel: o.carrier ? CARRIER_LABEL[o.carrier] : o.shippingCarrierName || "Chưa gán",
-            isExpress: isExpressShipping(o.shippingCarrierName),
-            createdAt: o.createdAt,
-            items: o.items.map((i) => ({
-              sku: i.channelSku,
-              name: i.productName,
-              quantity: i.quantity,
-              location: i.productId ? (locationText.get(o.id)?.get(i.productId) ?? null) : null,
-            })),
-          })
-        : null;
-      if (label || pickList) parts.push({ label, pickList, overlay: overlayPlans.get(o.id) ?? null });
-    }
-    if (parts.length === 0) {
-      res.status(409).json({ error: "Không có phiếu nào để in", failed });
+    if (result.kind === "nothing") {
+      res.status(409).json({ error: "Không có phiếu nào để in", failed: result.failed });
       return;
     }
-
-    const merged = await mergePdfParts(parts);
-    // id các đơn KHÔNG có vận đơn sàn trong file — frontend không đánh dấu đã in
-    const failedCodes = new Set(failed.map((f) => f.orderCode));
-    const summary = {
-      orders: orders.length,
-      labels: labelPdfs.size + inCombined.size,
-      pages: merged.pages,
-      broken: merged.broken,
-      failed,
-      failedIds: orders.filter((o) => failedCodes.has(o.orderCode)).map((o) => o.id),
-      // Số vận đơn đã chèn bảng sản phẩm gọn / bật mẫu mà không chèn được (in nguyên phiếu sàn).
-      overlay: merged.overlay,
-    };
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename="hubsell-phieu-${orders.length}-don.pdf"`);
-    res.setHeader("X-Hubsell-Labels", Buffer.from(JSON.stringify(summary), "utf8").toString("base64"));
-    res.send(merged.pdf);
-
-    // LƯU VẬN ĐƠN ĐÃ IN (06/11/2026, docs/LUU-VAN-DON-DA-IN.md): SAU khi đã trả tệp cho khách, XẾP
-    // HÀNG phiếu của các gian bật công tắc để chép vào kho. enqueue không chờ mạng, không ném —
-    // tải lên chạy nhỏ giọt ở nền, lỗi chỉ ghi log [label-archive], không đụng tới lượt in.
-    const archiveOrders = orders.filter((o) => o.channel.labelArchiveEnabledAt);
-    if (archiveOrders.length > 0 && (labelPdfs.size > 0 || combinedParts.length > 0)) {
-      try {
-        getLabelArchiveSpool()?.enqueue({
-          orders: archiveOrders.map((o) => ({
-            id: o.id,
-            channelId: o.channelId,
-            platform: o.channel.channelName,
-            labelPrintedAt: o.labelPrintedAt,
-          })),
-          single: labelPdfs,
-          combined: combinedParts,
-        });
-      } catch (err) {
-        console.error("[label-archive] LỖI xếp hàng lưu phiếu:", err);
-      }
-    }
+    res.setHeader("Content-Disposition", `inline; filename="hubsell-phieu-${result.orderCount}-don.pdf"`);
+    res.setHeader("X-Hubsell-Labels", Buffer.from(JSON.stringify(result.summary), "utf8").toString("base64"));
+    res.send(result.pdf);
+    // Chép vào kho vận đơn đã in SAU khi đã trả tệp cho khách (không chờ mạng, không ném).
+    result.archive();
   } catch (err) {
     next(err);
   }
@@ -1526,22 +1331,17 @@ router.get("/:id/saved-label", async (req: AuthRequest, res, next) => {
       `[label-archive] in lại đơn ${order.id} gian ${order.channelId}: ${(found.pdf.length / 1024).toFixed(1)} KB` +
         (found.wholeBatch ? ` — trả CẢ tệp gộp ${found.count} đơn (số trang khác số đơn)` : "")
     );
-    // Kho lưu bản GỐC của sàn → in lại cũng chèn bảng sản phẩm gọn theo mẫu ĐANG bật, để tờ
-    // in lại giống tờ in lần đầu. Tệp gộp cả lượt (không tách được trang) thì để nguyên.
-    let pdfOut = found.pdf;
-    if (!found.wholeBatch && overlaySupported(order.channel.channelName)) {
-      const owner = await prisma.user.findUnique({
-        where: { id: req.ownerId! },
-        select: { labelTemplates: true },
-      });
-      const done = await overlayLabels({
-        platform: order.channel.channelName,
-        template: readLabelTemplates(owner?.labelTemplates)[order.channel.channelName],
-        pdfs: new Map([[order.id, found.pdf]]),
-        itemsByOrder: new Map<string, OverlayItem[]>([[order.id, order.items]]),
-      });
-      pdfOut = done.pdfs.get(order.id) ?? found.pdf;
-    }
+    // In lại cũng áp mẫu ĐANG bật để tờ in lại giống tờ in lần đầu. Tệp gộp cả lượt (không
+    // tách được trang) thì để nguyên.
+    const pdfOut = found.wholeBatch
+      ? found.pdf
+      : await applySavedLabelTemplate({
+          ownerId: req.ownerId!,
+          platform: order.channel.channelName,
+          orderId: order.id,
+          items: order.items,
+          pdf: found.pdf,
+        });
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="hubsell-van-don-${order.orderCode}.pdf"`);
     res.setHeader(

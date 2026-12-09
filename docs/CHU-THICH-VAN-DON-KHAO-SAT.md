@@ -1,0 +1,567 @@
+# Chú thích trên vận đơn — khảo sát + phương án (09/12/2026)
+
+> Anh Trung 09/12/2026: "Cần em khảo sát phần quan trọng việc tùy chỉnh để thêm chú thích vào tờ mã vận đơn,
+> các bên như shipxanh hay sapo đều làm được. Phần này mình đã từng cấu hình trên phiên bản app mobile cho
+> tiktok rồi. Anh muốn phải tốt hơn, tiện hơn cho người bán. Phải có một phương án tốt. Cứ khảo sát trước."
+>
+> **Trạng thái: CHỈ KHẢO SÁT, CHƯA CODE.** Việc chờ anh quyết ở mục 9.
+>
+> Mức chắc: **[NV]** đọc nguyên văn trang chính thức · **[NV-ảnh]** tự nhìn ảnh / khung hình video trên trang
+> chính thức · **[NV*]** trang chính thức đọc qua công cụ tóm tắt, chưa đối chiếu từng chữ · **[SR]** suy ra /
+> nguồn bên thứ ba · **[KTĐ]** không tìm được. Bản trước của cùng chủ đề:
+> [MOBILE-CHUAN-BI-HANG-IN-PHIEU.md](MOBILE-CHUAN-BI-HANG-IN-PHIEU.md) mục 5–6 (19/11).
+
+## 0. Tóm tắt một trang
+
+**Hubsell hôm nay (bản 19/11):** một công tắc thay bảng sản phẩm của sàn bằng bảng gọn + một dòng nhắn cố định
+80 ký tự. Chỉ TikTok, chỉ chỉnh trên app, một mẫu cho cả tài khoản, người bán tự nhập "cao N mm", chưa đo trên
+vận đơn thật lần nào.
+
+**Đối thủ làm theo ba kiểu:**
+
+| Kiểu | Ai | Mạnh | Yếu |
+|---|---|---|---|
+| Đè lớp lên PDF của sàn | ShipXanh, AutoShopee, Hubsell | Nội dung linh hoạt | Dễ che nhầm phần của hãng; người bán tự chỉnh vị trí |
+| Vẽ lại cả tem theo mẫu riêng | Sapo, Salework, Ginee, BigSeller (kênh cho phép) | Gọn, chỉ cần tích ô | Shopee chỉ cho một số kênh; mất chỉ dẫn "đồng kiểm" của sàn |
+| Tem sàn nén / xoay ở nửa trên + dải riêng nửa dưới | BigSeller | Không đè lên tem | Nén làm nhỏ mã vạch — BigSeller tự cảnh báo, khuyên in thử |
+
+**Luật sàn — điểm quyết định cả phương án (mục 3):**
+- Shopee MY / PH và SPX PH **cấm nguyên văn** sửa / thêm chữ lên vận đơn ("DON'T alter or add any texts…").
+  Shopee **Việt Nam không có câu cấm tương đương** (đã đọc 7 bài), chỉ "khuyến khích" in từ Kênh Người Bán để
+  giữ ghi chú đồng kiểm hợp lệ.
+- TikTok VN: nhãn "chỉ bao gồm thông tin liên quan đến đơn đặt hàng"; cấm QR, liên kết, liên hệ trên sàn khác,
+  cấm xin đánh giá tốt.
+- Lazada có sẵn tham số chính thức `print_item_list` (in kèm danh sách món) — Hubsell đang để `false`.
+
+**Đề xuất:** **chia tờ in thành hai vùng.** Vùng vận chuyển (mã vạch, mã phân tuyến, địa chỉ, COD, chỉ dẫn đồng
+kiểm) **không bao giờ đụng**. Mọi chú thích chỉ đi vào **vùng hàng hóa** — phần phiếu đóng gói TikTok, phần danh
+sách món Lazada — hoặc **trang kèm** ngay sau tem với Shopee cho tới khi Shopee VN trả lời được phép. Trên nền đó:
+1. **Thư viện khối có điều kiện**, người bán tích ô kiểu Sapo: bảng nhặt hàng (+ vị trí kệ), ghi chú người mua,
+   ghi chú của shop, dấu "N MÓN", tem "IN LẠI · lần đầu …", dấu hỏa tốc, dòng nhắn của shop.
+2. **Hubsell lo vị trí:** bỏ ô "N mm"; giữ sổ khuôn tem (sàn × hãng × loại phiếu) đo từ vận đơn thật.
+3. **Mẫu có tên, gian ghi đè được**; màn chỉnh trên **cả web và app**; xem trước là PDF máy chủ vẽ.
+4. **Kéo ghi chú người mua / người bán** từ sàn về, 0 lệnh gọi thêm.
+
+**Hơn đối thủ ở đâu:** không bên nào có điều kiện in theo đơn (chỉ in khi có ghi chú, chỉ đóng dấu đơn nhiều
+món…); không bên nào ghi rõ chỉnh mẫu trên app; không bên nào tách hẳn vùng hãng khỏi vùng chú thích theo luật
+sàn — ShipXanh / AutoShopee đè tự do, BigSeller nén tem.
+
+Lộ trình 5 lát ở mục 7. **Lát 0: đo vận đơn thật + gửi ticket hỏi Shopee VN** — cần anh đồng ý.
+
+## 1. Hiện trạng Hubsell (đọc mã 09/12/2026)
+
+| Mặt | Hiện trạng | Tệp |
+|---|---|---|
+| Sàn | Chỉ TikTok (`OVERLAY_PLATFORMS = [TIKTOK]`); Shopee / Lazada in nguyên phiếu sàn | `backend/src/services/label-overlay/template.ts` |
+| Nội dung | Bảng gọn (số lượng đảo màu khi ≥ 2 · SKU · phân loại · tên, bật / tắt cột) + dòng nhắn cố định ≤ 80 ký tự + "mỗi đơn một tờ" | `template.ts`, `draw.ts` |
+| Vị trí | Thay **vùng bảng sản phẩm** TikTok. Vùng = "cao từ đáy tem N mm" người bán nhập (20–70, mặc định 46 đo từ MỘT ảnh tem J&T). Tự dò từ lớp chữ PDF có trong mã nhưng **tắt ở production** (pdf.js +115…145 MB, máy web 512 MB) | `locate.ts`, `index.ts` |
+| Cấp lưu | Một mẫu / sàn / **chủ shop** (`User.labelTemplates`). Không theo gian | `schema.prisma` |
+| Màn chỉnh | Chỉ app (`/label-template`), xem trước vẽ bằng giao diện + "Xem phiếu mẫu" trên **tem giả**. Web không có màn chỉnh (mẫu vẫn áp khi in từ web) | `LabelTemplateScreen.tsx`, `routes/label-template.ts` |
+| Vẽ | Lúc ghép tệp, phông nhúng một lần (đo 19/11: 200 đơn 1,8 s, +99 MB) | `fulfillment/merge-pdf.ts` |
+| Loại phiếu xin sàn | TikTok `SHIPPING_LABEL_AND_PACKING_SLIP` A6 (lùi `SHIPPING_LABEL`); Shopee `THERMAL_AIR_WAYBILL` (lùi `NORMAL_AIR_WAYBILL`); Lazada `print_item_list: false` | `fulfillment/tiktok.ts`, `fulfillment/shopee.ts`, `integrations/lazada/client.ts` |
+| Ghi chú đơn | **Không lưu ghi chú người mua / người bán.** Shopee `get_order_detail` không xin `message_to_seller` / `note`; TikTok có khai `buyer_message` nhưng không dùng | `integrations/shopee/client.ts` (`ORDER_DETAIL_FIELDS`), `integrations/tiktok/client.ts` |
+| Có sẵn dùng được | `labelPrintedAt` (mốc in lần đầu), vị trí chứa hàng (`stock_locations`), cờ hỏa tốc, kho vận đơn đã in 60 ngày, phiếu xuất hàng A6 | — |
+| Đo phiếu thật | **Chưa lần nào.** `backend/scripts/label-shape-probe.ts` lên prod từ 19/11, chưa chạy | MOBILE-CHUAN-BI-HANG-IN-PHIEU mục 6 |
+| Số khách đang bật | **Chưa kiểm** — câu SQL chỉ đọc 09/12 bị công cụ chặn | — |
+
+**Lỗ hổng của bản 19/11 so với "tốt hơn, tiện hơn":**
+1. Người bán phải hiểu "cao từ đáy tem N mm"; sai thì đè mã vạch hoặc hở bảng sàn.
+2. Shop nhiều gian không đặt dòng nhắn riêng từng gian.
+3. Không in thông tin theo đơn ngoài danh sách hàng (ghi chú khách / shop, vị trí kệ, in lại).
+4. Chủ shop làm trên máy tính không chỉnh được.
+5. Chỉ TikTok.
+6. Dòng nhắn tự do không nhắc luật TikTok (cấm QR, liên kết, xin đánh giá).
+7. "Che tên hàng nhạy cảm" chỉ phủ trắng — chữ gốc vẫn trong tệp PDF.
+
+## 2. Đối thủ làm thế nào
+
+Khảo sát web 09/12/2026; hai nguồn chính (Sapo TikTok, ShipXanh) đọc lại tận trang — khớp.
+
+### 2.1 ShipXanh — "Watermark khi in MVĐ" (đè lớp)
+
+- **[NV]** "Đóng dấu 'QUAY VIDEO KHI MỞ HÀNG..', chèn logo, phóng to mã vận đơn, che tên sản phẩm, ẩn hiện ghi chú,
+  tiết kiệm giấy… Đặc biệt có thể in đa shop, đa sàn". Lời khách trên trang: kho "dễ nhặt hàng hơn nhờ dùng bảng
+  sản phẩm của Ship Xanh thay vì của sàn".
+- **[NV-ảnh, video 14/03/2025]** Tab "TUỲ CHỈNH PHIẾU GIAO HÀNG", công tắc tổng; ba tab Shopee | Tiktok | Lazada,
+  mỗi tab một danh sách lớp đặt tên. Loại lớp: **Văn bản / Hình ảnh / Thông tin đơn hàng**.
+- **Biến [NV-ảnh]:** `@shop_name`, `@items_count`, `@table_items`, `@order_sn`, `@tracking_number`, `@note` (ghi
+  chú khách), `@shipping_carrier`, `@note_of_shop` (ghi chú shop), `@cod_amount`.
+- **Vị trí:** thanh trượt Ngang / Dọc, hộp nền trắng đè lên tem (ảnh xem trước còn thấy bảng gốc của sàn lộ phía
+  sau). Kéo-thả **[KTĐ]**. Cấp: theo sàn; theo gian **[KTĐ]**. Điều kiện theo đơn: không. App: **[KTĐ]**.
+
+### 2.2 Sapo OmniAI — "Mẫu tùy chỉnh" (vẽ lại tem)
+
+- **[NV, đọc lại 09/12]** TikTok: "Mẫu mặc định" (của sàn, khóa) / "Mẫu tùy chỉnh" (Sapo cung cấp). Cột: số thứ
+  tự, tên SP, SKU (= phân loại), **Seller SKU**, số lượng; logo shop; **ghi chú ≤ 200 ký tự**; hình ảnh PNG / JPG
+  ≤ 500 KB. FAQ: bật Seller SKU để "in phiếu vừa giao hàng vừa nhặt hàng bằng một phiếu".
+- **[NV]** "Mẫu tùy chỉnh chỉ áp dụng cho gian hàng bạn đang chọn. Mỗi gian hàng cần được cấu hình riêng." Màn
+  hai nửa: trái xem trước thời gian thực, phải cấu hình, nút "Lưu & Áp dụng".
+- **[NV]** Shopee 3 mẫu (mặc định / Mẫu 1 / Mẫu 2), thêm tên + địa chỉ + SĐT gian, logo, ghi chú, ảnh. Lazada /
+  Tiki: chỉ mẫu sàn. TikTok mới có từ 07/2026 ("trước đây… TikTok Shop chưa hỗ trợ").
+- **[NV-ảnh]** Tem SPX sau tùy chỉnh vẫn "Trang 1/2" với đơn nhiều món. Ghi chú là dòng cố định theo gian, không
+  có ghi chú theo đơn. Điều kiện: không. App: **[KTĐ]**. Sapo ghép tem sàn hay tự dựng: **[KTĐ]**.
+
+### 2.3 BigSeller — tem nửa trên + dải tùy chỉnh nửa dưới
+
+- **[NV, help.bigseller, cập nhật 14/05/2026]** "upper half, which contains the AWB, and the lower half, which
+  contains additional custom information". Nửa trên có hai loại: AWB chuẩn của sàn, hoặc AWB BigSeller tự dựng
+  ("typically cropped to remove certain information") — chỉ với hãng có cột "BigSeller AWB Supported = Yes".
+- **[NV]** Hãng không cho tự dựng → bật "Standard AWB Settings": khổ AWB ≥ 100 mm mỗi chiều, **nén chiều cao**
+  (ảnh mẫu 90 %), xoay 90°. Tự cảnh báo: "may affect the display of text and barcodes… print a test label first";
+  bật mục này thì logo, COD, SĐT người bán mất hiệu lực.
+- **Trường [NV / NV*]:** mã vận đơn, mã đơn, số thứ tự, ảnh SP, tên, phân loại, **kệ (Shelf) + khu (Area)**, SKU
+  (SKU sàn hoặc SKU kho — chỉ SKU kho mới chọn được kệ), SL (khoanh tròn), đơn vị, tổng, **số lần in ("1st
+  print")**, Label Note (≤ 300 ký tự theo ảnh), ảnh tự chọn, "Fragile Reminder", logo (chỉ một số hãng; VN chỉ SPX
+  Instant, AhaMove), **Buyer Message, Seller Note** (blog TikTok), SĐT người bán, COD.
+- **[NV]** Cấp: **mẫu đặt tên gắn theo hãng vận chuyển**, mỗi hãng một mẫu, tối đa 20 mẫu, xem trước bên phải.
+  Không theo cửa hàng. Bố cục 3 kiểu, ô tích, không kéo-thả. App in được tem (300 / lượt); chỉnh mẫu trên app
+  **[KTĐ]**. Điều kiện theo đơn: **[KTĐ]**.
+- **[NV]** Ảnh, nhắc dễ vỡ chỉ có ở tem PDF; cỡ chữ > 20 vỡ bố cục. Kênh VN nào được tự dựng AWB: **[KTĐ]**.
+- Phàn nàn người dùng (tem bị từ chối, không quét được): **[KTĐ]**.
+
+### 2.4 Các bên khác
+
+| Bên | Làm gì | Đáng học |
+|---|---|---|
+| AutoShopee (phần mềm máy tính + tiện ích trình duyệt) | Đè lên PDF **[NV]** | **Ghi chú khách chỉ in khi đơn có**; tem đỏ **"IN LẠI #2 · lần đầu 09:30 19/11"**; tự cảnh báo "cần tránh đè lên khu vực mã vạch barcode và mã vận đơn" |
+| Salework | "In tùy chọn" **[NV]** | **Giờ in** ("dễ dàng check lại camera"), **che cân nặng** ("tránh chịu thêm phí"), bỏ quà tặng, chữ to khi ≤ 10 SP |
+| Nhanh.vn | Tem sàn nguyên; **phiếu nhặt riêng** có mã vạch hãng + **vị trí kệ** + ghi chú sàn **[NV]** | Trang kèm thay vì đè |
+| Ginee | Tem tự dựng, chỉ Shopee / Tokopedia / Bukalapak **[NV]** | Có ghi chú người mua |
+| Zetpy | Chỉ packing list / pick list, tài khoản MY **[NV*]** | — |
+| Pancake, KiotViet, Haravan | Chỉ mẫu sàn **[NV]** | — |
+| UpBase, Omisell, TPos, SiteGiant, Jubelio | **[KTĐ]** (trang không mở được hoặc không có tài liệu) | — |
+
+### 2.5 Bảng so sánh
+
+| | Hubsell 19/11 | ShipXanh | Sapo | BigSeller | AutoShopee |
+|---|---|---|---|---|---|
+| Sàn | TikTok | 3 sàn | Shopee, TikTok | Theo hãng của 3 sàn | Shopee, TikTok (+Lazada ở tiện ích) |
+| Cách đặt | Đè vùng bảng sàn | Đè lớp, trượt | Vẽ lại tem | Nén tem / tự dựng + dải dưới | Đè, kéo-thả |
+| Ai lo vị trí | Người bán (mm) | Người bán | Sapo | BigSeller + người bán chỉnh % nén | Người bán |
+| Bảng nhặt hàng | Có | Có | Có | Có | Không |
+| Vị trí kệ | Không | Không | Không | **Có** | Không |
+| Ghi chú khách / shop | Không | Có cả hai | Không | Có cả hai | Ghi chú khách |
+| In lại / số lần in | Không | Không | Không | Số lần in | **Tem IN LẠI + giờ lần đầu** |
+| Điều kiện theo đơn | Không | Không | Không | Không | Ghi chú chỉ khi có |
+| Cấp | Chủ shop × sàn | Sàn | **Gian** | **Hãng vận chuyển** | Mẫu đặt tên |
+| Web / app | Chỉ app | Web | Web | Web (app chỉ in) | Máy tính |
+
+## 3. Luật sàn + hãng vận chuyển
+
+### 3.1 Shopee
+
+- **Cấm ở nước khác [NV]:** Shopee MY "please make sure that all Air Waybills follow the Air Waybill design
+  provided by Shopee. Your parcels will be at risk of rejection by logistics partners"; Shopee PH "Any edits,
+  revisions, or additions to this format may cause refusal of parcels by our couriers… Can I edit the format of air
+  waybills? No."; SPX PH "DON'T alter or add any texts and elements on the AWB format generated from the Seller
+  Centre", "DON'T cover any area of the AWB".
+- **Việt Nam [NV]:** không tìm thấy câu cấm tương đương (đã đọc banhang.shopee.vn bài 2337, 2174, 2176, 6780,
+  18455, 19441, 16896). Có: "Shopee khuyến khích người bán in phiếu giao hàng từ Kênh Người Bán hoặc Ứng dụng Shopee
+  để hiển thị ghi chú 'Được đồng kiểm', hoặc 'Không đồng kiểm' hợp lệ" (18455); "phần mã vận đơn phải được hiển thị
+  rõ" (2337); hàng giá trị cao — "tên thương hiệu và sản phẩm không hiển thị trên… Phiếu gửi hàng" (19441).
+- **Tem VN đã có danh sách món [NV-ảnh, bài 2337]:** khối "Nội dung hàng (Tổng SL sản phẩm: N)" + "Chỉ dẫn giao
+  hàng: Được đồng kiểm" nằm **trong thân vận đơn**, không phải phiếu riêng.
+- **Tự dựng tem [NV]:** `v2.logistics.get_shipping_document_data_info` "can be used for self-design AWB printing";
+  người nhận trả **dạng ảnh**; có mã phân tuyến, COD, `mutual_check` (đồng kiểm, "only apply for ID/VN shops");
+  **không trả danh sách sản phẩm**; có lỗi "Not allowed to self design AWB" và "This logistic channel… doesn't
+  support…". Kênh VN nào được phép: **[KTĐ]**.
+- **Ghi chú đơn:** tên trường `message_to_seller` / `note` của `get_order_detail` **chưa xác nhận** (trang API đòi
+  anh bấm cho phép trong Chrome, em chưa đọc được) — kiểm ở G8.
+- Hạn chuyển API in sang luồng job + filelink trước Q2/2027 (đã hẹn 05/04/2027) — không ảnh hưởng lớp chú thích.
+
+### 3.2 TikTok Shop
+
+- **[NV, Seller University VN]** "Đảm bảo rằng nhãn vận chuyển chỉ bao gồm thông tin liên quan đến đơn đặt hàng
+  của khách hàng – tên và địa chỉ của khách hàng, chi tiết đơn hàng và địa chỉ được dùng để trả hàng". Không nên:
+  "Gửi kèm thông báo trong gói hàng để yêu cầu khách hàng đánh giá tích cực"; "Đưa vào nhãn gói hàng các siêu liên
+  kết, mã QR hoặc thông tin liên hệ của cửa hàng trên các nền tảng thương mại điện tử khác". Vi phạm → "hành động
+  thực thi".
+- **API [NV]:** `document_type` gồm `SHIPPING_LABEL`, `PACKING_SLIP`, `SHIPPING_LABEL_AND_PACKING_SLIP`,
+  `SHIPPING_LABEL_PICTURE` (PNG); `document_size` A6 / A5. Nhãn chỉ có "after shipping has been arranged… and
+  before the package is handed over". Điều khoản về bên thứ ba ghép nhãn: **[KTĐ]**.
+- Hệ quả: **phần phiếu đóng gói** (bảng sản phẩm dưới tem) là chỗ hợp lý để thay — vẫn là "chi tiết đơn hàng".
+  Dòng nhắn tự do phải chặn QR / liên kết và nhắc không xin đánh giá. **SĐT của chính shop** có tính là "thông tin
+  liên hệ… trên nền tảng khác" không: câu chữ không rõ → để người bán tự chịu, màn có câu nhắc.
+
+### 3.3 Lazada
+
+- **[NV]** `/order/package/document/get`: `print_item_list` "if is true, print package AWB with package item info";
+  `doc_type` HTML / PDF; 20 kiện / lượt. Khổ: **[KTĐ]**.
+- **[SR, chỉ nguồn PH]** "DO NOT tamper or cover any part of the shipping label to hide price and/or item
+  information" (trang gốc lỗi 500); Lazada PH cho dùng nửa dưới tem A6 "provided that the information on the upper
+  half… has not been tampered with". Lazada VN: **[KTĐ]**.
+
+### 3.4 Hãng vận chuyển + mã vạch
+
+- SPX VN **[NV, tài liệu đóng gói 1 trang]**: phải có mã vận đơn SPX, khối lượng thật khớp khối lượng trên phiếu;
+  không có câu nào về che / thêm chữ. J&T, GHN, Ninja Van, Viettel Post, BEST: **[KTĐ]**. Chưa có số liệu nào về
+  hãng VN từ chối kiện vì tem có thêm nội dung.
+- **Khoảng trống quanh mã vạch [NV, bảng GS1]:** GS1-128 cần **10 lần bề rộng vạch nhỏ nhất mỗi bên**; với vạch
+  0,495 mm là ~5 mm. Mã QR cần 4 ô mỗi cạnh **[SR]**. Cỡ vạch thật trên tem sàn: **[KTĐ]** — đo ở lát 0. Đề xuất
+  luật cứng: mọi khối cách mã vạch / QR ≥ 5 mm.
+
+## 4. Nhận định
+
+1. **Vì sao người bán cần chú thích** (theo số bên nhắc): kho nhặt đúng hàng, một tờ cho cả nhặt lẫn giao — mọi
+   bên; bằng chứng khi khiếu nại (dấu quay video, mã vận đơn to, giờ in) — ShipXanh, Sapo, Salework, AutoShopee,
+   BigSeller; nhắn người mua — ShipXanh, Sapo, BigSeller; che tên hàng nhạy cảm / cân nặng — ShipXanh, Salework;
+   chống gói trùng khi in lại — AutoShopee, BigSeller.
+2. **Không vẽ lại tem.** Shopee chỉ cho tự dựng với một số kênh, không trả danh sách món, Shopee VN muốn tem từ
+   Kênh Người Bán để giữ chỉ dẫn đồng kiểm; TikTok không có API dữ liệu tem. Vẽ lại = gánh trách nhiệm mã vạch của
+   hãng.
+3. **Không nén tem.** Làm nhỏ mã vạch (BigSeller tự cảnh báo), đụng quyết định 19/11 "không làm chọn khổ giấy, khổ
+   do app máy in lo".
+4. **Đè lớp tự do kiểu ShipXanh là rủi ro thật với Shopee** (luật MY / PH nói đúng việc này; VN chưa nói). Cách an
+   toàn mà vẫn tiện: phân vùng — chỉ thay phần hàng hóa, phần vận chuyển giữ nguyên từng nét.
+5. **Nội dung theo đơn là thứ người bán thấy giá trị ngay.** Hubsell có sẵn hai thứ ít bên có: vị trí kệ
+   (`stock_locations`) và mốc in lần đầu (`labelPrintedAt`). Thiếu ghi chú khách / shop — lấy về được, 0 call thêm.
+6. **"Đơn giản" thắng "linh hoạt".** Đưa nội dung theo đơn của ShipXanh / BigSeller vào khuôn ô tích của Sapo; thêm
+   điều kiện in (không bên nào có) để tờ in chỉ hiện thứ cần cho đúng đơn đó.
+
+## 5. Phương án đề xuất
+
+### 5.1 Nguyên tắc
+
+1. **Hai vùng.** Vùng vận chuyển của hãng (mã vạch, mã phân tuyến, người gửi / nhận, COD, chỉ dẫn đồng kiểm, khối
+   lượng) không bao giờ bị đè, che, nén. Chú thích chỉ vào **vùng hàng hóa** hoặc **trang kèm**.
+2. Không bao giờ làm hỏng lượt in: khối lỗi → đơn đó in nguyên phiếu sàn, màn kết quả nói số đơn.
+3. Không che mò: khuôn tem chưa đo → khối không in vào tem (chuyển sang trang kèm nếu người bán bật).
+4. Không ăn bộ nhớ tiến trình web: vẽ lúc ghép tệp; mọi việc đọc lớp chữ PDF ở worker.
+5. Người bán không bao giờ nhập tọa độ / mm.
+6. Một nguồn vẽ: xem trước web, xem trước app, tệp in — cùng một hàm máy chủ.
+
+### 5.2 Vùng hàng hóa theo từng sàn
+
+| Sàn | Vùng hàng hóa | Bản đầu |
+|---|---|---|
+| TikTok | Phần phiếu đóng gói dưới tem (`SHIPPING_LABEL_AND_PACKING_SLIP`, dòng "Tổng N mặt hàng" trở xuống) | **Thay bằng khối Hubsell** (như 19/11, sau khi đo) |
+| Lazada | Danh sách món khi xin `print_item_list: true` | Đo trước (lát 0); nếu nằm tách khỏi phần tem như TikTok thì thay, không thì trang kèm |
+| Shopee | Ô "Nội dung hàng" nằm **trong thân vận đơn**, sát chỉ dẫn đồng kiểm + COD | **Không đè.** Khối đi vào **trang kèm A6** in liền sau tem (dùng lại phiếu xuất hàng). Gửi ticket hỏi Shopee VN; được phép rõ ràng mới mở chế độ thay ô "Nội dung hàng" |
+
+Trang kèm tốn thêm một tờ / đơn → là lựa chọn người bán bật, không mặc định. Đơn một món mà chỉ cần SKU thì tem
+Shopee đã có "Nội dung hàng" — người bán có thể không cần trang kèm.
+
+### 5.3 Thư viện khối
+
+Mỗi khối = một công tắc + vài lựa chọn nhỏ; điều kiện in viết sẵn, người bán chỉ tích.
+
+| Khối | Nội dung | Điều kiện in | Nguồn dữ liệu |
+|---|---|---|---|
+| Bảng nhặt hàng | Số lượng (≥ 2 đảo màu) · Seller SKU · phân loại · tên · **vị trí kệ** — bật / tắt cột; dòng tổng "N sản phẩm · M dòng" | Luôn | Có sẵn; kệ từ `stock_locations` của SP kho đã nối |
+| Ghi chú người mua | Lời nhắn khách để lại | Chỉ khi đơn có | Kéo thêm (lát 1) |
+| Ghi chú của shop | Ghi chú người bán cho đơn | Chỉ khi đơn có | Kéo thêm (lát 1) |
+| Dấu "N MÓN" | Ô đen "3 MÓN" | Chỉ khi tổng SL ≥ 2 | Có sẵn |
+| Dấu "HỎA TỐC" | Ô đen | Chỉ đơn hỏa tốc | Có sẵn |
+| Tem "IN LẠI" | "IN LẠI · lần đầu 09:30 09/12" | Chỉ khi đơn đã in | `labelPrintedAt` có sẵn |
+| Giờ in | "In 09:30 09/12" nhỏ | Luôn | Lúc in |
+| Dòng nhắn của shop | ≤ 120 ký tự | Luôn | Mẫu. Chặn chuỗi giống liên kết; câu nhắc luật TikTok ngay dưới ô |
+
+**Không làm bản đầu:** logo / ảnh tự tải (TikTok chỉ cho thông tin liên quan đơn; tốn dung lượng mỗi tem); QR riêng
+(TikTok cấm); dấu "Quay video khi mở hàng" (lời nhắn người mua, không phải chi tiết đơn — với TikTok là vùng xám;
+người bán vẫn tự gõ vào Dòng nhắn được nếu muốn); trình soạn chữ có biến kiểu ShipXanh; bộ luật tự do "SKU X →
+dòng Y"; mã vận đơn cỡ to (đè chỗ của hãng; muốn thì in trên trang kèm ở bản sau).
+
+### 5.4 Vị trí: sổ khuôn tem
+
+- **Khuôn** = (sàn, hãng, loại phiếu, cỡ trang) → khung **vùng hàng hóa** + khung các vật cần né (mã vạch, QR) để
+  giữ ≥ 5 mm.
+- Nạp sẵn từ lát 0. Về sau worker **học khuôn** từ chính các tệp khách in qua Hubsell (đọc lớp chữ tìm mốc "Tổng N
+  mặt hàng" / "Nội dung hàng"; không gọi sàn thêm); khuôn chỉ dùng khi đủ 5 mẫu cùng kết quả (số tự chọn); mốc lệch
+  → ngừng dùng khuôn, báo HQ.
+- Bỏ ô "cao từ đáy tem N mm" khỏi màn khách (giữ ở HQ để chữa cháy).
+
+### 5.5 Cấp cấu hình
+
+- **Mẫu phiếu** có tên; tài khoản có một mẫu "Mặc định" cho mọi gian; **gian chọn mẫu khác được** (shop 20 gian
+  chỉ cần một mẫu — khác Sapo bắt cấu hình từng gian). Không gắn theo hãng như BigSeller: Hubsell đã tự xử lý khác
+  biệt giữa hãng bằng sổ khuôn.
+- Bảng nhỏ riêng (`label_templates` + cột gán ở gian), **không** để trong `Channel.fulfillmentSettings` (batch-runner
+  ghi đè cả cột — bẫy 06/11). Chuyển `User.labelTemplates` cũ thành mẫu "Mặc định".
+
+### 5.6 Màn chỉnh — web + app, một nguồn
+
+- **Web:** hộp In vận đơn → liên kết "Tùy chỉnh phiếu in" (cạnh hai ô Vận đơn / Phiếu xuất hàng). Hai nửa: trái **PDF
+  máy chủ vẽ**, phải danh sách khối; tab theo sàn; một nút "Lưu & Áp dụng"; công tắc tổng "In nguyên phiếu sàn".
+- **Xem trước bằng vận đơn thật gần nhất** của gian đó từ kho vận đơn đã in (nếu gian bật lưu), không có thì tem giả.
+  Không đối thủ nào nói có.
+- **App:** màn `/label-template` đổi sang cùng danh sách khối, cùng API.
+
+### 5.7 Ghi chú đơn — 0 lệnh gọi sàn thêm
+
+- Shopee: thêm trường ghi chú vào `response_optional_fields` của `get_order_detail` đang gọi (tên trường xác nhận ở G8).
+- TikTok: đọc `buyer_message` có sẵn trong Get Order Detail.
+- Lazada: trường ghi chú trong lệnh lấy đơn **[KTĐ]** — kiểm ở lát 0.
+- Lưu hai cột NULL trên `Order` (thêm cột NULL không mặc định = không viết lại bảng). Không điền bù đơn cũ.
+
+### 5.8 Quy mô (mốc 50.000 khách, > 1 triệu đơn / ngày)
+
+- Vẽ vẫn ở bước ghép tệp; trang kèm Shopee dùng phông đã nhúng một lần. Đo lại 200 đơn trước khi bật.
+- Dữ liệu khối đọc trong cùng câu truy vấn của `/bulk/labels`; vị trí kệ một câu gom theo `productId` cho cả lượt.
+- Học khuôn ở worker, giới hạn N tệp / giờ; sổ khuôn vài trăm dòng.
+
+## 6. Giả thuyết phải đo trước khi code
+
+G1–G5 của MOBILE-CHUAN-BI-HANG-IN-PHIEU mục 6 (bảng TikTok cùng độ cao theo hãng; 46 mm với J&T; trang 2 là phần
+tràn; tệp có lớp chữ; trong vùng chỉ có bảng). Thêm:
+
+| # | Giả thuyết | Cách kiểm |
+|---|---|---|
+| G6 | Lazada `print_item_list: true` cho danh sách món nằm tách khỏi phần tem | Script đo, gian Lazada |
+| G7 | Cỡ vạch mã vạch / QR trên tem 3 sàn → khoảng né ≥ 5 mm đủ | Script đo + nhìn tệp |
+| G8 | Shopee VN trả ghi chú người mua / người bán qua `get_order_detail` (tên trường) | Script đọc một đơn có ghi chú |
+| G9 | Tỉ lệ đơn có ghi chú khách | SQL sau lát 1 |
+| G10 | Shopee VN cho / không cho bên thứ ba thêm chữ vào ô "Nội dung hàng" | Ticket Shopee Open Platform |
+
+## 7. Lộ trình
+
+| Lát | Việc | Điều kiện |
+|---|---|---|
+| 0 | Chạy `label-shape-probe.ts` (chỉ đọc, Render shell worker) cho 1 gian TikTok + 1 gian Shopee + 1 gian Lazada; bổ sung luật đo cho Shopee / Lazada vào script. Gửi ticket G10 | **Anh đồng ý** |
+| 1 | Kéo + lưu ghi chú người mua / người bán (0 call thêm), hiện trong chi tiết đơn | Sau G8 |
+| 2 | Mô hình mẫu mới (khối + cấp gian), API, chuyển mẫu cũ; vẽ khối vào vùng hàng hóa TikTok; trang kèm Shopee | Sau lát 0 |
+| 3 | Màn chỉnh web + đổi màn app; xem trước bằng vận đơn thật | Sau lát 2 |
+| 4 | Lazada vùng hàng hóa; Shopee thay ô "Nội dung hàng" nếu ticket cho phép | Sau G6, G10 |
+| 5 | Học khuôn ở worker | Khi đã có ≥ 2 sàn chạy thật |
+
+Mở cho mọi gói (cùng tinh thần Lưu vận đơn — anh đã chốt 06/11 không thu phí riêng các tiện ích kiểu này).
+
+## 8. Rủi ro
+
+| Rủi ro | Cách giữ |
+|---|---|
+| Hãng từ chối kiện vì tem bị sửa | Không đụng vùng vận chuyển; Shopee chỉ trang kèm tới khi có trả lời; né mã vạch ≥ 5 mm; công tắc "In nguyên phiếu sàn" |
+| Vi phạm luật nội dung TikTok | Không có ảnh / logo / QR; chặn liên kết ở Dòng nhắn; câu nhắc luật dưới ô |
+| Sàn đổi bố cục tem | Học khuôn phát hiện mốc lệch → ngừng dùng khuôn, báo HQ |
+| Hàng giá trị cao / nhạy cảm (Shopee: không hiện tên SP trên phiếu) | Bảng nhặt hàng cho tắt cột tên; nói rõ phủ trắng không xóa chữ trong tệp |
+| Shopee chuyển API in trước Q2/2027 | Lớp chú thích chỉ nhận PDF đã tải, không phụ thuộc cách tải |
+
+## 9. Chờ anh quyết
+
+1. Hướng chung: **hai vùng + thư viện khối có điều kiện + sổ khuôn tem + mẫu theo gian + web và app** (mục 5).
+2. **Shopee:** đồng ý bản đầu dùng **trang kèm** (không đè tem) và gửi ticket hỏi Shopee VN — hay anh chấp nhận rủi ro
+   đè ô "Nội dung hàng" như ShipXanh ngay.
+3. **Cho chạy lát 0** (script đo phiếu thật, chỉ đọc, Render shell worker).
+4. Danh sách khối bản đầu (mục 5.3) — thêm / bớt.
+
+Anh 09/12 tối: "Được rồi. Em kiểm tra lại phương án một lần nữa, anh cần thứ tự em định làm gì, làm vào khu vực
+nào, mô hình cây sẽ như thế nào? Và quan trọng nhất là trải nghiệm của khách hàng phải dễ sử dụng nữa. Phải là
+một cấu trúc chuẩn vì bây giờ code của mình rất lớn… làm trên local và test giả lập cho các đơn hàng nhiều sản
+phẩm" → mục 10.
+
+## 10. Rà lần hai + kế hoạch thực thi (09/12 tối) — CHƯA CODE
+
+### 10.1 Sáu điểm rà ra khi đối chiếu với mã — phương án đổi theo
+
+| # | Rà ra | Đổi |
+|---|---|---|
+| 1 | "Trang kèm" cho Shopee **đã tồn tại**: chính là **phiếu xuất hàng** A6 đang in liền sau vận đơn (`fulfillment/pick-list-pdf.ts` — có SKU, tên, số lượng, vị trí kệ, sẵn cả ô `note` chưa ai dùng) | Không dựng trang mới. Thư viện khối in ra **hai mặt giấy**: (a) vùng hàng hóa trên vận đơn, (b) phiếu xuất hàng. Cùng một bộ công tắc. Khách chỉ chọn "in ở đâu" cho từng sàn |
+| 2 | **Nội dung không khác nhau giữa các sàn**, chỉ khác chỗ in | Mẫu = "in những gì" (một bộ cho mọi sàn) + "in ở đâu" (một dòng mỗi sàn). Bỏ kiểu ba tab ba bộ cài đặt của ShipXanh / bản 19/11 |
+| 3 | App đang **chép tay luật ghép chữ** của máy chủ (`hubsell-mobile/src/lib/label-template.ts`, dòng đầu tệp tự ghi "Sửa bên kia phải sửa theo") → hai nguồn | Máy chủ tách **dàn trang** (khối + đơn + khung → danh sách lệnh vẽ, thuần hàm) khỏi **vẽ** (lệnh → PDF). Web và app nhận chính danh sách lệnh đó để vẽ khung xem trước → một nguồn, không ai chép luật |
+| 4 | Đường in nằm **trong route**: `/bulk/labels` dài ~200 dòng trong `routes/orders.ts` (2.119 dòng), tự lo tải phiếu, lập kế hoạch chèn, dựng phiếu xuất, ghép, xếp hàng lưu kho | Trước khi thêm gì: tách thành `services/label-print/` (route chỉ còn đọc tham số + trả tệp). Tách **không đổi hành vi**, có test so tệp ra trước / sau |
+| 5 | Bảng dài quá vùng thì bản 19/11 **cắt** và ghi "+ N dòng nữa" | Không bao giờ giấu hàng: đơn tràn thì **tự in thêm phiếu xuất hàng cho riêng đơn đó**, trên vận đơn ghi "Xem phiếu kèm" |
+| 6 | App bản 1.5.0 → 1.6.1 đang gọi `GET / PUT /api/orders/label-template` theo khuôn cũ | Giữ hai đường cũ làm **lớp tương thích** (đọc / ghi vào mẫu Mặc định) tới khi bản app cũ hết người dùng |
+
+Hai câu hỏi thêm cho lát đo phiếu thật (đều chỉ đọc):
+- **G11:** TikTok `SHIPPING_LABEL` trần khổ A6 để **trống** nửa dưới hay phóng tem kín trang? Nếu trống → Hubsell vẽ
+  thẳng vào chỗ trống, không phải phủ trắng bảng của sàn (hết chuyện chữ gốc còn trong tệp, hết chuyện tràn tờ hai).
+- **G12:** Shopee VN trả gì cho `get_shipping_document_data_info` với từng hãng (được tự dựng tem hay "Not allowed
+  to self design AWB")? Đây là đường **chính thức** để có bảng nhặt hàng ngay trên vận đơn Shopee; Sapo có vẻ đi
+  đường này **[SR — suy từ việc Sapo cho sửa cả tên / địa chỉ người gửi trên tem]**. Không làm ở bản đầu, nhưng phải
+  biết trước để không thiết kế chặn đường.
+
+### 10.2 Khách dùng thế nào
+
+**Nguyên tắc: bật MỘT công tắc là dùng được.** Mặc định đã chọn sẵn thứ hợp lý; mọi thứ khác là tùy chọn.
+
+1. **Lối vào** (không thêm mục sidebar): hộp "In vận đơn" trên trang Đơn hàng có dòng *"Chú thích trên phiếu: Đang
+   tắt · Thiết lập"*; app giữ dòng "Tùy chỉnh phiếu in" ở hộp Xử lý đơn / In phiếu như hiện nay.
+2. **Trang `/orders/print-template`** — hai nửa:
+   - **Trái: tờ in xem trước**, đổi ngay theo từng công tắc. Phía trên có dãy nút **đơn mẫu**: *1 món · 3 món · 12
+     món · Có ghi chú · In lại* — khách bấm để thấy mỗi loại đơn ra giấy thế nào (đây cũng là chỗ khách hiểu "điều
+     kiện in" mà không phải đọc chữ nào).
+   - **Phải: ba khối cài đặt**
+     - *In chú thích* — công tắc tổng.
+     - *In ở đâu* — mỗi sàn một dòng: TikTok `Trên vận đơn | Phiếu kèm`; Shopee `Phiếu kèm` (lựa chọn "Trên vận
+       đơn" hiện mờ kèm một câu lý do); Lazada như Shopee cho tới khi đo xong.
+     - *In những gì* — danh sách ô tích, mỗi ô một dòng chú nhỏ nói khi nào in ("chỉ khi đơn có ghi chú", "chỉ khi
+       đơn từ 2 món"). Bảng nhặt hàng có 4 ô cột con. Cuối cùng là ô *Dòng nhắn của shop*.
+   - Chân trang: **Lưu & áp dụng** (nút chính) · In thử.
+3. **Nhiều gian:** mặc định một mẫu cho mọi gian. Dòng nhỏ *"Gian X cần in khác? Tạo mẫu riêng"* — chưa bấm thì
+   không thấy khái niệm "mẫu" ở đâu cả (ẩn bằng sự vắng mặt, cùng nguyên tắc với Vị trí chứa hàng).
+4. **Lúc in:** không hỏi thêm gì. Màn kết quả chỉ nói khi có chuyện: "3 đơn dài quá, đã in kèm phiếu", "2 đơn chưa
+   in được chú thích nên in nguyên phiếu sàn".
+5. Nhân viên xem được, chỉ chủ shop lưu được (như hiện nay).
+
+Mặc định khi bật: bảng nhặt hàng (số lượng · SKU · phân loại), dấu N MÓN, tem IN LẠI, ghi chú người mua, ghi chú
+của shop. Tắt sẵn: cột tên, cột vị trí kệ (tự bật gợi ý khi shop có dùng vị trí), giờ in, dòng nhắn.
+
+### 10.3 Khu vực đụng tới
+
+| Khu vực | Việc | Đụng mã cũ |
+|---|---|---|
+| **Database** | Bảng mới `label_templates` (bật RLS); cột `Channel.labelTemplateId` (NULL = dùng mẫu Mặc định); cột `Order.buyerNote`, `Order.sellerNote` (NULL, không điền bù) | `Order`: migration theo bẫy khóa bảng đơn (lấy khóa có thử lại) |
+| **Máy chủ — in** | Thư mục mới `services/label-print/`; `services/label-overlay/` dời vào trong; `fulfillment/pick-list-pdf.ts` + `merge-pdf.ts` giữ chỗ, được gọi qua lớp mới | `routes/orders.ts` (rút ~200 dòng ra), `routes/label-template.ts` (thêm đường mới, giữ đường cũ) |
+| **Máy chủ — đồng bộ đơn** | Ghi hai cột ghi chú ở chỗ ghi đơn của 3 sàn | `integrations/{shopee,tiktok,lazada}/service.ts` + `shopee/client.ts` (thêm trường xin) |
+| **Máy chủ — giả lập** | Sàn giả lập thêm tem TikTok trần, tem Lazada có danh sách món; bộ đơn thử nhiều sản phẩm | `fulfillment/fake-label-pdf.ts`, `fake.ts` |
+| **Web** | Trang `/orders/print-template`, nhóm component `components/orders/print-template/`, dòng lối vào ở `print-options.tsx`, tiêu đề trang ở `app-shell.tsx` | 2 tệp sửa nhỏ |
+| **App** | `LabelTemplateScreen.tsx` viết lại theo khối; `LabelPreview.tsx` vẽ từ lệnh máy chủ; `lib/label-template.ts` bỏ phần luật chép tay | 3 tệp; đi OTA được (không thêm module native) |
+| **Không đụng** | Chuẩn bị hàng, adapter 3 sàn (`fulfillment/shopee.ts`…), kho vận đơn đã in (vẫn lưu bản gốc của sàn), sổ cái, tài chính | — |
+
+### 10.4 Cây thư mục
+
+```
+backend/
+├─ prisma/migrations/
+│   ├─ <ts>_label_templates/            bảng mẫu + Channel.labelTemplateId (RLS bật)
+│   └─ <ts>_order_notes/                Order.buyerNote, Order.sellerNote
+├─ scripts/label-shape-probe.ts         (đã có) thêm G6, G11, G12
+└─ src/
+    ├─ config/label-molds.ts            SỔ KHUÔN TEM: sàn × hãng × loại phiếu → khung vùng hàng hóa + khung phải né
+    ├─ routes/
+    │   ├─ orders.ts                    /bulk/labels, /:id/saved-label → chỉ còn gọi label-print
+    │   └─ label-template.ts            đường mới (mẫu, gán gian, xem trước) + lớp tương thích cho app cũ
+    └─ services/
+        ├─ fulfillment/                 (giữ) adapter sàn, phiếu xuất hàng, ghép tệp, sàn giả lập
+        └─ label-print/                 ★ MỘT cửa cho mọi lượt in vận đơn
+            ├─ index.ts                 buildPrintFile() — route in và in lại đều gọi vào đây
+            ├─ collect.ts               tải phiếu từ sàn theo gian (rút từ route, không đổi hành vi)
+            ├─ order-facts.ts           gom dữ liệu MỘT đơn cho khối: dòng hàng, ghi chú, kệ, in lại, hỏa tốc
+            ├─ template/
+            │   ├─ schema.ts            kiểu mẫu + mặc định + làm sạch (thuần)
+            │   ├─ resolve.ts           gian → mẫu đang áp (mẫu riêng của gian, không có thì Mặc định)
+            │   ├─ legacy.ts            đọc User.labelTemplates cũ + khuôn dữ liệu của app cũ
+            │   └─ content-rules.ts     luật nội dung theo sàn (chặn liên kết ở dòng nhắn…)
+            ├─ blocks/                  mỗi khối MỘT tệp, cùng một giao diện: (đơn, tùy chọn) → nội dung | không in
+            │   ├─ index.ts             danh bạ khối + thứ tự + mức ưu tiên khi chật
+            │   ├─ pick-table.ts        buyer-note.ts   seller-note.ts   shop-message.ts
+            │   └─ item-count-badge.ts  express-badge.ts  reprint-stamp.ts  printed-at.ts
+            ├─ layout/                  THUẦN — không pdf-lib, không DB
+            │   ├─ ops.ts               kiểu "lệnh vẽ" (ô, chữ, đường kẻ)
+            │   ├─ measure.ts           đo bề rộng chữ theo phông
+            │   ├─ fit.ts               co chữ → chia cột → báo tràn (không cắt giấu)
+            │   └─ compose.ts           khối + khung → danh sách lệnh vẽ + cờ "cần phiếu kèm"
+            ├─ surfaces/
+            │   ├─ label-zone.ts        vẽ vào vùng hàng hóa trên vận đơn sàn
+            │   └─ slip-page.ts         vẽ vào phiếu xuất hàng (bọc pick-list-pdf)
+            ├─ molds/
+            │   ├─ resolve.ts           (sàn, hãng, tệp) → khung; không chắc thì trả null
+            │   └─ detect/              dời từ label-overlay: lines.ts, locate.ts, read-page.ts, locate-worker.ts
+            ├─ paint-pdf.ts             lệnh vẽ → pdf-lib (phông nhúng một lần cho cả tệp ghép)
+            └─ __tests__/               blocks.test.ts  layout.test.ts  template.test.ts  print-file.test.ts
+
+frontend/src/
+├─ app/orders/print-template/page.tsx   chỉ ghép component
+├─ components/orders/print-template/
+│   ├─ print-template-screen.tsx        hai nửa + lưu
+│   ├─ sheet-preview.tsx                vẽ tờ in từ lệnh máy chủ (SVG) + dãy nút đơn mẫu
+│   ├─ surface-picker.tsx               "In ở đâu" theo sàn
+│   ├─ block-list.tsx                   "In những gì"
+│   └─ shop-template-picker.tsx         mẫu riêng cho gian (chỉ hiện khi cần)
+├─ components/orders/print-options.tsx  (sửa) thêm dòng lối vào
+└─ lib/print-template.ts                kiểu + gọi API + hàm thuần (+ __tests__/print-template.test.ts)
+
+hubsell-mobile/src/
+├─ screens/LabelTemplateScreen.tsx      (viết lại) cùng danh sách khối
+├─ components/LabelPreview.tsx          (viết lại) vẽ từ lệnh máy chủ bằng react-native-svg (đã cài)
+├─ api/label-template.ts                (sửa) đường mới
+└─ lib/label-template.ts                (gọn lại) chỉ còn kiểu + so sánh bản nháp
+```
+
+Luật giữ cây: thêm một khối = một tệp trong `blocks/` + một dòng danh bạ + một ca test, không sửa chỗ khác. Thêm
+một sàn / hãng = một dòng trong `config/label-molds.ts`. `layout/` không được import pdf-lib hay prisma (có test
+chặn, cùng kiểu `no-module-state`).
+
+### 10.5 Thứ tự làm — tất cả trên local, sàn giả lập (`FULFILLMENT_FAKE=1`)
+
+| Bước | Việc | Xong khi |
+|---|---|---|
+| 1 | **Tách đường in ra `label-print/`**, không đổi hành vi | Test so tệp ra trước / sau giống nhau cho 3 sàn, có / không phiếu xuất |
+| 2 | **Dàn trang + khối + vẽ** (phần lõi, thuần) | Bộ đơn giả lập mục 10.6 ra đúng trên cả hai mặt giấy; em gửi anh ảnh từng ca |
+| 3 | **Ghi chú người mua / người bán**: migration + ghi ở 3 sàn + hiện trong chi tiết đơn | Test đồng bộ đơn; không thêm lệnh gọi sàn nào |
+| 4 | **Mẫu mới**: bảng, API, gán gian, chuyển mẫu cũ, lớp tương thích app cũ | App bản hiện tại (chưa sửa) vẫn đọc / lưu được |
+| 5 | **Web**: trang chỉnh + lối vào | Soi 1280 → 1700, sáng + tối, gian tên dài, shop 20 gian |
+| 6 | **App**: màn chỉnh mới | Soi 320 → 430, sáng + tối |
+| 7 | Mở rộng script đo (G6, G11, G12) — **viết, chưa chạy** | Chạy được với sàn giả lập |
+| — | **Dừng, anh xem local.** Chưa commit, chưa push | — |
+| 8 | Sau khi anh duyệt + cho chạy đo trên prod: điền `label-molds.ts` bằng số thật, mới bật cho khách | — |
+
+Bước 1 đi trước vì mọi bước sau cắm vào đó; bước 2 trước bước 3–6 vì là chỗ dễ sai nhất (đơn nhiều sản phẩm) và
+không phụ thuộc gì.
+
+### 10.6 Bộ đơn giả lập (cố định, dùng cho test lẫn dãy nút "đơn mẫu" trên màn chỉnh)
+
+| Ca | Đơn | Soi gì |
+|---|---|---|
+| A | 1 dòng, số lượng 1 | Không có dấu N MÓN; tờ gọn |
+| B | 1 dòng, số lượng 5 | Dấu "5 MÓN"; ô số lượng đảo màu |
+| C | 3 dòng | Ca phổ biến |
+| D | 8 dòng | Co chữ một cột |
+| E | 20 dòng | Chia hai cột |
+| F | 45 dòng | Tràn → tự in phiếu kèm, không cắt |
+| G | Tên 180 ký tự, SKU 40 ký tự, phân loại 3 tầng | Cắt "…" đúng chỗ, không đè cột |
+| H | Dòng không có SKU; dòng không phân loại | Lùi về phân loại → tên, không in dòng trống |
+| I | Tên có emoji, chữ Hán | Không ra ô vuông |
+| K | Ghi chú người mua 300 ký tự nhiều dòng + ghi chú shop | Tối đa 2 dòng mỗi ghi chú trên vận đơn, đủ trên phiếu kèm |
+| L | Hỏa tốc + in lại | Hai dấu cùng hàng với dấu N MÓN không đè nhau |
+| M | Hàng ở 2 vị trí kệ, một vị trí sổ âm | Cột vị trí |
+| N | Đơn có quà tặng 0 đ | Dòng quà vẫn có trong bảng |
+
+Mỗi ca × 3 sàn giả lập × 2 mặt giấy. Kiểm bằng test (số dòng in được, cờ tràn, không lệnh vẽ nào lọt ngoài khung,
+không lệnh nào chạm khung phải né) **và** bằng mắt (em mở từng tệp, gửi anh ảnh).
+
+### 10.8 Anh phản hồi 09/12 tối: "Nếu trên phiếu kèm thì seller cần phải in 2 tờ… Khá bất tiện" — đề xuất đổi, CHỜ ANH CHỐT
+
+Đúng: phiếu kèm = mỗi đơn hai tờ giấy nhiệt (vẫn một lần bấm in, nhưng giấy gấp đôi và người đóng hàng phải giữ
+đúng cặp). Trùng với lời chê "tốn giấy" 04/09. Em đổi đề xuất mặc định:
+
+| Sàn | Mặc định mới | Phiếu kèm còn dùng khi |
+|---|---|---|
+| TikTok | Một tờ — trên vận đơn (không đổi) | Đơn dài quá vùng; khách tự chọn |
+| Shopee | **Một tờ — viết vào đúng ô "Nội dung hàng" của tem** (ô danh sách món, không phải phần vận chuyển); không chạm mã vạch, QR, mã phân tuyến, địa chỉ, tiền thu | Như trên; hoặc Shopee trả lời ticket là không cho |
+| Lazada | Như Shopee, sau khi đo | Như trên |
+
+- Đây là cách ShipXanh và AutoShopee đang làm ở Việt Nam. **Rủi ro còn nguyên:** Shopee VN không có câu cho phép
+  lẫn câu cấm; SPX PH và Shopee MY / PH thì cấm. Giảm rủi ro: chỉ đúng một ô đó, một công tắc ở `config/label-molds.ts`
+  để đưa cả sàn về phiếu kèm ngay khi cần, vẫn gửi ticket hỏi Shopee VN.
+- **Chưa đo:** ô "Nội dung hàng" trên tem thật chứa được mấy dòng theo từng hãng; và tệp gộp 50 đơn của Shopee có
+  đối được trang ↔ đơn không (không đối được thì phải tải riêng từng đơn như lúc in kèm phiếu xuất hàng — chậm hơn,
+  phải đo trước khi hứa).
+- Cấu trúc mục 10.4 không đổi: Shopee chỉ là thêm một khuôn trong sổ khuôn tem và đổi giá trị mặc định "in ở đâu".
+
+### 10.9 ANH CHỐT 09/12 tối: MỘT TỜ cho mọi sàn
+
+Anh: "Làm trên 1 tờ thôi. Shipxanh được thì mình cũng được. Nếu mình bị lỗi sàn cảnh báo thì lúc đó sẽ lấy lý do
+là shipxanh và autoshopee được sao mình không được. Anh nghĩ họ không tới mức xóa cả app".
+
+- Shopee: viết vào ô "Nội dung hàng" của tem. **Anh đã nhận rủi ro luật sàn — không hỏi lại, không gửi ticket hỏi
+  Shopee VN** (hỏi là tự rước câu trả lời "không"; suy luận của em từ lời anh, anh chưa nói thẳng về ticket).
+- Màn khách **bỏ hẳn khối "In ở đâu"**: chỉ còn công tắc + "In những gì". Phiếu kèm không còn là lựa chọn của khách.
+- Đơn không vừa một tờ: co chữ → hai cột → vẫn không vừa thì in thêm tờ thứ hai **cho riêng đơn đó** (em tự chọn,
+  anh chưa nhận xét — lý do: cắt bớt dòng hàng là đóng thiếu hàng). Ngưỡng tràn đo ở bước 2.
+- Phiếu xuất hàng (ô tích "Phiếu xuất hàng" ở hộp in, có từ 04/09) là tính năng riêng, giữ nguyên.
+- Công tắc theo sàn ở `config/label-molds.ts` vẫn có, để tắt cả sàn khi sàn cảnh báo.
+
+### 10.10 Bước 1 XONG trên local (09/12, 21:05) — tách đường in, CHƯA COMMIT
+
+- Mới: `backend/src/services/label-print/index.ts` (`buildPrintFile`, `applySavedLabelTemplate`),
+  `collect.ts` (`collectLabels` — lấy vận đơn theo gian, nhận adapter qua tham số để test được),
+  `__tests__/collect.test.ts` (7 ca, có ca tệp gộp của sàn).
+- Sửa: `routes/orders.ts` 2.119 → 1.919 dòng — `/bulk/labels` chỉ còn đọc tham số + trả tệp, `/:id/saved-label` gọi
+  `applySavedLabelTemplate`; route không còn import `label-overlay`. `fulfillment/types.ts` thêm `toFulfillRef` dùng chung.
+- **So trước / sau:** chụp mốc qua HTTP với sàn giả lập trên mã cũ (18 ca: Shopee / TikTok / Lazada / trộn 3 sàn /
+  toàn đơn chưa chuẩn bị × ba kiểu in, + 3 ca lỗi 400 / 404; mẫu TikTok bật để có lớp chèn) — mỗi ca ghi mã trả về,
+  tóm tắt `X-Hubsell-Labels`, số trang, cỡ từng trang, chữ từng trang. Mốc chạy hai lần giống nhau; sau khi tách
+  chạy hai lần, **tệp mốc sau giống tệp mốc trước từng byte** (so mã trả về, tóm tắt, số trang, cỡ và chữ từng trang — KHÔNG so byte của PDF, nên nét vẽ lệch mà chữ không đổi thì không bắt được). tsc sạch; 4 tệp test 69 ca xanh (label-print, label-overlay,
+  label-archive, fulfillment-pdf).
+- **Chưa phủ:** sàn giả lập không trả tệp gộp nên đường gộp chỉ có test đơn vị, chưa qua HTTP; `/:id/saved-label`
+  chưa gọi thật (kho tệp không bật trên local) — phần dời sang là 10 dòng bọc `overlayLabels`. Chưa chạy
+  `npm run build` (làm trước khi push).
+- `services/label-overlay/` CHƯA dời vào `label-print/` — để bước 2, khi nó được thay bằng khối + dàn trang, khỏi dời hai lần.
+
+### 10.7 Việc chưa chắc — nói trước
+
+- Khung vùng hàng hóa trên tem thật **chưa có số đo**; cả bước 1–7 chạy trên tem giả. Không bật cho khách trước bước 8.
+- Nếu đo ra bảng TikTok **không** nằm cố định theo hãng (G1 sai) thì phải dò từng tệp ở worker — phần `molds/detect`
+  đã để sẵn chỗ, nhưng là thêm việc.
+- Tên trường ghi chú của Shopee và Lazada chưa xác nhận; bước 3 làm TikTok chắc trước, hai sàn kia viết theo tài
+  liệu rồi kiểm ở bước 8.

@@ -75,6 +75,16 @@ export interface FulfillOrderRef {
   platformPackageId: string | null;
 }
 
+/** Rút phần adapter cần từ một dòng đơn (route và đường in dùng chung). */
+export function toFulfillRef(o: FulfillOrderRef): FulfillOrderRef {
+  return {
+    id: o.id,
+    orderCode: o.orderCode,
+    trackingCode: o.trackingCode,
+    platformPackageId: o.platformPackageId,
+  };
+}
+
 export interface LabelFetchResult {
   /** PDF vận đơn theo từng đơn (đơn lỗi không có mặt trong map). */
   pdfs: Map<string, Buffer>;
