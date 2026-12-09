@@ -48,12 +48,12 @@ export function moldFitsPage(mold: LabelMold, page: { width: number; height: num
 export function resolveMold(
   platform: ChannelName,
   page: { width: number; height: number },
-  opts: { allowSample: boolean; molds?: LabelMold[]; carrier?: string | null }
+  opts: { allowSample: boolean; molds?: LabelMold[]; carrier?: string | null; /** Chỉ script đo: dùng cả khuôn đang thử. */ allowTrial?: boolean }
 ): LabelMold | null {
   if (!PLATFORM_ANNOTATE[platform]) return null;
   for (const mold of opts.molds ?? LABEL_MOLDS) {
     if (mold.platform !== platform) continue;
-    if (mold.trial) continue;
+    if (mold.trial && !opts.allowTrial) continue;
     if (mold.sampleOnly && !opts.allowSample) continue;
     if (!moldFitsPage(mold, page)) continue;
     if (!moldFitsCarrier(mold, opts.carrier)) continue;

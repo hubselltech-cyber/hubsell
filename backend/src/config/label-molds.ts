@@ -96,25 +96,28 @@ export const LABEL_MOLDS: LabelMold[] = [
   },
   {
     // Shopee — SPX Express. 12 đơn / 2 gian (1 và 3 món): ô "Nội dung hàng" nằm giữa hai nét kẻ
-    // 102,2 và 251,8 pt; mã QR ở góc phải ô (từ x = 214,7 pt), dòng lưu ý của sàn ở đáy ô (đỉnh
-    // chữ ≤ 134,8 pt). Khung chỉ lấy CỘT TRÁI, phía trên dòng lưu ý.
+    // 102,2 và 251,8 pt; mã QR ở góc phải ô (từ x = 214,7 pt), dòng lưu ý của sàn ở đáy ô (bốn
+    // dòng chữ 6 pt, dòng trên cùng ở 122,8 → đỉnh chữ ~128,8 pt). Khung chỉ lấy CỘT TRÁI, phía
+    // trên dòng lưu ý. Soi 20 tem / 3 gian (10/12): đơn nhiều món có dòng hàng của sàn xuống tới
+    // 133,3 pt → đáy khung 131 để phủ trọn, không để dòng hàng của sàn ló ra dưới khung.
     key: "shopee-spx-express",
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
-    zone: { left: 10.5, bottom: 136, right: 210.5, top: 251 },
+    zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
     dropExtraPages: false,
     carriers: ["SPX Express"],
     sampleOnly: false,
     trial: true,
   },
   {
-    // Shopee — Giao Hàng Nhanh. 4 đơn / 1 gian (đều 1 món): ô nằm giữa hai nét kẻ 79,0 và
+    // Shopee — Giao Hàng Nhanh. Đo 4 đơn / 1 gian (đều 1 món): ô nằm giữa hai nét kẻ 79,0 và
     // 268,3 pt; cột phải bắt đầu ở x = 208 pt (QR từ 211,7 pt); dòng lưu ý của sàn có đỉnh chữ
-    // 99 pt. "GHN - Hàng Cồng Kềnh" có đáy ô khác (98,5 pt, mới đo 2 đơn) → chưa có khuôn.
+    // 99 pt → đáy khung 101,5 (cùng khoảng hở với khuôn SPX). Soi 17 tem / 3 gian (10/12).
+    // "GHN - Hàng Cồng Kềnh" có đáy ô khác (98,5 pt, mới đo 2 đơn) → chưa có khuôn.
     key: "shopee-ghn",
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
-    zone: { left: 9, bottom: 103, right: 206.5, top: 267.5 },
+    zone: { left: 9, bottom: 101.5, right: 206.5, top: 267.5 },
     dropExtraPages: false,
     carriers: ["Giao Hàng Nhanh"],
     sampleOnly: false,

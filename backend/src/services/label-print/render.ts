@@ -47,6 +47,8 @@ export async function renderOrderLabel(
     carrier?: string | null;
     /** Cho dùng khuôn tem mẫu (sàn giả lập, test). */
     allowSampleMolds: boolean;
+    /** Chỉ script đo (vẽ thử lên tem thật trước khi bật): dùng cả khuôn đang `trial`. */
+    allowTrialMolds?: boolean;
   }
 ): Promise<RenderResult> {
   const src = await PDFDocument.load(input.labelPdf, { ignoreEncryption: true });
@@ -61,7 +63,7 @@ export async function renderOrderLabel(
   const mold = resolveMold(
     input.platform,
     { width: first.getWidth(), height: first.getHeight() },
-    { allowSample: input.allowSampleMolds, carrier: input.carrier }
+    { allowSample: input.allowSampleMolds, carrier: input.carrier, allowTrial: input.allowTrialMolds === true }
   );
   if (!mold) return copyAll("no-mold");
 

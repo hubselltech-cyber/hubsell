@@ -58,7 +58,12 @@
 import "dotenv/config";
 import { ChannelName, ShippingStatus, type Channel } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
+import { PDFDocument } from "pdf-lib";
 import { LABEL_MOLDS } from "../src/config/label-molds";
+import { embedPrintFonts } from "../src/services/label-print/paint-pdf";
+import { renderOrderLabel } from "../src/services/label-print/render";
+import { PRINT_SAMPLES } from "../src/services/label-print/samples";
+import { DEFAULT_PRINT_TEMPLATE } from "../src/services/label-print/template/schema";
 import { moldFitsCarrier, moldFitsPage } from "../src/services/label-print/molds/resolve";
 import { platformFetch } from "../src/lib/platform-http";
 import { getFulfillmentAdapter, type FulfillOrderRef } from "../src/services/fulfillment";
@@ -118,6 +123,9 @@ const GOODS_HINT_KEY = /mathang|sanpham|noidunghang|tongsl|productname|sellersku
 const ODD_KEY = /thuho|tienthu|chuky|kynhan|mavandon|tracking|orderid|nguoinhan|nguoigui/;
 const isGoodsHint = (text: string) => GOODS_HINT.test(text) || GOODS_HINT_KEY.test(anchorKey(text));
 const isOdd = (text: string) => ODD.test(text) || ODD_KEY.test(anchorKey(text));
+/** PROBE_RENDER=1: ve thu chu thich len tem that bang ham ve cua duong in (don mau PROBE_SAMPLE, mac dinh C = 3 dong). */
+const RENDER = process.env.PROBE_RENDER === "1";
+const RENDER_SAMPLE = process.env.PROBE_SAMPLE ?? "C";
 /** Chi do don cua hang van chuyen co ten chua chuoi nay (PROBE_CARRIER="J&T") — de do tung hang mot. */
 const CARRIER = (process.env.PROBE_CARRIER ?? "").trim();
 
@@ -262,6 +270,50 @@ function reportMolds(platform: Platform, page: PageGeometry, carrier: string | n
   }
   for (const c of codesIn.slice(0, 2)) console.log(`   !! ma/anh trong khung L${pt(c.left)} B${pt(c.bottom)} R${pt(c.right)} T${pt(c.top)}pt`);
   for (const r of rulesCut.slice(0, 2)) console.log(`   !! net ke bi cat y=${pt(r.y)}pt x=${pt(r.left)}..${pt(r.right)}pt`);
+}
+
+/**
+ * VE THU (PROBE_RENDER=1): chay DUNG ham ve cua duong in (renderOrderLabel) len tem that voi mot don
+ * mau 3 mon, cho dung ca khuon dang thu, roi do lai tep ket qua. Kiem he toa do: chu Hubsell ve them
+ * phai nam TRONG khung cua khuon khi doc bang cung bo do (trang xoay / MediaBox lech goc se lo o day).
+ * Tep ket qua khong luu, khong gui di dau.
+ */
+async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry, carrier: string | null): Promise<void> {
+  const out = await PDFDocument.create();
+  const fonts = await embedPrintFonts(out);
+  const facts = (PRINT_SAMPLES.find((x) => x.key === RENDER_SAMPLE) ?? PRINT_SAMPLES[0]).facts;
+  const res = await renderOrderLabel(out, fonts, {
+    labelPdf: pdf,
+    platform: platform as ChannelName,
+    facts,
+    template: { ...DEFAULT_PRINT_TEMPLATE, enabled: true },
+    carrier,
+    allowSampleMolds: false,
+    allowTrialMolds: true,
+  });
+  if (!res.applied) {
+    console.log(`   ve thu: KHONG ve (${res.skipped})`);
+    return;
+  }
+  const z = LABEL_MOLDS.find((m) => m.key === res.moldKey)!.zone;
+  const geo = await readLabelGeometry(Buffer.from(await out.save()));
+  const d = diffGeometry(base, geo);
+  const added = d.added.filter((a) => a.page === 1);
+  const outside = added.filter(
+    (a) => !(a.line.x >= z.left - 1 && a.line.right <= z.right + 1 && a.line.y >= z.bottom - 1 && a.line.y + a.line.height <= z.top + 1)
+  );
+  const p = geo.pages[0];
+  // Vien khung Hubsell ve (o to trang + net vien): tim net ve nao trong tep ket qua nam sat khung nhat.
+  const off = (m: { left: number; bottom: number; right: number; top: number }) =>
+    Math.max(Math.abs(m.left - z.left), Math.abs(m.right - z.right), Math.abs(m.top - z.top), Math.abs(m.bottom - z.bottom));
+  const w = [...p.marks].sort((m1, m2) => off(m1) - off(m2))[0];
+  const fits = w !== undefined && off(w) < 1.5;
+  console.log(
+    `   ve thu ${res.moldKey}: trang ${geo.pageCount} (goc ${base.pageCount}) xoay=${p.rotate} | them ${added.length} dong, NGOAI KHUNG ${outside.length} | ` +
+      `vien khung ${w ? `L${pt(w.left)} B${pt(w.bottom)} R${pt(w.right)} T${pt(w.top)}` : "khong thay"} ${fits ? "= DUNG KHUNG" : "!! LECH KHUNG"} | ` +
+      `dong goc giu cho ${d.kept}, mat ${d.gone.length} | to kem ${res.extraSheets}`
+  );
+  for (const a of outside.slice(0, 3)) console.log(`   !! chu ve them ngoai khung y=${pt(a.line.y)}pt x=${pt(a.line.x)}..${pt(a.line.right)}pt`);
 }
 
 /** Bo cuc trang (PROBE_DUMP=1): net ke ngang + dong chu da che noi dung. */
@@ -568,6 +620,13 @@ async function probeChannel(channel: Channel, shopLabel: string, take: number, e
     console.log(`${tag} | ${shapeText(pdf, geo)}`);
     const sample = reportZone(platform, p1);
     if (p1.textItems > 0) reportMolds(platform, p1, o.shippingCarrierName);
+    if (RENDER && p1.textItems > 0) {
+      try {
+        await reportRender(platform, pdf, geo, o.shippingCarrierName);
+      } catch (err) {
+        console.log(`   ve thu: LOI ${errText(err)}`);
+      }
+    }
     if (process.env.PROBE_DUMP === "1" && n === 1) dumpLayout(p1);
     if (sample) {
       located += 1;
