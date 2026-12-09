@@ -361,14 +361,32 @@ export function diffGeometry(base: LabelGeometry, variant: LabelGeometry): Geome
 
 // ── Vùng hàng hóa theo sàn ─────────────────────────────────────────────────────
 
-/** Dòng mốc của vùng hàng hóa trên tem từng sàn. Sàn chưa biết chữ thật thì để nhiều cách viết. */
+/**
+ * Chữ của một dòng đưa về dạng để so mốc: bỏ dấu, bỏ MỌI khoảng trắng, chữ thường. Tem Shopee thật
+ * (đo 10/12) vẽ chữ có dấu ghép thành từng mảnh rời — lớp chữ đọc ra "N ộ i dung hàng", so thẳng
+ * với "nội dung hàng" không bao giờ khớp.
+ */
+export function anchorKey(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+/**
+ * Dòng mốc của vùng hàng hóa trên tem từng sàn — so trên `anchorKey(dòng)` (không dấu, không khoảng
+ * trắng). Sàn chưa biết chữ thật thì để nhiều cách viết.
+ */
 export const GOODS_ANCHORS: Record<"SHOPEE" | "TIKTOK" | "LAZADA", RegExp> = {
-  // Bảng sản phẩm của phiếu đóng gói TikTok (label-overlay/locate.ts ANCHORS).
-  TIKTOK: /(tổng|tong)\s*\d+\s*(mặt hàng|mat hang)|total\s*\d+\s*items?/i,
+  // Bảng sản phẩm của phiếu đóng gói TikTok: tem mẫu ghi "Tổng N mặt hàng"; tem thật (đo 10/12) là
+  // dòng tiêu đề tiếng Anh "Product Name | SKU | Seller SKU | Qty".
+  TIKTOK: /tong\d+mathang|total\d+items?|productname.*qty/,
   // Ô "Nội dung hàng (Tổng SL sản phẩm: N)" của tem Shopee VN.
-  SHOPEE: /nội dung hàng|noi dung hang/i,
+  SHOPEE: /noidunghang/,
   // Tem Lazada: CHƯA thấy phiếu thật — đoán theo tem Shopee + cách gọi thường gặp.
-  LAZADA: /nội dung hàng|noi dung hang|danh sách sản phẩm|item (list|name|description)/i,
+  LAZADA: /noidunghang|danhsachsanpham|item(list|name|description)|productname/,
 };
 
 export interface GoodsZone {
@@ -384,7 +402,7 @@ export interface GoodsZone {
 
 /** Vùng hàng hóa trên trang đầu của một tem; null khi không thấy dòng mốc. */
 export function measureGoodsZone(platform: keyof typeof GOODS_ANCHORS, page: PageGeometry): GoodsZone | null {
-  const anchor = page.lines.find((l) => GOODS_ANCHORS[platform].test(l.text));
+  const anchor = page.lines.find((l) => GOODS_ANCHORS[platform].test(anchorKey(l.text)));
   if (!anchor) return null;
   const box = boxAround(page, anchor);
   const floor = lowestInk(page) ?? 0;

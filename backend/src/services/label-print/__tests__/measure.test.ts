@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { LABEL_MOLDS } from "../../../config/label-molds";
 import { buildFakeLabelPdf, type FakeLabelInput } from "../../fulfillment/fake-label-pdf";
 import {
+  GOODS_ANCHORS,
+  anchorKey,
   boxAround,
   codeBoxes,
   concat,
@@ -144,5 +146,15 @@ describe("phân tích thuần", () => {
     expect(bands[0]).toEqual({ bottom: 100.5, top: 299.5 });
     expect(bands[1]).toEqual({ bottom: 0, top: 99.5 });
     expect(lowestInk(p)).toBe(100);
+  });
+
+  it("dòng mốc của tem thật: chữ có dấu bị tách rời vẫn khớp, tiêu đề bảng TikTok tiếng Anh", () => {
+    // Đo 10/12: lớp chữ của tem Shopee đọc ra từng mảnh rời quanh chữ có dấu ghép.
+    expect(anchorKey("N ộ i dung hàng (T ổ ng SL s ả n ph ẩ m: 1)")).toBe("noidunghang(tongslsanpham:1)");
+    expect(GOODS_ANCHORS.SHOPEE.test(anchorKey("N ộ i dung hàng (T ổ ng SL s ả n ph ẩ m: 1)"))).toBe(true);
+    expect(GOODS_ANCHORS.SHOPEE.test(anchorKey("Tiền thu Người nhận:"))).toBe(false);
+    expect(GOODS_ANCHORS.TIKTOK.test(anchorKey("Product NameSKUSeller SKU Qty"))).toBe(true);
+    expect(GOODS_ANCHORS.TIKTOK.test(anchorKey("Tổng 3 mặt hàng"))).toBe(true);
+    expect(GOODS_ANCHORS.TIKTOK.test(anchorKey("Qty Total: 3"))).toBe(false);
   });
 });

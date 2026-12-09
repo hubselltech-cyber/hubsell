@@ -78,6 +78,7 @@ import {
   measureGoodsZone,
   readLabelGeometry,
   GOODS_ANCHORS,
+  anchorKey,
   type GeoLine,
   type LabelGeometry,
   type PageGeometry,
@@ -110,6 +111,13 @@ const errText = (err: unknown) => ascii(err instanceof Error ? err.message : Str
 const GOODS_HINT = /mặt hàng|sản phẩm|nội dung hàng|tổng sl|items?\b|sku|qty|số lượng/i;
 /** Dong KHONG duoc nam trong vung hang hoa: tien thu ho, chu ky, ma van don, ma don. */
 const ODD = /cod|thu hộ|tiền thu|chữ ký|ký nhận|mã vận|tracking|order id|người nhận|người gửi/i;
+// Tem that ve chu co dau thanh manh roi ("N ộ i dung hàng") nen so them tren dang khong dau, khong khoang trang.
+const GOODS_HINT_KEY = /mathang|sanpham|noidunghang|tongsl|productname|sellersku|qtytotal|soluong/;
+const ODD_KEY = /thuho|tienthu|chuky|kynhan|mavandon|tracking|orderid|nguoinhan|nguoigui/;
+const isGoodsHint = (text: string) => GOODS_HINT.test(text) || GOODS_HINT_KEY.test(anchorKey(text));
+const isOdd = (text: string) => ODD.test(text) || ODD_KEY.test(anchorKey(text));
+/** Chi do don cua hang van chuyen co ten chua chuoi nay (PROBE_CARRIER="J&T") — de do tung hang mot. */
+const CARRIER = (process.env.PROBE_CARRIER ?? "").trim();
 
 interface ProbeOrder {
   id: string;
@@ -188,13 +196,13 @@ function reportZone(platform: Platform, page: PageGeometry): ZoneSample | null {
   const zone = measureGoodsZone(platform, page);
   if (!zone) {
     console.log(`   vung: KHONG THAY DONG MOC | ${bandText(page)}`);
-    for (const l of page.lines.filter((x) => GOODS_HINT.test(x.text)).slice(0, 4)) {
+    for (const l of page.lines.filter((x) => isGoodsHint(x.text)).slice(0, 4)) {
       console.log(`   goi y y=${mm(l.y)}mm(${((l.y / page.height) * 100).toFixed(0)}%) "${ascii(l.text, 50)}"`);
     }
     return null;
   }
   const inside = page.lines.filter((l) => l.y <= zone.top && l.y >= zone.bottom && l !== zone.anchor);
-  const odd = inside.filter((l) => ODD.test(l.text));
+  const odd = inside.filter((l) => isOdd(l.text));
   const codes = codeBoxes(page);
   const nearest = codes.length ? Math.min(...codes.map((c) => gapBetween(zone, c))) : null;
   console.log(
@@ -203,6 +211,16 @@ function reportZone(platform: Platform, page: PageGeometry): ZoneSample | null {
       `code=${nearest === null ? "khong thay" : `${mm(nearest)}mm`} head="${ascii(zone.anchor.text, 24)}"`
   );
   console.log(`   ${bandText(page)}`);
+  // Ma vach / QR / anh nam TRONG khung vua do (tem Shopee SPX co QR o goc phai cua o noi dung hang):
+  // khuon phai ne chung, nen in toa do de so giua cac don.
+  for (const c of codes.filter((c) => gapBetween(zone, c) === 0).slice(0, 3)) {
+    console.log(`   trong vung co ma/anh L${pt(c.left)} B${pt(c.bottom)} R${pt(c.right)} T${pt(c.top)}pt`);
+  }
+  if (inside.length) {
+    const low = inside.reduce((a, b) => (a.y < b.y ? a : b));
+    const wide = inside.reduce((a, b) => (a.right > b.right ? a : b));
+    console.log(`   chu trong vung: thap nhat y=${pt(low.y)}pt | phai nhat x=${pt(wide.right)}pt (dong y=${pt(wide.y)}pt)`);
+  }
   for (const l of odd.slice(0, 3)) console.log(`   !! la y=${mm(l.y)}mm "${ascii(l.text, 50)}"`);
   return { left: zone.left, right: zone.right, top: zone.top, bottom: zone.bottom, width: page.width, height: page.height };
 }
@@ -235,7 +253,7 @@ function reportVariant(tag: string, name: string, base: LabelGeometry, pdf: Buff
   const d = diffGeometry(base, variant);
   console.log(`${tag} | ${name}: ${shapeText(pdf, variant)}`);
   console.log(`   so voi tep dang in: giu nguyen cho ${d.kept} dong | mat ${yRange(d.gone)} | them ${yRange(d.added)}`);
-  for (const a of d.added.filter((x) => GOODS_HINT.test(x.line.text)).slice(0, 3)) {
+  for (const a of d.added.filter((x) => isGoodsHint(x.line.text)).slice(0, 3)) {
     console.log(`   them p${a.page} y=${mm(a.line.y)}mm "${ascii(a.line.text, 50)}"`);
   }
   return d;
@@ -263,7 +281,7 @@ async function probeTikTokBare(channel: Channel, o: ProbeOrder, tag: string, bas
   const bottomBand = emptyBands(page).find((b) => b.bottom === 0);
   const same = Math.abs(page.width - base.pages[0].width) <= FIXED_TOLERANCE && Math.abs(page.height - base.pages[0].height) <= FIXED_TOLERANCE;
   console.log(
-    `   tem tran: muc thap nhat y=${mm(floor)}mm | ${bottomBand ? `DE TRONG ${mm(bottomBand.top)}mm o day` : "KHONG de trong o day"} | kho ${same ? "bang" : "KHAC"} tep dang in`
+    `   tem tran: muc thap nhat y=${pt(floor)}pt(${mm(floor)}mm) | ${bottomBand ? `DE TRONG ${pt(bottomBand.top)}pt(${mm(bottomBand.top)}mm) o day` : "KHONG de trong o day"} | kho ${same ? "bang" : "KHAC"} tep dang in`
   );
   return bottomBand ? `de trong ${mm(bottomBand.top)}mm o day, giu cho ${d.kept} dong` : `kin trang (muc toi y=${mm(floor)}mm)`;
 }
@@ -361,10 +379,35 @@ async function rankChannels(platform: string): Promise<{ channelId: string; orde
       AND o."createdAt" >= (now() AT TIME ZONE 'utc') - (${RECENT_DAYS}::int * interval '1 day')
       AND c."channelName"::text = ${platform}
       AND c."status" = 'ACTIVE'
+      AND c."apiToken" IS NOT NULL
+      AND c."refreshToken" IS NOT NULL
+      AND (${CARRIER} = '' OR o."shippingCarrierName" ILIKE '%' || ${CARRIER} || '%')
     GROUP BY o."channelId"
     ORDER BY n DESC
     LIMIT 10`;
   return rows.map((r) => ({ channelId: r.channelId, orders: Number(r.n) }));
+}
+
+/** Cac hang van chuyen dang co don Da xu ly cua san (cung dieu kien chon gian) — de biet con hang nao chua do. */
+async function printCarriers(platform: string): Promise<void> {
+  const rows = await prisma.$queryRaw<{ carrier: string | null; n: bigint; shops: bigint }[]>`
+    SELECT o."shippingCarrierName" AS carrier, count(*) AS n, count(DISTINCT o."channelId") AS shops
+    FROM "Order" o
+    JOIN "Channel" c ON c."id" = o."channelId"
+    WHERE o."shippingStatus" IN ('PENDING', 'PROCESSED')
+      AND o."shippingStatus" = 'PROCESSED'
+      AND o."createdAt" >= (now() AT TIME ZONE 'utc') - (${RECENT_DAYS}::int * interval '1 day')
+      AND c."channelName"::text = ${platform}
+      AND c."status" = 'ACTIVE'
+      AND c."apiToken" IS NOT NULL
+      AND c."refreshToken" IS NOT NULL
+    GROUP BY 1
+    ORDER BY n DESC
+    LIMIT 12`;
+  console.log(
+    `HANG ${platform} (${RECENT_DAYS} ngay, don Da xu ly / so gian): ` +
+      (rows.map((r) => `${ascii(r.carrier ?? "?", 22)}=${r.n}/${r.shops}`).join(" | ") || "khong co")
+  );
 }
 
 async function main() {
@@ -383,6 +426,7 @@ async function main() {
       process.exit(1);
     }
     const rank = Math.min(10, Math.max(1, Number(process.argv[6]) || 1));
+    await printCarriers(platformArg);
     const ranked = await rankChannels(platformArg);
     if (ranked.length < rank) {
       console.error(`Khong co gian ${platformArg} con uy quyen nao co don Da xu ly trong ${RECENT_DAYS} ngay gan day (thu hang ${rank}, co ${ranked.length} gian)`);
@@ -425,6 +469,7 @@ async function probeChannel(channel: Channel, shopLabel: string, take: number, e
       channelId: channel.id,
       shippingStatus: ShippingStatus.PROCESSED,
       ...(recentOnly ? { createdAt: { gte: new Date(Date.now() - RECENT_DAYS * 86_400_000) } } : {}),
+      ...(CARRIER ? { shippingCarrierName: { contains: CARRIER, mode: "insensitive" as const } } : {}),
     },
     orderBy: [{ itemCount: "desc" }, { createdAt: "desc" }],
     take,
