@@ -454,3 +454,47 @@ export function pieceReport(page: PageGeometry, keep: { from: Box }[], tolerance
   }
   return { pieces, codes };
 }
+
+// ---------- KHỐI MỰC: mã QR / mã vạch vẽ bằng nét (không phải ảnh) ----------
+
+export interface InkBlock extends Box {
+  /** Số miếng tô đen tạo nên khối (1 = cả khối là một đường vẽ). */
+  parts: number;
+}
+
+/**
+ * Tem TikTok vẽ mã vạch / QR bằng ĐƯỜNG TÔ chứ không nhúng ảnh (đo 10/12/2026: `codeBoxes` chỉ thấy
+ * hai logo) → gom các miếng tô không trắng nằm sát nhau (hở ≤ `gap` pt) thành khối, giữ khối đủ lớn
+ * (mỗi chiều ≥ `minSide` pt) — ô vuông là QR, dải ngang là mã vạch. Chỉ đọc hình học, không giải mã.
+ */
+export function inkBlocks(page: PageGeometry, minSide = 12, gap = 1.5): InkBlock[] {
+  const fills = page.marks.filter(
+    (m) => m.kind === "fill" && !m.white && m.right - m.left < page.width * 0.9 && m.top - m.bottom < page.height * 0.9
+  );
+  const parent = fills.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < fills.length; i++) {
+    for (let j = i + 1; j < fills.length; j++) {
+      const a = fills[i];
+      const b = fills[j];
+      if (a.left - b.right > gap || b.left - a.right > gap || a.bottom - b.top > gap || b.bottom - a.top > gap) continue;
+      parent[find(i)] = find(j);
+    }
+  }
+  const blocks = new Map<number, InkBlock>();
+  fills.forEach((m, i) => {
+    const root = find(i);
+    const b = blocks.get(root);
+    if (!b) blocks.set(root, { left: m.left, bottom: m.bottom, right: m.right, top: m.top, parts: 1 });
+    else {
+      b.left = Math.min(b.left, m.left);
+      b.bottom = Math.min(b.bottom, m.bottom);
+      b.right = Math.max(b.right, m.right);
+      b.top = Math.max(b.top, m.top);
+      b.parts += 1;
+    }
+  });
+  return [...blocks.values()]
+    .filter((b) => b.right - b.left >= minSide && b.top - b.bottom >= minSide)
+    .sort((a, b) => b.top - a.top || a.left - b.left);
+}

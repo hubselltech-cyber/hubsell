@@ -12,6 +12,7 @@ import {
   emptyBands,
   gapBetween,
   horizontalRules,
+  inkBlocks,
   lowestInk,
   measureGoodsZone,
   pieceReport,
@@ -218,5 +219,38 @@ describe("soi mảnh giữ của kiểu Rút gọn (pieceReport)", () => {
       // Mỗi mảnh đều có chữ: dải đầu, Đến, mã phụ dưới QR, ngày đặt, nhãn tiền thu, số tiền, mã phân tuyến.
       for (const p of rep.pieces) expect(p.whole).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("khối mực: QR / mã vạch vẽ bằng nét (inkBlocks)", () => {
+  const page = (over: Partial<PageGeometry>): PageGeometry => ({ width: 300, height: 400, rotate: 0, textItems: 0, lines: [], marks: [], ...over });
+  const fill = (left: number, bottom: number, w: number, h: number, white = false) => ({ kind: "fill" as const, white, left, bottom, right: left + w, top: bottom + h });
+
+  it("các ô nhỏ nằm sát nhau gom thành MỘT khối; ô lẻ ở xa và ô trắng không tính", () => {
+    const cells = [];
+    for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) if ((r + c) % 2 === 0) cells.push(fill(20 + c * 4, 100 + r * 4, 4, 4));
+    const blocks = inkBlocks(page({ marks: [...cells, fill(200, 300, 3, 3), fill(100, 20, 60, 30, true)] }));
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].left).toBe(20);
+    expect(blocks[0].right - blocks[0].left).toBe(40);
+    expect(blocks[0].top - blocks[0].bottom).toBe(40);
+    expect(blocks[0].parts).toBe(50);
+  });
+
+  it("một đường tô lớn (cả mã là một nét vẽ) vẫn là một khối; nền tô gần kín trang bị bỏ", () => {
+    const blocks = inkBlocks(page({ marks: [fill(50, 300, 150, 40), fill(0, 0, 299, 399)] }));
+    expect(blocks).toEqual([{ left: 50, bottom: 300, right: 200, top: 340, parts: 1 }]);
+  });
+
+  it("tem mẫu SPX: thấy mã QR (ô vuông) và mã vạch đúng chỗ đã vẽ", async () => {
+    const geo = await readLabelGeometry(await label(ChannelName.SHOPEE, 3));
+    const blocks = inkBlocks(geo.pages[0]);
+    const qr = blocks.find((b) => Math.abs(b.right - b.left - (b.top - b.bottom)) < 3 && b.right - b.left > 50)!;
+    expect(qr.bottom).toBeCloseTo(FAKE_SPX.qr.bottom, 0);
+    expect(qr.top).toBeCloseTo(FAKE_SPX.qr.top, 0);
+    // Mã vạch mẫu có khe rộng hơn 1,5 pt nên ra vài khối — khối nào cũng cao đúng bằng mã vạch.
+    const bar = blocks.find((b) => b.bottom > 380)!;
+    expect(bar.bottom).toBeCloseTo(FAKE_SPX.barcode.bottom, 0);
+    expect(bar.top).toBeCloseTo(FAKE_SPX.barcode.top, 0);
   });
 });

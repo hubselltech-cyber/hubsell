@@ -77,6 +77,7 @@ import { getShopeeConfig } from "../src/integrations/shopee/config";
 import { getValidShopeeAccessToken } from "../src/integrations/shopee/service";
 import {
   codeBoxes,
+  inkBlocks,
   pieceReport,
   diffGeometry,
   emptyBands,
@@ -349,6 +350,19 @@ function dumpLayout(page: PageGeometry) {
   for (const c of codeBoxes(page).slice(0, 6)) {
     console.log(`   C ma/anh L${pt(c.left)} B${pt(c.bottom)} R${pt(c.right)} T${pt(c.top)}pt`);
   }
+  // Khoi muc = ma QR / ma vach VE BANG NET (tem TikTok khong nhung anh): o vuong la QR, dai ngang la ma vach.
+  for (const b of inkBlocks(page).slice(0, 10)) {
+    const w = b.right - b.left;
+    const h = b.top - b.bottom;
+    const shape = Math.abs(w - h) <= Math.max(w, h) * 0.15 ? "VUONG" : w > h ? "ngang" : "doc";
+    console.log(`   M khoi muc L${pt(b.left)} B${pt(b.bottom)} R${pt(b.right)} T${pt(b.top)}pt ${pt(w)}x${pt(h)} ${shape} n=${b.parts}`);
+  }
+  const k = { stroke: 0, fill: 0, image: 0, white: 0 };
+  for (const m of page.marks) {
+    k[m.kind] += 1;
+    if (m.white) k.white += 1;
+  }
+  console.log(`   net ve: ke ${k.stroke} | to ${k.fill} (trang ${k.white}) | anh ${k.image}`);
   for (const l of page.lines.slice(0, 70)) {
     // Chi giu nguyen dung TU KHOA khop; moi chu con lai (ten shop, ten nguoi, ma don) deu che.
     const mask = (t: string) => ascii(t, 40).replace(/[A-Za-z]/g, "x").replace(/[0-9]/g, "9");

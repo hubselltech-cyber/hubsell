@@ -1058,7 +1058,7 @@ mua, nhưng lần sau nên che.
 - Gian `ACTIVE` mà không có token (2 gian gặp trong lúc đo): chưa tra.
 - G8 (đọc đơn thật có ghi chú) + cờ `SHOPEE_ORDER_NOTE_FIELD`: chưa làm, cờ vẫn tắt. OTA app: chưa.
 
-### 10.19 Thiết lập phiếu in: lối vào mới, tờ mô phỏng giống tem thật, ba KIỂU MẪU (10/12, 01:20) — LOCAL, chưa commit
+### 10.19 Thiết lập phiếu in: lối vào mới, tờ mô phỏng giống tem thật, ba KIỂU MẪU (10/12, 01:20) — LÊN PROD `aceec10a`
 
 > ⚠️ Phần **Rút gọn** và **Chèn đuôi phiếu** ở mục này đã được LÀM LẠI theo số đo tem thật — đọc mục **10.20**.
 > Những gì 10.20 không nhắc (lối vào, rào `layouts`, giữ kiểu khi app lưu) vẫn đúng như dưới đây.
@@ -1118,7 +1118,7 @@ viện trang 11/11. Nhìn bằng mắt: tệp "In thử" của ba kiểu (Shopee
 - App: màn "Tùy chỉnh phiếu in" chưa có thẻ chọn mẫu, hình xem trước app chưa đổi. Thẻ "Mẫu phiếu" đã soi nền tối + 1280 / 1440
   (màn dưới 1536 xếp dọc ba thẻ, không tràn ngang); hộp In chưa soi nền tối. Chưa commit.
 
-### 10.20 Đo đầu + đuôi tem thật, làm lại mẫu Rút gọn thành TEM SẮP LẠI (10/12, 01:30–02:40) — LOCAL, chưa commit
+### 10.20 Đo đầu + đuôi tem thật, làm lại mẫu Rút gọn thành TEM SẮP LẠI (10/12, 01:30–02:40) — LÊN PROD `aceec10a`
 
 Anh Trung 10/12: "Đo đi em" (chạy script đo chỉ đọc trên production), rồi gửi hình một tem SPX rút gọn của công cụ
 khác: **"làm phải đẹp tí chứ. em chỉ ẩn bớt đi thì ý nghĩa gì"** → Rút gọn phải là bố cục SẮP LẠI, không phải tem cũ
@@ -1209,7 +1209,7 @@ local bật công tắc + chọn Rút gọn.
 - Nền tối của tờ mô phỏng kiểu mới chưa soi lại (lần trước soi với bố cục cũ); hộp In chưa soi nền tối; app chưa có
   thẻ chọn mẫu.
 
-### 10.21 Chỗ đặt chú thích theo từng mẫu tờ phiếu (10/12, 03:10) — LOCAL, chưa commit
+### 10.21 Chỗ đặt chú thích theo từng mẫu tờ phiếu (10/12, 03:10) — LÊN PROD `aceec10a`
 
 Anh Trung 10/12: **"Khi em tinh chỉnh được các mẫu tờ phiếu rồi thì cũng xem xét tới việc đặt cho chú thích nữa"**.
 Em hiểu (diễn giải của em, anh chưa xác nhận): tem đã sắp lại thì phần Hubsell in thêm — số món, sản phẩm cần nhặt,
@@ -1243,6 +1243,38 @@ in, 20 dòng) và Chèn đuôi (3 dòng, hỏa tốc + in lại, ghi chú dài, 
 - Chưa có lựa chọn cho khách về chỗ đặt (vd ô số món trái / phải) — em giữ đúng "khách cần đơn giản"; nếu anh muốn
   khách tự chọn thì là việc thêm.
 - Chưa in ra giấy; hai mẫu mới vẫn chỉ chạy trên tem mẫu (mục 10.20).
+
+### 10.22 Push + VẼ THỬ hai mẫu mới trên tem SPX thật (10/12, 03:25–03:55) — ĐẠT, hai mẫu vẫn CHƯA bật
+
+Anh Trung 10/12: **"Push rồi vẽ thử"**. Mục 10.19–10.21 đã lên production: `aceec10a` (web + worker 03:28), rồi
+`c0fe36b0` (chỉ script đo + bộ đo, 03:45). Đường in của khách không đổi: khuôn thật vẫn chỉ in kiểu Chuẩn
+(`trialLayouts`), thẻ "Mẫu phiếu" chưa hiện. Kiểm trước khi push bằng chính đường in với khuôn SPX thật trên tem mẫu:
+không `allowTrialMolds` → luôn `inside`, có → `tail` / `compact`.
+
+**Vẽ thử trên worker (chỉ đọc, không lưu tệp, không in tên / địa chỉ; tệp tạm đã xóa, đếm còn 0, không còn tiến trình)**
+
+| Mẫu | Số tem thật | Kết quả |
+|---|---|---|
+| Chèn đuôi phiếu, đơn mẫu 3 dòng | 6 tem / 1 gian | 6/6 **ĐÚNG KHUNG** (L9,7 B5,8 R287,3 T49,5): thêm 4 dòng chữ, **0 dòng ngoài khung**, trang không xoay, 0 tờ kèm |
+| Rút gọn, đơn mẫu 3 dòng và 20 dòng | 12 tem / 1 gian | 12/12 viền khung đúng (L9,2 B5,4 R288,6 T223,1), trang không xoay, 1 trang, 0 tờ kèm |
+| Rút gọn — **soi mảnh giữ** | **24 tem / 3 gian** | 24/24 **SẠCH**: cả 7 mảnh **0 mẩu chữ bị cắt ngang**; mã / ảnh 4 cái (hai logo, mã vạch, QR) nằm TRỌN, 0 bị cắt, 0 bị bỏ. Mảnh "Đến" có từ 14 đến 33 mẩu chữ (địa chỉ ngắn → dài) đều trọn; mảnh số tiền thu 1 mẩu, trọn |
+
+- Số "thêm N dòng / NGOÀI KHUNG" của bước vẽ thử **không dùng được cho Rút gọn**: tệp kết quả vẫn chứa đủ lớp chữ
+  của trang gốc ở mỗi lần vẽ lại (phần ngoài khung cắt chỉ không IN ra), bộ đo đếm cả chữ của các mảnh đã dời chỗ.
+  Vì vậy thêm phép soi riêng: `PageGeometry.runs` (khung từng mẩu chữ, không kèm nội dung) + `pieceReport(page, keep)`
+  — với từng mảnh đếm mẩu chữ nằm trọn / bị mép mảnh cắt, và mã vạch / ảnh nằm trọn / bị cắt / bị bỏ
+  (`molds/measure.ts`, 4 ca test; script in dòng `manh giu: … = SACH / !! CO CHO BI CAT`).
+- Lệnh: `PROBE_RENDER=1 PROBE_LAYOUT=compact PROBE_CARRIER='SPX Express' npx tsx scripts/label-shape-probe.ts --auto SHOPEE 8 0 <thứ hạng gian>`.
+
+**Còn lại trước khi coi là xong**
+- **Chưa ai NHÌN tem thật đã sắp lại** — script chỉ đo. Cách nhìn duy nhất: bật hai mẫu cho khuôn SPX (gỡ
+  `trialLayouts`), anh chọn mẫu trên gian của mình rồi in một đơn SPX thật. Bật không đổi gì với shop chưa chọn mẫu
+  (mặc định Chuẩn). ⏳ anh đồng ý mới gỡ.
+- Khi bật: thẻ "Mẫu phiếu" hiện cho mọi shop; hai mẫu mới chỉ áp cho đơn **Shopee · SPX Express** — đơn hãng khác và
+  TikTok vẫn in theo Chuẩn (trang phải nói rõ câu này; hiện mới có câu về hãng cho kiểu Chuẩn).
+- Chưa có số tiền thu nhiều chữ số trong 24 tem? Không biết — script không in giá trị; mảnh rộng 136,8 pt, số canh
+  giữa quanh x ≈ 77,8, 24/24 nằm trọn.
+- Vẫn chờ: Rút gọn cho GHN / TikTok, đáy khung SPX Chuẩn 131, app chưa có thẻ chọn mẫu, in ra giấy.
 
 ### 10.7 Việc chưa chắc — nói trước
 
