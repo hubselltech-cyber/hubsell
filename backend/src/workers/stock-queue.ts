@@ -46,6 +46,7 @@ import {
   POLL_FAST_SECONDS,
   POLL_SLOW_SECONDS,
   STOCK_PUSH_LEASE_SECONDS,
+  STOCK_VERIFY_PACE_MS,
   stockChannelConcurrency,
   stockSweepSeconds,
 } from "../lib/queue-config";
@@ -217,8 +218,19 @@ export async function registerStockQueueWorkers(): Promise<void> {
   );
   // Đối soát: 1 việc một lúc như hàng đợi cũ (mỗi việc là một lệnh đọc tồn Shopee,
   // chưa có giãn nhịp theo shop — chạy song song là tăng tốc độ gọi sàn). Việc
-  // chạy sau lượt đẩy 3 phút, không gấp tới từng giây: nhịp hỏi thưa.
+  // chạy sau lượt đẩy 3 phút, không gấp tới từng giây: nhịp hỏi thưa. Khi việc dồn
+  // (một khách sửa tồn hàng trăm SKU) hàng đợi rút liên tục, nên mỗi việc nghỉ
+  // STOCK_VERIFY_PACE_MS để tốc độ đọc tồn không vượt nhịp đẩy tồn.
   await registerWorker<StockVerifyJob>(QUEUES.stockVerify, { concurrency: 1, pollSeconds: POLL_SLOW_SECONDS }, (job) =>
-    runStockVerifyJob(job.data)
+    runPacedStockVerifyJob(job.data)
   );
+}
+
+/** Một việc stock.verify rồi nghỉ giãn nhịp — nghỉ cả khi việc ném lỗi (lệnh gọi sàn đã đi). */
+export async function runPacedStockVerifyJob(job: StockVerifyJob, paceMs = STOCK_VERIFY_PACE_MS): Promise<void> {
+  try {
+    await runStockVerifyJob(job);
+  } finally {
+    await new Promise((resolve) => setTimeout(resolve, paceMs));
+  }
 }

@@ -216,6 +216,56 @@ export function notifyPollSeconds(env: NodeJS.ProcessEnv = process.env): number 
   return Number.isFinite(n) && n >= 0.5 && n <= 3600 ? n : DEFAULT_NOTIFY_POLL_SECONDS;
 }
 
+export interface WorkerLoopOptions {
+  /** Số vòng lấy việc (tối đa 2). */
+  loops: number;
+  /** Số việc mỗi vòng lấy một lượt; các việc trong lô chạy song song. */
+  batchSize: number;
+  /** Lô về đầy thì lấy lô kế ngay, không chờ nhịp hỏi. Thư viện bỏ qua khi lô = 1. */
+  burstWhenBatchFull: boolean;
+  /**
+   * Chỉ đặt khi lô = 1: số việc sẵn sàng (số đếm sẵn của hàng đợi) vượt mức này thì
+   * xong việc nào lấy việc kế ngay, tới khi một lượt lấy về rỗng.
+   */
+  burstWhenReadyExceeds?: number;
+}
+
+/**
+ * Cách chia vòng lấy việc cho một hàng đợi theo số việc chạy cùng lúc.
+ *
+ * VÌ SAO có burstWhenReadyExceeds (đo prod 09/12/2026, pg-boss 12.35.1): xong một
+ * lô, vòng lấy việc NGỦ hết nhịp hỏi rồi mới lấy lô kế — có NOTIFY thì nhịp đó là
+ * lưới đỡ 30 giây, và NOTIFY chỉ phát lúc GỬI việc, không phát lúc việc hẹn giờ tới
+ * hạn. Hàng đợi lô > 1 thoát nhờ burstWhenBatchFull; hàng đợi lô = 1 (stock.verify,
+ * evt.auth, evt.dead, invoice.issue) thì thư viện bỏ qua cờ đó, nên "1 việc một
+ * lúc" thành "1 việc mỗi 30 giây". Một khách sửa tồn 659 SKU lúc 12:42 → stock.verify
+ * rút đúng 20 việc / 10 phút (mỗi việc chạy 0,16 giây), cần hơn 5 giờ, HQ báo đỏ.
+ *
+ * Mức 1 = mức thấp nhất thư viện cho: còn từ 2 việc sẵn sàng là rút liên tục. Số
+ * đếm do phần giám sát cập nhật ~1 phút một lần nên vào nhịp rút chậm nhất ~2 phút
+ * sau khi việc dồn; thoát ngay khi một lượt lấy về rỗng (không quay vòng rỗng).
+ */
+export function workerLoopOptions(concurrency: number): WorkerLoopOptions {
+  const n = Math.max(1, Math.floor(concurrency));
+  const loops = Math.min(2, n);
+  const batchSize = Math.ceil(n / loops);
+  return batchSize > 1
+    ? { loops, batchSize, burstWhenBatchFull: true }
+    : { loops, batchSize, burstWhenBatchFull: false, burstWhenReadyExceeds: 1 };
+}
+
+/**
+ * Nghỉ sau MỖI việc đối soát tồn Shopee (stock.verify), mili-giây. Mỗi việc là một
+ * lệnh đọc tồn và hàng đợi này chưa đi qua cổng giãn nhịp theo shop; khi rút việc
+ * dồn liên tục (workerLoopOptions) mà không nghỉ thì một gian nhận ~6 lệnh / giây
+ * (việc chạy 0,16 giây). 400 = đúng PACE_MS của chiều đẩy tồn
+ * (integrations/stock-push-worker.ts): việc đối soát sinh ra từ lượt đẩy, nên đọc
+ * lại không nhanh hơn nhịp đã đẩy lên cùng gian. Trần của hàng đợi này vì thế
+ * ~1,8 việc / giây (~6.400 việc / giờ) cho MỌI gian cộng lại — vượt mức đó phải
+ * đưa đối soát qua cổng theo shop, không phải chỉnh số này.
+ */
+export const STOCK_VERIFY_PACE_MS = 400;
+
 /**
  * Đường lui: QUEUE_LISTEN_NOTIFY=off ở worker thì không giữ kết nối LISTEN, chỉ
  * còn nhịp hỏi ở trên (= 28,5 MB/giờ đo local). Mặc định bật.

@@ -180,6 +180,24 @@ Render tính tiền byte worker gửi ra ngoài; database ở Supabase là "ra n
 - Các số nhịp hỏi là hằng trong `queue-config.ts` (`POLL_FAST_SECONDS` 1, `POLL_SLOW_SECONDS` 5, `POLL_MANUAL_SECONDS` 0,5 — tự chọn); lưới đỡ `QUEUE_NOTIFY_POLL_SECONDS` mặc định 30 = mặc định pg-boss.
 - **Chưa xong:** nửa còn lại của băng thông worker (~50 MB/giờ: các vòng quét Prisma + gọi sàn) chưa tách được từ Node (socket của Prisma không đếm được); cách tách là `pg_stat_statements` bên Supabase. Không phương án nào ở bảng trên đưa worker về dưới 5 GB/tháng.
 
+#### 3.5.2. Hàng đợi "1 việc một lúc" chỉ rút 1 việc mỗi 30 giây (đo + sửa 09/12/2026)
+
+Hệ quả bị sót của việc bật NOTIFY ngày 08/10. Kiểm mã pg-boss 12.35.1 (`worker.js` hàm `run`, `manager.js` hàm `resolveInterval`): xong một lô, vòng lấy việc **ngủ hết nhịp hỏi** rồi mới lấy lô kế; có NOTIFY thì nhịp đó là lưới đỡ 30 giây. NOTIFY chỉ phát lúc gửi việc — việc hẹn giờ tới hạn không đánh thức ai. Hàng đợi lô > 1 (`evt.order`, `stock.channel`, `listing.copy`) thoát nhờ `burstWhenBatchFull`; hàng đợi **lô = 1** (`stock.verify`, `evt.auth`, `evt.dead`, `invoice.issue`) thì thư viện bỏ qua cờ đó. "1 việc một lúc" thành "1 việc mỗi 30 giây" = 120 việc / giờ.
+
+**Sự cố 09/12 (HQ đỏ "Hàng đợi bền 621 việc chờ, đông nhất stock.verify: 557"; SQL chỉ đọc trên Supabase 13:46–13:53):**
+
+- 12:42–12:51 một khách sửa tồn hàng loạt trên 2 gian Shopee cùng chủ → 659 việc `stock.verify` trong 20 phút (ngày thường 1–12 việc / 10 phút).
+- Từ 12:50 mỗi 10 phút xong **đúng 20 việc**, mỗi việc chạy 0,15–0,21 giây; việc chờ lâu nhất 3.601 giây. 13:53 còn 540 việc tới hạn, 0 hỏng → tự rút hết khoảng 18:25.
+- Các hàng đợi khác 0 việc chờ, hộp thư đến 0: **đơn hàng không trễ**. Hệ quả thật: lượt đọc lại tồn Shopee sau khi đẩy trễ tới vài giờ (lưới đối soát 6 giờ vẫn chạy), và HQ báo đỏ vì ngưỡng cộng việc chờ của mọi hàng đợi.
+
+**Sửa (`workerLoopOptions` ở `queue-config.ts`, `registerWorker` dùng chung):** hàng đợi lô = 1 đặt thêm `burstWhenReadyExceeds: 1` — số việc sẵn sàng (số đếm sẵn của hàng đợi) từ 2 trở lên thì xong việc nào lấy việc kế ngay, tới khi một lượt lấy về rỗng. Hàng đợi lô > 1 giữ nguyên. Số đếm do phần giám sát cập nhật ~1 phút một lần nên vào nhịp rút chậm nhất ~2 phút sau khi việc dồn.
+
+**Giãn nhịp đối soát:** `stock.verify` mỗi việc là một lệnh đọc tồn Shopee và chưa đi qua cổng theo shop; rút liên tục không nghỉ = ~6 lệnh / giây vào một gian. Mỗi việc nghỉ `STOCK_VERIFY_PACE_MS` = 400 ms, bằng `PACE_MS` của chiều đẩy tồn (đọc lại không nhanh hơn nhịp đã đẩy). Trần hàng đợi này ~1,8 việc / giây (~6.400 việc / giờ) cho mọi gian cộng lại; vượt mức đó thì đưa đối soát qua cổng theo shop, không chỉnh số.
+
+**Đo bằng thư viện thật** — `backend/scripts/pgboss-drain-probe.ts` (database local, 40 việc giả xếp trước khi đăng ký worker): giây 10 / 40 / 70 / 100 mỗi mốc xong 1 việc (đúng nhịp 30 giây của lỗi), giây 130 số đếm cập nhật → 36 việc còn lại xong ngay. Test `queue-config.test.ts` khóa cấu hình; 4 tệp test hàng đợi 49 ca xanh; `npm run build` sạch.
+
+**Chưa làm:** chưa lên prod (chờ anh bảo push); sau khi lên phải đo lại `stock.verify` trên prod (số việc xong / 10 phút khi có việc dồn, và có dòng `error_rate_limit` nào của lệnh đọc tồn không).
+
 ### 3.6. Các con số
 
 | Tham số | Đề xuất | Căn cứ |

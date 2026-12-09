@@ -33,6 +33,7 @@ import {
   notifyPollSeconds,
   queueOptionsForRole,
   resolveQueueConnection,
+  workerLoopOptions,
   type QueueName,
 } from "./queue-config";
 
@@ -248,9 +249,8 @@ export async function registerWorker<T extends object>(
 ): Promise<boolean> {
   if (!boss || !ready) throw new QueueUnavailableError(lastStartError ?? "chưa khởi động");
   if (!consumes) return false;
-  const concurrency = Math.max(1, Math.floor(opts.concurrency));
-  const loops = Math.min(2, concurrency);
-  const batchSize = Math.ceil(concurrency / loops);
+  // Còn việc dồn thì lấy tiếp ngay, không ngủ hết nhịp hỏi — xem workerLoopOptions.
+  const { loops, batchSize, burstWhenBatchFull, burstWhenReadyExceeds } = workerLoopOptions(opts.concurrency);
   await boss.work<T>(
     name,
     {
@@ -258,7 +258,8 @@ export async function registerWorker<T extends object>(
       batchSize,
       pollingIntervalSeconds: Math.max(0.5, opts.pollSeconds),
       notifyPollingIntervalSeconds: notifyPollSeconds(),
-      burstWhenBatchFull: batchSize > 1,
+      burstWhenBatchFull,
+      ...(burstWhenReadyExceeds !== undefined ? { burstWhenReadyExceeds } : {}),
       perJobResults: true,
     },
     async (jobs) =>

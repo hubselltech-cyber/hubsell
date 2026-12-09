@@ -284,6 +284,15 @@ Lần thứ 5 của cùng một lỗ thiết kế (làn nhịp TikTok trong RAM,
 
 **Thuộc pha nào:** `docs/CUNG-HOA-LOP-GOI-SAN.md` mục 5e dòng "Sau đơn" (việc webhook + quét hoàn / hủy TikTok qua cổng N4 / N5, không ngủ trong slot). Anh chốt 27/10 giữ thứ tự này; tiền đề lúc đó là ~8 gian TikTok trễ 15–45′ một buổi sáng. Hôm nay tiền đề đã khác (trễ 88′ giữa trưa cho gian của cả ba sàn, khách kêu) → em nêu lại MỘT lần đề nghị kéo mảnh này lên trước Pha D. Chờ anh chốt.
 
+## 09/12/2026 13:40 — HQ đỏ "Hàng đợi bền" 621 việc chờ (đông nhất `stock.verify`: 557) + đỏ "Dung lượng DB 83 %"; anh: "lại chậm rồi" (ĐO bằng SQL chỉ đọc Supabase; sửa mã ở máy, CHƯA lên prod)
+
+**Không phải lỗi của 5 lần trước** (làn nhịp TikTok — đã đóng bằng lát 1 ngày 07/12): `evt.order` 0 việc chờ, hộp thư đến 0 → đơn hàng không trễ. Lần này là hàng đợi đọc lại tồn Shopee.
+
+- 12:42–12:51 một khách sửa tồn hàng loạt trên 2 gian Shopee → 659 việc `stock.verify`; hàng đợi rút đúng 20 việc / 10 phút dù mỗi việc chỉ chạy 0,16 giây; 13:53 còn 540 việc, 0 hỏng, tự rút hết khoảng 18:25.
+- Gốc + cách sửa + số đo: `docs/HANG-DOI-BEN.md` mục 3.5.2 (hàng đợi lô 1 chỉ lấy 1 việc mỗi nhịp lưới đỡ 30 giây từ khi bật NOTIFY 08/10).
+- Thẻ đỏ vì `durableQueueSignal` cộng việc chờ của MỌI hàng đợi rồi so ngưỡng 200 của hàng đợi webhook — việc đối soát tồn trễ không cùng mức nghiêm trọng với đơn trễ. Chưa đổi ngưỡng (sửa gốc trước; đổi ngưỡng cần anh chốt).
+- "Dung lượng DB 83 %": 9.182 MB + WAL 1.024 MB trên ổ 12.288 MB — cùng dấu hiệu đã đo 20/11 và 26/11 (ổ tự nở khi Supabase báo 90 %), hôm nay không đo lại.
+
 ## 5. Giao diện `/admin/health` (lá quyền mới `hq.health`, sidebar "Sức khỏe")
 
 1. **Hàng KPI** (StatCard sẵn): Gian hoạt động (chip theo sàn) · Chủ shop hoạt động ·

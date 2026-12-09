@@ -6,6 +6,16 @@
 
 ---
 
+## Phiên 09/12 (13:40) — Anh gửi ảnh HQ đỏ "Hàng đợi bền 621 việc chờ (đông nhất stock.verify: 557)": "lại chậm rồi" — ĐÃ ĐO prod + SỬA Ở MÁY, CHƯA commit / CHƯA lên prod
+
+- **Không phải lỗi cũ:** `evt.order` 0 việc chờ, hộp thư đến 0 → đơn hàng không trễ (lát 1 webhook TikTok qua cổng vẫn giữ). Dồn ở `stock.verify` — việc đọc lại tồn Shopee 3 phút sau khi đẩy.
+- **Số đo (SQL chỉ đọc Supabase 13:46–13:53):** 12:42–12:51 một khách sửa tồn hàng loạt trên 2 gian Shopee → 659 việc; từ 12:50 mỗi 10 phút xong đúng 20 việc, mỗi việc chạy 0,16 giây; chờ lâu nhất 3.601 giây; 13:53 còn 540 việc, 0 hỏng → tự rút hết khoảng 18:25.
+- **Gốc (kiểm mã pg-boss 12.35.1):** xong một lô, vòng lấy việc ngủ hết nhịp hỏi; từ khi bật NOTIFY 08/10 nhịp đó là lưới đỡ 30 giây. Hàng đợi lô > 1 thoát nhờ `burstWhenBatchFull`, hàng đợi lô = 1 (`stock.verify`, `evt.auth`, `evt.dead`, `invoice.issue`) thì không → 1 việc / 30 giây.
+- **Sửa:** `workerLoopOptions` (`backend/src/lib/queue-config.ts`) — lô = 1 thêm `burstWhenReadyExceeds: 1`, `registerWorker` dùng chung; `stock.verify` mỗi việc nghỉ `STOCK_VERIFY_PACE_MS` 400 ms (bằng nhịp đẩy tồn) để rút liên tục không bắn ~6 lệnh đọc / giây vào một gian. Không migration, không đổi biến môi trường.
+- **Kiểm:** `backend/scripts/pgboss-drain-probe.ts` trên database local, 40 việc: giây 10 / 40 / 70 / 100 mỗi mốc 1 việc (đúng lỗi), giây 130 số đếm cập nhật → 36 việc còn lại xong ngay. 4 tệp test hàng đợi 49 ca xanh (5 ca mới); `npm run build` backend sạch.
+- **Chưa làm:** commit + push (chờ anh); đo lại trên prod sau khi lên; chưa đụng ngưỡng thẻ HQ (thẻ cộng việc chờ mọi hàng đợi rồi so ngưỡng 200 của webhook — chờ anh chốt có tách không). Thẻ đỏ "Dung lượng DB 83 %" là dấu hiệu đã đo 20/11 + 26/11, không đo lại.
+- **Ghi ở:** `docs/HANG-DOI-BEN.md` mục 3.5.2; `docs/HQ-SUC-KHOE.md` mục 09/12; memory `ha-tang-index.md` + `gotcha-index.md`.
+
 ## Phiên 08/12 (tối) — Anh gửi ảnh Sổ hành động của một khách: "Sàn từ chối — Lỗi sàn: error_server: Something wrong" → "Sửa nhưng vẫn phải đảm bảo làm kỹ… tên lỗi kia cũng việt hóa luôn… Làm như một senior" — COMMIT `4301b6ce` + PUSH 22:02 08/12 (anh: "Dọn dẹp, commit và push em nhé"), máy chủ ĐÃ LÊN PROD 22:04
 
 - **Gốc (đo prod, SQL chỉ đọc):** khách bấm "Nâng lên 4,6x" trên chiến dịch ĐANG TẠM DỪNG (không chi tiền từ 07/11). Toàn hệ thống 28 lệnh đổi mục tiêu ROAS = 24 xong + 4 hỏng; cả 4 lệnh hỏng đều là chiến dịch không chạy, cùng mã `error_server`. Một gian khác bấm lúc tạm dừng thì hỏng, bật lại trong Hubsell rồi bấm lại sau 11 phút thì xong → Shopee chỉ nhận lệnh sửa khi chiến dịch đang chạy. Không phải lỗi tài khoản hay quyền.

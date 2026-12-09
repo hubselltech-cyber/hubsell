@@ -24,6 +24,8 @@ import {
   resolveQueueConnection,
   stockChannelConcurrency,
   stockSweepSeconds,
+  STOCK_VERIFY_PACE_MS,
+  workerLoopOptions,
 } from "../queue-config";
 
 const SUPABASE =
@@ -123,6 +125,44 @@ describe("nhịp hỏi việc (08/10/2026, băng thông Render)", () => {
     }
     expect(sql).not.toContain("'stock.dead'");
     expect(sql).toMatch(/SET notify = true/);
+  });
+});
+
+describe("workerLoopOptions — còn việc dồn thì lấy tiếp ngay (09/12/2026)", () => {
+  it("1 việc một lúc (stock.verify, evt.auth, invoice.issue): 1 vòng × lô 1, rút liên tục khi còn từ 2 việc sẵn sàng", () => {
+    expect(workerLoopOptions(1)).toEqual({
+      loops: 1,
+      batchSize: 1,
+      burstWhenBatchFull: false,
+      burstWhenReadyExceeds: 1,
+    });
+  });
+
+  it("2 việc cùng lúc (evt.dead) vẫn là lô 1 mỗi vòng → cũng phải có mức rút liên tục", () => {
+    expect(workerLoopOptions(2)).toEqual({
+      loops: 2,
+      batchSize: 1,
+      burstWhenBatchFull: false,
+      burstWhenReadyExceeds: 1,
+    });
+  });
+
+  it("lô > 1 (evt.order 4, listing.copy 3): giữ cách cũ — lô đầy thì lấy tiếp, không đặt mức theo số đếm", () => {
+    expect(workerLoopOptions(4)).toEqual({ loops: 2, batchSize: 2, burstWhenBatchFull: true });
+    expect(workerLoopOptions(3)).toEqual({ loops: 2, batchSize: 2, burstWhenBatchFull: true });
+  });
+
+  it("số lẻ / số sai về tối thiểu 1 việc", () => {
+    expect(workerLoopOptions(0).batchSize).toBe(1);
+    expect(workerLoopOptions(1.9)).toEqual(workerLoopOptions(1));
+  });
+
+  it("mức rút liên tục hợp lệ với pg-boss (số nguyên ≥ 1) và giãn nhịp đối soát bằng nhịp đẩy tồn", () => {
+    const { burstWhenReadyExceeds } = workerLoopOptions(1);
+    expect(Number.isInteger(burstWhenReadyExceeds)).toBe(true);
+    expect(burstWhenReadyExceeds).toBeGreaterThanOrEqual(1);
+    const pushWorker = fs.readFileSync(path.join(__dirname, "../../integrations/stock-push-worker.ts"), "utf8");
+    expect(pushWorker).toContain(`const PACE_MS = ${STOCK_VERIFY_PACE_MS};`);
   });
 });
 
