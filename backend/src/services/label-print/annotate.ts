@@ -154,6 +154,7 @@ export async function planAnnotations(input: {
           platform: order.channel.channelName,
           facts,
           template,
+          carrier: order.shippingCarrierName,
           allowSampleMolds,
         });
         const missed = done.skipped === "no-mold" || done.skipped === "layout-error";

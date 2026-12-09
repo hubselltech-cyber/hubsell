@@ -43,6 +43,8 @@ export async function renderOrderLabel(
     platform: ChannelName;
     facts: OrderFacts;
     template: PrintTemplate;
+    /** Tên hãng vận chuyển của đơn — khuôn Shopee khác nhau theo hãng. */
+    carrier?: string | null;
     /** Cho dùng khuôn tem mẫu (sàn giả lập, test). */
     allowSampleMolds: boolean;
   }
@@ -59,7 +61,7 @@ export async function renderOrderLabel(
   const mold = resolveMold(
     input.platform,
     { width: first.getWidth(), height: first.getHeight() },
-    { allowSample: input.allowSampleMolds }
+    { allowSample: input.allowSampleMolds, carrier: input.carrier }
   );
   if (!mold) return copyAll("no-mold");
 

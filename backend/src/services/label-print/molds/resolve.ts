@@ -1,6 +1,6 @@
 // ============================================================
-// TÌM KHUÔN cho một vận đơn: đúng sàn + đúng cỡ trang. Không chắc thì trả null — nơi gọi in
-// nguyên phiếu sàn ("không che mò").
+// TÌM KHUÔN cho một vận đơn: đúng sàn + đúng cỡ trang + đúng hãng vận chuyển (khuôn nào có ghi
+// `carriers`). Không chắc thì trả null — nơi gọi in nguyên phiếu sàn ("không che mò").
 // ============================================================
 
 import type { ChannelName } from "@prisma/client";
@@ -20,20 +20,43 @@ export function sampleMoldsAllowed(): boolean {
  */
 export function platformHasMold(platform: ChannelName, opts: { allowSample: boolean; molds?: LabelMold[] }): boolean {
   if (!PLATFORM_ANNOTATE[platform]) return false;
-  return (opts.molds ?? LABEL_MOLDS).some((m) => m.platform === platform && (!m.sampleOnly || opts.allowSample));
+  return (opts.molds ?? LABEL_MOLDS).some((m) => m.platform === platform && !m.trial && (!m.sampleOnly || opts.allowSample));
+}
+
+/** Tên hãng vận chuyển đưa về dạng để so: bỏ dấu, bỏ khoảng trắng, chữ thường. */
+export function carrierKey(name: string | null | undefined): string {
+  return (name ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+}
+
+/** Khuôn có áp cho hãng này không. Khuôn không ghi `carriers` áp cho mọi hãng của sàn. */
+export function moldFitsCarrier(mold: LabelMold, carrier: string | null | undefined): boolean {
+  if (!mold.carriers?.length) return true;
+  const key = carrierKey(carrier);
+  return key !== "" && mold.carriers.some((c) => carrierKey(c) === key);
+}
+
+/** Cỡ trang có khớp khuôn không (sai số `PAGE_TOLERANCE`). */
+export function moldFitsPage(mold: LabelMold, page: { width: number; height: number }): boolean {
+  return Math.abs(mold.page.width - page.width) <= PAGE_TOLERANCE && Math.abs(mold.page.height - page.height) <= PAGE_TOLERANCE;
 }
 
 export function resolveMold(
   platform: ChannelName,
   page: { width: number; height: number },
-  opts: { allowSample: boolean; molds?: LabelMold[] }
+  opts: { allowSample: boolean; molds?: LabelMold[]; carrier?: string | null }
 ): LabelMold | null {
   if (!PLATFORM_ANNOTATE[platform]) return null;
   for (const mold of opts.molds ?? LABEL_MOLDS) {
     if (mold.platform !== platform) continue;
+    if (mold.trial) continue;
     if (mold.sampleOnly && !opts.allowSample) continue;
-    if (Math.abs(mold.page.width - page.width) > PAGE_TOLERANCE) continue;
-    if (Math.abs(mold.page.height - page.height) > PAGE_TOLERANCE) continue;
+    if (!moldFitsPage(mold, page)) continue;
+    if (!moldFitsCarrier(mold, opts.carrier)) continue;
     return mold;
   }
   return null;

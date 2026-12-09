@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { ChannelName } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
-import { LABEL_MOLDS } from "../../../config/label-molds";
+import { LABEL_MOLDS, type LabelMold } from "../../../config/label-molds";
 import {
   buildFakeLabelPdf,
   FAKE_CONTENT_BOX_HEIGHT,
   FAKE_CONTENT_BOX_TOP,
   FAKE_TIKTOK_TABLE_TOP,
 } from "../../fulfillment/fake-label-pdf";
-import { resolveMold } from "../molds/resolve";
+import { moldFitsCarrier, platformHasMold, resolveMold } from "../molds/resolve";
 import type { OrderFacts } from "../order-facts";
 import { embedPrintFonts, pdfMeasurer } from "../paint-pdf";
 import { renderOrderLabel } from "../render";
@@ -59,9 +59,50 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     }
   });
 
-  it("chưa có khuôn tem THẬT nào: mọi khuôn đều là sampleOnly → production không vẽ gì", () => {
-    expect(LABEL_MOLDS.every((m) => m.sampleOnly)).toBe(true);
-    for (const p of PLATFORMS) expect(resolveMold(p, A6, { allowSample: false })).toBeNull();
+  it("khuôn thật còn đang THỬ: production chưa vẽ gì, sàn chưa được coi là có khuôn", () => {
+    expect(LABEL_MOLDS.every((m) => m.sampleOnly || m.trial)).toBe(true);
+    for (const p of PLATFORMS) {
+      expect(resolveMold(p, A6, { allowSample: false, carrier: "SPX Express" })).toBeNull();
+      expect(platformHasMold(p, { allowSample: false })).toBe(false);
+    }
+  });
+
+  it("khuôn ghi hãng vận chuyển chỉ khớp ĐÚNG TÊN hãng; khuôn đang thử thì đường in bỏ qua", () => {
+    const base = { platform: ChannelName.SHOPEE, page: A6, zone: { left: 10, bottom: 100, right: 200, top: 250 }, dropExtraPages: false, sampleOnly: false };
+    const molds: LabelMold[] = [
+      { ...base, key: "spx", carriers: ["SPX Express"] },
+      { ...base, key: "ghn", carriers: ["Giao Hàng Nhanh"], zone: { left: 9, bottom: 103, right: 206, top: 267 } },
+    ];
+    const pick = (carrier: string | null) => resolveMold(ChannelName.SHOPEE, A6, { allowSample: false, molds, carrier })?.key ?? null;
+    expect(pick("SPX Express")).toBe("spx");
+    expect(pick("spx  express")).toBe("spx");
+    expect(pick("Giao Hàng Nhanh")).toBe("ghn");
+    expect(pick("Giao Hang Nhanh")).toBe("ghn");
+    // Hãng chưa đo — kể cả tên chỉ khác phần đuôi — không được mượn khuôn hãng khác.
+    expect(pick("SPX Express - Trong Ngày")).toBeNull();
+    expect(pick("GHN - Hàng Cồng Kềnh")).toBeNull();
+    expect(pick("Viettel Post")).toBeNull();
+    expect(pick(null)).toBeNull();
+    expect(moldFitsCarrier({ ...base, key: "any" }, null)).toBe(true);
+
+    const trial: LabelMold[] = [{ ...base, key: "thu", trial: true }];
+    expect(resolveMold(ChannelName.SHOPEE, A6, { allowSample: true, molds: trial })).toBeNull();
+    expect(platformHasMold(ChannelName.SHOPEE, { allowSample: true, molds: trial })).toBe(false);
+  });
+
+  it("khuôn thật trong sổ: khung nằm trong trang, khuôn Shopee nào cũng ghi hãng vận chuyển", () => {
+    const real = LABEL_MOLDS.filter((m) => !m.sampleOnly);
+    expect(real.length).toBeGreaterThan(0);
+    for (const m of real) {
+      expect(m.zone.left).toBeGreaterThanOrEqual(0);
+      expect(m.zone.bottom).toBeGreaterThanOrEqual(0);
+      expect(m.zone.right).toBeLessThanOrEqual(m.page.width);
+      expect(m.zone.top).toBeLessThanOrEqual(m.page.height);
+      expect(m.zone.right - m.zone.left).toBeGreaterThan(150);
+      expect(m.zone.top - m.zone.bottom).toBeGreaterThan(90);
+      if (m.platform === ChannelName.SHOPEE) expect(m.carriers?.length ?? 0).toBeGreaterThan(0);
+    }
+    expect(new Set(real.map((m) => m.key)).size).toBe(real.length);
   });
 
   it("resolveMold: đúng sàn + đúng cỡ trang; lệch cỡ hoặc gian cửa hàng → null", () => {

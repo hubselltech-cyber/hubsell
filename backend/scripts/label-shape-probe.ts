@@ -58,6 +58,8 @@
 import "dotenv/config";
 import { ChannelName, ShippingStatus, type Channel } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
+import { LABEL_MOLDS } from "../src/config/label-molds";
+import { moldFitsCarrier, moldFitsPage } from "../src/services/label-print/molds/resolve";
 import { platformFetch } from "../src/lib/platform-http";
 import { getFulfillmentAdapter, type FulfillOrderRef } from "../src/services/fulfillment";
 import { buildFakeLabelPdf, type FakeLabelInput } from "../src/services/fulfillment/fake-label-pdf";
@@ -223,6 +225,43 @@ function reportZone(platform: Platform, page: PageGeometry): ZoneSample | null {
   }
   for (const l of odd.slice(0, 3)) console.log(`   !! la y=${mm(l.y)}mm "${ascii(l.text, 50)}"`);
   return { left: zone.left, right: zone.right, top: zone.top, bottom: zone.bottom, width: page.width, height: page.height };
+}
+
+/**
+ * Soi KHUON THAT (ke ca khuon dang "thu") tren trang dau cua tem that: khung cua khuon co cat ngang
+ * dong chu nao khong, co trum len ma vach / QR / anh nao khong, co cat net ke nao khong. Khung to
+ * trang toan bo roi ve chu thich len, nen dong bi "cat ngang" = dong con ho ra mot nua.
+ */
+function reportMolds(platform: Platform, page: PageGeometry, carrier: string | null): void {
+  const molds = LABEL_MOLDS.filter(
+    (m) => !m.sampleOnly && m.platform === platform && moldFitsPage(m, page) && moldFitsCarrier(m, carrier)
+  );
+  if (molds.length === 0) {
+    console.log("   khuon: CHUA co khuon that cho to nay (hang van chuyen / kho trang chua do) -> in nguyen phieu san");
+    return;
+  }
+  const m = molds[0];
+  const z = m.zone;
+  const hit = (l: GeoLine) => l.x < z.right && l.right > z.left && l.y < z.top && l.y + l.height > z.bottom;
+  const within = (l: GeoLine) => l.x >= z.left && l.right <= z.right && l.y >= z.bottom && l.y + l.height <= z.top;
+  const touched = page.lines.filter(hit);
+  const cut = touched.filter((l) => !within(l));
+  const codes = codeBoxes(page);
+  const codesIn = codes.filter((c) => gapBetween(z, c) === 0);
+  const gaps = codes.map((c) => gapBetween(z, c)).filter((g) => g > 0);
+  const rulesCut = horizontalRules(page, 0.25).filter(
+    (r) => r.y > z.bottom && r.y < z.top && r.left < z.right && r.right > z.left && !(r.left >= z.left && r.right <= z.right)
+  );
+  console.log(
+    `   khuon ${m.key}${m.trial ? " (THU)" : ""}: che ${touched.length - cut.length} dong | CAT NGANG ${cut.length} dong | ` +
+      `ma/anh trong khung ${codesIn.length} | net ke bi cat ${rulesCut.length} | ma ngoai khung gan nhat ${gaps.length ? `${pt(Math.min(...gaps))}pt` : "khong co"}`
+  );
+  const mask = (t: string) => ascii(t, 36).replace(/[A-Za-z]/g, "x").replace(/[0-9]/g, "9");
+  for (const l of cut.slice(0, 4)) {
+    console.log(`   !! cat ngang y=${pt(l.y)}..${pt(l.y + l.height)}pt x=${pt(l.x)}..${pt(l.right)}pt "${mask(l.text)}"`);
+  }
+  for (const c of codesIn.slice(0, 2)) console.log(`   !! ma/anh trong khung L${pt(c.left)} B${pt(c.bottom)} R${pt(c.right)} T${pt(c.top)}pt`);
+  for (const r of rulesCut.slice(0, 2)) console.log(`   !! net ke bi cat y=${pt(r.y)}pt x=${pt(r.left)}..${pt(r.right)}pt`);
 }
 
 /** Bo cuc trang (PROBE_DUMP=1): net ke ngang + dong chu da che noi dung. */
@@ -528,6 +567,7 @@ async function probeChannel(channel: Channel, shopLabel: string, take: number, e
     if (geo.pageCount > 1) multiPage += 1;
     console.log(`${tag} | ${shapeText(pdf, geo)}`);
     const sample = reportZone(platform, p1);
+    if (p1.textItems > 0) reportMolds(platform, p1, o.shippingCarrierName);
     if (process.env.PROBE_DUMP === "1" && n === 1) dumpLayout(p1);
     if (sample) {
       located += 1;
