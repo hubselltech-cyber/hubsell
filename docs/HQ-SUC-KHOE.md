@@ -293,7 +293,7 @@ Lần thứ 5 của cùng một lỗ thiết kế (làn nhịp TikTok trong RAM,
 - Sau khi lên prod: 106–113 việc / phút, 534 việc rút hết trong ~5 phút, 0 hỏng (bảng số ở HANG-DOI-BEN 3.5.2).
 - Lúc đổi bản worker: 2 việc `evt.order` bị bản cũ giữ dở → "job timed out" sau 300 giây, thử lại rồi xong, 2 đơn Shopee trễ ~7 phút. Mỗi lần deploy giữa ngày có thể gặp; chỉ ghi nhận.
 - Thẻ đỏ vì `durableQueueSignal` cộng việc chờ của MỌI hàng đợi rồi so ngưỡng 200 của hàng đợi webhook — việc đối soát tồn trễ không cùng mức nghiêm trọng với đơn trễ.
-- **Tách ngưỡng (anh chốt 09/12 "Tách ngưỡng"; mã ở máy, CHƯA lên prod):**
+- **Tách ngưỡng (anh chốt 09/12 "Tách ngưỡng"; commit `5685b3e7` ở máy, CHƯA push / CHƯA lên prod):**
   - `stock.verify` không cộng vào "việc chờ" nữa; thẻ in riêng "đối soát tồn N chờ, trễ nhất M′".
   - Xét theo TUỔI việc tới hạn trễ nhất, không theo số việc: vàng từ 10 phút (một chu kỳ đối soát đủ 3 lượt là 9 phút), đỏ từ 360 phút (bằng nhịp lưới đối soát 6 giờ). Hai số ở `HEALTH_THRESHOLDS` (`stockVerifyOldestWarnMin` / `CritMin`).
   - Chỉ đối soát tồn kéo màu thì câu gợi ý ghi rõ "ĐƠN HÀNG KHÔNG TRỄ".
