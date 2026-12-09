@@ -2319,6 +2319,10 @@ export interface LabelSummary {
   failed: { orderCode: string; reason: string }[];
   /** id các đơn không có vận đơn sàn trong file — không đánh dấu đã in. */
   failedIds: string[];
+  /** Vận đơn đã in chú thích / bật mẫu mà không in được (in nguyên phiếu sàn). Máy chủ cũ không gửi. */
+  overlay?: { applied: number; missed: number };
+  /** Riêng bộ khối mới (09/12/2026): thêm số tờ kèm cho đơn dài. */
+  annotate?: { applied: number; missed: number; extraSheets: number; truncatedNotes: number; notReady: number };
 }
 
 /**
@@ -11526,4 +11530,149 @@ export function voidDebtPayment(entryId: string, reason: string) {
     method: "POST",
     body: JSON.stringify({ reason }),
   });
+}
+
+// ============================================================
+// MẪU CHÚ THÍCH TRÊN VẬN ĐƠN (09/12/2026, docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.13–10.14)
+// Kiểu chép từ backend/src/services/label-print/template/schema.ts + layout/ops.ts.
+// ============================================================
+
+export interface PrintTemplate {
+  /** Công tắc tổng. Tắt = in nguyên phiếu sàn. */
+  enabled: boolean;
+  pickTable: { on: boolean; sku: boolean; variant: boolean; name: boolean; location: boolean };
+  itemCount: boolean;
+  express: boolean;
+  reprint: boolean;
+  buyerNote: boolean;
+  sellerNote: boolean;
+  printedAt: boolean;
+  shopMessage: string;
+}
+
+export interface PrintTemplateOverride {
+  id: string;
+  name: string;
+  template: PrintTemplate;
+  channelIds: string[];
+}
+
+export interface PrintTemplatePlatform {
+  platform: ChannelName;
+  /** Sàn đã có khuôn tem → in được đủ các khối. */
+  ready: boolean;
+  /** Chưa có khuôn nhưng bộ chèn cũ làm được: chỉ bảng sản phẩm + dòng nhắn. */
+  legacy: boolean;
+}
+
+export interface PrintTemplateState {
+  canEdit: boolean;
+  limits: { shopMessageMax: number; overrideMax: number; nameMax: number };
+  /** Shop đã lưu mẫu Mặc định bản mới chưa. */
+  saved: boolean;
+  /** Chưa lưu, đang hiện mẫu shop dùng trên app cũ. */
+  fromLegacy: boolean;
+  template: PrintTemplate;
+  platforms: PrintTemplatePlatform[];
+  overrides: PrintTemplateOverride[];
+  channels: { id: string; shopName: string; platform: ChannelName; templateId: string | null }[];
+  samples: { key: string; title: string }[];
+}
+
+export type PrintInk = "black" | "white" | "gray";
+
+/** Lệnh vẽ của máy chủ, gốc TRÊN-TRÁI của khung (pt). `text.y` là đường chân chữ. */
+export type PrintDrawOp =
+  | { op: "rect"; x: number; y: number; w: number; h: number; fill?: PrintInk; stroke?: number }
+  | { op: "text"; x: number; y: number; text: string; size: number; bold: boolean; ink: PrintInk }
+  | { op: "line"; x1: number; y1: number; x2: number; y2: number; width: number; ink: PrintInk };
+
+export interface PrintComposed {
+  frame: { width: number; height: number };
+  ops: PrintDrawOp[];
+  overflow: boolean;
+  truncatedNotes: boolean;
+  dropped: string[];
+}
+
+export interface PrintTemplatePreview {
+  page: { width: number; height: number };
+  zone: { left: number; top: number; width: number; height: number };
+  label: PrintComposed;
+  /** Tờ kèm cho đơn bảng hàng không vừa (rỗng khi gọn trong một tờ). */
+  sheets: PrintComposed[];
+}
+
+const PRINT_TEMPLATE_API = "/api/orders/label-template/v2";
+
+export function fetchPrintTemplateState() {
+  return apiFetch<PrintTemplateState>(PRINT_TEMPLATE_API);
+}
+
+export function savePrintTemplateDefault(template: PrintTemplate) {
+  return apiFetch<{ template: PrintTemplate }>(`${PRINT_TEMPLATE_API}/default`, {
+    method: "PUT",
+    body: JSON.stringify({ template }),
+  });
+}
+
+export function createPrintTemplateOverride(body: { name: string; template: PrintTemplate; channelIds: string[] }) {
+  return apiFetch<{ id: string }>(`${PRINT_TEMPLATE_API}/overrides`, { method: "POST", body: JSON.stringify(body) });
+}
+
+export function updatePrintTemplateOverride(
+  id: string,
+  body: { name?: string; template?: PrintTemplate; channelIds?: string[] }
+) {
+  return apiFetch<{ ok: true }>(`${PRINT_TEMPLATE_API}/overrides/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deletePrintTemplateOverride(id: string) {
+  return apiFetch<{ ok: true }>(`${PRINT_TEMPLATE_API}/overrides/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** Lệnh vẽ của tờ xem trước trên TEM MẪU + ĐƠN MẪU (không gọi sàn, không đọc đơn của shop). */
+export function fetchPrintTemplatePreview(
+  body: { platform: ChannelName; template: PrintTemplate; sample: string },
+  signal?: AbortSignal
+) {
+  return apiFetch<PrintTemplatePreview>(`${PRINT_TEMPLATE_API}/preview`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+/** Tệp PDF tờ mẫu để bấm "In thử". */
+export async function fetchPrintTemplatePreviewPdf(body: {
+  platform: ChannelName;
+  template: PrintTemplate;
+  sample: string;
+}): Promise<Blob> {
+  const token = getToken();
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${PRINT_TEMPLATE_API}/preview`, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify({ ...body, format: "pdf" }),
+    });
+  } catch {
+    throw new ApiError(0, networkErrorMessage(), NETWORK_BLOCKED_CODE);
+  }
+  if (!res.ok) {
+    let message = `Máy chủ trả về lỗi ${res.status}`;
+    try {
+      const data = await res.json();
+      if (data?.error) message = data.error;
+    } catch {
+      // giữ thông báo mặc định
+    }
+    throw new ApiError(res.status, message);
+  }
+  return res.blob();
 }

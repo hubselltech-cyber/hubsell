@@ -32,6 +32,22 @@ export function mergeLabelSummaries(parts: LabelSummary[]): LabelSummary {
     out.broken += p.broken ?? 0;
     out.failed.push(...(p.failed ?? []));
     out.failedIds.push(...(p.failedIds ?? []));
+    if (p.overlay) {
+      out.overlay = {
+        applied: (out.overlay?.applied ?? 0) + p.overlay.applied,
+        missed: (out.overlay?.missed ?? 0) + p.overlay.missed,
+      };
+    }
+    if (p.annotate) {
+      const a = out.annotate ?? { applied: 0, missed: 0, extraSheets: 0, truncatedNotes: 0, notReady: 0 };
+      out.annotate = {
+        applied: a.applied + p.annotate.applied,
+        missed: a.missed + p.annotate.missed,
+        extraSheets: a.extraSheets + p.annotate.extraSheets,
+        truncatedNotes: a.truncatedNotes + p.annotate.truncatedNotes,
+        notReady: a.notReady + p.annotate.notReady,
+      };
+    }
   }
   return out;
 }

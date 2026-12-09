@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Loader2, Printer } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { fetchPrintTemplateState } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
+import { annotationOn } from "@/lib/print-template";
+import { qk } from "@/lib/query-keys";
+import { useApiQuery } from "@/lib/use-api-query";
 import { cn } from "@/lib/utils";
 
 /**
@@ -105,6 +110,26 @@ export function PrintOptionsFields({
   );
 }
 
+/**
+ * Dòng lối vào trang chỉnh chú thích (09/12/2026, docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.2):
+ * "Chú thích trên vận đơn: Đang tắt · Thiết lập". Chưa tải xong / lỗi thì không vẽ gì — hộp in
+ * vẫn dùng bình thường.
+ */
+function PrintTemplateEntry({ enabled }: { enabled: boolean }) {
+  const { data } = useApiQuery({ queryKey: qk.printTemplate(), queryFn: fetchPrintTemplateState, enabled });
+  if (!data) return null;
+  const on = annotationOn(data);
+  return (
+    <p className="text-xs text-muted-foreground">
+      Chú thích trên vận đơn: <span className={cn(on && "font-medium text-slate-900")}>{on ? "Đang bật" : "Đang tắt"}</span>
+      {" · "}
+      <Link href="/orders/print-template" className="font-medium text-primary underline-offset-4 hover:underline">
+        {data.canEdit ? "Thiết lập" : "Xem mẫu"}
+      </Link>
+    </p>
+  );
+}
+
 /** Hộp thoại nhỏ khi bấm "In vận đơn" trên thanh xử lý hàng loạt. */
 export function PrintOptionsDialog({
   open,
@@ -152,6 +177,7 @@ export function PrintOptionsDialog({
           </DialogDescription>
         </DialogHeader>
         <PrintOptionsFields value={opts} onChange={setOpts} disabled={busy} />
+        <PrintTemplateEntry enabled={open} />
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Hủy

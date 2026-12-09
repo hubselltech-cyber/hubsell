@@ -640,7 +640,7 @@ Soi màn bảng đơn với 5 đơn demo có ghi chú ở 1280 / 1440 / 1700, s�
 - Đơn cũ không có ghi chú cho tới khi sàn báo đơn đổi và được đồng bộ lại.
 - App chưa hiện ghi chú (bước 6).
 
-### 10.13 Bước 4 XONG trên local (09/12, 22:20) — bảng mẫu mới + API + nối vào đường in thật, CHƯA COMMIT
+### 10.13 Bước 4 XONG trên local (09/12, 22:20) — bảng mẫu mới + API + nối vào đường in thật (commit `3a8199dd`, chưa push)
 
 Anh: "Commit, làm bước 4". Bước 3 đã commit `f7c2f7e6` (ở máy, chưa push).
 
@@ -723,6 +723,62 @@ không vẽ), `molds/resolve.ts` (`platformHasMold`), `fulfillment/merge-pdf.ts`
 **Em tự chọn, anh chưa nhận xét:** shop đã lưu mẫu mới ở trạng thái tắt thì mẫu cũ không sống lại; mẫu mới bật mà
 sàn chưa có khuôn thì TikTok vẫn chèn bảng kiểu cũ (để khách không mất thứ đang có khi chuyển màn); tối đa 20 mẫu
 riêng; mẫu riêng là một mẫu ĐẦY ĐỦ (không kế thừa từng ô từ mẫu Mặc định).
+
+### 10.14 Bước 5 XONG trên local (09/12, 23:10) — trang web `/orders/print-template` + lối vào, CHƯA COMMIT
+
+Anh: "Commit, làm bước 5". Bước 4 đã commit `3a8199dd` (ở máy, chưa push).
+
+**Khách thấy gì**
+- **Lối vào:** hộp "In … đơn" ở trang Đơn hàng có thêm một dòng nhỏ *"Chú thích trên vận đơn: Đang bật / Đang tắt ·
+  Thiết lập"* (nhân viên thấy "Xem mẫu"). Không thêm mục sidebar. Tiêu đề trang: "Chú thích trên vận đơn".
+- **Trang hai nửa.** Trái: tờ in xem trước — chọn sàn (chỉ sàn shop đang có gian), dãy nút đơn mẫu *1 món · 3 món ·
+  20 món · 45 món · Có ghi chú · Hỏa tốc, in lại · Có vị trí kệ*, nút "In thử tờ mẫu này". Phải: MỘT công tắc "In chú
+  thích lên vận đơn" + thẻ "In những gì" (bảng sản phẩm với 4 ô cột con; 6 ô tích, mỗi ô một dòng nói khi nào in;
+  ô dòng nhắn có đếm ký tự). KHÔNG có "In ở đâu". Chân: **Lưu & áp dụng** · Bỏ thay đổi.
+- **Nhiều gian:** chưa có mẫu riêng thì chỉ có MỘT dòng "Mẫu này dùng cho mọi gian. Có gian cần in khác? Tạo mẫu
+  riêng" (shop một gian không thấy dòng này). Có mẫu riêng rồi mới hiện danh sách "Mẫu đang chỉnh" (Mẫu chung + các
+  mẫu riêng, đổi tên / đổi gian / xóa). Mẫu riêng mới = bản sao mẫu chung đang lưu, bật sẵn.
+- **Sau khi in:** chỉ nói khi có chuyện — "đã in thêm N tờ kèm" / "N vận đơn chưa in được chú thích nên in nguyên
+  phiếu sàn". In gọn thì không thêm câu nào.
+
+**Điểm kỹ thuật**
+- Tờ xem trước vẽ SVG từ ĐÚNG danh sách lệnh vẽ của máy chủ (`POST /v2/preview`), trình duyệt không tự dàn chữ; phông
+  Roboto (cùng phông máy chủ nhúng vào tệp in, nạp qua `next/font`) để bề rộng chữ khớp tờ giấy. Phần của sàn (mã
+  vạch, địa chỉ) là khung xám minh họa; khung nét đứt = phần Hubsell in thêm. Tờ giấy giữ màu trắng cả ở nền tối.
+- Gọi xem trước có trễ 250 ms + giữ tờ cũ trong lúc tải → gõ / tích liên tục không giật.
+- Sàn chưa có khuôn tem: "table-only" (TikTok trên production hiện nay) → xem trước chỉ vẽ bảng + dòng nhắn và nói rõ
+  "hiện mới in được bảng sản phẩm và dòng nhắn"; "none" → không vẽ chú thích, nói "vẫn in nguyên phiếu của sàn".
+- Nút Lưu đứng bên TRÁI chân trang vì góc phải dưới là nút Trợ lý nổi (đo ở 1440: đặt bên phải thì chồng 3 px).
+- Bản nháp: đang có thay đổi chưa lưu thì không cho đổi mẫu đang chỉnh (tránh mất bản nháp).
+
+**Tệp:** mới `frontend/src/app/orders/print-template/page.tsx`, `components/orders/print-template/`
+(`print-template-screen.tsx`, `sheet-preview.tsx`, `block-list.tsx`, `shop-template-picker.tsx`),
+`lib/print-template.ts` + `lib/__tests__/print-template.test.ts`; sửa `lib/api.ts` (kiểu + 7 hàm gọi API,
+`LabelSummary` thêm `overlay` / `annotate`), `lib/query-keys.ts`, `lib/print-labels-chunked.ts` (cộng số chú thích khi
+in mẻ > 100 đơn), `components/orders/print-options.tsx` (dòng lối vào), `components/orders/arrange-shipment-dialog.tsx`
+(câu báo sau in), `components/shell/app-shell.tsx` (tiêu đề). So với cây ở mục 10.4: bỏ `surface-picker.tsx` (không
+còn "In ở đâu").
+
+**Đã kiểm (local, tài khoản demo, sàn giả lập):**
+- `tsc`, `eslint`, `npm run build` web sạch; test thư viện web 83/83 (10 ca mới).
+- Đo trên trình duyệt 3 sàn × 7 đơn mẫu, bật hết ô tích + dòng nhắn dài: 21/21 ca không chữ nào vượt khung chú thích;
+  phông Roboto đã nạp.
+- 1280 / 1440 / 1700: không cuộn ngang, nút Lưu không bị nút Trợ lý che; nền tối đọc rõ, tờ giấy vẫn trắng.
+- Chạy thật luồng: bật → Lưu (máy chủ ghi `saved`, `enabled`) → tạo mẫu riêng cho gian Lazada → đổi tên → xóa (gian
+  quay về mẫu chung); dòng lối vào ở hộp In hiện "Đang bật".
+- Hộp chọn gian với 22 gian tên dài (dữ liệu giả chèn ở trình duyệt): cắt chữ có tooltip, cuộn trong hộp, không tràn.
+- Tài khoản demo đã trả về trạng thái chưa lưu mẫu.
+
+**Chưa làm / chưa kiểm:**
+- Chưa soi màn bằng tài khoản NHÂN VIÊN (ô tích khóa, không có chân trang) — máy chủ đã có test 403.
+- Chưa bấm In thật từ web sau khi bật mẫu (bấm là đánh dấu đơn demo "đã in"); đường máy chủ đã soi ở bước 4, câu báo
+  sau in mới có test đơn vị.
+- "In thử tờ mẫu này" chưa bấm trên trình duyệt (mở hộp in của máy); API trả PDF đã có test.
+- Chưa có ảnh nét để gửi anh — ảnh chụp từ khung trình duyệt bị thu nhỏ; đã mở sẵn màn trên local.
+- App chưa có màn mới (bước 6).
+
+**Em tự chọn, anh chưa nhận xét:** phải bấm "Lưu & áp dụng" (không tự lưu từng ô); dãy 7 đơn mẫu; mẫu riêng mới
+bật sẵn; dòng lối vào chỉ đặt ở hộp In của thanh chọn nhiều đơn (hộp Chuẩn bị hàng không có, tránh rời hộp giữa chừng).
 
 ### 10.7 Việc chưa chắc — nói trước
 

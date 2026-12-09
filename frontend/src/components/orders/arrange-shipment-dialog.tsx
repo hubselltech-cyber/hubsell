@@ -36,6 +36,7 @@ import { CHANNEL_META } from "@/lib/channel-meta";
 import { formatNumber } from "@/lib/format";
 import { printPdfBlob } from "@/lib/print-labels";
 import { fetchOrderLabelsPdfChunked } from "@/lib/print-labels-chunked";
+import { annotateNotices } from "@/lib/print-template";
 import { cn } from "@/lib/utils";
 
 /**
@@ -753,6 +754,10 @@ export async function printLabels(
       `${failed.length} đơn chưa có vận đơn của sàn — ${list}${failed.length > 3 ? "…" : ""}`,
       { duration: 9000 }
     );
+  }
+  // Chú thích trên vận đơn: chỉ nói khi có chuyện (tờ kèm cho đơn dài, vận đơn không in được chú thích).
+  if (opts.labels) {
+    for (const notice of annotateNotices(summary)) toast.warning(notice, { duration: 9000 });
   }
   let markedPrinted = 0;
   if (opts.labels) {

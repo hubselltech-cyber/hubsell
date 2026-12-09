@@ -16,6 +16,8 @@ import { rangeToQuery, type DateRange } from "./date-range";
 export const qk = {
   // ----- Dùng chung -----
   channels: () => ["channels"] as const,
+  /** Mẫu chú thích trên vận đơn (trang /orders/print-template + dòng lối vào ở hộp In). */
+  printTemplate: () => ["print-template"] as const,
   mySubscription: () => ["my-subscription"] as const,
   /** Chấm đỏ "trả lời mới" của Yêu cầu hỗ trợ (menu avatar). */
   supportUnread: () => ["support-unread"] as const,
