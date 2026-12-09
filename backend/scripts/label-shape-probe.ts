@@ -77,6 +77,7 @@ import { getShopeeConfig } from "../src/integrations/shopee/config";
 import { getValidShopeeAccessToken } from "../src/integrations/shopee/service";
 import {
   codeBoxes,
+  pieceReport,
   diffGeometry,
   emptyBands,
   gapBetween,
@@ -319,6 +320,25 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
       `dong goc giu cho ${d.kept}, mat ${d.gone.length} | to kem ${res.extraSheets}`
   );
   for (const a of outside.slice(0, 3)) console.log(`   !! chu ve them ngoai khung y=${pt(a.line.y)}pt x=${pt(a.line.x)}..${pt(a.line.right)}pt`);
+  // Rut gon: tep ket qua van chua du lop chu cua trang goc (phan ngoai khung cat chi KHONG IN RA), nen so
+  // "them / NGOAI KHUNG" o tren khong noi len gi. Cai can soi la tung MANH GIU tren trang GOC: co mau chu
+  // hay ma vach nao nam vat qua mep manh (se in ra do dang) khong.
+  const mold = LABEL_MOLDS.find((m) => m.key === res.moldKey)!;
+  if (res.layout === "compact" && mold.compact) {
+    const rep = pieceReport(base.pages[0], mold.compact.keep);
+    const cuts = rep.pieces.reduce((s, p) => s + p.cut.length, 0);
+    console.log(
+      `   manh giu: ${rep.pieces.map((p, i) => `[${i + 1}] tron ${p.whole} cat ${p.cut.length}`).join(" | ")} | ` +
+        `ma/anh tron ${rep.codes.whole} cat ${rep.codes.cut.length} bo ${rep.codes.dropped} ${cuts + rep.codes.cut.length === 0 ? "= SACH" : "!! CO CHO BI CAT"}`
+    );
+    rep.pieces.forEach((p, i) => {
+      for (const b of p.cut.slice(0, 3)) {
+        const f = mold.compact!.keep[i].from;
+        console.log(`   !! manh [${i + 1}] (L${pt(f.left)} B${pt(f.bottom)} R${pt(f.right)} T${pt(f.top)}) cat chu x=${pt(b.left)}..${pt(b.right)} y=${pt(b.bottom)}..${pt(b.top)}pt`);
+      }
+    });
+    for (const c of rep.codes.cut.slice(0, 3)) console.log(`   !! ma/anh bi cat L${pt(c.left)} B${pt(c.bottom)} R${pt(c.right)} T${pt(c.top)}pt`);
+  }
 }
 
 /** Bo cuc trang (PROBE_DUMP=1): net ke ngang + dong chu da che noi dung. */

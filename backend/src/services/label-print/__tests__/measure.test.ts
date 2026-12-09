@@ -14,6 +14,7 @@ import {
   horizontalRules,
   lowestInk,
   measureGoodsZone,
+  pieceReport,
   readLabelGeometry,
   type PageGeometry,
 } from "../molds/measure";
@@ -170,5 +171,52 @@ describe("phân tích thuần", () => {
     expect(GOODS_ANCHORS.TIKTOK.test(anchorKey("Product NameSKUSeller SKU Qty"))).toBe(true);
     expect(GOODS_ANCHORS.TIKTOK.test(anchorKey("Tổng 3 mặt hàng"))).toBe(true);
     expect(GOODS_ANCHORS.TIKTOK.test(anchorKey("Qty Total: 3"))).toBe(false);
+  });
+});
+
+describe("soi mảnh giữ của kiểu Rút gọn (pieceReport)", () => {
+  const page = (over: Partial<PageGeometry>): PageGeometry => ({ width: 300, height: 400, rotate: 0, textItems: 0, lines: [], marks: [], ...over });
+  const piece = { from: { left: 100, bottom: 100, right: 200, top: 200 } };
+
+  it("mẩu chữ trọn trong mảnh → whole; vắt qua mép → cut; nằm hẳn ngoài → không tính", () => {
+    const rep = pieceReport(
+      page({
+        runs: [
+          { left: 110, bottom: 110, right: 150, top: 118 },
+          { left: 190, bottom: 150, right: 230, top: 158 },
+          { left: 110, bottom: 196, right: 150, top: 206 },
+          { left: 210, bottom: 110, right: 250, top: 118 },
+        ],
+      }),
+      [piece]
+    );
+    expect(rep.pieces[0].whole).toBe(1);
+    expect(rep.pieces[0].cut).toHaveLength(2);
+  });
+
+  it("chạm mép trong sai số 0,6 pt thì coi là trọn, không báo cắt oan", () => {
+    const rep = pieceReport(page({ runs: [{ left: 99.6, bottom: 100, right: 200.5, top: 120 }] }), [piece]);
+    expect(rep.pieces[0]).toEqual({ whole: 1, cut: [] });
+  });
+
+  it("ảnh (QR) trọn trong mảnh / bị cắt / bị bỏ", () => {
+    const img = (left: number, bottom: number) => ({ kind: "image" as const, white: false, left, bottom, right: left + 40, top: bottom + 40 });
+    const rep = pieceReport(page({ marks: [img(120, 120), img(180, 120), img(10, 10)] }), [piece]);
+    expect(rep.codes.whole).toBe(1);
+    expect(rep.codes.cut).toHaveLength(1);
+    expect(rep.codes.dropped).toBe(1);
+  });
+
+  it("tem mẫu SPX (vẽ theo số đo tem thật): bảy mảnh của khuôn Rút gọn không cắt ngang mẩu chữ nào, mã vạch nằm trọn", async () => {
+    const spx = LABEL_MOLDS.find((m) => m.key === "sample-shopee-spx")!;
+    for (const n of [1, 13]) {
+      const geo = await readLabelGeometry(await label(ChannelName.SHOPEE, n));
+      const rep = pieceReport(geo.pages[0], spx.compact!.keep);
+      rep.pieces.forEach((p, i) => expect(p.cut, `mảnh ${i + 1}, đơn ${n} dòng`).toEqual([]));
+      expect(rep.codes.cut).toEqual([]);
+      expect(rep.codes.whole).toBeGreaterThanOrEqual(1);
+      // Mỗi mảnh đều có chữ: dải đầu, Đến, mã phụ dưới QR, ngày đặt, nhãn tiền thu, số tiền, mã phân tuyến.
+      for (const p of rep.pieces) expect(p.whole).toBeGreaterThan(0);
+    }
   });
 });

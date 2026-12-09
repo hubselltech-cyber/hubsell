@@ -48,6 +48,11 @@ export interface PageGeometry {
   textItems: number;
   lines: GeoLine[];
   marks: Mark[];
+  /**
+   * Khung của từng MẨU chữ (không kèm nội dung): `lines` gom cả hàng ngang trang nên không dùng
+   * được khi cần biết một cột chữ có nằm trọn trong một mảnh cắt hay không. Thiếu = chưa đọc.
+   */
+  runs?: Box[];
 }
 
 export interface LabelGeometry {
@@ -208,6 +213,10 @@ export async function readLabelGeometry(pdf: Uint8Array, maxPages = 2): Promise<
         rotate: page.rotate || 0,
         textItems: items.filter((i) => i.str.trim()).length,
         lines: groupGeoLines(items),
+        // Thân chữ ≈ từ đường gốc lên 0,75 cỡ chữ (bỏ khoảng trống phía trên và chân chữ).
+        runs: items
+          .filter((i) => i.str.trim())
+          .map((i) => ({ left: i.x, right: i.x + i.width, bottom: i.y, top: i.y + i.height * 0.75 })),
         marks: readMarks(pdfjs.OPS, await page.getOperatorList(), origin),
       });
     }
@@ -412,4 +421,36 @@ export function measureGoodsZone(platform: keyof typeof GOODS_ANCHORS, page: Pag
   // TikTok: bảng sản phẩm chạy từ dòng tiêu đề xuống hết tem, không dừng ở nét kẻ kế tiếp.
   const bottom = platform === "TIKTOK" ? floor : (box.bottom ?? floor);
   return { anchor, left: box.left, right: box.right, top: box.top, bottom, how: "box" };
+}
+
+// ---------- soi MẢNH GIỮ của kiểu "Rút gọn" trên một tem ----------
+
+export interface PieceReport {
+  /** Theo thứ tự `keep` của khuôn: số mẩu chữ nằm TRỌN trong mảnh, số mẩu bị mép mảnh CẮT NGANG. */
+  pieces: { whole: number; cut: Box[] }[];
+  /** Mã vạch / ảnh của tem: nằm trọn trong một mảnh · bị mép mảnh cắt · không thuộc mảnh nào (bị bỏ). */
+  codes: { whole: number; cut: Box[]; dropped: number };
+}
+
+/**
+ * Mỗi mảnh giữ là một khung cắt trên trang gốc. Chữ / mã nằm vắt qua mép khung sẽ in ra DỞ DANG —
+ * đây là thứ phải bằng 0 trước khi bật kiểu Rút gọn cho một khuôn. Thuần hàm, chỉ đọc hình học.
+ */
+export function pieceReport(page: PageGeometry, keep: { from: Box }[], tolerance = 0.6): PieceReport {
+  const inside = (b: Box, r: Box) =>
+    b.left >= r.left - tolerance && b.right <= r.right + tolerance && b.bottom >= r.bottom - tolerance && b.top <= r.top + tolerance;
+  const touches = (b: Box, r: Box) =>
+    Math.min(b.right, r.right) - Math.max(b.left, r.left) > tolerance && Math.min(b.top, r.top) - Math.max(b.bottom, r.bottom) > tolerance;
+  const runs = page.runs ?? [];
+  const pieces = keep.map(({ from }) => ({
+    whole: runs.filter((b) => inside(b, from)).length,
+    cut: runs.filter((b) => touches(b, from) && !inside(b, from)),
+  }));
+  const codes = { whole: 0, cut: [] as Box[], dropped: 0 };
+  for (const c of codeBoxes(page)) {
+    if (keep.some(({ from }) => inside(c, from))) codes.whole += 1;
+    else if (keep.some(({ from }) => touches(c, from))) codes.cut.push(c);
+    else codes.dropped += 1;
+  }
+  return { pieces, codes };
 }
