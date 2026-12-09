@@ -7,9 +7,10 @@
 //   vd: npx tsx scripts/label-shape-probe.ts "ANO Official" TIKTOK 8 2
 //
 //   npx tsx scripts/label-shape-probe.ts --auto <SHOPEE|TIKTOK|LAZADA> [so don] [so don do them] [thu hang, mac dinh 1]
-//   TU CHON GIAN: lay gian dang co NHIEU don Da xu ly nhat cua san do (thu hang 2 = gian nhieu thu
-//   hai... dung khi gian dau het han uy quyen / tem la anh). Che do nay KHONG in ten gian, chi in
-//   6 ky tu cuoi cua ma gian — ket qua do hinh dang tem khong can biet la gian nao.
+//   TU CHON GIAN: lay gian CON UY QUYEN co nhieu don Da xu ly nhat TAO TRONG 3 NGAY GAN DAY (doi bang
+//   PROBE_DAYS) — don Da xu ly cu hon la don ton, san khong cho in nua (do 09/12: ba gian dong don
+//   ton nhat deu bi tu choi). Gian khong tra duoc phieu nao thi tu chuyen gian ke, toi da 4 gian, moi
+//   gian bo sau 2 don hong lien tiep. Che do nay KHONG in ten gian, chi in 6 ky tu cuoi cua ma gian.
 //
 // Lam gi: lay N don DA XU LY gan nhat cua gian (don con in duoc phieu), uu tien don NHIEU
 // DONG HANG, goi dung ham dang dung de in (adapter.fetchLabels, tung don) roi do tung tep:
@@ -342,25 +343,28 @@ async function probeShopeeDataInfo(channel: Channel, o: ProbeOrder, tag: string)
 
 // ── Chinh ───────────────────────────────────────────────────────────────────
 
+/** So ngay gan day tinh la "don con in duoc" o che do tu chon — don Da xu ly cu hon la don ton, san khong cho in nua. */
+const RECENT_DAYS = Math.min(30, Math.max(1, Number(process.env.PROBE_DAYS) || 3));
+
 /**
- * Gian dang co nhieu don Da xu ly nhat cua mot san. Dieu kien IN ('PENDING','PROCESSED') de cau
- * lenh di chi muc mot phan Order_stock_awaiting_ship_idx (chi cac don chua giao), khong quet bang don.
+ * Cac gian CON UY QUYEN cua mot san, xep theo so don Da xu ly TAO TRONG `RECENT_DAYS` ngay gan day.
+ * Dieu kien IN ('PENDING','PROCESSED') de cau lenh di chi muc mot phan Order_stock_awaiting_ship_idx
+ * (chi cac don chua giao), khong quet bang don.
  */
-async function pickBusiestChannel(platform: string, rank: number): Promise<{ channel: Channel; orders: number; of: number } | null> {
+async function rankChannels(platform: string): Promise<{ channelId: string; orders: number }[]> {
   const rows = await prisma.$queryRaw<{ channelId: string; n: bigint }[]>`
     SELECT o."channelId", count(*) AS n
     FROM "Order" o
     JOIN "Channel" c ON c."id" = o."channelId"
     WHERE o."shippingStatus" IN ('PENDING', 'PROCESSED')
       AND o."shippingStatus" = 'PROCESSED'
+      AND o."createdAt" >= (now() AT TIME ZONE 'utc') - (${RECENT_DAYS}::int * interval '1 day')
       AND c."channelName"::text = ${platform}
+      AND c."status" = 'ACTIVE'
     GROUP BY o."channelId"
     ORDER BY n DESC
     LIMIT 10`;
-  const row = rows[rank - 1];
-  if (!row) return null;
-  const channel = await prisma.channel.findUnique({ where: { id: row.channelId } });
-  return channel ? { channel, orders: Number(row.n), of: rows.length } : null;
+  return rows.map((r) => ({ channelId: r.channelId, orders: Number(r.n) }));
 }
 
 async function main() {
@@ -373,42 +377,55 @@ async function main() {
     console.error('Cach dung: npx tsx scripts/label-shape-probe.ts "<shopName>"|--auto [SHOPEE|TIKTOK|LAZADA] [so don] [so don do them] [thu hang]');
     process.exit(1);
   }
-  let channel: Channel | null;
-  let shopLabel: string;
   if (auto) {
     if (!(platformArg in GOODS_ANCHORS)) {
       console.error("Che do --auto can ten san: SHOPEE | TIKTOK | LAZADA");
       process.exit(1);
     }
     const rank = Math.min(10, Math.max(1, Number(process.argv[6]) || 1));
-    const picked = await pickBusiestChannel(platformArg, rank);
-    if (!picked) {
-      console.error(`Khong co gian ${platformArg} nao dang co don Da xu ly (thu hang ${rank})`);
+    const ranked = await rankChannels(platformArg);
+    if (ranked.length < rank) {
+      console.error(`Khong co gian ${platformArg} con uy quyen nao co don Da xu ly trong ${RECENT_DAYS} ngay gan day (thu hang ${rank}, co ${ranked.length} gian)`);
       process.exit(1);
     }
-    channel = picked.channel;
-    shopLabel = `..${channel.id.slice(-6)} (tu chon, thu hang ${rank}/${picked.of}, ${picked.orders} don Da xu ly)`;
-  } else {
-    channel = await prisma.channel.findFirst({
-      where: { shopName, ...(platformArg in ChannelName ? { channelName: platformArg as ChannelName } : {}) },
-    });
-    if (!channel) {
-      console.error(`Khong tim thay gian "${ascii(shopName)}"${platformArg ? ` (${platformArg})` : ""}`);
-      process.exit(1);
+    // Gian khong tra duoc phieu nao (het han uy quyen, san tu choi) thi tu chuyen gian ke, toi da 4 gian.
+    for (let i = rank - 1; i < Math.min(ranked.length, rank + 3); i++) {
+      const channel = await prisma.channel.findUnique({ where: { id: ranked[i].channelId } });
+      if (!channel) continue;
+      const label = `..${channel.id.slice(-6)} (tu chon, thu hang ${i + 1}/${ranked.length}, ${ranked[i].orders} don Da xu ly trong ${RECENT_DAYS} ngay)`;
+      const got = await probeChannel(channel, label, take, extra, true);
+      if (got > 0) return;
+      console.log("=> gian nay khong tra duoc phieu nao, chuyen gian ke");
     }
-    shopLabel = `"${ascii(channel.shopName)}"`;
+    return;
   }
+  const channel = await prisma.channel.findFirst({
+    where: { shopName, ...(platformArg in ChannelName ? { channelName: platformArg as ChannelName } : {}) },
+  });
+  if (!channel) {
+    console.error(`Khong tim thay gian "${ascii(shopName)}"${platformArg ? ` (${platformArg})` : ""}`);
+    process.exit(1);
+  }
+  await probeChannel(channel, `"${ascii(channel.shopName)}"`, take, extra, false);
+}
+
+/** Do mot gian. Tra so tep van don lay duoc (0 = gian nay khong do duoc gi). */
+async function probeChannel(channel: Channel, shopLabel: string, take: number, extra: number, recentOnly: boolean): Promise<number> {
   const adapter = getFulfillmentAdapter(channel.channelName);
   if (!adapter?.supported || !(channel.channelName in GOODS_ANCHORS)) {
-    console.error(`San ${channel.channelName} chua co adapter in phieu`);
-    process.exit(1);
+    console.log(`San ${channel.channelName} chua co adapter in phieu`);
+    return 0;
   }
   const platform = channel.channelName as Platform;
 
   // Don con in duoc phieu = Da xu ly (hang chua lay kien). Nhieu dong hang truoc: do la ca
   // bang san pham dai / tran trang can soi nhat.
   const orders: ProbeOrder[] = await prisma.order.findMany({
-    where: { channelId: channel.id, shippingStatus: ShippingStatus.PROCESSED },
+    where: {
+      channelId: channel.id,
+      shippingStatus: ShippingStatus.PROCESSED,
+      ...(recentOnly ? { createdAt: { gte: new Date(Date.now() - RECENT_DAYS * 86_400_000) } } : {}),
+    },
     orderBy: [{ itemCount: "desc" }, { createdAt: "desc" }],
     take,
     select: { id: true, orderCode: true, trackingCode: true, platformPackageId: true, itemCount: true, shippingCarrierName: true },
@@ -416,9 +433,11 @@ async function main() {
   console.log(
     `GIAN ${platform} ${shopLabel} - do ${orders.length} don Da xu ly${FAKE ? " | SAN GIA LAP (khong goi san that)" : ""}`
   );
-  if (orders.length === 0) return;
+  if (orders.length === 0) return 0;
 
   const rssStart = rssMb();
+  let got = 0;
+  let failed = 0;
   const groups = new Map<string, ZoneSample[]>();
   const extras: string[] = [];
   const extraCarriers = new Set<string>();
@@ -436,13 +455,20 @@ async function main() {
       const res = await adapter.fetchLabels(channel, [ref]);
       pdf = res.pdfs.get(o.id);
       if (!pdf) {
-        console.log(`${tag} | SAN KHONG TRA PHIEU: ${ascii(res.failed[0]?.reason ?? "?", 70)}`);
+        console.log(`${tag} | SAN KHONG TRA PHIEU:`);
+        printWrapped("   ", ascii(res.failed[0]?.reason ?? "?", 330));
+        failed += 1;
+        // Hai don dau deu khong ra phieu → gian nay khong do duoc, khong goi san them nua.
+        if (got === 0 && failed >= 2) break;
         continue;
       }
+      got += 1;
       // Ma kien vua hoi duoc trong luc lay phieu — dung luon cho phan do them, khong hoi lai san.
       o.platformPackageId ??= res.discovered.get(o.id)?.packageId ?? null;
     } catch (err) {
       console.log(`${tag} | LOI lay phieu: ${errText(err)}`);
+      failed += 1;
+      if (got === 0 && failed >= 2) break;
       continue;
     }
     let geo: LabelGeometry;
@@ -515,6 +541,7 @@ async function main() {
   if (extra === 0) console.log(`${label}: bo qua (so don do them = 0)`);
   for (const line of extras) console.log(`${label} | ${line}`);
   console.log(`RSS ${rssMb()} MB (truoc khi doc tep dau tien: ${rssStart} MB)`);
+  return got;
 }
 
 main()
