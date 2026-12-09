@@ -37,6 +37,7 @@ import { previewOps, previewPdf } from "../services/label-print/preview";
 import { PRINT_SAMPLES } from "../services/label-print/samples";
 import { SHOP_MESSAGE_MAX } from "../services/label-print/template/content-rules";
 import {
+  legacyCanPlace,
   legacyToPrintTemplate,
   mergeLegacyIntoPrint,
   printToLegacyTemplate,
@@ -237,9 +238,10 @@ router.get("/v2", async (req: AuthRequest, res, next) => {
       platforms: PLATFORMS.map((platform) => ({
         platform,
         // Sàn đã có khuôn tem → in được đủ các khối. Chưa có mà `legacy` = true thì chỉ in được
-        // bảng sản phẩm + dòng nhắn (bộ chèn cũ). Cả hai false = in nguyên phiếu sàn.
+        // bảng sản phẩm + dòng nhắn (bộ chèn cũ, và shop này đã có chỗ đặt bảng). Cả hai false =
+        // in nguyên phiếu sàn.
         ready: platformHasMold(platform, { allowSample }),
-        legacy: overlaySupported(platform),
+        legacy: overlaySupported(platform) && legacyCanPlace(set.legacy[platform], autoDetectEnabled()),
       })),
       overrides,
       channels: channels.map((c) => ({

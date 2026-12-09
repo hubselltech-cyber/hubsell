@@ -5,7 +5,7 @@ import { buildFakeLabelPdf } from "../../fulfillment/fake-label-pdf";
 import { mergePdfParts } from "../../fulfillment/merge-pdf";
 import { DEFAULT_LABEL_TEMPLATE, parseLabelTemplate, type LabelTemplate } from "../../label-overlay/template";
 import { ordersNeedingLocation, planAnnotations, routeOrders, type AnnotateOrder } from "../annotate";
-import { legacyToPrintTemplate, mergeLegacyIntoPrint, printToLegacyTemplate } from "../template/legacy";
+import { legacyCanPlace, legacyToPrintTemplate, mergeLegacyIntoPrint, printToLegacyTemplate } from "../template/legacy";
 import { resolveTemplate, type OwnerTemplateSet } from "../template/resolve";
 import { DEFAULT_PRINT_TEMPLATE, parsePrintTemplate, type PrintTemplate } from "../template/schema";
 
@@ -67,6 +67,17 @@ describe("mẫu cũ ↔ mẫu mới", () => {
     expect(old.manualZoneMm).toBe(38);
     // Không có bản cũ → mặc định của bộ chèn cũ.
     expect(printToLegacyTemplate(NEW_ON).manualZoneMm).toBe(DEFAULT_LABEL_TEMPLATE.manualZoneMm);
+  });
+
+  it("bộ chèn cũ chỉ đặt được bảng khi shop đã có chiều cao vùng chèn (máy chủ không tự dò)", () => {
+    // Shop mới chưa từng mở màn cũ: bật mẫu mới thì vận đơn vẫn in nguyên phiếu sàn → màn chỉnh
+    // không được nói "in được bảng sản phẩm".
+    expect(legacyCanPlace(undefined, false)).toBe(false);
+    expect(legacyCanPlace(parseLabelTemplate({ enabled: true }), false)).toBe(false);
+    expect(legacyCanPlace(OLD_ON, false)).toBe(true);
+    // Đã đặt chiều cao rồi tắt mẫu: bật lại ở màn mới vẫn chèn được.
+    expect(legacyCanPlace({ ...OLD_ON, enabled: false }, false)).toBe(true);
+    expect(legacyCanPlace(undefined, true)).toBe(true);
   });
 
   it("mẫu mới tắt bảng nhặt hàng → bản cũ coi như tắt (bộ chèn cũ chỉ biết vẽ bảng)", () => {

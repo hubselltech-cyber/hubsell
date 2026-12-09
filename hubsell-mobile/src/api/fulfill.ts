@@ -254,6 +254,8 @@ export interface LabelSummary {
    * mà máy không dò được chỗ bảng sản phẩm nên in nguyên phiếu sàn. Máy chủ cũ không trả.
    */
   overlay?: { applied: number; missed: number };
+  /** Chú thích trên vận đơn (bộ mới 09/12/2026): số tờ kèm in thêm cho đơn bảng hàng không vừa. */
+  annotate?: { applied: number; missed: number; extraSheets: number; truncatedNotes: number; notReady: number };
 }
 
 export interface PrintChoice {

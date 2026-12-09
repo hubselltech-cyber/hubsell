@@ -16,6 +16,7 @@ import { Badge } from "@/components/Badge";
 import { useChannelColors } from "@/theme/channel-colors";
 import { TABULAR } from "@/theme/tokens";
 import { CancelRequestBar } from "@/components/CancelRequestBar";
+import { OrderNotes } from "@/components/OrderNotes";
 import { OrderTrackingSection } from "@/components/OrderTrackingSection";
 import { OrderLines } from "@/components/OrderLines";
 
@@ -118,6 +119,9 @@ export function OrderDetailPanel({
         <Row label="Đơn vị vận chuyển" value={carrier ?? "—"} danger={express} />
         <Row label="Khách hàng" value={order.customerName || "—"} />
       </View>
+
+      {/* Lời nhắn của người mua + ghi chú của shop: người gói đọc trước khi nhặt hàng. */}
+      <OrderNotes className="mt-3" buyerNote={order.buyerNote} sellerNote={order.sellerNote} />
 
       <Section title="Sản phẩm và doanh thu" icon="cart-outline">
         {/* Tên / PHÂN LOẠI / SKU người bán, gom phân loại cùng sản phẩm (19/11/2026) */}

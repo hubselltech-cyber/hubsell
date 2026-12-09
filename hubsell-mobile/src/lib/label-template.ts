@@ -1,93 +1,248 @@
 // ============================================================
-// MẪU CHÈN THÔNG TIN LÊN VẬN ĐƠN — phần thuần của màn "Tùy chỉnh phiếu in" (19/11/2026).
-// Kiểu + luật ghép chữ CHÉP TAY từ backend/src/services/label-overlay/template.ts (rowText)
-// để khung xem trước trên app ra đúng dòng chữ máy chủ sẽ in. Sửa bên kia phải sửa theo.
+// CHÚ THÍCH TRÊN VẬN ĐƠN — phần thuần của màn "Tùy chỉnh phiếu in" (viết lại 09/12/2026,
+// docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.15). Gọi API nằm ở api/label-template.ts.
+//
+// Bản 19/11 chép tay luật ghép chữ của máy chủ để tự vẽ khung xem trước → hai nguồn. Bản này
+// KHÔNG còn luật vẽ nào: khung xem trước vẽ từ danh sách lệnh vẽ máy chủ trả về, tệp này chỉ
+// giữ kiểu dữ liệu, câu chữ của các ô và vài phép so / chọn. Cùng nội dung với
+// frontend/src/lib/print-template.ts — sửa câu chữ một bên thì sửa bên kia.
 // ============================================================
-
-export interface LabelTemplate {
-  /** Thay bảng sản phẩm của sàn bằng bảng gọn của Hubsell. */
-  enabled: boolean;
-  showSku: boolean;
-  showVariant: boolean;
-  showName: boolean;
-  /** Dòng nhắn của shop in trên đầu bảng; rỗng = không in. */
-  note: string;
-  /** Mỗi đơn đúng một tờ (bỏ trang tràn của bảng sản phẩm sàn). */
-  onePage: boolean;
-  /** Chiều cao vùng chèn tính từ đáy tem (mm) khi máy không tự dò được; null = tự dò. */
-  manualZoneMm: number | null;
-}
 
 export type TemplatePlatform = "TIKTOK" | "SHOPEE" | "LAZADA";
 
-export interface LabelTemplateSettings {
+export interface PrintTemplate {
+  /** Công tắc tổng. Tắt = in nguyên phiếu sàn. */
+  enabled: boolean;
+  pickTable: { on: boolean; sku: boolean; variant: boolean; name: boolean; location: boolean };
+  itemCount: boolean;
+  express: boolean;
+  reprint: boolean;
+  buyerNote: boolean;
+  sellerNote: boolean;
+  printedAt: boolean;
+  /** Dòng nhắn in trên mọi đơn; rỗng = không in. */
+  shopMessage: string;
+}
+
+export interface PrintTemplateOverride {
+  id: string;
+  name: string;
+  template: PrintTemplate;
+  channelIds: string[];
+}
+
+export interface PrintTemplateState {
   /** Chỉ chủ shop đổi được mẫu; nhân viên chỉ xem. */
   canEdit: boolean;
-  /**
-   * Máy chủ có tự dò chỗ bảng sản phẩm trên từng vận đơn không. false → mẫu PHẢI có
-   * `manualZoneMm` mới chèn được. Máy chủ cũ không trả → coi như true.
-   */
-  autoDetect?: boolean;
-  limits: { noteMax: number; zoneMinMm: number; zoneMaxMm: number };
-  platforms: { platform: TemplatePlatform; supported: boolean; template: LabelTemplate }[];
+  limits: { shopMessageMax: number; overrideMax: number; nameMax: number };
+  /** Shop đã lưu mẫu chung bản mới chưa. */
+  saved: boolean;
+  /** Chưa lưu, đang hiện đúng mẫu shop dùng ở bản app cũ. */
+  fromLegacy: boolean;
+  template: PrintTemplate;
+  /** `ready`: sàn in được đủ các ô · `legacy`: mới in được bảng sản phẩm + dòng nhắn. */
+  platforms: { platform: TemplatePlatform; ready: boolean; legacy: boolean }[];
+  /** Mẫu riêng cho từng gian (tạo trên web). */
+  overrides: PrintTemplateOverride[];
+  channels: { id: string; shopName: string; platform: TemplatePlatform; templateId: string | null }[];
+  samples: { key: string; title: string }[];
 }
 
-export interface PreviewRow {
-  sku: string | null;
-  variant: string | null;
-  name: string;
-  quantity: number;
+export type PrintInk = "black" | "white" | "gray";
+
+/** Lệnh vẽ của máy chủ, gốc TRÊN-TRÁI của khung (pt). `text.y` là đường chân chữ. */
+export type PrintDrawOp =
+  | { op: "rect"; x: number; y: number; w: number; h: number; fill?: PrintInk; stroke?: number }
+  | { op: "text"; x: number; y: number; text: string; size: number; bold: boolean; ink: PrintInk }
+  | { op: "line"; x1: number; y1: number; x2: number; y2: number; width: number; ink: PrintInk };
+
+export interface PrintComposed {
+  frame: { width: number; height: number };
+  ops: PrintDrawOp[];
+  overflow: boolean;
+  truncatedNotes: boolean;
+  dropped: string[];
 }
 
-/** Dòng hàng mẫu của khung xem trước — có đủ ca: nhiều món, không phân loại, không mã người bán. */
-export const PREVIEW_ROWS: PreviewRow[] = [
-  { sku: "AT01-DEN-L", variant: "Đen, L", name: "Áo thun nam cổ tròn cotton form rộng", quantity: 2 },
-  { sku: "QS07-BE-30", variant: "Be, 30", name: "Quần short kaki túi hộp ống rộng", quantity: 1 },
-  { sku: "TAT-C5", variant: null, name: "Tất cổ ngắn khử mùi (combo 5 đôi)", quantity: 3 },
-  { sku: null, variant: "Nâu", name: "Thắt lưng da khóa tự động", quantity: 1 },
+export interface PrintTemplatePreview {
+  page: { width: number; height: number };
+  /** Vùng trên vận đơn mà Hubsell in thêm. */
+  zone: { left: number; top: number; width: number; height: number };
+  label: PrintComposed;
+  /** Tờ kèm cho đơn bảng hàng không vừa (rỗng khi gọn trong một tờ). */
+  sheets: PrintComposed[];
+}
+
+export type BlockKey = "buyerNote" | "sellerNote" | "itemCount" | "express" | "reprint" | "printedAt";
+
+/**
+ * Thứ tự = thứ tự hiện trên màn (thứ người gói cần nhất đứng trước). Dòng phụ nói LUÔN "khi
+ * nào in" — khách không phải đoán vì sao có đơn có dấu, có đơn không.
+ */
+export const BLOCK_OPTIONS: { key: BlockKey; title: string; hint: string }[] = [
+  { key: "buyerNote", title: "Lời nhắn của người mua", hint: "Chỉ in khi đơn có lời nhắn" },
+  { key: "sellerNote", title: "Ghi chú của shop", hint: "Chỉ in khi shop có ghi chú trên đơn" },
+  { key: "itemCount", title: "Dấu số món", hint: "Chỉ in khi đơn từ 2 món, để người gói đếm đủ" },
+  { key: "express", title: "Dấu HỎA TỐC", hint: "Chỉ in với đơn giao hỏa tốc" },
+  { key: "reprint", title: "Dấu IN LẠI", hint: "Chỉ in từ lần in thứ hai, kèm giờ in lần đầu" },
+  { key: "printedAt", title: "Giờ in", hint: "In trên mọi đơn" },
 ];
 
-/**
- * Chữ của một dòng theo các cột đang bật. Dòng không có mã người bán mà chỉ bật SKU thì lùi
- * về phân loại rồi tên — không bao giờ ra dòng trống.
- */
-export function rowParts(
-  row: PreviewRow,
-  t: Pick<LabelTemplate, "showSku" | "showVariant" | "showName">
-): { text: string; bold: boolean }[] {
-  const parts: { text: string; bold: boolean }[] = [];
-  if (t.showSku && row.sku) parts.push({ text: row.sku, bold: true });
-  if (t.showVariant && row.variant) parts.push({ text: row.variant, bold: parts.length === 0 });
-  if (t.showName && row.name) parts.push({ text: row.name, bold: false });
-  if (parts.length === 0) {
-    parts.push({ text: row.sku ?? row.variant ?? (row.name || "(không có mã)"), bold: true });
-  }
-  return parts;
-}
+export type TableColumnKey = "sku" | "variant" | "name" | "location";
 
-/**
- * Bật / tắt một cột. Không cho tắt cột CUỐI CÙNG đang bật (máy chủ cũng tự bật lại SKU) —
- * trả nguyên mẫu để công tắc trên màn đứng yên.
- */
-export function toggleColumn(t: LabelTemplate, key: "showSku" | "showVariant" | "showName"): LabelTemplate {
-  const next = { ...t, [key]: !t[key] };
-  return next.showSku || next.showVariant || next.showName ? next : t;
-}
+export const TABLE_COLUMNS: { key: TableColumnKey; title: string }[] = [
+  { key: "sku", title: "Mã SKU" },
+  { key: "variant", title: "Phân loại" },
+  { key: "name", title: "Tên sản phẩm" },
+  { key: "location", title: "Vị trí kệ" },
+];
 
-/** Hai mẫu khác nhau chỗ nào không — để bật nút Lưu. Dòng nhắn so sau khi gọt khoảng trắng. */
-export function sameTemplate(a: LabelTemplate, b: LabelTemplate): boolean {
+/** Hai bản nháp giống nhau không — để bật nút Lưu. Dòng nhắn so sau khi gọt khoảng trắng. */
+export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
   return (
     a.enabled === b.enabled &&
-    a.showSku === b.showSku &&
-    a.showVariant === b.showVariant &&
-    a.showName === b.showName &&
-    a.onePage === b.onePage &&
-    a.manualZoneMm === b.manualZoneMm &&
-    a.note.trim() === b.note.trim()
+    a.pickTable.on === b.pickTable.on &&
+    a.pickTable.sku === b.pickTable.sku &&
+    a.pickTable.variant === b.pickTable.variant &&
+    a.pickTable.name === b.pickTable.name &&
+    a.pickTable.location === b.pickTable.location &&
+    a.itemCount === b.itemCount &&
+    a.express === b.express &&
+    a.reprint === b.reprint &&
+    a.buyerNote === b.buyerNote &&
+    a.sellerNote === b.sellerNote &&
+    a.printedAt === b.printedAt &&
+    a.shopMessage.trim() === b.shopMessage.trim()
   );
 }
 
-/** Đổi chiều cao vùng tự đặt theo nấc 5 mm, kẹp trong giới hạn máy chủ cho. */
-export function stepZone(mm: number, delta: number, limits: { zoneMinMm: number; zoneMaxMm: number }): number {
-  return Math.min(limits.zoneMaxMm, Math.max(limits.zoneMinMm, mm + delta));
+/** Bật mẫu mà không bật ô nào và không có dòng nhắn → tờ in ra y như phiếu sàn. */
+export function printsNothing(t: PrintTemplate): boolean {
+  return (
+    !t.pickTable.on &&
+    !t.itemCount &&
+    !t.express &&
+    !t.reprint &&
+    !t.buyerNote &&
+    !t.sellerNote &&
+    !t.printedAt &&
+    t.shopMessage.trim() === ""
+  );
+}
+
+/**
+ * Dãy nút "đơn mẫu" trên khung xem trước: vài ca đủ để thấy mỗi loại đơn ra giấy thế nào. Ca
+ * nào máy chủ không còn thì tự rơi khỏi dãy.
+ */
+const FEATURED_SAMPLES: { key: string; label: string }[] = [
+  { key: "A", label: "1 món" },
+  { key: "C", label: "3 món" },
+  { key: "E", label: "20 món" },
+  { key: "F", label: "45 món" },
+  { key: "K", label: "Có ghi chú" },
+  { key: "L", label: "Hỏa tốc, in lại" },
+  { key: "M", label: "Có vị trí kệ" },
+];
+
+export const DEFAULT_SAMPLE = "C";
+
+export function featuredSamples(samples: PrintTemplateState["samples"]): { key: string; label: string }[] {
+  const known = new Set(samples.map((s) => s.key));
+  const picked = FEATURED_SAMPLES.filter((s) => known.has(s.key));
+  return picked.length > 0 ? picked : samples.slice(0, 6).map((s) => ({ key: s.key, label: s.title }));
+}
+
+const PLATFORM_ORDER: TemplatePlatform[] = ["SHOPEE", "TIKTOK", "LAZADA"];
+
+/**
+ * Sàn hiện trên khung xem trước: sàn shop ĐANG có gian (mẫu riêng: sàn của các gian được gán).
+ * Chưa có gian nào / mẫu riêng chưa gán gian → mọi sàn máy chủ biết.
+ */
+export function previewPlatforms(state: PrintTemplateState, channelIds?: string[]): TemplatePlatform[] {
+  const pool = channelIds ? state.channels.filter((c) => channelIds.includes(c.id)) : state.channels;
+  const used = new Set(pool.map((c) => c.platform));
+  const known = PLATFORM_ORDER.filter((p) => state.platforms.some((x) => x.platform === p));
+  const picked = known.filter((p) => used.has(p));
+  return picked.length > 0 ? picked : known;
+}
+
+/**
+ * Sàn này in được tới đâu: "full" đủ các ô · "table-only" chỉ bảng sản phẩm + dòng nhắn ·
+ * "none" chưa in được chú thích (in nguyên phiếu sàn).
+ */
+export function platformSupport(
+  state: PrintTemplateState,
+  platform: TemplatePlatform
+): "full" | "table-only" | "none" {
+  const p = state.platforms.find((x) => x.platform === platform);
+  if (p?.ready) return "full";
+  return p?.legacy ? "table-only" : "none";
+}
+
+/** Mẫu mà sàn "table-only" in ra thật: chỉ còn bảng sản phẩm + dòng nhắn, các ô khác bỏ. */
+export function tableOnlyTemplate(t: PrintTemplate): PrintTemplate {
+  return {
+    ...t,
+    pickTable: { ...t.pickTable, location: false },
+    itemCount: false,
+    express: false,
+    reprint: false,
+    buyerNote: false,
+    sellerNote: false,
+    printedAt: false,
+  };
+}
+
+/** Mẫu đang chỉnh: mẫu chung, hoặc một mẫu riêng cho gian (theo id). */
+export type TemplateTarget = "default" | string;
+
+export interface TargetOption {
+  key: TemplateTarget;
+  title: string;
+  /** Dòng phụ: mẫu này đang dùng cho gian nào. */
+  detail: string;
+}
+
+/**
+ * Dãy "Mẫu đang chỉnh" — CHỈ có khi shop đã tạo mẫu riêng (trên web). Chưa có thì trả mảng rỗng
+ * để màn không hiện gì thêm: đa số shop chỉ cần một mẫu.
+ */
+export function targetOptions(state: PrintTemplateState, platformLabel: Record<TemplatePlatform, string>): TargetOption[] {
+  if (state.overrides.length === 0) return [];
+  const rest = state.channels.filter((c) => !c.templateId).length;
+  const out: TargetOption[] = [
+    { key: "default", title: "Mẫu chung", detail: rest > 0 ? `${rest} gian còn lại` : "Chưa gian nào dùng" },
+  ];
+  for (const o of state.overrides) {
+    const names = state.channels
+      .filter((c) => o.channelIds.includes(c.id))
+      .map((c) => `${platformLabel[c.platform]} · ${c.shopName}`);
+    out.push({ key: o.id, title: o.name, detail: names.length > 0 ? names.join(", ") : "Chưa gán gian nào" });
+  }
+  return out;
+}
+
+/** Mẫu của đích đang chọn; đích không còn (mẫu riêng vừa bị xóa trên web) → mẫu chung. */
+export function templateOf(state: PrintTemplateState, target: TemplateTarget): PrintTemplate {
+  if (target === "default") return state.template;
+  return state.overrides.find((o) => o.id === target)?.template ?? state.template;
+}
+
+const n = (x: number) => String(x).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
+/**
+ * Câu báo sau khi in — CHỈ khi có chuyện. Đơn in gọn một tờ thì không nói gì thêm.
+ */
+export function annotateNotices(
+  summary: { overlay?: { missed: number }; annotate?: { extraSheets: number } } | null
+): string[] {
+  if (!summary) return [];
+  const out: string[] = [];
+  const extra = summary.annotate?.extraSheets ?? 0;
+  if (extra > 0) {
+    out.push(`Có đơn nhiều sản phẩm, bảng hàng không vừa vận đơn — đã in thêm ${n(extra)} tờ kèm ngay sau vận đơn đó.`);
+  }
+  const missed = summary.overlay?.missed ?? 0;
+  if (missed > 0) out.push(`${n(missed)} vận đơn chưa in được chú thích nên in nguyên phiếu sàn.`);
+  return out;
 }

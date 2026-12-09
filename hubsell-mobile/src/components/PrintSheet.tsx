@@ -21,6 +21,7 @@ import {
   toggleCarrier,
   toggleGroup,
 } from "@/lib/fulfill";
+import { annotateNotices } from "@/lib/label-template";
 import { CHANNEL_LABEL } from "@/lib/labels";
 import { groupVN } from "@/lib/format";
 import { hapticTap } from "@/lib/haptics";
@@ -538,12 +539,10 @@ export function PrintSheet({
 
             {error ? <Notice tone="danger" text={error} /> : null}
 
-            {(outcome.summary?.overlay?.missed ?? 0) > 0 ? (
-              <Notice
-                tone="warn"
-                text={`${groupVN(outcome.summary!.overlay!.missed)} vận đơn chưa chèn được bảng sản phẩm gọn nên in nguyên phiếu của sàn. Kiểm lại vùng chèn trong Tùy chỉnh phiếu in.`}
-              />
-            ) : null}
+            {/* Chú thích trên vận đơn: chỉ nói khi có chuyện (tờ kèm / vận đơn chưa in được chú thích). */}
+            {choice.labels
+              ? annotateNotices(outcome.summary).map((text) => <Notice key={text} tone="warn" text={text} />)
+              : null}
 
             {choice.labels && (outcome.summary?.failed.length ?? 0) > 0 ? (
               <View className="mb-2 rounded-2xl border border-amber-200 p-3 dark:border-amber-500/30">

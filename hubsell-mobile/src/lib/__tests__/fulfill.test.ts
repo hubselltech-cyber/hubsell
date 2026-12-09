@@ -21,7 +21,6 @@ import {
   type QueueGroupLike,
   type WorkStage,
 } from "../fulfill";
-import { rowParts, sameTemplate, stepZone, toggleColumn, type LabelTemplate } from "../label-template";
 
 /** Chạy (không cần RN): từ backend/  npx tsx --test ../hubsell-mobile/src/lib/fulfill.test.ts */
 
@@ -215,52 +214,4 @@ test("Ghi dấu đã in: tệp vận đơn đã ra khỏi Hubsell là tính, c�
   assert.equal(shouldMarkPrinted({ cancelled: false, labels: false, printable: 100 }), false);
   // không đơn nào có vận đơn của sàn trong tệp
   assert.equal(shouldMarkPrinted({ cancelled: false, labels: true, printable: 0 }), false);
-});
-
-// ───────── Tùy chỉnh phiếu in ─────────
-
-const tpl: LabelTemplate = {
-  enabled: true,
-  showSku: true,
-  showVariant: true,
-  showName: false,
-  note: "",
-  onePage: true,
-  manualZoneMm: null,
-};
-
-test("dòng bảng gọn: SKU đậm · phân loại; thiếu mã người bán thì phân loại lên đậm", () => {
-  assert.deepEqual(rowParts({ sku: "A1", variant: "Đen", name: "Áo", quantity: 1 }, tpl), [
-    { text: "A1", bold: true },
-    { text: "Đen", bold: false },
-  ]);
-  assert.deepEqual(rowParts({ sku: null, variant: "Đen", name: "Áo", quantity: 1 }, tpl), [
-    { text: "Đen", bold: true },
-  ]);
-});
-
-test("chỉ bật SKU mà dòng không có mã, không có phân loại → lùi về tên, không ra dòng trống", () => {
-  const only = { ...tpl, showVariant: false };
-  assert.deepEqual(rowParts({ sku: null, variant: null, name: "Áo", quantity: 1 }, only), [
-    { text: "Áo", bold: true },
-  ]);
-});
-
-test("không tắt được cột cuối cùng đang bật", () => {
-  const onlySku = { ...tpl, showVariant: false };
-  assert.equal(toggleColumn(onlySku, "showSku"), onlySku);
-  assert.equal(toggleColumn(tpl, "showVariant").showVariant, false);
-});
-
-test("so mẫu để bật nút Lưu: khoảng trắng đầu cuối của dòng nhắn không tính là thay đổi", () => {
-  assert.equal(sameTemplate(tpl, { ...tpl, note: "  " }), true);
-  assert.equal(sameTemplate(tpl, { ...tpl, note: "Gọi shop" }), false);
-  assert.equal(sameTemplate(tpl, { ...tpl, manualZoneMm: 45 }), false);
-});
-
-test("vùng tự đặt đổi theo nấc và kẹp trong giới hạn", () => {
-  const limits = { zoneMinMm: 20, zoneMaxMm: 70 };
-  assert.equal(stepZone(45, 5, limits), 50);
-  assert.equal(stepZone(70, 5, limits), 70);
-  assert.equal(stepZone(20, -5, limits), 20);
 });

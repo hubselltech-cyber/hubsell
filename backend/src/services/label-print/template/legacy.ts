@@ -46,6 +46,15 @@ export function printToLegacyTemplate(t: PrintTemplate, base?: LabelTemplate): L
   });
 }
 
+/**
+ * Bộ chèn cũ có ĐẶT ĐƯỢC bảng lên vận đơn của shop này không. Máy chủ không tự dò (production)
+ * thì phải có chiều cao vùng chèn shop đã đặt ở màn cũ; shop chưa từng đặt mà bật mẫu mới thì
+ * vận đơn vẫn in nguyên phiếu sàn — màn chỉnh phải nói đúng như vậy, không hứa "in được bảng".
+ */
+export function legacyCanPlace(old: LabelTemplate | undefined, autoDetect: boolean): boolean {
+  return autoDetect || (old?.manualZoneMm ?? null) !== null;
+}
+
 export function mergeLegacyIntoPrint(current: PrintTemplate, old: LabelTemplate): PrintTemplate {
   return parsePrintTemplate({
     ...current,

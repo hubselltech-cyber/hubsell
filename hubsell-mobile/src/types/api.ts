@@ -165,6 +165,10 @@ export interface OrderDto {
   packingDoneAt?: string | null;
   /** Đã nằm trong một biên bản bàn giao cho ship. */
   handoverSheetId?: string | null;
+  /** Lời nhắn người mua để lại lúc đặt (sàn trả; máy chủ trước 09/12/2026 không có). */
+  buyerNote?: string | null;
+  /** Ghi chú người bán gõ ở trang quản lý của sàn. */
+  sellerNote?: string | null;
   channel: { channelName: ChannelName; shopName: string };
   items: OrderItemDto[];
 }

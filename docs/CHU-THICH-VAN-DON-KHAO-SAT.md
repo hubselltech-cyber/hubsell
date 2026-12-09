@@ -724,7 +724,7 @@ không vẽ), `molds/resolve.ts` (`platformHasMold`), `fulfillment/merge-pdf.ts`
 sàn chưa có khuôn thì TikTok vẫn chèn bảng kiểu cũ (để khách không mất thứ đang có khi chuyển màn); tối đa 20 mẫu
 riêng; mẫu riêng là một mẫu ĐẦY ĐỦ (không kế thừa từng ô từ mẫu Mặc định).
 
-### 10.14 Bước 5 XONG trên local (09/12, 23:10) — trang web `/orders/print-template` + lối vào, CHƯA COMMIT
+### 10.14 Bước 5 XONG trên local (09/12, 23:10) — trang web `/orders/print-template` + lối vào (commit `fa4db21d`, chưa push)
 
 Anh: "Commit, làm bước 5". Bước 4 đã commit `3a8199dd` (ở máy, chưa push).
 
@@ -779,6 +779,73 @@ còn "In ở đâu").
 
 **Em tự chọn, anh chưa nhận xét:** phải bấm "Lưu & áp dụng" (không tự lưu từng ô); dãy 7 đơn mẫu; mẫu riêng mới
 bật sẵn; dòng lối vào chỉ đặt ở hộp In của thanh chọn nhiều đơn (hộp Chuẩn bị hàng không có, tránh rời hộp giữa chừng).
+
+### 10.15 Bước 6 XONG trên local (09/12, 23:55) — màn app "Tùy chỉnh phiếu in" viết lại + ghi chú đơn trên app, CHƯA COMMIT
+
+Anh: "Commit, làm bước 6". Bước 5 đã commit `fa4db21d` (ở máy, chưa push).
+
+**Khách thấy gì trên app**
+- **Lối vào không đổi:** dòng "Tùy chỉnh phiếu in" ở hộp Xử lý đơn / hộp In phiếu; tên màn giữ "Tùy chỉnh phiếu in"
+  (khách app đã quen tên này từ bản 1.5.0).
+- **Màn một cột:** MỘT công tắc "In chú thích lên vận đơn" → thẻ **Xem trước** (chọn sàn chỉ khi shop có hơn một
+  sàn, dãy đơn mẫu vuốt ngang *1 món · 3 món · 20 món · 45 món · Có ghi chú · Hỏa tốc, in lại · Có vị trí kệ*, tờ vận
+  đơn, tờ kèm nếu có, các câu chú) → **In những gì** (công tắc Bảng sản phẩm + 4 viên cột; 6 công tắc, mỗi dòng ghi
+  khi nào in) → **Dòng nhắn in trên mọi đơn** (đếm ký tự /120). Chân màn: **In thử** · **Lưu & áp dụng**; có thay đổi
+  chưa lưu thì hiện "Bỏ thay đổi".
+- **Bỏ hẳn** so với màn 19/11: ô nhập "cao từ đáy tem N mm", "Mỗi đơn một tờ", mẫu riêng từng sàn. Không có "In ở đâu".
+- **Mẫu riêng cho gian:** tạo / đổi tên / gán gian làm TRÊN WEB. App chỉ hiện danh sách "Mẫu đang chỉnh" khi shop đã
+  có mẫu riêng, chọn mẫu nào thì chỉnh nội dung mẫu đó; đang có thay đổi chưa lưu thì không cho đổi mẫu.
+- **Nhân viên:** xem được, mọi công tắc khóa, không có nút Lưu, vẫn In thử được.
+- **Chi tiết đơn:** thêm "Khách nhắn" (nền vàng) và "Shop ghi" (nền xám) ngay trên cụm sản phẩm, hiện đủ chữ.
+- **Sau khi in:** hộp In phiếu chỉ báo khi có tờ kèm / vận đơn chưa in được chú thích (thay câu cũ "kiểm lại vùng chèn").
+
+**Điểm kỹ thuật**
+- `components/LabelPreview.tsx` vẽ bằng `react-native-svg` từ ĐÚNG lệnh vẽ máy chủ trả (`POST /v2/preview`) — tệp
+  `lib/label-template.ts` không còn luật ghép chữ chép tay (rủi ro số 3 ở mục 10.3 hết).
+- Phông Roboto của tờ xem trước: hai tệp `hubsell-mobile/assets/fonts/Roboto_400Regular.ttf` + `Roboto_700Bold.ttf`
+  (chép từ gói máy chủ đang dùng để nhúng vào tệp in), nạp bằng `useFonts` của expo-font lúc mở màn — không cần bản
+  dựng mới, đi OTA được. Nạp lỗi thì vẫn vẽ bằng phông máy.
+- Khoảng trắng đầu / cuối của lệnh vẽ chữ (dấu " · ") đổi sang khoảng trắng không ngắt trước khi vẽ: SVG trên web
+  gộp khoảng trắng làm các cột dính nhau (bắt được khi soi ảnh).
+- App chỉ gọi đường `/v2`; ba đường cũ máy chủ giữ cho bản app 1.5.0 → 1.6.1 chưa cập nhật.
+- Xin tờ xem trước trễ 250 ms sau lần bấm cuối, giữ tờ cũ trong lúc tải, bỏ kết quả về muộn.
+
+**Sửa máy chủ kèm theo (lỗ hổng tạm thời tìm ra khi làm bước này):** production chưa có khuôn tem thật nên gian
+TikTok đi bộ chèn cũ, mà bộ chèn cũ chỉ đặt được bảng khi shop ĐÃ có "chiều cao vùng chèn" lưu từ màn cũ. Màn mới
+(web lẫn app) không còn ô đó → shop TikTok chưa từng đặt mà bật mẫu mới thì vận đơn vẫn in nguyên, trong khi màn nói
+"hiện mới in được bảng sản phẩm và dòng nhắn". Nay `GET /v2` chỉ báo `legacy: true` khi shop thật sự có chỗ đặt bảng
+(`legacyCanPlace` ở `template/legacy.ts`); còn lại màn nói đúng "vẫn in nguyên phiếu của sàn". Hệ quả cần nhớ:
+**từ khi màn mới lên tới khi có khuôn tem thật (bước 8), shop TikTok MỚI không tự bật được bảng gọn kiểu cũ**; shop
+đang dùng thì không đổi gì. → Nên đẩy app (OTA) cùng lúc hoặc sau bước 8, đừng đẩy trước.
+
+**Tệp:** viết lại `hubsell-mobile/src/screens/LabelTemplateScreen.tsx`, `components/LabelPreview.tsx`,
+`api/label-template.ts`, `lib/label-template.ts`; mới `components/OrderNotes.tsx`, `assets/fonts/` (2 tệp),
+`lib/__tests__/label-template.test.ts`; sửa `components/OrderDetailPanel.tsx`, `components/PrintSheet.tsx`,
+`api/fulfill.ts` (tóm tắt lượt in thêm `annotate`), `types/api.ts` (hai cột ghi chú), `lib/__tests__/fulfill.test.ts`
+(gỡ 5 ca của mẫu cũ). Máy chủ: `routes/label-template.ts`, `services/label-print/template/legacy.ts` + 1 ca test.
+
+**Đã kiểm (local, tài khoản demo, sàn giả lập, bản giả lập web của app):**
+- `tsc` + `eslint` app sạch; test thư viện app 285/285 (9 ca mới); máy chủ `tsc` + `npm run build` sạch, `label-print`
+  + test API mẫu 94/94.
+- Đo ở **320 / 390 / 430 px**, bật hết ô + dòng nhắn 85 ký tự: 3 sàn × 7 đơn mẫu = 21 ca mỗi cỡ, không chữ nào vượt
+  khung chú thích hay mép tờ kèm, không cuộn ngang; phông Roboto đã nạp.
+- Nền sáng + nền tối (tờ giấy vẫn trắng).
+- Chạy thật: bật → Lưu (máy chủ ghi đúng) → tạo mẫu riêng cho gian Lazada qua API → app hiện "Mẫu đang chỉnh", chọn
+  mẫu riêng thì khung xem trước chỉ còn Lazada, sửa khi chưa lưu thì bị chặn đổi mẫu, lưu mẫu riêng không đụng mẫu chung.
+- Giả làm nhân viên (ép `canEdit = false` ở trình duyệt): công tắc khóa, không có nút Lưu.
+- Mở từ hộp Xử lý đơn vào được màn; Chi tiết đơn của đơn demo có ghi chú hiện đủ hai ô.
+- Tài khoản demo đã trả về trạng thái chưa lưu mẫu, mẫu riêng thử đã xóa.
+
+**Chưa làm / chưa kiểm:**
+- **Chưa chạy trên máy thật** (iPhone / Android): phông Roboto trong SVG trên iOS, bề rộng chữ, công tắc, bàn phím
+  che ô dòng nhắn — bản giả lập web không trả lời được các câu này.
+- Chưa soi cỡ chữ lớn 1,2× của máy (trần cỡ chữ toàn app).
+- Chưa bấm "In thử" (mở hộp in của máy) và chưa in thật từ app sau khi bật mẫu; câu báo sau in mới có test đơn vị.
+- Thẻ đơn ở danh sách chưa hiện ghi chú (chỉ Chi tiết đơn có) — thêm vào thẻ phải đo lại hàng mã đơn dài.
+- Chưa OTA, chưa commit.
+
+**Em tự chọn, anh chưa nhận xét:** giữ tên "Tùy chỉnh phiếu in" trên app (web gọi "Chú thích trên vận đơn"); mẫu
+riêng cho gian chỉ tạo trên web; ghi chú chỉ hiện ở Chi tiết đơn; sửa cờ `legacy` như trên.
 
 ### 10.7 Việc chưa chắc — nói trước
 
