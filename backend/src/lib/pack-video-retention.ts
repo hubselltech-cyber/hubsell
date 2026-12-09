@@ -15,10 +15,13 @@
 //   L5  đơn hoàn đã xử lý xong               hạn = lúc ca đóng (kho nhập nguyên vẹn / khiếu nại
 //                                            có kết quả)                                        → + 3 ngày
 //   L3  đơn hủy, kiện quay đầu về nguyên vẹn hạn = lúc kho nhận                                 → + 3 ngày
-//   L2  đơn hủy khi kiện CHƯA rời kho        không có gì để khiếu nại                           → 1 ngày sau khi thấy hủy
+//   L2  đơn hủy khi CHẮC kiện chưa rời kho   không có gì để khiếu nại                           → 1 ngày sau khi thấy hủy
+//       (chỉ khi có BẰNG CHỨNG chắc — `cancelledBeforePickup`; thiếu bằng chứng thì GIỮ PARCEL_RETURNING,
+//       xem dưới — sửa 09/12/2026, docs/VIDEO-DONG-HANG-THIET-KE.md mục 43)
 //   L1  video ĐÓNG HÀNG không khớp đơn nào   không có đơn để tính hạn                           → ngày quay + 7 ngày
 //   —   GIỮ: kho báo hỏng đang khiếu nại · kiện hoàn chưa về (hạn chưa bắt đầu / mới là hạn tạm của sàn) ·
-//       kiện hủy đang quay đầu · video khui chưa khớp đơn · đơn chưa giao xong.
+//       đơn hủy không có bằng chứng chắc kiện chưa rời kho (giao thất bại rồi hủy = kiện đang quay về) ·
+//       video khui chưa khớp đơn · đơn chưa giao xong.
 //   SÀN không xóa video nào trước ngày quay + 7 ngày (hạn tính theo đơn có thể rơi vào quá khứ khi quay cho
 //       đơn cũ — số thật tuần chạy bóng: 4 / 55 video).
 //   L6  TRẦN ngày quay + 60 ngày, áp cho MỌI video kể cả đang GIỮ / đang chờ.
@@ -66,7 +69,7 @@ export type HoldReason =
   | "RETURN_OPEN" // đơn hoàn, hạn khiếu nại chưa bắt đầu / chưa chốt
   | "RETURN_DAMAGED" // kho báo hỏng / mất / tráo — đang khiếu nại
   | "UNBOX_UNMATCHED" // video khui hàng hoàn chưa khớp được đơn
-  | "PARCEL_RETURNING"; // đơn hủy sau khi kiện đã rời kho — chờ kiện quay về
+  | "PARCEL_RETURNING"; // đơn hủy, không chắc kiện chưa rời kho — chờ kiện quay về (hoặc tới trần)
 
 export type RetentionDecision =
   /** Hạn xóa đã CHẮC — ghi một lần. `deleteAfter` là ngày lịch VN dạng "YYYY-MM-DD". */
@@ -99,8 +102,13 @@ export interface RetentionOrder {
   platform: Platform | null;
   shippingStatus: "PENDING" | "PROCESSED" | "SHIPPING" | "DELIVERED" | "CANCELLED" | string;
   deliveredAt: Date | null;
-  /** Kiện đã rời kho (Biên bản bàn giao / sàn báo lấy hàng). */
-  stockShippedAt: Date | null;
+  /**
+   * BẰNG CHỨNG CHẮC đơn hủy khi kiện CHƯA rời kho (chưa bàn giao đơn vị vận chuyển). Chỉ khi true mới áp L2.
+   * ⚠️ KHÔNG suy ra từ "thiếu mốc rời kho": đo prod 09/12/2026 (docs mục 43.1) — `stockShippedAt` chỉ có ở
+   * ≈ 26 % (Shopee) / 31 % (TikTok) đơn hủy CHẮC đã rời kho; cột "khách xin hủy" bị xóa khi sàn chốt (0 dòng).
+   * Chưa có nguồn nào đủ chắc → nơi gọi đang đưa false cho mọi đơn.
+   */
+  cancelledBeforePickup: boolean;
   returnStatus: "NONE" | "AWAITING" | "RECEIVED" | "RECEIVED_INTACT" | "DAMAGED" | "CLAIM_SETTLED" | "WRITTEN_OFF" | string;
   returnRequestedAt: Date | null;
   returnedAt: Date | null;
@@ -144,11 +152,6 @@ export function hasReturnSignal(o: RetentionOrder): boolean {
 /** Ca hoàn đã ĐÓNG chưa (kho nhập nguyên vẹn, hoặc khiếu nại đã có kết quả). */
 function returnCaseClosed(o: RetentionOrder): boolean {
   return o.returnStatus === "RECEIVED_INTACT" || o.returnStatus === "CLAIM_SETTLED" || o.returnStatus === "WRITTEN_OFF";
-}
-
-/** Đơn hủy mà kiện đã rời kho / đã từng tới tay người mua (kiện quay đầu). */
-function leftWarehouse(o: RetentionOrder): boolean {
-  return o.stockShippedAt !== null || o.deliveredAt !== null;
 }
 
 function maxKey(a: string, b: string): string {
@@ -225,8 +228,10 @@ export function decideRetention(
 
   // Không dấu hiệu hoàn.
   if (order.shippingStatus === "CANCELLED") {
-    // Kiện đã rời kho mà đơn hủy → kiện đang quay đầu, chờ kho nhận — không xóa.
-    if (leftWarehouse(order)) return kept(rec, today, { kind: "HOLD", reason: "PARCEL_RETURNING" });
+    // Không có bằng chứng CHẮC kiện chưa rời kho → coi như kiện đang quay đầu (giao thất bại rồi hủy): GIỮ tới
+    // khi kho nhận (lúc đó đơn có dấu hiệu hoàn → nhánh trên, L3 / L5 / L7) hoặc tới trần. Thiếu mốc rời kho
+    // KHÔNG phải bằng chứng (lỗ hổng 09/12/2026: video đóng bị xóa ≈ ngày quay + 7 khi kiện còn trên đường về).
+    if (!order.cancelledBeforePickup) return kept(rec, today, { kind: "HOLD", reason: "PARCEL_RETURNING" });
     // L2 hủy ngang. Không có cột "hủy lúc nào" → tính từ lúc thấy hủy (hôm nay), chậm hơn mốc thật.
     return dated(rec, addDays(today, RETENTION_DAYS.L2_CANCELLED_IN_WAREHOUSE), "L2");
   }

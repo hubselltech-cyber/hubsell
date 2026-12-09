@@ -3090,3 +3090,78 @@ Máy chủ: `lib/group-commit.ts` (bộ ghi gộp thuần) · `lib/pack-upload-t
 2. Anh đặt `PACK_UPLOAD_V2=on` trên dịch vụ WEB `hubsell-backend-sg` → trong ≤ 10 phút (hạn vé phiên) các máy quay web chuyển sang v2.
 3. Quay thử 2–3 clip bằng webcam: video hiện ở danh sách, số giờ trừ đúng một lần, quay lại tem cũ báo "đã quay rồi". Lệch gì thì gỡ biến → về v1 ngay, vé đã cấp vẫn báo xong được.
 4. App dùng v2 từ bản dựng kho có màn quay (mục 40.5).
+
+## 43. LỖ HỔNG luật xóa đơn HỦY: đơn giao thất bại bị nhận nhầm là "hủy ngang" (09/12/2026 ~15:40, tìm ra khi tra đơn khách báo tráo hàng) — tối 09/12 ĐÃ SỬA trên LOCAL (43.1–43.3), ⏳ anh bảo commit + push
+
+- **Anh hỏi:** "Đơn hủy ngang theo luật là phải hết hạn khiếu nại mới được xóa đúng không?" → KHÔNG: L2 (1 ngày sau khi thấy hủy, sàn ngày quay + 7)
+  là số EM tự chọn (mục 32.1). Câu anh chốt 25/11 "hết hạn khiếu nại 3 ngày thì xóa" chỉ đúng nguyên văn ở L4 / L7; L3 / L5 em áp số 3.
+- **Gốc:** `leftWarehouse()` (`backend/src/lib/pack-video-retention.ts`) = `stockShippedAt || deliveredAt`. Prod 09/12 (SQL chỉ đọc):
+  `stockShippedAt` TRỐNG ở gần hết đơn, kể cả đơn đã giao. Đơn giao thất bại → sàn chuyển CANCELLED, chưa có dấu hiệu hoàn, chưa có
+  `deliveredAt` → máy coi là hủy trong kho → L2 → xóa ≈ ngày quay + 7 trong khi kiện còn trên đường về.
+- **Ca mẫu:** đơn Shopee đặt 18:12 29/11, GHN, CANCELLED, `returnStatus` RECEIVED, kho nhận kiện 22:15 08/12 (đi về 9 ngày),
+  `stockShippedAt` NULL; khách báo tráo hàng. Đơn này KHÔNG có video đóng (gian quay từ 03/12; 385 video STORED, 0 DELETED / LOST /
+  PENDING) → không mất gì; chỉ có 1 video khui quay 09/12, còn lưu. Đây chỉ là ca minh họa: có video đóng thì đã bị xóa ~06–07/12.
+- **Thiệt hại tới 09/12:** 0 video từng mang L2 / L3; 4 video đơn hủy đã xóa = video thử 16–18/11 (L5 / L7). 2 video đóng quay 09/12 cho
+  đơn đã hủy chưa gán hạn → lượt dọn kế ghi L2, hạn sớm nhất 16/12 → sửa tối 09/12 vẫn kịp. Bản luật mới phải tăng
+  `RETENTION_RULE_VERSION` để gỡ hạn L2 đã ghi.
+- **Hướng sửa (sửa thiết kế, không đổi số):** chỉ L2 khi có bằng chứng CHẮC kiện chưa rời kho; thiếu bằng chứng → GIỮ
+  (`PARCEL_RETURNING`) tới khi kho nhận rồi tính như đơn hoàn, trần 60. Việc của lượt sửa: tìm nguồn "đã bàn giao ĐVVC" đáng tin
+  (trạng thái sàn trước khi hủy, mốc lấy hàng, nhật ký trạng thái đơn…), ĐO tỷ lệ có dữ liệu trên prod trước khi dùng; test ca giao thất bại.
+- **Điểm phụ, anh CHƯA trả lời:** L3 / L5 (kho nhập nguyên vẹn / ca đóng + 3) xóa TRƯỚC hạn khiếu nại; kho bấm nhầm "nguyên vẹn" cho kiện
+  bị tráo → mất bằng chứng. Gộp vào lần sửa hay không — hỏi anh.
+
+### 43.1 ĐO prod tối 09/12 (~20:00, SQL chỉ đọc Supabase) — tìm nguồn "đã / chưa bàn giao ĐVVC"
+
+Tập đo: đơn `CANCELLED` tạo 22/11–01/12/2026 (lọc theo chỉ mục `createdAt`): Shopee 5.362 · TikTok 11.612 · Lazada 14.
+"Chắc đã rời kho" = có dấu hiệu hoàn / mốc giao / ship báo đã hoàn / chuông giao thất bại: Shopee 497 · TikTok 1.669 · Lazada 0.
+
+| Nguồn xét | Kết quả đo | Dùng được? |
+|---|---|---|
+| `stockShippedAt` (mốc rời kho) | Chỉ ghi khi đơn ĐANG nằm trong bộ đếm giữ của Tổng kho (`shipStockTx` đòi `stockCommittedAt`). Trong đơn chắc đã rời kho: Shopee 113 / 497 (23 %; riêng đơn có trừ kho 113 / 442 = 26 %) · TikTok 437 / 1.669 (26 %; có trừ kho 437 / 1.401 = 31 %) | ⛔ "trống" KHÔNG có nghĩa "chưa rời kho" — kể cả với đơn có nối kho |
+| `cancelRequestedAt` / `cancelRequestReason` / `cancelRequestRef` (khách xin hủy trước khi giao) | 0 dòng trên cả 16.988 đơn hủy — sàn chốt là đồng bộ xóa cờ | ⛔ không còn lại gì sau khi hủy |
+| `handoverSheetId` (Biên bản bàn giao) | 1 đơn | ⛔ gần như không ai lập |
+| `packingDoneAt` / `labelPrintedAt` | 25 / 221 đơn; và chỉ nói "đã gói / đã in", không nói đã giao ship hay chưa | ⛔ |
+| `shippingFeeActual > 0`, `returnCarrierReturnedAt`, `delivery_fail_notices` | Là bằng chứng ĐÃ rời kho, tới muộn (sau đối soát / sau khi kiện về) | chỉ một chiều, không chứng minh "chưa rời" |
+| Trạng thái sàn trước khi hủy / lý do hủy / nhật ký trạng thái đơn | Sổ KHÔNG lưu (Order chỉ có `shippingStatus` hiện tại; không có bảng lịch sử trạng thái) | ⛔ chưa có |
+
+**Lỗ hổng có thật, đo được:** đơn hủy có bằng chứng đã rời kho (mốc rời kho / phí ship thật / ship báo hoàn / chuông giao thất bại)
+mà KHÔNG có dấu hiệu hoàn nào: **Shopee 59 / 312 (19 %)** · TikTok 1 / 1.700 (TikTok ghi `refundedAmount` ngay khi hủy đơn đã trả
+tiền nên 1.692 / 1.700 đã rơi sẵn vào nhánh đơn hoàn = GIỮ). Luật cũ cho 59 đơn Shopee đó L2 nếu có video đóng.
+Không phân loại được (có mã vận đơn, không dấu hiệu hoàn, không bằng chứng rời kho): Shopee 235 · TikTok 1 — lẫn cả hủy ngang thật
+lẫn giao thất bại chưa lộ dấu.
+
+**Kết luận: KHÔNG có nguồn "chưa bàn giao" đủ chắc trên cả ba sàn → mặc định GIỮ mọi đơn hủy có video (đúng nhánh dự phòng của đề bài).**
+
+### 43.2 ĐÃ SỬA trên LOCAL (09/12 ~20:10) — CHƯA commit, CHƯA push
+
+- `backend/src/lib/pack-video-retention.ts`: bỏ `leftWarehouse()` + cột `stockShippedAt` khỏi luật. `RetentionOrder` thêm
+  `cancelledBeforePickup: boolean` = BẰNG CHỨNG CHẮC kiện chưa rời kho. Đơn `CANCELLED` không dấu hiệu hoàn:
+  `cancelledBeforePickup` true → L2 như cũ (hôm nay + 1, sàn quay + 7); false → GIỮ `PARCEL_RETURNING` tới khi kho nhận kiện (đơn có
+  dấu hiệu hoàn → L3 / L5 / L7 như đơn hoàn) hoặc tới trần 60 (L6). KHÔNG đổi số ngày nào.
+- `backend/src/services/pack-video/retention.ts`: nơi gọi đưa `cancelledBeforePickup: false` cho MỌI đơn (chưa có nguồn chắc); bỏ đọc
+  `stockShippedAt`. `RETENTION_RULE_VERSION` `2026-11-25` → **`2026-12-09`**: lượt dọn đầu tiên sau khi lên bản gỡ MỌI hạn đã ghi
+  trên video còn lưu rồi tính lại (hạn L3 / L5 tính từ "lúc thấy" nên sẽ lùi muộn hơn vài ngày — chỉ giữ lâu hơn).
+- `frontend/src/lib/pack-video.ts`: chữ lý do giữ `PARCEL_RETURNING` → "Đơn hủy — giữ tới khi kho nhận lại kiện" (câu cũ "kiện
+  đang quay về" sai với đơn hủy ngang thật). ❌ chưa nhìn màn hình.
+- **Sau này muốn bật lại L2:** phải có nguồn chắc — vd. LƯU trạng thái sàn ngay trước khi hủy (đồng bộ thấy `READY_TO_SHIP` /
+  `AWAITING_COLLECTION` → `CANCELLED` thì ghi một cột "hủy trước khi lấy hàng") hoặc lý do hủy của sàn. Cần migration + sửa ba
+  đường đồng bộ + đo lại → chưa làm, chờ anh quyết có đáng không (xem chi phí dưới).
+- **Test:** thuần `pack-video-retention.test.ts` thêm ca giao thất bại (CANCELLED, không mốc bàn giao / mốc giao / dấu hiệu hoàn →
+  GIỮ ở ngày 0, ngày 7, sát trần → L6), ca hủy có bằng chứng → L2 như cũ, ca kiện về nguyên vẹn → L3. DB `retention-db.test.ts`:
+  đơn hủy → `PARCEL_RETURNING`, không bị đếm "sẽ xóa" / không bị xóa thật; ca mới "đổi bản luật gỡ hạn L2 cũ rồi tính lại thành
+  GIỮ". Chạy `vitest run` tệp luật + cả thư mục `services/pack-video`: **11 tệp, 188 ca xanh** (có nối DB local). `npm run build`
+  backend sạch. ⚠️ Ca đổi bản luật gọi `resetOnRuleChange` thật → hạn của video STORED trong DB LOCAL bị gỡ (lượt dọn local tự tính lại).
+
+### 43.3 Kiểm lại prod lúc làm + chi phí
+
+- `pack_videos` prod 09/12 ~20:00: PACK 432 STORED (3,29 GB, TB 7,6 MB / video) · 48 DELETED · 1 LOST; UNBOX 90 STORED · 1 DELETED.
+  **0 video mang L2** (kể cả đã xóa). Video đóng của đơn hủy còn lưu: 17, TẤT CẢ đã có dấu hiệu hoàn (đang RETURN_OPEN / L5 / L7).
+- "2 video đóng quay 09/12 cho đơn hủy sẽ nhận L2" (ghi chiều 09/12) — kiểm lại: giờ là 3 video, cả 3 đơn có `refundedAmount` > 0
+  nên đang GIỮ `RETURN_OPEN`, KHÔNG nhận L2. Không video nào đang chờ xóa theo L2 → không gấp theo giờ, nhưng lỗ hổng vẫn mở cho
+  đơn COD Shopee giao thất bại (không có tiền hoàn) tới khi bản này lên prod.
+- **Cái giá của "GIỮ mọi đơn hủy":** video hủy ngang thật nằm tới trần 60 ngày thay vì ≈ 7 ngày. Mỗi video ≈ 7,6 MB × 53 ngày thêm
+  × 0,015 USD / GB / tháng ≈ 0,0002 USD (≈ 5 đ). Tỷ lệ: đơn hủy ≈ 4 % video đóng (17 / 432), phần lớn vốn đã giữ vì có dấu hiệu
+  hoàn → cả kho thêm dưới 4 % dung lượng-ngày. Giờ quay của khách không đổi (giờ tính lúc quay, không theo ngày lưu).
+- **Chưa làm / chờ anh:** commit + push (Render tự lên; lượt dọn 6 giờ đầu tiên sẽ in "Bảng luật xóa đổi sang bản 2026-12-09: gỡ
+  hạn cũ của N video") · sau khi lên: đọc `/health`, đếm lại `deleteRule` trên prod · điểm phụ L3 / L5 (kho nhập nguyên vẹn / ca
+  đóng + 3 xóa TRƯỚC hạn khiếu nại; kho bấm nhầm "nguyên vẹn" cho kiện bị tráo → mất bằng chứng) — KHÔNG code, chờ anh quyết.

@@ -181,7 +181,7 @@ export const HOLD_REASON_LABEL: Record<PackVideoHoldReasonKey, string> = {
   RETURN_OPEN: "Đơn có hoàn — giữ tới qua hạn khiếu nại",
   RETURN_DAMAGED: "Kiện hoàn hỏng / thiếu — giữ để khiếu nại",
   UNBOX_UNMATCHED: "Video khui chưa khớp đơn — giữ lại",
-  PARCEL_RETURNING: "Đơn hủy, kiện đang quay về — giữ tới khi nhận",
+  PARCEL_RETURNING: "Đơn hủy — giữ tới khi kho nhận lại kiện",
 };
 
 /**

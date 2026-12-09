@@ -47,8 +47,10 @@ export const ASSIGN_JOB_KEY = "pack-retention-assign";
  * BẢN của bảng luật. Đổi luật (số ngày, thêm nhánh) thì đổi chuỗi này: lượt gán hạn kế tiếp GỠ mọi hạn đã ghi
  * theo bản cũ trên video còn lưu rồi tính lại từ đầu (hạn chỉ ghi một lần nên không tự đổi theo luật mới).
  * 2026-11-25: hết hạn + 3 ngày, sàn ngày quay + 7, trần 60 ngày (anh Trung chốt).
+ * 2026-12-09: L2 chỉ khi có bằng chứng CHẮC kiện chưa rời kho; thiếu → GIỮ PARCEL_RETURNING (docs mục 43).
+ *             Số ngày không đổi.
  */
-export const RETENTION_RULE_VERSION = "2026-11-25";
+export const RETENTION_RULE_VERSION = "2026-12-09";
 export const RULE_VERSION_JOB_KEY = "pack-retention-rule-version";
 
 export interface RetentionDeps {
@@ -109,7 +111,6 @@ async function loadOrders(rows: VideoRow[]): Promise<Map<string, { ownerId: stri
       id: true,
       shippingStatus: true,
       deliveredAt: true,
-      stockShippedAt: true,
       returnStatus: true,
       returnRequestedAt: true,
       returnedAt: true,
@@ -145,7 +146,9 @@ async function loadOrders(rows: VideoRow[]): Promise<Map<string, { ownerId: stri
             platform: o.channel.channelName,
             shippingStatus: o.shippingStatus,
             deliveredAt: o.deliveredAt,
-            stockShippedAt: o.stockShippedAt,
+            // Chưa có nguồn "chưa bàn giao ĐVVC" đủ chắc (đo prod 09/12/2026, docs mục 43.1) → mọi đơn hủy
+            // không dấu hiệu hoàn đều GIỮ PARCEL_RETURNING, không áp L2.
+            cancelledBeforePickup: false,
             returnStatus: o.returnStatus,
             returnRequestedAt: o.returnRequestedAt,
             returnedAt: o.returnedAt,

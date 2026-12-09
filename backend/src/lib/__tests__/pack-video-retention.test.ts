@@ -29,7 +29,7 @@ const order = (o: Partial<RetentionOrder> = {}): RetentionOrder => ({
   platform: "SHOPEE",
   shippingStatus: "DELIVERED",
   deliveredAt: new Date("2026-11-13T05:00:00.000Z"), // 13/11 12:00 VN
-  stockShippedAt: new Date("2026-11-11T02:00:00.000Z"),
+  cancelledBeforePickup: false,
   returnStatus: "NONE",
   returnRequestedAt: null,
   returnedAt: null,
@@ -110,7 +110,7 @@ describe("SÀN — không xóa video nào trước ngày quay + 7 ngày", () => 
   it("hủy ngang ngay sau khi quay: hôm nay + 1 < ngày quay + 7 → lấy ngày quay + 7", () => {
     const d = decideRetention(
       video({ recordedDate: "2026-11-17" }),
-      order({ shippingStatus: "CANCELLED", deliveredAt: null, stockShippedAt: null }),
+      order({ shippingStatus: "CANCELLED", deliveredAt: null, cancelledBeforePickup: true }),
       NOW
     );
     expect(d).toEqual({ kind: "DELETE_AFTER", deleteAfter: "2026-11-24", rule: "L2" });
@@ -143,10 +143,10 @@ describe("L1 — video đóng hàng không khớp đơn: ngày quay + 7", () => 
 });
 
 describe("L2 / L3 — đơn hủy", () => {
-  it("L2 hủy ngang (kiện chưa rời kho) → hôm nay + 1 ngày", () => {
+  it("L2 hủy ngang CÓ BẰNG CHỨNG chắc kiện chưa rời kho → hôm nay + 1 ngày (như cũ)", () => {
     const d = decideRetention(
       video(),
-      order({ shippingStatus: "CANCELLED", deliveredAt: null, stockShippedAt: null }),
+      order({ shippingStatus: "CANCELLED", deliveredAt: null, cancelledBeforePickup: true }),
       NOW
     );
     expect(d).toEqual({ kind: "DELETE_AFTER", deleteAfter: "2026-11-19", rule: "L2" });
@@ -155,6 +155,46 @@ describe("L2 / L3 — đơn hủy", () => {
   it("hủy khi kiện đã rời kho, chưa có dấu hiệu hoàn → GIỮ chờ kiện quay về", () => {
     const d = decideRetention(video(), order({ shippingStatus: "CANCELLED", deliveredAt: null }), NOW);
     expect(d).toEqual({ kind: "HOLD", reason: "PARCEL_RETURNING" });
+  });
+
+  // Lỗ hổng 09/12/2026 (docs mục 43): đơn GIAO THẤT BẠI → sàn hủy, chưa có dấu hiệu hoàn, chưa có mốc giao,
+  // không có mốc bàn giao (stockShippedAt trống ở ≈ 70 % đơn đã rời kho). Luật cũ coi là hủy ngang → L2.
+  it("GIAO THẤT BẠI rồi hủy: không mốc bàn giao, không mốc giao, không dấu hiệu hoàn → GIỮ, KHÔNG L2", () => {
+    const failed = order({
+      shippingStatus: "CANCELLED",
+      deliveredAt: null,
+      returnStatus: "NONE",
+      refundedAmount: 0, // COD: người mua chưa trả tiền nên không có tiền hoàn
+      cancelledBeforePickup: false,
+    });
+    const d = decideRetention(video({ recordedDate: TODAY }), failed, NOW);
+    expect(d).toEqual({ kind: "HOLD", reason: "PARCEL_RETURNING" });
+    // Vẫn giữ ở ngày quay + 7 (lúc luật cũ đã xóa) và ở ngày 50.
+    expect(decideRetention(video({ recordedDate: TODAY }), failed, new Date("2026-11-25T03:00:00.000Z"))).toEqual({
+      kind: "HOLD",
+      reason: "PARCEL_RETURNING",
+    });
+    // Trần 60 ngày giữ nguyên: sát trần thì chốt L6.
+    expect(decideRetention(video({ recordedDate: TODAY }), failed, new Date("2027-01-15T03:00:00.000Z"))).toEqual({
+      kind: "DELETE_AFTER",
+      deleteAfter: "2027-01-17",
+      rule: "L6",
+    });
+  });
+
+  it("giao thất bại rồi hủy, kiện VỀ kho nguyên vẹn → L3 (ngày nhận + 3), không qua L2", () => {
+    const d = decideRetention(
+      video(),
+      order({
+        shippingStatus: "CANCELLED",
+        deliveredAt: null,
+        returnStatus: "RECEIVED_INTACT",
+        returnedAt: new Date("2026-11-20T03:00:00.000Z"),
+        cancelledBeforePickup: false,
+      }),
+      NOW
+    );
+    expect(d).toEqual({ kind: "DELETE_AFTER", deleteAfter: "2026-11-23", rule: "L3" });
   });
 
   it("L3 kiện quay đầu đã về kho nguyên vẹn → ngày nhận + 3", () => {

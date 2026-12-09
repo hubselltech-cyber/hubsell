@@ -6,6 +6,22 @@
 
 ---
 
+## Phiên 09/12 (20:00, lịch tự chạy) — Sửa lỗ hổng luật xóa video đơn HỦY: thiếu bằng chứng "chưa rời kho" thì GIỮ — code LOCAL, CHƯA commit / push
+
+- **Đo prod trước khi code (SQL chỉ đọc, đơn hủy tạo 22/11–01/12: Shopee 5.362 · TikTok 11.612 · Lazada 14):** không có nguồn "chưa bàn giao ĐVVC" nào đủ chắc. `stockShippedAt` chỉ có ở 23–26 % (Shopee) / 26–31 % (TikTok) đơn hủy CHẮC đã rời kho (chỉ ghi khi đơn nằm trong bộ đếm giữ Tổng kho); cột khách xin hủy 0 dòng (sàn chốt là xóa); Biên bản bàn giao 1 đơn; sổ không lưu trạng thái sàn trước khi hủy / lý do hủy. Lỗ hổng đo được: Shopee 59 / 312 đơn hủy đã rời kho (19 %) không có dấu hiệu hoàn nào → luật cũ cho L2; TikTok 1 / 1.700.
+- **Sửa (thiết kế, không đổi số ngày):** `lib/pack-video-retention.ts` bỏ `leftWarehouse()` / `stockShippedAt`, thêm `cancelledBeforePickup` (bằng chứng CHẮC) — chỉ true mới L2; còn lại GIỮ `PARCEL_RETURNING` tới khi kho nhận (→ L3 / L5 / L7) hoặc trần 60. `services/pack-video/retention.ts` đưa false cho mọi đơn; `RETENTION_RULE_VERSION` → `2026-12-09` (lượt dọn đầu gỡ hạn cũ, tính lại). Web: chữ lý do giữ "Đơn hủy — giữ tới khi kho nhận lại kiện" (chưa nhìn màn).
+- **Test:** tệp luật + thư mục `services/pack-video` 11 tệp 188 ca xanh (có DB local; 4 ca mới: giao thất bại → GIỮ, hủy có bằng chứng → L2, kiện về nguyên vẹn → L3, đổi bản luật gỡ hạn L2 cũ); `npm run build` backend sạch. Chưa chạy bộ test toàn dự án, chưa build frontend (chỉ đổi một chuỗi).
+- **Prod lúc làm:** 0 video mang L2; 3 video đóng quay 09/12 của đơn hủy đều có tiền hoàn → đang GIỮ `RETURN_OPEN`, không chờ xóa. Cái giá của GIỮ: video hủy ngang thật nằm tới 60 ngày ≈ 5 đ / video, dưới 4 % dung lượng-ngày.
+- **Chờ anh:** commit + push (5 tệp: 2 mã + 2 test backend, 1 chuỗi frontend, kèm docs) · điểm phụ L3 / L5 xóa trước hạn khiếu nại (không code) · có đáng lưu "trạng thái sàn trước khi hủy" để bật lại L2 không.
+- **Ghi ở:** `docs/VIDEO-DONG-HANG-THIET-KE.md` mục 43.1–43.3; memory `hubsell-y-tuong-video-dong-goi-tu-khieu-nai.md` + `gotcha-index.md` + dòng chỉ mục MEMORY.md.
+
+## Phiên 09/12 (15:20) — Anh gửi ảnh đơn Shopee 261129JWAH0T78 "Đã hủy · Có video · Đã nhận chờ nhập kho": "đơn này bị xóa video rồi có lấy lại được không? khách bị tráo hàng" — CHỈ TRA prod; tìm ra lỗ hổng luật xóa đơn hủy, anh: "Tối sửa" (lịch 20:00 09/12)
+
+- **Trả lời (SQL chỉ đọc Supabase):** đơn chỉ có 1 video KHUI quay 09/12, còn lưu (chữ "Có video" là của video này). KHÔNG có video đóng nào, kể cả dòng đã xóa; gian bắt đầu quay từ 03/12 (385 video STORED, 0 DELETED / LOST / PENDING), đơn đặt 29/11 → chưa từng có video đóng trên Hubsell, không có gì để lấy lại. Xóa trên R2 là xóa hẳn, không khôi phục được.
+- **Lỗ hổng tìm ra:** máy phân biệt "hủy trong kho" (L2, xóa ≈ ngày quay + 7) với "kiện đã rời kho" (giữ tới khi về) bằng `stockShippedAt || deliveredAt`, mà `stockShippedAt` trống ở gần hết đơn prod → đơn giao thất bại bị hủy sẽ bị xóa video trước khi kiện về. Chưa video thật nào dính (0 video từng mang L2 / L3); 2 video quay 09/12 cho đơn đã hủy sẽ nhận L2, hạn sớm nhất 16/12.
+- **Chưa sửa gì.** Lịch một lần `hubsell-video-luat-xoa-don-huy-09-12-20h`. Điểm phụ L3 / L5 (kho nhập nguyên vẹn + 3 trước hạn khiếu nại) anh chưa trả lời.
+- **Ghi ở:** `docs/VIDEO-DONG-HANG-THIET-KE.md` mục 43; memory `hubsell-y-tuong-video-dong-goi-tu-khieu-nai.md` + `gotcha-index.md`.
+
 ## Phiên 09/12 (13:40) — Anh gửi ảnh HQ đỏ "Hàng đợi bền 621 việc chờ (đông nhất stock.verify: 557)": "lại chậm rồi" — ĐÃ ĐO prod + SỬA; COMMIT `234c7495` + PUSH ~13:56 09/12 (anh: "Push lên prod"), ĐÃ LÊN PROD 13:57, hàng đợi về 0 lúc 14:02
 
 - **Không phải lỗi cũ:** `evt.order` 0 việc chờ, hộp thư đến 0 → đơn hàng không trễ (lát 1 webhook TikTok qua cổng vẫn giữ). Dồn ở `stock.verify` — việc đọc lại tồn Shopee 3 phút sau khi đẩy.
