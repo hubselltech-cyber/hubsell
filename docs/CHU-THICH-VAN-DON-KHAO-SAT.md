@@ -938,12 +938,12 @@ Lazada em không biết tên gian nào của anh. Dùng gian của khách = dùn
 **Chưa làm của bước 8:** đo 3 sàn → điền `config/label-molds.ts` → đọc một đơn thật có ghi chú mỗi sàn (G8) → bật
 `SHOPEE_ORDER_NOTE_FIELD` → OTA app.
 
-### 10.18 Bước 8 — ĐO ĐƯỢC PHIẾU THẬT (09/12 23:45 – 10/12 00:25), BA KHUÔN THẬT ĐÃ SOI + VẼ THỬ (TikTok, Shopee SPX Express, Shopee Giao Hàng Nhanh) — CHƯA BẬT, chờ anh đồng ý
+### 10.18 Bước 8 — ĐO ĐƯỢC PHIẾU THẬT (09/12 23:45 – 10/12 00:25), BA KHUÔN THẬT ĐÃ BẬT 00:33 10/12 (TikTok, Shopee SPX Express, Shopee Giao Hàng Nhanh; commit `7623400c`)
 
 Anh chọn **"Script tự chọn gian"** (23:30 09/12). Năm lần sửa script, mỗi lần một commit + push (chỉ đọc, đường in
 của khách không đổi): `1c82e4d4` (chế độ `--auto`), `0a70b035` (chọn gian theo đơn mới), `a5ade355` (luật dòng mốc
-khớp tem thật), `8cb24fe6` (khuôn thử + soi khuôn), `f45ba460` (vẽ thử). Bản **gỡ cờ thử = bật khuôn** đã viết + kiểm xong ở máy nhưng **CHƯA commit / push**: lệnh
-push bị lớp kiểm soát quyền của app chặn lúc 00:35 10/12 (đổi cách in của khách trên production) → chờ anh nói rõ.
+khớp tem thật), `8cb24fe6` (khuôn thử + soi khuôn), `f45ba460` (vẽ thử). Bản **gỡ cờ thử = bật khuôn** là commit `7623400c`: lần push đầu bị lớp kiểm soát quyền của app chặn (đổi cách in
+của khách trên production), em dừng hỏi; anh trả lời **"Bật đi em"** → push 00:31, web + worker lên 00:33 10/12.
 Script chỉ đọc: lấy vận đơn bằng đúng hàm đang in, không lưu tệp, không in tên / SĐT / địa chỉ, không in tên gian
 (chỉ 6 ký tự cuối mã gian). ⚠️ Dòng "!! la" có in nguyên một mã đơn TikTok ra màn shell — không phải dữ liệu người
 mua, nhưng lần sau nên che.
@@ -994,7 +994,7 @@ mua, nhưng lần sau nên che.
   + `recipient_address_info`. Không cần cho hướng "một tờ" đang làm; ghi lại để sau này muốn tự dựng tem.
 - **G8 (đọc đơn thật có ghi chú): CHƯA làm.**
 
-**Khuôn đã viết (`config/label-molds.ts`) — số cuối; trên production (`f45ba460`) cả ba còn `trial: true`, đường in bỏ qua**
+**Khuôn đã viết (`config/label-molds.ts`) — số cuối, ĐANG BẬT trên production từ `7623400c`**
 
 | Khóa | Áp cho | Khung L / B / R / T | Kích thước | Căn cứ từng cạnh |
 |---|---|---|---|---|
@@ -1028,16 +1028,18 @@ mua, nhưng lần sau nên che.
      (chữ 12 pt, cột phải) nên bị tính cao 12 pt; (b) "chữ vẽ thêm ngoài khung y = 139,3, x = 19,1 … 265,9" = chữ
      của Hubsell bị gộp với dòng "Ngày đặt hàng:" của sàn ở cột phải (kết thúc đúng 265,9). Em suy ra từ số đo, **chưa
      nhìn tệp bằng mắt**.
-3. **Gỡ cờ thử — CHƯA LÊN PROD** (đã sửa ở máy, chưa commit). Khi lên, shop đã bật "In chú thích lên vận đơn" (mẫu mới) in ra: TikTok mọi đơn; Shopee đơn
+3. **Gỡ cờ thử — LÊN PROD 00:33 10/12** (`7623400c`). Kiểm lại ngay sau khi lên (00:36, script chạy đường in thật,
+   không còn khuôn thử): 3 tem TikTok, 3 tem SPX, 3 tem GHN vẽ ra đúng khung; 1 tem Viettel Post → "no-mold", in
+   nguyên phiếu sàn. Từ bản này shop đã bật "In chú thích lên vận đơn" (mẫu mới) in ra: TikTok mọi đơn; Shopee đơn
    SPX Express + Giao Hàng Nhanh (≈ 267 / 296 đơn Shopee Đã xử lý trong 3 ngày = 90 %); hãng Shopee khác và Lazada
    vẫn in nguyên phiếu sàn.
 
-**Đổi hành vi production KHI bật (phải biết trước khi đồng ý)**
+**Hành vi production đã đổi từ 00:33 10/12**
 - Shop **đã lưu mẫu mới** mà trước đó đặt chiều cao vùng chèn TikTok ở app cũ: thôi bảng gọn kiểu cũ (chiều cao
   shop tự đặt), chuyển sang bộ khối mới ở khung cố định 44,5 mm. Shop **chưa lưu mẫu mới** (còn mẫu cũ): y như trước.
 - `GET /api/label-template/v2` thêm `platforms[].carriers` (Shopee: `["SPX Express", "Giao Hàng Nhanh"]`, sàn khác
   `null`); trang web thêm một câu dưới tờ xem trước Shopee: in được với đơn hãng nào, hãng khác in nguyên phiếu sàn.
-- **Xem trước Shopee sẽ CHƯA đúng cỡ thật:** hình minh họa vẫn vẽ theo tem mẫu (khung rộng 282 pt, cao 96 pt) trong khi
+- **Xem trước Shopee CHƯA đúng cỡ thật:** hình minh họa vẫn vẽ theo tem mẫu (khung rộng 282 pt, cao 96 pt) trong khi
   khung thật hẹp hơn, cao hơn (200 × 120 pt với SPX; 197,5 × 166 pt với GHN) → đơn nhiều món có thể ra tờ kèm sớm /
   muộn hơn hình. Trang đã nói rõ bằng chữ; sửa đúng là vẽ lại tem mẫu Shopee theo bố cục SPX thật. TikTok thì khung
   mẫu (281,6 × 124 pt) gần bằng khung thật (288 × 126 pt).
