@@ -59,6 +59,17 @@ export const HEALTH_THRESHOLDS = {
   webhookPending: 200,
   webhookOldestMin: 30,
   /**
+   * Đối soát tồn Shopee (hàng đợi stock.verify) xét theo TUỔI việc tới hạn trễ nhất,
+   * phút — không xét số việc (09/12/2026: một khách sửa tồn 659 SKU là 659 việc, rút
+   * hết trong ~6 phút, không phải sự cố; còn 557 việc trễ 60 phút mới là sự cố).
+   * Vàng 10: một chu kỳ đối soát đủ 3 lượt cách nhau 3 phút là 9 phút — việc tới hạn
+   * mà chờ lâu hơn thế là lớp đọc lại nhanh đang không kịp. Đỏ 360: bằng nhịp lưới
+   * đối soát 6 giờ (workers/stock-reconcile.ts) — trễ tới đó thì lớp này không còn
+   * thêm được gì so với lưới. Đơn hàng KHÔNG đi qua hàng đợi này.
+   */
+  stockVerifyOldestWarnMin: 10,
+  stockVerifyOldestCritMin: 360,
+  /**
    * % ổ DB đã cấp (database + WAL) / % kết nối → vàng, đỏ. 60/80 là MẶC ĐỊNH TỰ CHỌN từ
    * 12/09; với ổ tự nở ở 90 % thì đỏ 80 % đọc là "ổ sắp nở — chuẩn bị sửa CURRENT_INFRA".
    */

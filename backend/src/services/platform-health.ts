@@ -15,7 +15,7 @@ import { prisma } from "../lib/prisma";
 import { inSequence } from "../lib/in-sequence";
 import { countAllOrders } from "../lib/approx-row-count";
 import { queueStartError, queueStats, type QueueStat } from "../lib/queue";
-import { DEAD_QUEUES } from "../lib/queue-config";
+import { DEAD_QUEUES, QUEUES } from "../lib/queue-config";
 import { collectInvoiceHealth, invoiceSignal, type InvoiceHealth } from "./invoice-health";
 import { collectStockCounterHealth, stockCounterSignal, type StockCounterHealth } from "./stock-committed";
 import { collectPackStorageHealth, packStorageSignal, type PackStorageHealth } from "./pack-video/storage-health";
@@ -167,6 +167,12 @@ export interface WorkerLayer {
   /** Hàng đợi bền pg-boss (giai đoạn 2). null = chưa khởi động / không đọc được. */
   durableQueues: QueueStat[] | null;
   durableQueueError: string | null;
+  /**
+   * Việc đối soát tồn (stock.verify) tới hạn trễ nhất đã chờ bao nhiêu phút; null =
+   * không có việc tới hạn. Vắng mặt (ảnh chụp trước 09/12/2026, hoặc không đọc được)
+   * → thẻ Hàng đợi bền xét stock.verify theo số việc như cũ.
+   */
+  stockVerifyOldestMin?: number | null;
   /** Hộp thư đến chung webhook_events: dòng đang chờ + dòng chờ lâu nhất (phút). */
   inboxPending: number;
   inboxOldestMin: number | null;
@@ -369,7 +375,7 @@ export async function collectWorker(): Promise<WorkerLayer> {
     hibernatedAt: null, // gian ngủ đông (hết gói quá ân hạn) không tính là "trễ quét"
     channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
   };
-  const [overdueFast15, overdueFast60, overduePulse, lockedStale, webhookPending, oldest, misaPending, stockPushPending, deliveryOverdue, breakers, syncStalled, adsAuthDisconnected, adsAuthDisconnected24h, tiktokPending, tiktokOldest, durableQueues, inbox, invoice, watermark, adsBackingOff, stockCounter] =
+  const [overdueFast15, overdueFast60, overduePulse, lockedStale, webhookPending, oldest, misaPending, stockPushPending, deliveryOverdue, breakers, syncStalled, adsAuthDisconnected, adsAuthDisconnected24h, tiktokPending, tiktokOldest, durableQueues, stockVerifyOldest, inbox, invoice, watermark, adsBackingOff, stockCounter] =
     // LẦN LƯỢT như collectGrowth (lib/in-sequence.ts).
     await inSequence([
       () => safe("channel.count", prisma.channel.count({ where: { ...syncable, syncLockedAt: null, nextFastSyncAt: { lt: t15 } } }), 0),
@@ -409,6 +415,16 @@ export async function collectWorker(): Promise<WorkerLayer> {
         select: { createdAt: true },
       }), null),
       () => queueStats(),
+      // Việc đối soát tồn tới hạn trễ nhất. Điều kiện viết ĐÚNG như chỉ mục riêng phần job_i11
+      // (state < 'active' AND NOT blocked) để Postgres dùng được chỉ mục đó (chỉ chứa
+      // việc chưa chạy), đọc đúng các dòng đang chờ của MỘT hàng đợi. Lỗi → undefined.
+      () => safe<{ oldest: Date | null }[] | undefined>(
+        "pgboss.stock.verify.oldest",
+        prisma.$queryRaw<{ oldest: Date | null }[]>`
+        SELECT MIN(start_after) AS oldest FROM pgboss.job
+        WHERE name = ${QUEUES.stockVerify} AND state < 'active' AND NOT blocked AND start_after <= now()`,
+        undefined
+      ),
       // Hai câu dưới đi theo chỉ mục riêng phần webhook_events_open_idx (chỉ chứa dòng chờ / hỏng).
       () => safe(
         "webhook_events.pending",
@@ -458,6 +474,11 @@ export async function collectWorker(): Promise<WorkerLayer> {
     adsAuthDisconnected24h,
     durableQueues,
     durableQueueError: durableQueues ? null : queueStartError(),
+    stockVerifyOldestMin: stockVerifyOldest
+      ? stockVerifyOldest[0]?.oldest
+        ? Math.max(0, Math.round((now - stockVerifyOldest[0].oldest.getTime()) / 60000))
+        : null
+      : undefined,
     inboxPending: Number(inbox[0]?.n ?? 0),
     inboxOldestMin: inbox[0]?.oldest ? Math.round((now - inbox[0].oldest.getTime()) / 60000) : null,
     invoice,
@@ -789,9 +810,16 @@ export function watermarkSignal(wm: WatermarkHealth | null): [value: string, lev
  * lại hai số của hàng đợi webhook cũ (T.webhookPending, T.webhookOldestMin) —
  * cùng một loại việc, chưa có căn cứ để đặt số khác. Việc nằm trong hàng đợi
  * lỗi là việc đã hết lượt thử, cần người xem.
+ *
+ * TÁCH NGƯỠNG 09/12/2026 (anh Trung chốt): việc đối soát tồn (stock.verify) không
+ * cộng vào "việc chờ" nữa — nó là lớp đọc lại sau khi đẩy, có lưới 6 giờ đỡ, đơn
+ * hàng không đi qua. Nó được xét riêng theo TUỔI việc tới hạn trễ nhất
+ * (T.stockVerifyOldestWarnMin / CritMin). Chỉ tách khi đọc được tuổi; ảnh chụp cũ
+ * không có trường đó thì cộng chung như trước. Hàng đợi khác (kể cả hàng đợi thêm
+ * sau này) vẫn nằm ở nhóm ngưỡng chặt cho tới khi có số đo để tách.
  */
 export function durableQueueSignal(
-  w: Pick<WorkerLayer, "durableQueues" | "durableQueueError" | "inboxPending" | "inboxOldestMin">
+  w: Pick<WorkerLayer, "durableQueues" | "durableQueueError" | "inboxPending" | "inboxOldestMin" | "stockVerifyOldestMin">
 ): [value: string, level: SignalLevel, hint: string] {
   if (!w.durableQueues) {
     return [
@@ -801,27 +829,35 @@ export function durableQueueSignal(
     ];
   }
   const dead = new Set<string>(DEAD_QUEUES);
-  const work = w.durableQueues.filter((q) => !dead.has(q.name));
+  const split = w.stockVerifyOldestMin !== undefined;
+  const all = w.durableQueues.filter((q) => !dead.has(q.name));
+  const verify = split ? all.find((q) => q.name === QUEUES.stockVerify) : undefined;
+  const work = split ? all.filter((q) => q.name !== QUEUES.stockVerify) : all;
   const waiting = work.reduce((s, q) => s + q.ready, 0);
-  const active = work.reduce((s, q) => s + q.active, 0);
+  const active = all.reduce((s, q) => s + q.active, 0);
   const deadCount = w.durableQueues.filter((q) => dead.has(q.name)).reduce((s, q) => s + q.ready + q.active, 0);
   const busiest = [...work].sort((a, b) => b.ready - a.ready)[0];
+  const verifyOldest = w.stockVerifyOldestMin ?? null;
   const value =
     `${waiting} việc chờ, ${active} đang chạy, ${deadCount} trong hàng đợi lỗi` +
     (waiting > 0 && busiest ? ` (đông nhất ${busiest.name}: ${busiest.ready})` : "") +
+    (split ? ` · đối soát tồn ${verify?.ready ?? 0} chờ${verifyOldest != null ? `, trễ nhất ${verifyOldest}'` : ""}` : "") +
     ` · hộp thư đến ${w.inboxPending} chờ${w.inboxOldestMin != null ? `, cũ nhất ${w.inboxOldestMin}'` : ""}`;
+  const ordersCrit = waiting >= T.webhookPending || (w.inboxOldestMin ?? 0) >= T.webhookOldestMin;
+  const verifyCrit = (verifyOldest ?? 0) >= T.stockVerifyOldestCritMin;
+  const verifyWarn = (verifyOldest ?? 0) >= T.stockVerifyOldestWarnMin;
   const level: SignalLevel =
-    waiting >= T.webhookPending || (w.inboxOldestMin ?? 0) >= T.webhookOldestMin
-      ? "crit"
-      : deadCount > 0 || waiting > 50
-        ? "warn"
-        : "ok";
+    ordersCrit || verifyCrit ? "crit" : deadCount > 0 || waiting > 50 || verifyWarn ? "warn" : "ok";
+  // Chỉ đối soát tồn kéo màu (việc đơn / hộp thư / hàng đợi lỗi đều yên) → nói rõ đơn không trễ.
+  const verifyOnly = verifyWarn && !ordersCrit && deadCount === 0 && waiting <= 50;
   return [
     value,
     level,
     deadCount > 0
       ? "Có việc hết lượt thử nằm trong hàng đợi lỗi — xem log [Queue] trên worker"
-      : "Việc dồn = worker quá tải hoặc sàn / database chậm",
+      : verifyOnly
+        ? "Chỉ việc đọc lại tồn Shopee sau khi đẩy đang trễ — ĐƠN HÀNG KHÔNG TRỄ, lưới đối soát 6 giờ vẫn chạy. Trễ kéo dài = worker không rút stock.verify: xem log [Queue] / [Inventory Sync], docs/HANG-DOI-BEN.md mục 3.5.2"
+        : "Việc dồn = worker quá tải hoặc sàn / database chậm",
   ];
 }
 

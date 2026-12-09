@@ -292,7 +292,15 @@ Lần thứ 5 của cùng một lỗ thiết kế (làn nhịp TikTok trong RAM,
 - Gốc + cách sửa + số đo: `docs/HANG-DOI-BEN.md` mục 3.5.2 (hàng đợi lô 1 chỉ lấy 1 việc mỗi nhịp lưới đỡ 30 giây từ khi bật NOTIFY 08/10).
 - Sau khi lên prod: 106–113 việc / phút, 534 việc rút hết trong ~5 phút, 0 hỏng (bảng số ở HANG-DOI-BEN 3.5.2).
 - Lúc đổi bản worker: 2 việc `evt.order` bị bản cũ giữ dở → "job timed out" sau 300 giây, thử lại rồi xong, 2 đơn Shopee trễ ~7 phút. Mỗi lần deploy giữa ngày có thể gặp; chỉ ghi nhận.
-- Thẻ đỏ vì `durableQueueSignal` cộng việc chờ của MỌI hàng đợi rồi so ngưỡng 200 của hàng đợi webhook — việc đối soát tồn trễ không cùng mức nghiêm trọng với đơn trễ. Chưa đổi ngưỡng (sửa gốc trước; đổi ngưỡng cần anh chốt).
+- Thẻ đỏ vì `durableQueueSignal` cộng việc chờ của MỌI hàng đợi rồi so ngưỡng 200 của hàng đợi webhook — việc đối soát tồn trễ không cùng mức nghiêm trọng với đơn trễ.
+- **Tách ngưỡng (anh chốt 09/12 "Tách ngưỡng"; mã ở máy, CHƯA lên prod):**
+  - `stock.verify` không cộng vào "việc chờ" nữa; thẻ in riêng "đối soát tồn N chờ, trễ nhất M′".
+  - Xét theo TUỔI việc tới hạn trễ nhất, không theo số việc: vàng từ 10 phút (một chu kỳ đối soát đủ 3 lượt là 9 phút), đỏ từ 360 phút (bằng nhịp lưới đối soát 6 giờ). Hai số ở `HEALTH_THRESHOLDS` (`stockVerifyOldestWarnMin` / `CritMin`).
+  - Chỉ đối soát tồn kéo màu thì câu gợi ý ghi rõ "ĐƠN HÀNG KHÔNG TRỄ".
+  - Việc đơn, hộp thư đến, hàng đợi lỗi và mọi hàng đợi khác giữ nguyên ngưỡng cũ (50 / 200 / 30′). Hàng đợi thêm sau này mặc định nằm ở nhóm ngưỡng chặt.
+  - Tuổi đọc bằng một câu `MIN(start_after)` trên `pgboss.job` của riêng `stock.verify`; không đọc được hoặc ảnh chụp cũ → cộng chung như trước.
+  - Đối chiếu với hôm nay: 13:46 (557 việc, trễ 60′) sẽ là VÀNG kèm câu "đơn không trễ" thay vì đỏ; sau bản sửa gốc, 659 việc rút trong ~6 phút là XANH.
+  - Chưa kiểm: `EXPLAIN` câu đó trên prod (Chrome mất kết nối lúc làm; trên máy bảng rỗng nên kế hoạch không nói được gì). Bảng chỉ giữ việc `stock.verify` ~2 ngày (vài nghìn dòng) nên trường hợp xấu nhất là đọc vài nghìn dòng theo `name`.
 - "Dung lượng DB 83 %": 9.182 MB + WAL 1.024 MB trên ổ 12.288 MB — cùng dấu hiệu đã đo 20/11 và 26/11 (ổ tự nở khi Supabase báo 90 %), hôm nay không đo lại.
 
 ## 5. Giao diện `/admin/health` (lá quyền mới `hq.health`, sidebar "Sức khỏe")
