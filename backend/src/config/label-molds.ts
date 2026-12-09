@@ -203,9 +203,9 @@ export const LABEL_MOLDS: LabelMold[] = [
     tail: SPX_TAIL,
     compact: SPX_COMPACT,
     trialLayouts: ["tail", "compact"],
-    // Dòng nhắn của shop ở chân tem — CHƯA vẽ thử trên tem thật → còn cờ thử (docs mục 10.23).
+    // Dòng nhắn của shop ở chân tem — vẽ thử trên 18 tem thật / 3 gian ĐẠT (docs mục 10.24), anh Trung
+    // 10/12/2026: "Bật đi em" → BẬT (không còn cờ `footerTrial`).
     footer: SPX_FOOTER,
-    footerTrial: true,
     dropExtraPages: false,
     carriers: ["SPX Express"],
     sampleOnly: false,

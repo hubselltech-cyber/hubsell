@@ -94,7 +94,7 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     // Khuôn thật SPX đã điền số đo cho hai kiểu mới nhưng còn THỬ: đường in bỏ qua, chỉ script đo dùng.
     const real = LABEL_MOLDS.find((m) => m.key === "shopee-spx-express")!;
     expect(real.trialLayouts).toEqual(["tail", "compact"]);
-    expect(moldPlacement(real, "tail")).toEqual({ layout: "inside", zone: real.zone, compact: null, footer: null });
+    expect(moldPlacement(real, "tail")).toEqual({ layout: "inside", zone: real.zone, compact: null, footer: real.footer });
     expect(moldPlacement(real, "compact").layout).toBe("inside");
     expect(moldPlacement(real, "tail", { allowTrial: true }).layout).toBe("tail");
     expect(moldPlacement(real, "compact", { allowTrial: true }).layout).toBe("compact");
@@ -326,13 +326,18 @@ describe("dòng nhắn của shop ở chân tem (footer)", () => {
   const spx = LABEL_MOLDS.find((m) => m.key === "sample-shopee-spx")!;
   const real = LABEL_MOLDS.find((m) => m.key === "shopee-spx-express")!;
 
-  it("chân tem SPX nằm DƯỚI nét kẻ chân tem, không chạm dòng Chỉ dẫn giao hàng; khuôn thật còn cờ thử", () => {
+  it("chân tem SPX nằm DƯỚI nét kẻ chân tem, không chạm dòng Chỉ dẫn giao hàng; khuôn thật ĐÃ BẬT (10/12), cờ thử vẫn tắt được chân tem", () => {
     expect(spx.footer!.top).toBeLessThan(FAKE_SPX.footerRule);
     expect(spx.footer!.bottom).toBeGreaterThanOrEqual(FAKE_SPX.bottom);
     expect(real.footer).toEqual(spx.footer);
-    expect(real.footerTrial).toBe(true);
-    expect(moldPlacement(real, "inside").footer).toBeNull();
-    expect(moldPlacement(real, "inside", { allowTrial: true }).footer).toEqual(real.footer);
+    expect(real.footerTrial).toBeUndefined();
+    expect(moldPlacement(real, "inside").footer).toEqual(real.footer);
+    // Kiểu mẫu chưa bật trên khuôn thật vẫn về inside → dòng nhắn vẫn ra chân tem.
+    expect(moldPlacement(real, "tail").footer).toEqual(real.footer);
+    // Khuôn còn cờ thử: đường in không dùng chân tem, chỉ script đo dùng.
+    const trial: LabelMold = { ...real, footerTrial: true };
+    expect(moldPlacement(trial, "inside").footer).toBeNull();
+    expect(moldPlacement(trial, "inside", { allowTrial: true }).footer).toEqual(real.footer);
   });
 
   it("tem mẫu SPX: dòng nhắn in ở chân tem, khung chính không còn dòng nhắn; không có dòng nhắn thì không phủ chân tem", async () => {

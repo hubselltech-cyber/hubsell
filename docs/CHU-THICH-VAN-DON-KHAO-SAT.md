@@ -1284,7 +1284,7 @@ không `allowTrialMolds` → luôn `inside`, có → `tail` / `compact`.
 - Tên trường ghi chú của Shopee và Lazada chưa xác nhận; bước 3 làm TikTok chắc trước, hai sàn kia viết theo tài
   liệu rồi kiểm ở bước 8.
 
-### 10.23 Tem TikTok mẫu vẽ lại theo số đo + DÒNG NHẮN xuống đuôi tờ phiếu (10/12, 04:10–05:30) — LOCAL, chưa commit (trừ script đo `ee85e955`)
+### 10.23 Tem TikTok mẫu vẽ lại theo số đo + DÒNG NHẮN xuống đuôi tờ phiếu (10/12, 04:10–05:30) — LÊN PROD `5aed4ce5`
 
 **Anh Trung:** "Tiktok mẫu đủ này bị mất mã QR à em" → "Đo rồi vẽ lại"; rồi (kèm ảnh tờ mô phỏng, dòng nhắn bị cắt "…"):
 "Bị giới hạn ký tự và không xuống dòng được. Anh nghĩ phần chú thích này nên chèn xuống đuôi của tờ phiếu sẽ hợp lý hơn".
@@ -1337,9 +1337,42 @@ không `allowTrialMolds` → luôn `inside`, có → `tail` / `compact`.
 chân tem / tem TikTok mẫu có hai QR trên khung); web `tsc` + eslint sạch, test thư viện trang 11/11; soi ảnh PDF tem mẫu
 (SPX: dòng nhắn 2 dòng và 3 dòng ở chân tem; TikTok: ở đáy khung) + màn local 1440.
 
-**Hành vi sẽ đổi khi push (chưa push):** shop đã có dòng nhắn — mọi tem có khuôn (TikTok, SPX Express, GHN) — dòng nhắn
+**Hành vi đã đổi từ bản `5aed4ce5`:** shop đã có dòng nhắn — mọi tem có khuôn (TikTok, SPX Express, GHN) — dòng nhắn
 chuyển từ đầu khung xuống đáy khung và in đủ chữ thay vì cắt "…". Chân tem SPX chưa bật.
 
 **Chưa:** vẽ thử chân tem trên tem SPX thật (`PROBE_MESSAGE=1 PROBE_RENDER=1`) rồi mới gỡ `footerTrial`; chân tem cho GHN;
 app (ô nhập app vẫn một dòng, hình xem trước app chưa vẽ chân tem — chờ OTA); soi nền tối; in ra giấy; tem TikTok của
 dịch vụ Next-day vẽ khác hình minh họa.
+
+### 10.24 Push + VẼ THỬ chân tem trên tem SPX Express thật (10/12, 05:45–06:10) — ĐẠT → ĐÃ BẬT (mục 10.25)
+
+**Anh Trung:** "Push rồi vẽ thử". Push `5aed4ce5`; web + worker lên bản mới. Chạy trên worker (chỉ đọc, không lưu tệp tem,
+tệp kết quả tạm đã xóa, còn 0): `PROBE_CARRIER='SPX Express' PROBE_RENDER=1 PROBE_MESSAGE=1 … --auto SHOPEE 6 0 <1|2|3>`.
+
+| Soi | Kết quả (18 tem / 3 gian, đơn mẫu 3 dòng + dòng nhắn 82 ký tự) |
+|---|---|
+| Khung chân tem L9,7 B5,8 R287,3 T30,4 | 18/18 viền **ĐÚNG KHUNG**, thêm đúng 2 dòng chữ (dòng nhắn tự xuống dòng) |
+| Phần tem gốc bị che | 36 mẩu chữ nằm **TRỌN** trong khung = ba dòng chân tem của hãng (chân chữ 24,0 / 15,8 / 6,8); **0 mẩu bị cắt ngang**; 0 mã / ảnh; 0 nét kẻ |
+| Phần tem gốc còn nguyên ngay trên khung | dòng "Chỉ dẫn giao hàng" (41,2…51,7) và mẩu chữ ở 35,3 (x 172,5…198,8) — **còn** |
+| Khung chính (ô hàng hóa) | 18/18 đúng khung L10,5 B131 R210,5 T251, 0 dòng ngoài khung, trang không xoay, 0 tờ kèm |
+
+Hai dòng `!!` cũ vẫn in ra (khung chính đáy 131 cắt ngang dòng lưu ý ở 122,8…134,8) — là điểm ĐÃ BIẾT ở mục 10.22, chờ anh
+chốt đáy 131 hay ~124; không phải do chân tem.
+
+**Trạng thái:** chân tem SPX còn cờ `footerTrial` → khách chưa thấy. ⏳ anh đồng ý thì gỡ cờ (một dòng trong
+`config/label-molds.ts`), rồi anh in thử một đơn thật ra giấy — chưa ai nhìn tem thật có dòng nhắn ở chân bằng mắt.
+
+### 10.25 BẬT chân tem SPX Express cho dòng nhắn của shop (10/12, 06:25)
+
+**Anh Trung:** "Bật đi em". Gỡ `footerTrial` khỏi khuôn thật `shopee-spx-express` (trường `footerTrial` vẫn giữ trong
+`LabelMold` cho khuôn sau: điền số → cờ thử → vẽ thử → gỡ).
+
+**Production đổi hành vi:** shop đã bật "In chú thích lên vận đơn" VÀ có "Dòng nhắn in trên mọi đơn" — đơn Shopee giao qua
+**SPX Express** in dòng nhắn ở CHÂN TEM (L9,7 B5,8 R287,3 T30,4: phủ ba dòng chân tem của hãng, giữ "Chỉ dẫn giao hàng"),
+không còn nằm trong ô hàng hóa → ô hàng hóa rộng chỗ hơn cho bảng. Shop không có dòng nhắn: tem không đổi. Kiểu "Chèn đuôi
+phiếu" / "Rút gọn" vẫn chưa bật (`trialLayouts`) nên mọi đơn SPX in kiểu Chuẩn + chân tem. GHN, TikTok: dòng nhắn ở đáy
+khung chính như mục 10.23.
+
+**Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route 219 ca xanh (ca chân tem đổi: khuôn thật trả `footer` ở
+đường in; khuôn còn cờ thử thì không). **Chưa:** in ra giấy / nhìn tem thật bằng mắt (⏳ anh in thử một đơn SPX có dòng
+nhắn); chân tem cho GHN; app; soi nền tối.
