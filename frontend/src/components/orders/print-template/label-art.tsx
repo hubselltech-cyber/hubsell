@@ -249,7 +249,7 @@ function ShopeeSpx({ preview, id }: { preview: PrintTemplatePreview; id: string 
   );
 }
 
-/** Nửa trên dùng chung của tem TikTok và tem Lazada mẫu: tên sàn, hãng, mã vạch, người nhận, mã phân tuyến. */
+/** Nửa trên của tem Lazada mẫu (minh họa chung): tên sàn, mã vạch, người nhận, mã phân tuyến. */
 function StackedTop({ preview, brand }: { preview: PrintTemplatePreview; brand: React.ReactNode }) {
   return (
     <g>
@@ -291,25 +291,82 @@ function StackedTop({ preview, brand }: { preview: PrintTemplatePreview; brand: 
   );
 }
 
-/** TikTok Shop — tem kèm phiếu đóng gói: bảng sản phẩm của sàn ở đuôi phiếu. */
+/**
+ * TikTok Shop — nửa trên vẽ theo SỐ ĐO tem thật của dịch vụ có nhiều đơn nhất (Standard shipping,
+ * đo 10/12/2026 — cùng số với FAKE_TIKTOK ở máy chủ): mã vạch, cột mã phân tuyến, HAI mã QR (lớn ở
+ * cột phải, nhỏ ở góc dưới-trái). Bên dưới nét kẻ đáy tem là phiếu đóng gói — bảng sản phẩm của sàn.
+ * Toạ độ ở đây gốc TRÊN-TRÁI: y = 419,53 − y đo được.
+ */
 function TikTok({ preview, id }: { preview: PrintTemplatePreview; id: string }) {
   const rows = preview.lines.slice(0, 4);
   const top = 287.53;
+  const hl = (y: number, x1 = 14.5, x2 = 280.5) => <line x1={x1} x2={x2} y1={y} y2={y} stroke={K} strokeWidth={0.8} />;
+  const vl = (x: number, y1: number, y2: number) => <line x1={x} x2={x} y1={y1} y2={y2} stroke={K} strokeWidth={0.8} />;
   return (
     <g>
-      <StackedTop
-        preview={preview}
-        brand={
-          <>
-            <T x={10} y={20} size={11} bold>
-              TikTok Shop
-            </T>
-            <T x={104} y={20} size={11} bold fill={JT_RED}>
-              J&amp;T EXPRESS
-            </T>
-          </>
-        }
-      />
+      <T x={22.8} y={19} size={11} bold>
+        TikTok Shop
+      </T>
+      <T x={123.3} y={18.5} size={9} bold fill={JT_RED}>
+        J&amp;T EXPRESS
+      </T>
+      <SampleTag x={193.6} y={4.5} w={86.4} h={18.7} size={9} />
+      <rect x={14.5} y={23.23} width={266} height={260.6} fill="none" stroke={K} strokeWidth={0.8} />
+      <rect x={14.7} y={23.43} width={12.2} height={33.4} fill={K} />
+      <T x={29.5} y={30.6} size={6} bold>
+        COD
+      </T>
+      <Barcode x={46.6} y={26.93} width={206.7} height={30.1} />
+      <T x={147.5} y={76.8} size={17} bold anchor="middle">
+        {preview.trackingCode}
+      </T>
+      {hl(80.53)}
+      <T x={17.9} y={91} size={6.5}>
+        Người gửi: Gian hàng mẫu
+      </T>
+      {hl(96.63)}
+      {vl(188.3, 96.63, 231.33)}
+      {[117.63, 140.93, 161.73].map((y) => (
+        <React.Fragment key={y}>{hl(y, 188.3)}</React.Fragment>
+      ))}
+      {["420", "C226A02", "006"].map((code, i) => (
+        <T key={code} x={234.4} y={[113.5, 133.7, 157][i]} size={14} bold anchor="middle">
+          {code}
+        </T>
+      ))}
+      <T x={17.9} y={107.7} size={5.7}>
+        Người nhận
+      </T>
+      <T x={50.6} y={112.3} size={12.8} bold>
+        n****m
+      </T>
+      <T x={50.6} y={125} size={7.5}>
+        (+84)36*****94
+      </T>
+      <T x={17.9} y={154.3} size={9.5} bold>
+        Số 6* ngõ 1*, P******* D** T**,
+      </T>
+      <T x={17.9} y={167} size={9.5} bold>
+        N*** B***
+      </T>
+      <FakeQr seed={preview.trackingCode} x={203.7} y={164.43} size={62.6} />
+      {hl(231.33)}
+      {vl(61.9, 231.33, 283.83)}
+      {vl(142.5, 231.33, 283.83)}
+      <FakeQr seed={`${preview.trackingCode}#2`} x={17.4} y={234.23} size={41.9} />
+      <T x={63.6} y={254.4} size={5.5}>
+        (Thông tin giao hàng
+      </T>
+      <T x={63.6} y={263.2} size={5.5}>
+        của hãng — tem mẫu)
+      </T>
+      <T x={147.3} y={239.2} size={6.5}>
+        Khối lượng: 1.300 g
+      </T>
+      <T x={147.7} y={249.3} size={6.5}>
+        Order ID: {preview.orderCode}
+      </T>
+      {hl(262.13, 142.5)}
       <clipPath id={`${id}-rows`}>
         <rect x={8} y={top} width={279} height={124} />
       </clipPath>

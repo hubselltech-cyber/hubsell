@@ -1,7 +1,7 @@
 import { ChannelName } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import { LABEL_MOLDS } from "../../../config/label-molds";
-import { buildFakeLabelPdf, FAKE_SPX, type FakeLabelInput } from "../../fulfillment/fake-label-pdf";
+import { buildFakeLabelPdf, FAKE_SPX, FAKE_TIKTOK, type FakeLabelInput } from "../../fulfillment/fake-label-pdf";
 import {
   GOODS_ANCHORS,
   anchorKey,
@@ -106,7 +106,8 @@ describe("so hai loại phiếu của cùng một kiện", () => {
     expect(measureGoodsZone("TIKTOK", bare.pages[0])).toBeNull();
     const band = emptyBands(bare.pages[0])[0];
     expect(band.bottom).toBe(0);
-    expect(band.top - band.bottom).toBeGreaterThan(150);
+    // Tem của sàn kết thúc ở nét kẻ 135,7 (số đo tem thật) → dải trống cao gần bằng chừng đó.
+    expect(band.top - band.bottom).toBeGreaterThan(120);
     expect(Math.abs(band.top - lowestInk(bare.pages[0])!)).toBeLessThanOrEqual(1);
     // Tem có bảng thì không còn dải trống nào chạm đáy trang.
     expect(emptyBands(base.pages[0]).some((b) => b.bottom === 0)).toBe(false);
@@ -252,5 +253,23 @@ describe("khối mực: QR / mã vạch vẽ bằng nét (inkBlocks)", () => {
     const bar = blocks.find((b) => b.bottom > 380)!;
     expect(bar.bottom).toBeCloseTo(FAKE_SPX.barcode.bottom, 0);
     expect(bar.top).toBeCloseTo(FAKE_SPX.barcode.top, 0);
+  });
+});
+
+describe("tem TikTok mẫu vẽ theo số đo tem thật (Standard shipping, 10/12)", () => {
+  it("có mã vạch và HAI mã QR đúng chỗ đo được; cả hai nằm TRÊN khung Hubsell in", async () => {
+    const geo = await readLabelGeometry(await label(ChannelName.TIKTOK, 3));
+    const blocks = inkBlocks(geo.pages[0]);
+    const squares = blocks.filter((b) => Math.abs(b.right - b.left - (b.top - b.bottom)) < 3 && b.right - b.left > 35);
+    expect(squares).toHaveLength(2);
+    const big = squares.find((b) => b.right - b.left > 55)!;
+    const small = squares.find((b) => b.right - b.left < 55)!;
+    expect(big.left).toBeCloseTo(FAKE_TIKTOK.qr.left, 0);
+    expect(big.bottom).toBeCloseTo(FAKE_TIKTOK.qr.bottom, 0);
+    expect(small.left).toBeCloseTo(FAKE_TIKTOK.smallQr.left, 0);
+    expect(small.bottom).toBeCloseTo(FAKE_TIKTOK.smallQr.bottom, 0);
+    const zoneTop = LABEL_MOLDS.find((m) => m.key === "tiktok-packing-slip")!.zone.top;
+    for (const b of blocks) expect(b.bottom).toBeGreaterThan(zoneTop);
+    expect(FAKE_TIKTOK.bottom).toBeGreaterThan(zoneTop);
   });
 });

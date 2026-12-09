@@ -11607,6 +11607,8 @@ export interface PrintTemplatePreview {
   page: { width: number; height: number };
   zone: { left: number; top: number; width: number; height: number };
   label: PrintComposed;
+  /** Dòng nhắn của shop in ở ĐUÔI tờ phiếu (tem có chỗ ở đuôi): khung gốc TRÊN-TRÁI + lệnh vẽ. */
+  footer?: { zone: { left: number; top: number; width: number; height: number }; label: PrintComposed } | null;
   /** Tờ kèm cho đơn bảng hàng không vừa (rỗng khi gọn trong một tờ). */
   sheets: PrintComposed[];
   /** Kiểu mẫu máy chủ thực sự vẽ (sàn chưa in được kiểu đã chọn thì là "inside"). */

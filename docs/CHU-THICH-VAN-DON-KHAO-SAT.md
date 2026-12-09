@@ -1283,3 +1283,63 @@ không `allowTrialMolds` → luôn `inside`, có → `tail` / `compact`.
   đã để sẵn chỗ, nhưng là thêm việc.
 - Tên trường ghi chú của Shopee và Lazada chưa xác nhận; bước 3 làm TikTok chắc trước, hai sàn kia viết theo tài
   liệu rồi kiểm ở bước 8.
+
+### 10.23 Tem TikTok mẫu vẽ lại theo số đo + DÒNG NHẮN xuống đuôi tờ phiếu (10/12, 04:10–05:30) — LOCAL, chưa commit (trừ script đo `ee85e955`)
+
+**Anh Trung:** "Tiktok mẫu đủ này bị mất mã QR à em" → "Đo rồi vẽ lại"; rồi (kèm ảnh tờ mô phỏng, dòng nhắn bị cắt "…"):
+"Bị giới hạn ký tự và không xuống dòng được. Anh nghĩ phần chú thích này nên chèn xuống đuôi của tờ phiếu sẽ hợp lý hơn".
+
+**A. Mã QR trên tem TikTok — in thật KHÔNG mất, chỉ hình minh họa thiếu.**
+
+- Bộ đo cũ (`codeBoxes`) trên tem TikTok chỉ thấy hai logo: mã vạch / QR của tem này vẽ bằng ĐƯỜNG TÔ, không nhúng ảnh.
+  Thêm `inkBlocks(page)` (gom miếng tô không trắng nằm sát nhau ≤ 1,5 pt, giữ khối mỗi chiều ≥ 12 pt) — push `ee85e955`
+  (chỉ script + test gọi, đường in không đổi), `PROBE_DUMP` in thêm dòng `M khoi muc …`.
+- Đo 10/12 04:20 trên prod (chỉ đọc, 3 gian, tệp tạm đã xóa, còn 0). Dịch vụ nhiều đơn nhất 3 ngày gần đây:
+  **Standard shipping · J&T (1 024 đơn / 43 gian)**, kế đó Next-day delivery · J&T (159 / 23). Số đo, pt gốc dưới-trái:
+
+| Khối | Standard shipping (2 gian giống hệt) | Next-day delivery (1 gian) |
+|---|---|---|
+| Ô đen góc trên-phải | L193,6 B396,3 R280,0 T415,0 | L198,5 B388,1 R280,2 T410,5 |
+| Mã vạch (một đường tô) | L46,6 B362,5 R253,3 T392,6 | L44,2 B354,6 R251,1 T384,7 |
+| **Mã QR lớn** (cột phải) | L203,7 B192,5, cạnh **62,6** | L193,0 B196,8, cạnh 75,1 |
+| **Mã QR nhỏ** (góc dưới-trái) | L17,4 B143,4, cạnh **41,9** | L18,2 B143,0, cạnh 45,6 |
+| Nét kẻ đáy tem | 135,7 | 139,5 |
+
+- Cả hai mã QR nằm TRÊN khung Hubsell in (khuôn `tiktok-packing-slip` đỉnh 131) → **không bị che**. Trước đây kết luận
+  "không trùm mã" của TikTok dựa trên cấu trúc; nay đã đo được mã.
+- Vẽ lại tem TikTok mẫu theo số đo Standard shipping: `FAKE_TIKTOK` + `drawTikTokTop` (`fake-label-pdf.ts`) và `TikTok` trong
+  `label-art.tsx` (web) — mã vạch, cột ba mã phân tuyến, QR lớn, dải đáy có QR nhỏ. Dòng dưới tờ xem trước ghi rõ "tem J&T
+  Express, giao tiêu chuẩn — tem của hãng khác có nửa trên khác". Phần phiếu đóng gói (bảng từ 132 xuống) không đổi.
+  Chữ trong hai ô đáy tem là chữ giả (nội dung thật đã che khi đo, em không biết).
+
+**B. Dòng nhắn của shop: xuống dòng được + nằm ở ĐUÔI.**
+
+- Trước: dòng nhắn MỘT dòng đóng khung ở ĐẦU khung chú thích, dài thì cắt "…"; ô nhập web đổi Enter thành khoảng trắng.
+- Nay (`layout/compose.ts`): dòng nhắn **ghim ở ĐÁY khung**, tự xuống dòng theo bề rộng, giữ chỗ shop tự bấm Enter
+  (`cleanShopMessage` giữ `\n`, tối đa `SHOP_MESSAGE_LINES = 3` dòng, dòng thừa nối vào dòng cuối; trần 120 ký tự GIỮ).
+  Cỡ chữ thử 8 → 6; số dòng tối đa theo dáng khung (stack 3, strip 2, panel 4). Bảng không vừa thì dòng nhắn lùi còn một
+  dòng (cắt "…", ghi `dropped: message`) trước khi phải ra tờ kèm — bảng vẫn được ưu tiên chỗ.
+- **Tem có chỗ riêng ở chân** (`LabelMold.footer`): dòng nhắn in ở đó, KHÔNG nằm trong khung chính (`composeFooter`,
+  `MoldPlacement.footer`, `RenderResult.footer`, `PreviewOps.footer`). Chỉ phủ khi shop CÓ dòng nhắn; đơn chỉ có dòng nhắn
+  thì không phủ ô hàng hóa của sàn. Chỉ áp cho kiểu Chuẩn.
+- **Chân tem SPX Express** `SPX_FOOTER` = L9,7 B5,8 R287,3 T30,4 (277,6 × 24,6 pt): DƯỚI nét kẻ 31,1, chỉ phủ ba dòng
+  chân tem của hãng (chân chữ 24,0 / 15,8 / 6,8). **GIỮ dòng "Chỉ dẫn giao hàng"** (41,2) — em chọn vậy vì đó là chỉ dẫn
+  cho người giao (khác khung "Chèn đuôi phiếu" cao 43,7 pt vốn che cả dòng này). Chứa 2 dòng cỡ 8 (120 ký tự vừa) hoặc
+  3 dòng cỡ 6. Số 30,4 và cỡ chữ là số em tự chọn.
+- Khuôn thật `shopee-spx-express` gắn `footer` kèm cờ **`footerTrial: true`** → đường in của khách CHƯA dùng (dòng nhắn
+  vẫn nằm trong khung chính, nay ở đáy và xuống dòng được); chỉ script đo dùng qua `allowTrialMolds`. Script thêm
+  `PROBE_MESSAGE=1`: vẽ thử kèm dòng nhắn, in dòng `chan tem …: vien DUNG KHUNG | che tron N mau chu, CAT NGANG M | ma/anh
+  trong khung K | net ke trong khung R` + các dòng gốc quanh đó (chữ đã che).
+- TikTok / GHN / Lazada: chưa có chỗ ở chân → dòng nhắn ở đáy khung chính (với TikTok khung chính vốn là đuôi tờ phiếu).
+- Web: ô "Dòng nhắn in trên mọi đơn" nhận Enter, 3 hàng, câu chỉ dẫn mới; tờ mô phỏng vẽ thêm khung chân tem.
+
+**Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route **219 ca xanh** (9 ca mới: xuống dòng / ghim đáy / lùi một dòng /
+chân tem / tem TikTok mẫu có hai QR trên khung); web `tsc` + eslint sạch, test thư viện trang 11/11; soi ảnh PDF tem mẫu
+(SPX: dòng nhắn 2 dòng và 3 dòng ở chân tem; TikTok: ở đáy khung) + màn local 1440.
+
+**Hành vi sẽ đổi khi push (chưa push):** shop đã có dòng nhắn — mọi tem có khuôn (TikTok, SPX Express, GHN) — dòng nhắn
+chuyển từ đầu khung xuống đáy khung và in đủ chữ thay vì cắt "…". Chân tem SPX chưa bật.
+
+**Chưa:** vẽ thử chân tem trên tem SPX thật (`PROBE_MESSAGE=1 PROBE_RENDER=1`) rồi mới gỡ `footerTrial`; chân tem cho GHN;
+app (ô nhập app vẫn một dòng, hình xem trước app chưa vẽ chân tem — chờ OTA); soi nền tối; in ra giấy; tem TikTok của
+dịch vụ Next-day vẽ khác hình minh họa.

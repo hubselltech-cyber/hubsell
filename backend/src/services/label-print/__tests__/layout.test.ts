@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BlockContent, TableRow } from "../layout/content";
-import { composeSheets, composeZone } from "../layout/compose";
+import { composeFooter, composeSheets, composeZone } from "../layout/compose";
 import { fitTable, SIZES_TWO_COL } from "../layout/fit";
 import { printable, truncateEnd, truncateStart, wrapText } from "../layout/measure";
 import { expectInside, fakeMeasurer } from "./helpers";
@@ -285,5 +285,57 @@ describe("composeSheets — tờ kèm", () => {
     expect(sheets[0].truncatedNotes).toBe(false);
     const drawn = texts(sheets[0].ops).filter((t) => t.size === 7 && !t.bold).map((t) => t.text).join(" ");
     expect(drawn).toContain(text);
+  });
+});
+
+describe("dòng nhắn của shop — xuống dòng, ghim đáy khung, chân tem (anh Trung 10/12)", () => {
+  const LONG = "Quay video khi mở hàng để được hỗ trợ đổi trả nhé, cảm ơn bạn đã mua hàng của shop rất nhiều";
+  const line = (text: string): BlockContent => ({ type: "line", text });
+  const msgTexts = (c: Composed, head: string) => texts(c.ops).filter((t) => t.bold && !t.text.startsWith("SKU-") && t.text !== head);
+
+  it("dòng nhắn dài: XUỐNG DÒNG đủ chữ (không còn …), nằm DƯỚI bảng ở đáy khung, không lọt khung", () => {
+    const c = composeZone([line(LONG), tableOf(3)], ZONE, fakeMeasurer);
+    expectInside(c, fakeMeasurer);
+    const msg = texts(c.ops).filter((t) => LONG.includes(t.text) && t.text.length > 10);
+    expect(msg.length).toBeGreaterThanOrEqual(2);
+    expect(msg.map((t) => t.text).join(" ")).toBe(LONG);
+    expect(msg.some((t) => t.text.includes("…"))).toBe(false);
+    const lastSku = Math.max(...texts(c.ops).filter((t) => t.text.startsWith("SKU-")).map((t) => t.y));
+    expect(Math.min(...msg.map((t) => t.y))).toBeGreaterThan(lastSku);
+    expect(Math.max(...msg.map((t) => t.y))).toBeGreaterThan(ZONE.height - 20);
+    expect(c.dropped).not.toContain("message");
+    expect(skuCount(c)).toBe(3);
+  });
+
+  it("shop tự xuống dòng: mỗi dòng của shop là một dòng in", () => {
+    const c = composeZone([line("Cảm ơn bạn\nHàng dễ vỡ\nXin nhẹ tay"), tableOf(2)], ZONE, fakeMeasurer);
+    const ys = ["Cảm ơn bạn", "Hàng dễ vỡ", "Xin nhẹ tay"].map((t) => texts(c.ops).find((o) => o.text === t)!.y);
+    expect(ys[0]).toBeLessThan(ys[1]);
+    expect(ys[1]).toBeLessThan(ys[2]);
+  });
+
+  it("bảng chật chỗ: dòng nhắn lùi còn MỘT dòng (cắt …, ghi dropped) để bảng vẫn in đủ trong tờ", () => {
+    const small: Frame = { width: 280, height: 60 };
+    const c = composeZone([line(LONG), tableOf(8)], small, fakeMeasurer);
+    expectInside(c, fakeMeasurer);
+    expect(c.overflow).toBe(false);
+    expect(skuCount(c)).toBe(8);
+    expect(c.dropped).toContain("message");
+    expect(texts(c.ops).filter((t) => t.text.endsWith("…") && LONG.startsWith(t.text.slice(0, 10)))).toHaveLength(1);
+  });
+
+  it("composeFooter: không có dòng nhắn → null; có → phủ trắng đúng khung, chữ nằm trọn trong khung", () => {
+    const FOOT: Frame = { width: 277.6, height: 24.6 };
+    expect(composeFooter([tableOf(3)], FOOT, fakeMeasurer)).toBeNull();
+    const c = composeFooter([line(LONG), tableOf(3)], FOOT, fakeMeasurer)!;
+    expectInside(c, fakeMeasurer);
+    expect(c.ops[0]).toMatchObject({ op: "rect", x: 0, y: 0, w: FOOT.width, h: FOOT.height, fill: "white" });
+    expect(skuCount(c)).toBe(0);
+    expect(msgTexts(c, "").map((t) => t.text).join(" ")).toBe(LONG);
+    // Ba dòng shop tự ngắt vẫn vừa chân tem 24,6 pt (cỡ chữ co xuống).
+    const three = composeFooter([line("Cảm ơn bạn\nHàng dễ vỡ\nXin nhẹ tay")], FOOT, fakeMeasurer)!;
+    expectInside(three, fakeMeasurer);
+    expect(msgTexts(three, "")).toHaveLength(3);
+    expect(three.dropped).toEqual([]);
   });
 });

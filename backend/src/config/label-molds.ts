@@ -52,6 +52,14 @@ export interface LabelMold {
    */
   compact?: MoldCompact;
   /**
+   * ĐUÔI tờ phiếu dành cho DÒNG NHẮN của shop khi in kiểu Chuẩn (anh Trung 10/12/2026: dòng nhắn nên
+   * chèn xuống đuôi tờ phiếu, xuống dòng được). Có → dòng nhắn in ở đây, không nằm trong `zone`;
+   * chỉ phủ khi shop CÓ dòng nhắn. Bỏ trống → dòng nhắn nằm ở đáy `zone`.
+   */
+  footer?: MoldRect;
+  /** `footer` đã điền số nhưng CHƯA bật trên khuôn này (chưa vẽ thử trên tem thật) — đường in bỏ qua, chỉ script đo dùng. */
+  footerTrial?: boolean;
+  /**
    * Kiểu ĐÃ ĐIỀN SỐ nhưng CHƯA BẬT trên khuôn này: đường in coi như chưa có (in theo Chuẩn), chỉ
    * script đo dùng để vẽ thử lên tem thật. Cùng ý với `trial` nhưng cho từng kiểu mẫu.
    */
@@ -93,6 +101,13 @@ const A6 = { width: 297.64, height: 419.53 };
 //    chân chữ 58,5 (cỡ 17,2, canh giữa x ≈ 77,8) · "Chỉ dẫn giao hàng" 41,2 · nét kẻ 31,1 · ba
 //    dòng chân tem 24,0 / 15,8 / 6,8 · viền ngoài 5,0 … 415,7, x 8,6 … 289,1.
 /** Đuôi phiếu: DƯỚI ô chữ ký (đáy ô 50,6) và dưới số tiền thu — che dòng "Chỉ dẫn giao hàng" + chân tem của hãng. */
+/**
+ * Chân tem SPX Express — chỗ in DÒNG NHẮN của shop ở kiểu Chuẩn: dưới nét kẻ 31,1, chỉ phủ ba dòng
+ * chân tem của hãng (chân chữ 24,0 / 15,8 / 6,8 — tuyển dụng, tổng đài). GIỮ dòng "Chỉ dẫn giao
+ * hàng" (chân chữ 41,2) vì đó là chỉ dẫn cho người giao. Cao 24,6 pt: 2 dòng cỡ 8, hoặc 3 dòng cỡ 6.
+ */
+const SPX_FOOTER: MoldRect = { left: 9.7, bottom: 5.8, right: 287.3, top: 30.4 };
+
 const SPX_TAIL: MoldRect = { left: 9.7, bottom: 5.8, right: 287.3, top: 49.5 };
 /**
  * Rút gọn — tem sắp lại (anh Trung 10/12: "làm phải đẹp tí, chỉ ẩn bớt đi thì ý nghĩa gì", kèm hình mẫu):
@@ -144,6 +159,7 @@ export const LABEL_MOLDS: LabelMold[] = [
     zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
     tail: SPX_TAIL,
     compact: SPX_COMPACT,
+    footer: SPX_FOOTER,
     dropExtraPages: false,
     sampleOnly: true,
   },
@@ -187,6 +203,9 @@ export const LABEL_MOLDS: LabelMold[] = [
     tail: SPX_TAIL,
     compact: SPX_COMPACT,
     trialLayouts: ["tail", "compact"],
+    // Dòng nhắn của shop ở chân tem — CHƯA vẽ thử trên tem thật → còn cờ thử (docs mục 10.23).
+    footer: SPX_FOOTER,
+    footerTrial: true,
     dropExtraPages: false,
     carriers: ["SPX Express"],
     sampleOnly: false,

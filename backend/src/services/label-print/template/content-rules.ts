@@ -15,8 +15,19 @@ export function hasLink(text: string): boolean {
   return LINK.test(text);
 }
 
-/** Gộp khoảng trắng, bỏ đường liên kết, cắt còn SHOP_MESSAGE_MAX ký tự. */
+/** Số dòng tối đa shop tự xuống dòng trong dòng nhắn (chân tem SPX cao 24,6 pt chứa được 3 dòng chữ cỡ 6 — chỗ hẹp nhất). */
+export const SHOP_MESSAGE_LINES = 3;
+
+/**
+ * Bỏ đường liên kết, gộp khoảng trắng TRONG từng dòng, giữ chỗ shop tự xuống dòng (tối đa
+ * SHOP_MESSAGE_LINES dòng, dòng thừa nối vào dòng cuối), cắt còn SHOP_MESSAGE_MAX ký tự.
+ */
 export function cleanShopMessage(raw: string): string {
-  const text = raw.replace(LINK, " ").replace(/\s+/g, " ").trim();
-  return [...text].slice(0, SHOP_MESSAGE_MAX).join("").trim();
+  const lines = raw
+    .replace(LINK, " ")
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const kept = lines.length > SHOP_MESSAGE_LINES ? [...lines.slice(0, SHOP_MESSAGE_LINES - 1), lines.slice(SHOP_MESSAGE_LINES - 1).join(" ")] : lines;
+  return [...kept.join("\n")].slice(0, SHOP_MESSAGE_MAX).join("").trim();
 }

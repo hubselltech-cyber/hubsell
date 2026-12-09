@@ -113,16 +113,19 @@ export function BlockList({
         <Textarea
           id="print-template-message"
           className="mt-1.5"
-          rows={2}
+          rows={3}
           maxLength={messageMax * 2}
           value={value.shopMessage}
           disabled={disabled}
           placeholder="Ví dụ: Quay video khi mở hàng để được hỗ trợ đổi trả"
           aria-invalid={messageLength > messageMax}
-          onChange={(e) => onChange({ ...value, shopMessage: e.target.value.replace(/\n/g, " ") })}
+          onChange={(e) => onChange({ ...value, shopMessage: e.target.value })}
         />
         <div className="mt-1 flex items-start justify-between gap-3">
-          <p className={TEXT_SUB}>Để trống thì không in. Đường liên kết sẽ bị bỏ khi lưu.</p>
+          <p className={TEXT_SUB}>
+            In ở đuôi tờ phiếu, dài thì tự xuống dòng; bấm Enter để tự ngắt dòng (tối đa 3 dòng). Để trống thì không in.
+            Đường liên kết sẽ bị bỏ khi lưu.
+          </p>
           <p className={cn(TEXT_SUB, "shrink-0 tabular-nums", messageLength > messageMax && "text-red-500")}>
             {messageLength}/{messageMax}
           </p>

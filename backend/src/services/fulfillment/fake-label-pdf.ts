@@ -5,7 +5,9 @@
 // giao diện và kiểm thuật toán — tem TikTok kèm bảng sản phẩm ở nửa dưới (bảng dài thì
 // tràn sang trang 2); tem Shopee vẽ theo số đo tem SPX Express thật (10/12/2026, docs
 // CHU-THICH-VAN-DON mục 10.18: hai nét kẻ của ô "Nội dung hàng", mã QR, dòng lưu ý) — phần đầu
-// tem và phần đuôi chưa đo, dựng theo hình anh Trung gửi; tem Lazada là bố cục minh họa chung.
+// tem và phần đuôi chưa đo, dựng theo hình anh Trung gửi; nửa trên tem TikTok vẽ theo số đo tem
+// thật của dịch vụ có nhiều đơn nhất (Standard shipping, đo 10/12/2026, docs mục 10.23: mã vạch,
+// HAI mã QR, cột mã phân tuyến); tem Lazada là bố cục minh họa chung.
 // Vị trí thật của từng khối trên phiếu thật phải đo bằng scripts/label-shape-probe.ts.
 // ============================================================
 
@@ -99,6 +101,86 @@ function drawFakeQr(page: PDFPage, seed: string, left: number, bottom: number, s
       if (dark) page.drawRectangle({ x: left + c * cell, y: bottom + size - (r + 1) * cell, width: cell + 0.05, height: cell + 0.05, color: INK });
     }
   }
+}
+
+/**
+ * Số đo nửa TRÊN của tem TikTok mẫu (pt, gốc DƯỚI-TRÁI) = số ĐO ĐƯỢC trên tem TikTok thật, dịch vụ
+ * Standard shipping (nhiều đơn nhất 3 ngày gần đây), hai gian giống hệt nhau (10/12/2026, docs
+ * CHU-THICH-VAN-DON mục 10.23). Tem của dịch vụ / hãng khác có bố cục khác. Phần tem của sàn kết
+ * thúc ở nét kẻ `bottom`; bên dưới là phiếu đóng gói (bảng sản phẩm) — chỗ Hubsell in chú thích.
+ */
+export const FAKE_TIKTOK = {
+  left: 14.5,
+  right: 280.5,
+  top: 396.3,
+  bottom: 135.7,
+  /** Ô đen ở góc trên-phải (tem mẫu ghi "MẪU THỬ" vào đây). */
+  headBlock: { left: 193.6, bottom: 396.3, right: 280.0, top: 415.0 },
+  sideBlock: { left: 14.7, bottom: 362.7, right: 26.9, top: 396.1 },
+  barcode: { left: 46.6, bottom: 362.5, right: 253.3, top: 392.6 },
+  trackingBaseline: 341.2,
+  trackingRule: 339.0,
+  senderRule: 322.9,
+  /** Cột mã phân tuyến bên phải: mép trái + ba nét kẻ ngang + đường chân chữ của ba mã. */
+  routeLeft: 188.3,
+  routeRules: [301.9, 278.6, 257.8],
+  routeBaselines: [304.5, 284.3, 261.0],
+  /** Mã QR lớn trong cột phải. */
+  qr: { left: 203.7, bottom: 192.5, size: 62.6 },
+  footTop: 188.2,
+  /** Mã QR nhỏ ở góc dưới-trái. */
+  smallQr: { left: 17.4, bottom: 143.4, size: 41.9 },
+  footSplits: [61.9, 142.5],
+  footRightRule: 157.4,
+} as const;
+
+function drawTikTokTop(page: PDFPage, input: FakeLabelInput, regular: PDFFont, bold: PDFFont) {
+  const G = FAKE_TIKTOK;
+  const hline = (y: number, x1: number = G.left, x2: number = G.right) => page.drawLine({ start: { x: x1, y }, end: { x: x2, y }, thickness: 0.8 });
+  const vline = (x: number, y1: number, y2: number) => page.drawLine({ start: { x, y: y1 }, end: { x, y: y2 }, thickness: 0.8 });
+  const white = rgb(1, 1, 1);
+
+  // Đầu tem: logo sàn · logo hãng · ô đen.
+  page.drawText("TikTok Shop", { x: 22.8, y: 400.5, size: 11, font: bold });
+  page.drawText(fit(input.carrierName, bold, 9, 66), { x: 123.3, y: 401, size: 9, font: bold });
+  const hb = G.headBlock;
+  page.drawRectangle({ x: hb.left, y: hb.bottom, width: hb.right - hb.left, height: hb.top - hb.bottom, color: INK });
+  const tag = "MẪU THỬ";
+  page.drawText(tag, { x: hb.left + (hb.right - hb.left - bold.widthOfTextAtSize(tag, 9)) / 2, y: hb.bottom + 6, size: 9, font: bold, color: white });
+
+  box(page, G.left, G.bottom, G.right - G.left, G.top - G.bottom);
+  const sb = G.sideBlock;
+  page.drawRectangle({ x: sb.left, y: sb.bottom, width: sb.right - sb.left, height: sb.top - sb.bottom, color: INK });
+  page.drawText("COD", { x: 29.5, y: 388.9, size: 6, font: bold });
+  drawBarcode(page, input.trackingCode, G.barcode.left, G.barcode.top, G.barcode.right - G.barcode.left, G.barcode.top - G.barcode.bottom);
+  const tw = bold.widthOfTextAtSize(input.trackingCode, 17);
+  page.drawText(input.trackingCode, { x: (G.left + G.right - tw) / 2, y: G.trackingBaseline + 1.5, size: 17, font: bold });
+  hline(G.trackingRule);
+  page.drawText(`Người gửi: ${fit(input.shopName, regular, 6.5, 200)}`, { x: 17.9, y: 328.5, size: 6.5, font: regular });
+  hline(G.senderRule);
+
+  // Người nhận (trái) + cột mã phân tuyến và mã QR lớn (phải).
+  vline(G.routeLeft, G.senderRule, G.footTop);
+  for (const y of G.routeRules) hline(y, G.routeLeft);
+  for (const [i, code] of ["420", "C226A02", "006"].entries()) {
+    page.drawText(code, { x: G.routeLeft + (G.right - G.routeLeft - bold.widthOfTextAtSize(code, 14)) / 2, y: G.routeBaselines[i] + 1.5, size: 14, font: bold });
+  }
+  page.drawText("Người nhận", { x: 17.9, y: 311.8, size: 5.7, font: regular });
+  page.drawText("n****m", { x: 50.6, y: 307.2, size: 12.8, font: bold });
+  page.drawText("(+84)36*****94", { x: 50.6, y: 294.5, size: 7.5, font: regular });
+  page.drawText("Số 6* ngõ 1*, P******* D** T**,", { x: 17.9, y: 265.2, size: 9.5, font: bold });
+  page.drawText("N*** B***", { x: 17.9, y: 252.5, size: 9.5, font: bold });
+  drawFakeQr(page, input.trackingCode, G.qr.left, G.qr.bottom, G.qr.size);
+
+  // Dải đáy tem: mã QR nhỏ · thông tin giao · khối lượng + mã đơn.
+  hline(G.footTop);
+  for (const x of G.footSplits) vline(x, G.footTop, G.bottom);
+  drawFakeQr(page, `${input.trackingCode}#2`, G.smallQr.left, G.smallQr.bottom, G.smallQr.size);
+  page.drawText("(Thông tin giao hàng", { x: 63.6, y: 165.1, size: 5.5, font: regular });
+  page.drawText("của hãng — tem mẫu)", { x: 63.6, y: 156.3, size: 5.5, font: regular });
+  page.drawText("Khối lượng: 1.300 g", { x: 147.3, y: 180.3, size: 6.5, font: regular });
+  page.drawText(fit(`Order ID: ${input.orderCode}`, regular, 6.5, 128), { x: 147.7, y: 170.2, size: 6.5, font: regular });
+  hline(G.footRightRule, G.footSplits[1]);
 }
 
 function drawSpxLabel(page: PDFPage, input: FakeLabelInput, regular: PDFFont, bold: PDFFont) {
@@ -199,9 +281,11 @@ export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Arr
     return doc.save();
   }
   let y = A6_HEIGHT - M;
+  if (input.platform === "TIKTOK") drawTikTokTop(page, input, regular, bold);
+  else {
 
-  // Đầu tem: sàn · hãng · dịch vụ
-  const platformLabel = input.platform === "TIKTOK" ? "TikTok Shop" : "Lazada";
+  // Tem Lazada (minh họa chung) — đầu tem: sàn · hãng · dịch vụ
+  const platformLabel = "Lazada";
   page.drawText(platformLabel, { x: M + 2, y: y - 12, size: 11, font: bold });
   page.drawText(fit(input.carrierName, bold, 11, 110), { x: M + 96, y: y - 12, size: 11, font: bold });
   page.drawRectangle({ x: A6_WIDTH - M - 78, y: y - 16, width: 78, height: 15, color: INK });
@@ -229,6 +313,7 @@ export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Arr
     page.drawText(code, { x: M + W * 0.62 + 8, y: y - 20 - i * 22, size: 15, font: bold });
   }
   y -= blockH;
+  }
 
   if (input.platform === "TIKTOK" && input.variant === "bare") {
     // Tem trần: dừng ở khối người nhận, phần còn lại của trang để trống.

@@ -170,7 +170,11 @@ describe("mẫu + luật nội dung", () => {
     expect(hasLink("zalo shopabc.vn/sale nha")).toBe(true);
     expect(hasLink("Hàng dễ vỡ. Xin nhẹ tay")).toBe(false);
     expect(hasLink("Size 1.5 kg, cao 3.2m")).toBe(false);
-    expect(cleanShopMessage("  Cảm ơn\n bạn   https://x.com/abc  nhiều ")).toBe("Cảm ơn bạn nhiều");
+    // Chỗ shop tự xuống dòng được GIỮ (10/12); khoảng trắng trong từng dòng vẫn gộp, dòng trống bỏ.
+    expect(cleanShopMessage("  Cảm ơn\n bạn   https://x.com/abc  nhiều ")).toBe("Cảm ơn\nbạn nhiều");
+    expect(cleanShopMessage("Cảm ơn   bạn \r\n\r\n  nhiều")).toBe("Cảm ơn bạn\nnhiều");
+    // Quá 3 dòng: dòng thừa nối vào dòng cuối.
+    expect(cleanShopMessage("a\nb\nc\nd\ne")).toBe("a\nb\nc d e");
     expect([...cleanShopMessage("á".repeat(300))]).toHaveLength(SHOP_MESSAGE_MAX);
   });
 });

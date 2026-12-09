@@ -9,7 +9,7 @@
 import type { ChannelName } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { buildBlocks } from "./blocks";
-import { composeSheets, composeZone } from "./layout/compose";
+import { composeFooter, composeSheets, composeZone, isFooterContent } from "./layout/compose";
 import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
 import { moldPlacement, resolveMold } from "./molds/resolve";
@@ -26,6 +26,8 @@ export interface RenderResult {
   extraSheets: number;
   /** Kết quả dàn trang của khung trên vận đơn (null khi không vẽ). */
   composed: Composed | null;
+  /** Dòng nhắn của shop in ở đuôi tờ phiếu (null khi khuôn không có chỗ ở đuôi hoặc shop không có dòng nhắn). */
+  footer: Composed | null;
   /** Khuôn tem đã dùng. */
   moldKey: string | null;
   /** Kiểu mẫu thực sự đã in (null khi không vẽ) — tem chưa đo chỗ cho kiểu khách chọn thì là "inside". */
@@ -58,7 +60,7 @@ export async function renderOrderLabel(
   const all = src.getPageIndices();
   const copyAll = async (skipped: NonNullable<RenderResult["skipped"]>): Promise<RenderResult> => {
     for (const page of await out.copyPages(src, all)) out.addPage(page);
-    return { applied: false, extraSheets: 0, composed: null, moldKey: null, layout: null, skipped };
+    return { applied: false, extraSheets: 0, composed: null, footer: null, moldKey: null, layout: null, skipped };
   };
   if (!input.template.enabled || all.length === 0) return copyAll("off");
 
@@ -71,14 +73,19 @@ export async function renderOrderLabel(
   if (!mold) return copyAll("no-mold");
   const place = moldPlacement(mold, input.template.layout, { allowTrial: input.allowTrialMolds === true });
 
-  let composed: Composed;
+  let composed: Composed | null = null;
+  let footer: Composed | null = null;
   let sheets: Composed[] = [];
   try {
     const contents = buildBlocks(input.facts, input.template);
     if (contents.length === 0) return copyAll("empty");
     const measurer = pdfMeasurer(fonts);
-    composed = composeZone(contents, zoneFrame(place.zone), measurer, zoneStyle(place.layout));
-    if (composed.overflow) {
+    // Khuôn có chỗ riêng ở đuôi tờ phiếu: dòng nhắn của shop in ở đó, phần còn lại vào khung chính.
+    // Đơn chỉ có dòng nhắn thì KHÔNG phủ khung chính (ô hàng hóa của sàn còn nguyên).
+    const main = place.footer ? contents.filter((c) => !isFooterContent(c)) : contents;
+    if (place.footer) footer = composeFooter(contents, zoneFrame(place.footer), measurer);
+    if (main.length > 0) composed = composeZone(main, zoneFrame(place.zone), measurer, zoneStyle(place.layout));
+    if (composed?.overflow) {
       sheets = composeSheets(
         contents,
         { orderCode: input.facts.orderCode, trackingCode: input.facts.trackingCode },
@@ -94,13 +101,14 @@ export async function renderOrderLabel(
   if (place.compact) {
     // Rút gọn: trang đầu dựng lại từ các mảnh giữ; trang sau của sàn (nếu khuôn không bỏ) chép nguyên.
     const page = await addCompactPage(out, first, place.compact);
-    paintLabelZone(page, place.zone, composed, fonts);
+    if (composed) paintLabelZone(page, place.zone, composed, fonts);
     if (!mold.dropExtraPages) for (const rest of await out.copyPages(src, all.slice(1))) out.addPage(rest);
   } else {
     const pages = await out.copyPages(src, mold.dropExtraPages ? [0] : all);
     for (const page of pages) out.addPage(page);
-    paintLabelZone(pages[0], place.zone, composed, fonts);
+    if (composed) paintLabelZone(pages[0], place.zone, composed, fonts);
+    if (footer && place.footer) paintLabelZone(pages[0], place.footer, footer, fonts);
   }
   addExtraSheets(out, sheets, fonts);
-  return { applied: true, extraSheets: sheets.length, composed, moldKey: mold.key, layout: place.layout, skipped: null };
+  return { applied: true, extraSheets: sheets.length, composed, footer, moldKey: mold.key, layout: place.layout, skipped: null };
 }

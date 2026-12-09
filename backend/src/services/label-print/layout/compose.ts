@@ -3,7 +3,9 @@
 // không database (test `layering.test.ts` chặn).
 //
 // Thứ tự trong khung, từ trên xuống: hàng dấu (N MÓN · HỎA TỐC · IN LẠI, giờ in canh phải)
-// → dòng nhắn của shop → bảng nhặt hàng → ghi chú. Bảng được ưu tiên chỗ: ghi chú giữ trước
+// → bảng nhặt hàng → ghi chú → DÒNG NHẮN của shop ghim ở ĐÁY khung, tự xuống dòng (anh Trung
+// 10/12/2026: dòng nhắn một dòng ở đầu khung bị cắt "…", nên đưa xuống đuôi; tem có chỗ riêng ở
+// đuôi tờ phiếu thì dòng nhắn in ở đó — composeFooter). Bảng được ưu tiên chỗ: ghi chú giữ trước
 // tối đa 2 dòng mỗi cái, bảng không vừa thì ghi chú lùi còn 1 dòng, vẫn không vừa mới báo TRÀN
 // (`overflow`) — khi đó khung chỉ ghi "xem tờ kèm" và bảng đầy đủ nằm ở composeSheets().
 //
@@ -26,6 +28,10 @@ const GAP = 3;
 const BADGE = { size: 8, height: 11.5, padX: 4, gap: 4 };
 const ASIDE_SIZE = 6.5;
 const LINE = { size: 8, height: 13 };
+/** Dòng nhắn của shop: thử cỡ lớn trước; số dòng tối đa theo dáng khung. */
+const MSG_SIZES = [8, 7.5, 7, 6.5, 6];
+const msgLineHeight = (size: number) => size + 1.8;
+const MSG_MAX_LINES: Record<"stack" | "strip" | "panel", number> = { stack: 3, strip: 2, panel: 4 };
 /** Ghi chú: thử cỡ lớn trước, không đủ chỗ thì co dần rồi mới cắt bằng "…". */
 const NOTE_SIZES = [7, 6.5, 6, 5.5];
 const noteLineHeight = (size: number) => size + 1.8;
@@ -126,6 +132,54 @@ function drawBoxedLine(pen: Pen, m: TextMeasurer, text: string, x: number, y: nu
     LINE.size,
     true
   );
+}
+
+// ---------- dòng nhắn của shop (xuống dòng được) ----------
+
+interface MsgPrep {
+  lines: string[];
+  size: number;
+  truncated: boolean;
+}
+
+/** Xuống dòng theo bề rộng, GIỮ chỗ shop tự xuống dòng ("\n"). Hết số dòng thì dòng cuối kết bằng "…". */
+function wrapParagraphs(m: TextMeasurer, text: string, size: number, width: number, maxLines: number): { lines: string[]; truncated: boolean } {
+  const paragraphs = text.split("\n").map((p) => p.trim()).filter(Boolean);
+  const lines: string[] = [];
+  for (const [i, para] of paragraphs.entries()) {
+    const room = maxLines - lines.length;
+    if (room <= 0) break;
+    const w = wrapText(m, para, size, true, () => width, room);
+    lines.push(...w.lines);
+    const more = i < paragraphs.length - 1;
+    if (w.truncated || (more && lines.length >= maxLines)) {
+      const last = lines.length - 1;
+      if (!lines[last].endsWith("…")) lines[last] = truncateEnd(m, `${lines[last]} …`, size, true, width).replace(/\s*…?$/, "…");
+      return { lines, truncated: true };
+    }
+  }
+  return { lines, truncated: false };
+}
+
+/** Cỡ chữ lớn nhất in ĐỦ dòng nhắn trong `maxLines` dòng (và `maxHeight` nếu có); không cỡ nào đủ → cỡ nhỏ nhất, cắt "…". */
+function prepMessage(m: TextMeasurer, text: string, width: number, maxLines: number, maxHeight = Infinity): MsgPrep {
+  const clean = text.split("\n").map((p) => printable(m, p, true)).join("\n");
+  let last: MsgPrep = { lines: [], size: MSG_SIZES[0], truncated: false };
+  for (const size of MSG_SIZES) {
+    const fitLines = Math.max(1, Math.min(maxLines, Math.floor(maxHeight / msgLineHeight(size))));
+    const w = wrapParagraphs(m, clean, size, width, fitLines);
+    last = { lines: w.lines, size, truncated: w.truncated };
+    if (!w.truncated) break;
+  }
+  return last;
+}
+
+/** Chiều cao ô dòng nhắn đóng khung (một dòng cỡ 8 = 13 pt, bằng ô một dòng trước đây). */
+const messageBoxHeight = (p: MsgPrep) => p.lines.length * msgLineHeight(p.size) + 3.2;
+
+function drawMessageBox(pen: Pen, p: MsgPrep, x: number, y: number, width: number) {
+  pen.rect(x, y, width, messageBoxHeight(p), { stroke: 0.6 });
+  p.lines.forEach((line, i) => pen.text(x + 4, y + p.size + 1.4 + i * msgLineHeight(p.size), line, p.size, true));
 }
 
 // ---------- bảng nhặt hàng ----------
@@ -260,7 +314,6 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
   pen.rect(0, 0, frame.width, frame.height, { fill: "white", stroke: 0.8 });
   let x = PAD;
   let width = frame.width - PAD * 2;
-  const bottom = frame.height - PAD;
   let y = PAD;
   const dropped: string[] = [];
 
@@ -270,7 +323,7 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
   let boxBottom = -1;
   let boxLeft = Infinity;
   if (count?.big && style === "strip") {
-    drawCountBox(pen, m, count.big, x, y, STRIP_BOX_W, bottom - y);
+    drawCountBox(pen, m, count.big, x, y, STRIP_BOX_W, frame.height - PAD - y);
     x += STRIP_BOX_W + BOX_GAP;
     width -= STRIP_BOX_W + BOX_GAP;
   } else if (count?.big && style === "panel") {
@@ -290,10 +343,14 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
     if (row.droppedAside) dropped.push("aside");
     y += BADGE.height + GAP;
   }
-  for (const line of contents.filter(isLine)) {
-    drawBoxedLine(pen, m, line.text, x, y, widthAt(y));
-    y += LINE.height + GAP;
-  }
+  // Dòng nhắn của shop ghim ở ĐÁY khung: giữ chỗ trước, vẽ sau cùng. Bảng không vừa thì dòng nhắn
+  // lùi còn một dòng (cắt "…") trước khi phải ra tờ kèm.
+  const messages = contents.filter(isLine);
+  const prepMessages = (maxLines: number) => messages.map((l) => prepMessage(m, l.text, width - 8, maxLines));
+  const messagesHeight = (list: MsgPrep[]) => list.reduce((s, p) => s + messageBoxHeight(p) + GAP, 0);
+  let msgPrep = prepMessages(MSG_MAX_LINES[style]);
+  const frameBottom = frame.height - PAD;
+  let bottom = frameBottom - messagesHeight(msgPrep);
 
   const rawNotes = contents.filter(isNote);
   const firstPrep = rawNotes.map((n) => prepNote(m, n, width, noteSizes[0]));
@@ -309,10 +366,16 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
   if (table && table.rows.length > 0) {
     const rowCount = table.rows.length;
     const sizes = roomy ? SIZES_ONE_COL_ROOMY : SIZES_ONE_COL;
-    const fit =
+    const tryFit = () =>
       (roomy ? fitTable(rowCount, bottom - y - reserve(4), sizes) : null) ??
       fitTable(rowCount, bottom - y - reserve(2), sizes) ??
       fitTable(rowCount, bottom - y - reserve(1), sizes);
+    let fit = tryFit();
+    if (!fit && msgPrep.some((p) => p.lines.length > 1)) {
+      msgPrep = prepMessages(1);
+      bottom = frameBottom - messagesHeight(msgPrep);
+      fit = tryFit();
+    }
     if (fit) {
       y += drawTable(pen, m, table.rows, x, y, width, fit, rightAt) + GAP;
       tableInfo = { columns: fit.columns, size: fit.size, rows: rowCount };
@@ -350,7 +413,39 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
     truncatedNotes = truncatedNotes || drawn.truncated;
   });
 
+  let msgY = bottom + GAP;
+  for (const p of msgPrep) {
+    drawMessageBox(pen, p, x, msgY, width);
+    msgY += messageBoxHeight(p) + GAP;
+  }
+  if (msgPrep.some((p) => p.truncated)) dropped.push("message");
+
   return { frame, ops: pen.ops, overflow, table: tableInfo, truncatedNotes, dropped };
+}
+
+/** Nội dung nào thuộc ĐUÔI tờ phiếu khi khuôn có chỗ riêng ở đuôi (hiện chỉ dòng nhắn của shop). */
+export function isFooterContent(c: BlockContent): boolean {
+  return c.type === "line";
+}
+
+/**
+ * Dòng nhắn của shop in ở ĐUÔI tờ phiếu (khuôn có `footer`): phủ trắng đúng khung, viền mảnh, chữ đậm
+ * canh giữa theo chiều dọc, tự xuống dòng; cỡ chữ co dần cho vừa chiều cao. null = không có dòng nhắn.
+ */
+export function composeFooter(contents: BlockContent[], frame: Frame, m: TextMeasurer): Composed | null {
+  const text = contents
+    .filter(isLine)
+    .map((l) => l.text)
+    .join("\n");
+  if (!text.trim()) return null;
+  const pen = new Pen();
+  pen.rect(0, 0, frame.width, frame.height, { fill: "white", stroke: 0.8 });
+  const width = frame.width - PAD * 2 - 4;
+  const p = prepMessage(m, text, width, 6, frame.height - 1);
+  const blockH = p.lines.length * msgLineHeight(p.size) - 1.8;
+  const top = Math.max(1, (frame.height - blockH) / 2);
+  p.lines.forEach((line, i) => pen.text(PAD + 2, top + p.size * 0.86 + i * msgLineHeight(p.size), line, p.size, true));
+  return { frame, ops: pen.ops, overflow: false, table: null, truncatedNotes: false, dropped: p.truncated ? ["message"] : [] };
 }
 
 // ---------- tờ kèm (chỉ khi bảng tràn) ----------

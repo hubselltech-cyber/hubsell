@@ -86,6 +86,8 @@ export interface MoldPlacement {
   zone: MoldRect;
   /** Chỉ kiểu "compact": cách sắp lại tem trên trang mới. null = giữ nguyên cả trang. */
   compact: MoldCompact | null;
+  /** Chỉ kiểu "inside": đuôi tờ phiếu dành cho dòng nhắn của shop. null = dòng nhắn nằm ở đáy `zone`. */
+  footer: MoldRect | null;
 }
 
 const layoutLive = (mold: LabelMold, layout: PrintLayout, allowTrial: boolean) =>
@@ -94,10 +96,11 @@ const layoutLive = (mold: LabelMold, layout: PrintLayout, allowTrial: boolean) =
 export function moldPlacement(mold: LabelMold, layout: PrintLayout, opts: { allowTrial?: boolean } = {}): MoldPlacement {
   const allowTrial = opts.allowTrial === true;
   if (layout === "compact" && mold.compact && layoutLive(mold, layout, allowTrial)) {
-    return { layout, zone: mold.compact.zone, compact: mold.compact };
+    return { layout, zone: mold.compact.zone, compact: mold.compact, footer: null };
   }
-  if (layout === "tail" && mold.tail && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.tail, compact: null };
-  return { layout: "inside", zone: mold.zone, compact: null };
+  if (layout === "tail" && mold.tail && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.tail, compact: null, footer: null };
+  const footer = mold.footer && (!mold.footerTrial || allowTrial) ? mold.footer : null;
+  return { layout: "inside", zone: mold.zone, compact: null, footer };
 }
 
 /**

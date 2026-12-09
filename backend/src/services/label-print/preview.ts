@@ -12,7 +12,7 @@ import type { ChannelName } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { buildFakeLabelPdf } from "../fulfillment/fake-label-pdf";
 import { buildBlocks } from "./blocks";
-import { composeSheets, composeZone } from "./layout/compose";
+import { composeFooter, composeSheets, composeZone, isFooterContent } from "./layout/compose";
 import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
 import { moldPlacement, resolveMold } from "./molds/resolve";
@@ -39,7 +39,8 @@ async function sampleLabel(platform: ChannelName, facts: OrderFacts): Promise<Ui
     shopName: "Gian hàng mẫu",
     orderCode: facts.orderCode,
     trackingCode: facts.trackingCode ?? SAMPLE_TRACKING,
-    carrierName: "Hãng vận chuyển mẫu",
+    // Tem TikTok mẫu vẽ theo tem thật của hãng nhiều đơn nhất → ghi đúng tên hãng đó.
+    carrierName: platform === "TIKTOK" ? "J&T EXPRESS" : "Hãng vận chuyển mẫu",
     items: facts.lines.map((l) => ({ name: l.name, variant: l.variant, sku: l.sku ?? "", quantity: l.quantity })),
   });
 }
@@ -50,6 +51,8 @@ export interface PreviewOps {
   /** Khung chú thích trên tờ, gốc TRÊN-TRÁI (pt) — lệnh vẽ trong `label.ops` tính từ góc này. */
   zone: { left: number; top: number; width: number; height: number };
   label: Composed;
+  /** Dòng nhắn của shop ở ĐUÔI tờ phiếu: khung (gốc TRÊN-TRÁI) + lệnh vẽ. null = không có / nằm trong `label`. */
+  footer: { zone: { left: number; top: number; width: number; height: number }; label: Composed } | null;
   /** Tờ kèm (rỗng khi đơn gọn trong một tờ). */
   sheets: Composed[];
   /** Kiểu mẫu đang vẽ (tem mẫu chưa có chỗ cho kiểu được chọn thì là "inside"). */
@@ -82,7 +85,13 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
   const place = moldPlacement(mold, template.layout);
   const measurer = pdfMeasurer(await embedPrintFonts(await PDFDocument.create()));
   const contents = buildBlocks(facts, { ...template, enabled: true });
-  const composed = composeZone(contents, zoneFrame(place.zone), measurer, zoneStyle(place.layout));
+  const footer = place.footer ? composeFooter(contents, zoneFrame(place.footer), measurer) : null;
+  const main = place.footer ? contents.filter((c) => !isFooterContent(c)) : contents;
+  // Đơn chỉ có dòng nhắn (in ở đuôi): khung chính KHÔNG vẽ gì — giống đường in.
+  const composed: Composed =
+    main.length > 0 || !footer
+      ? composeZone(main, zoneFrame(place.zone), measurer, zoneStyle(place.layout))
+      : { frame: zoneFrame(place.zone), ops: [], overflow: false, table: null, truncatedNotes: false, dropped: [] };
   const sheets = composed.overflow
     ? composeSheets(contents, { orderCode: facts.orderCode, trackingCode: facts.trackingCode }, sheetFrame(), measurer)
     : [];
@@ -95,6 +104,18 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
       height: place.zone.top - place.zone.bottom,
     },
     label: composed,
+    footer:
+      footer && place.footer
+        ? {
+            zone: {
+              left: place.footer.left,
+              top: page.height - place.footer.top,
+              width: place.footer.right - place.footer.left,
+              height: place.footer.top - place.footer.bottom,
+            },
+            label: footer,
+          }
+        : null,
     sheets,
     layout: place.layout,
     keep:

@@ -122,7 +122,27 @@ function LabelSheet({
           ))}
         </g>
       )}
-      {(draw || preview.layout !== "compact") && (
+      {draw && preview.footer && (
+        <>
+          <g transform={`translate(${preview.footer.zone.left} ${preview.footer.zone.top})`}>
+            {preview.footer.label.ops.map((op, i) => (
+              <Op key={i} op={op} />
+            ))}
+          </g>
+          <rect
+            x={preview.footer.zone.left - 1.5}
+            y={preview.footer.zone.top - 1.5}
+            width={preview.footer.zone.width + 3}
+            height={preview.footer.zone.height + 3}
+            rx={2}
+            fill="none"
+            stroke={ZONE_MARK}
+            strokeWidth={1}
+            strokeDasharray="4 3"
+          />
+        </>
+      )}
+      {(draw ? label.ops.length > 0 : preview.layout !== "compact") && (
         <rect
           x={zone.left - 1.5}
           y={zone.top - 1.5}
@@ -317,7 +337,12 @@ export function PreviewPane({
         )}
         <p className={TEXT_SUB}>
           Khung nét đứt là phần Hubsell in thêm. Đơn và tem ở đây là mẫu minh họa
-          {platform === "SHOPEE" ? " (tem SPX Express)" : ""}; người mua, địa chỉ, mã đều là dữ liệu giả.
+          {platform === "SHOPEE"
+            ? " (tem SPX Express)"
+            : platform === "TIKTOK"
+              ? " (tem J&T Express, giao tiêu chuẩn — tem của hãng khác có nửa trên khác)"
+              : ""}
+          ; người mua, địa chỉ, mã đều là dữ liệu giả.
         </p>
       </div>
 
