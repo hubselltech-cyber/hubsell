@@ -14,6 +14,13 @@
 import { PDFDocument } from "pdf-lib";
 import { drawTableOnPage, embedOverlayFonts, planZone, type OverlayFonts, type OverlayPlan } from "../label-overlay";
 
+/**
+ * Móc vẽ chú thích theo khối (services/label-print, 09/12/2026): tự chép các trang của vận đơn
+ * sang tệp ghép `out` rồi vẽ; trả `applied` + `missed` (bật mẫu mà không in được). Truyền qua
+ * tham số để fulfillment/ không phải import ngược label-print/.
+ */
+export type AnnotateFn = (out: PDFDocument, label: Uint8Array) => Promise<{ applied: boolean; missed: boolean }>;
+
 export interface MergePart {
   /** PDF vận đơn chính chủ của sàn (có thể thiếu khi sàn chưa cấp). */
   label?: Buffer | Uint8Array | null;
@@ -21,6 +28,8 @@ export interface MergePart {
   pickList?: Uint8Array | null;
   /** Kế hoạch chèn bảng gọn lên vận đơn này (chủ shop bật mẫu cho sàn của đơn). */
   overlay?: OverlayPlan | null;
+  /** Vẽ chú thích theo khối cho vận đơn này — có thì dùng thay `overlay`. */
+  annotate?: AnnotateFn | null;
 }
 
 /** Ghép các phần theo thứ tự; bỏ qua phần hỏng nhưng ghi lại để báo. */
@@ -32,7 +41,21 @@ export async function mergePdfParts(
   const overlay = { applied: 0, missed: 0 };
   let fonts: OverlayFonts | null = null;
 
-  const append = async (bytes: Buffer | Uint8Array, plan?: OverlayPlan | null) => {
+  const append = async (bytes: Buffer | Uint8Array, plan?: OverlayPlan | null, annotate?: AnnotateFn | null) => {
+    if (annotate) {
+      const before = out.getPageCount();
+      try {
+        const done = await annotate(out, bytes);
+        if (done.applied) overlay.applied += 1;
+        else if (done.missed) overlay.missed += 1;
+        return;
+      } catch (err) {
+        // Gỡ những trang móc đã kịp thêm rồi đi tiếp đường chép nguyên phiếu sàn bên dưới.
+        while (out.getPageCount() > before) out.removePage(out.getPageCount() - 1);
+        overlay.missed += 1;
+        console.error("[label-print] LỖI vẽ chú thích lên tệp ghép — in nguyên phiếu sàn:", err instanceof Error ? err.message : err);
+      }
+    }
     let src: PDFDocument;
     try {
       src = await PDFDocument.load(bytes, { ignoreEncryption: true });
@@ -70,7 +93,7 @@ export async function mergePdfParts(
   };
 
   for (const part of parts) {
-    if (part.label) await append(part.label, part.overlay);
+    if (part.label) await append(part.label, part.annotate ? null : part.overlay, part.annotate);
     if (part.pickList) await append(part.pickList);
   }
   const bytes = await out.save();

@@ -6,6 +6,8 @@
 //   buildPrintFile     → POST /api/orders/bulk/labels: vận đơn sàn (+ phiếu xuất hàng) → MỘT PDF
 //   applySavedLabelTemplate → GET /api/orders/:id/saved-label: tờ in lại giống tờ in lần đầu
 //
+// Chú thích trên vận đơn (mẫu của gian → bộ khối mới / bộ chèn cũ / in nguyên): annotate.ts.
+//
 // CỐ Ý không đánh dấu đã in và không tự chép vào kho vận đơn: route gọi `archive()` SAU khi
 // đã trả tệp cho khách.
 // ============================================================
@@ -15,16 +17,18 @@ import { prisma } from "../../lib/prisma";
 import { buildPickListPdf, mergePdfParts } from "../fulfillment";
 import { pickLocationTextForOrders } from "../fulfillment/pick-location";
 import { getLabelArchiveSpool } from "../label-archive";
-import {
-  overlayLabels,
-  overlaySupported,
-  planOverlay,
-  readLabelTemplates,
-  type OverlayItem,
-  type OverlayPlan,
-} from "../label-overlay";
+import { overlayLabels } from "../label-overlay";
 import { CARRIER_LABEL, isExpressShipping } from "../shipping";
+import {
+  ordersNeedingLocation,
+  planAnnotations,
+  routeOrders,
+  type AnnotatePlans,
+  type AnnotateRoutes,
+  type AnnotateStats,
+} from "./annotate";
 import { collectLabels, type PrintFailure } from "./collect";
+import { loadOwnerTemplateSet } from "./template-store";
 
 export type { PrintFailure } from "./collect";
 
@@ -59,8 +63,13 @@ export interface PrintSummary {
   failed: PrintFailure[];
   /** Id các đơn KHÔNG có vận đơn sàn trong tệp — giao diện không đánh dấu đã in. */
   failedIds: string[];
-  /** Số vận đơn đã chèn bảng sản phẩm gọn / bật mẫu mà không chèn được (in nguyên phiếu sàn). */
+  /**
+   * Số vận đơn đã chèn chú thích / bật mẫu mà không chèn được (in nguyên phiếu sàn) — TỔNG của
+   * cả bộ khối mới lẫn bộ chèn cũ; giao diện hiện tại đọc số này.
+   */
   overlay: { applied: number; missed: number };
+  /** Riêng bộ khối mới: thêm số tờ kèm, số đơn ghi chú bị cắt, số đơn của sàn chưa có khuôn tem. */
+  annotate: AnnotateStats;
 }
 
 export type PrintFileResult =
@@ -77,36 +86,6 @@ export type PrintFileResult =
        */
       archive: () => void;
     };
-
-/**
- * CHÈN BẢNG SẢN PHẨM GỌN (services/label-overlay): chỉ áp cho vận đơn tải RIÊNG từng đơn của
- * sàn đã có luật và chủ shop đang bật mẫu. Ở đây chỉ LẬP KẾ HOẠCH (dòng hàng + vùng chèn);
- * bảng được vẽ lúc ghép tệp (mergePdfParts) nên vận đơn vẫn là tệp GỐC của sàn — kho vận đơn
- * đã in lưu bản gốc. Lỗi chèn không làm hỏng lượt in.
- */
-async function planOverlays(
-  ownerId: string,
-  orders: PrintOrder[],
-  single: Map<string, Buffer>
-): Promise<Map<string, OverlayPlan>> {
-  const plans = new Map<string, OverlayPlan>();
-  const overlayOrders = orders.filter((o) => single.has(o.id) && overlaySupported(o.channel.channelName));
-  if (overlayOrders.length === 0) return plans;
-  const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { labelTemplates: true } });
-  const templates = readLabelTemplates(owner?.labelTemplates);
-  for (const platform of new Set(overlayOrders.map((o) => o.channel.channelName))) {
-    if (!templates[platform]?.enabled) continue;
-    const list = overlayOrders.filter((o) => o.channel.channelName === platform);
-    const made = await planOverlay({
-      platform,
-      template: templates[platform],
-      pdfs: new Map(list.map((o) => [o.id, single.get(o.id)!])),
-      itemsByOrder: new Map<string, OverlayItem[]>(list.map((o) => [o.id, o.items])),
-    });
-    for (const [id, plan] of made) plans.set(id, plan);
-  }
-  return plans;
-}
 
 /**
  * Dựng MỘT tệp PDF cho lượt in: với từng đơn theo thứ tự chọn, trang vận đơn CHÍNH CHỦ của sàn
@@ -128,16 +107,6 @@ export async function buildPrintFile(input: {
   });
   if (rows.length === 0) return { kind: "not-found" };
 
-  // Vị trí lấy hàng cho phiếu nhặt (đợt 2): chỉ khi shop dùng vị trí.
-  const locationText = wantPickList
-    ? await pickLocationTextForOrders(
-        ownerId,
-        rows.map((r) => ({
-          id: r.id,
-          productIds: r.items.map((i) => i.productId).filter((x): x is string => Boolean(x)),
-        }))
-      )
-    : new Map<string, Map<string, string>>();
   // Giữ đúng thứ tự seller chọn trên bảng
   const byId = new Map(rows.map((r) => [r.id, r]));
   const orders = orderIds.map((id) => byId.get(id)).filter((r): r is PrintOrder => Boolean(r));
@@ -148,7 +117,23 @@ export async function buildPrintFile(input: {
     { combined: !wantPickList }
   );
 
-  const overlayPlans = await planOverlays(ownerId, orders, single);
+  // Chú thích trên vận đơn: chỉ vận đơn tải RIÊNG từng đơn (tệp gộp của sàn không tách được trang).
+  const routes = await routeForPrint(ownerId, orders.filter((o) => single.has(o.id)));
+
+  // Vị trí lấy hàng: cho phiếu nhặt (mọi đơn) hoặc cho cột vị trí của bảng trên vận đơn (đơn
+  // bật cột đó). Một câu cho cả lượt; shop không dùng vị trí thì ra map rỗng.
+  const locationOrders = wantPickList ? orders : ordersNeedingLocation(routes);
+  const locationText =
+    locationOrders.length > 0
+      ? await pickLocationTextForOrders(
+          ownerId,
+          locationOrders.map((r) => ({
+            id: r.id,
+            productIds: r.items.map((i) => i.productId).filter((x): x is string => Boolean(x)),
+          }))
+        )
+      : new Map<string, Map<string, string>>();
+  const plans = await safePlans(routes, single, locationText);
 
   const parts = [];
   for (const o of orders) {
@@ -170,7 +155,14 @@ export async function buildPrintFile(input: {
           })),
         })
       : null;
-    if (label || pickList) parts.push({ label, pickList, overlay: overlayPlans.get(o.id) ?? null });
+    if (label || pickList) {
+      parts.push({
+        label,
+        pickList,
+        overlay: plans.overlay.get(o.id) ?? null,
+        annotate: plans.annotate.get(o.id) ?? null,
+      });
+    }
   }
   if (parts.length === 0) return { kind: "nothing", failed };
 
@@ -184,6 +176,7 @@ export async function buildPrintFile(input: {
     failed,
     failedIds: orders.filter((o) => failedCodes.has(o.orderCode)).map((o) => o.id),
     overlay: merged.overlay,
+    annotate: plans.stats,
   };
 
   const archive = () => {
@@ -209,23 +202,73 @@ export async function buildPrintFile(input: {
 }
 
 /**
- * Kho lưu bản GỐC của sàn → in lại cũng chèn bảng sản phẩm gọn theo mẫu ĐANG bật, để tờ in lại
- * giống tờ in lần đầu. Sàn chưa có luật chèn hoặc chèn lỗi → trả nguyên tệp đã lưu.
+ * Kho lưu bản GỐC của sàn → in lại cũng áp mẫu ĐANG bật của gian, để tờ in lại giống tờ in lần
+ * đầu (bộ khối mới thì có thêm tem IN LẠI). Không áp được / lỗi → trả nguyên tệp đã lưu.
  */
 export async function applySavedLabelTemplate(input: {
   ownerId: string;
-  platform: ChannelName;
   orderId: string;
-  items: OverlayItem[];
   pdf: Buffer;
 }): Promise<Buffer> {
-  if (!overlaySupported(input.platform)) return input.pdf;
-  const owner = await prisma.user.findUnique({ where: { id: input.ownerId }, select: { labelTemplates: true } });
-  const done = await overlayLabels({
-    platform: input.platform,
-    template: readLabelTemplates(owner?.labelTemplates)[input.platform],
-    pdfs: new Map([[input.orderId, input.pdf]]),
-    itemsByOrder: new Map<string, OverlayItem[]>([[input.orderId, input.items]]),
-  });
-  return done.pdfs.get(input.orderId) ?? input.pdf;
+  try {
+    const order = await prisma.order.findFirst({
+      where: { id: input.orderId, channel: { userId: input.ownerId } },
+      include: PRINT_ORDER_INCLUDE,
+    });
+    if (!order) return input.pdf;
+    const routes = await routeForPrint(input.ownerId, [order]);
+    const legacy = routes.legacy[0];
+    if (legacy) {
+      const done = await overlayLabels({
+        platform: legacy.platform,
+        template: legacy.template,
+        pdfs: new Map([[order.id, input.pdf]]),
+        itemsByOrder: new Map([[order.id, order.items]]),
+      });
+      return done.pdfs.get(order.id) ?? input.pdf;
+    }
+    if (routes.blocks.length === 0) return input.pdf;
+    const needLocation = ordersNeedingLocation(routes).length > 0;
+    const locationText = needLocation
+      ? await pickLocationTextForOrders(input.ownerId, [
+          { id: order.id, productIds: order.items.map((i) => i.productId).filter((x): x is string => Boolean(x)) },
+        ])
+      : new Map<string, Map<string, string>>();
+    const plans = await planAnnotations({ routes, single: new Map([[order.id, input.pdf]]), locationText });
+    const merged = await mergePdfParts([{ label: input.pdf, annotate: plans.annotate.get(order.id) ?? null }]);
+    return plans.stats.applied > 0 ? merged.pdf : input.pdf;
+  } catch (err) {
+    console.error(`[label-print] LỖI áp mẫu cho tờ in lại đơn ${input.orderId} — trả nguyên tệp đã lưu:`, err);
+    return input.pdf;
+  }
+}
+
+const EMPTY_ROUTES: AnnotateRoutes = { blocks: [], legacy: [], notReady: 0 };
+
+/** Đọc mẫu của shop (hai câu) rồi chia đường cho từng đơn. Lỗi đọc mẫu → in nguyên phiếu sàn. */
+async function routeForPrint(ownerId: string, orders: PrintOrder[]): Promise<AnnotateRoutes> {
+  if (orders.length === 0) return EMPTY_ROUTES;
+  try {
+    return routeOrders(await loadOwnerTemplateSet(ownerId), orders);
+  } catch (err) {
+    console.error(`[label-print] LỖI đọc mẫu chú thích của shop ${ownerId} — in nguyên phiếu sàn:`, err);
+    return EMPTY_ROUTES;
+  }
+}
+
+async function safePlans(
+  routes: AnnotateRoutes,
+  single: Map<string, Buffer>,
+  locationText: Map<string, Map<string, string>>
+): Promise<AnnotatePlans> {
+  try {
+    return await planAnnotations({ routes, single, locationText });
+  } catch (err) {
+    console.error("[label-print] LỖI lập kế hoạch chú thích — in nguyên phiếu sàn:", err);
+    return {
+      annotate: new Map(),
+      overlay: new Map(),
+      stats: { applied: 0, missed: 0, extraSheets: 0, truncatedNotes: 0, notReady: 0 },
+    };
+  }
 }

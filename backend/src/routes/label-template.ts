@@ -10,14 +10,51 @@
 //   PUT  /            { platform, template } — CHỈ CHỦ SHOP (nhân viên chỉ xem)
 //   POST /preview     { platform, template, lines? } → PDF phiếu MẪU đã chèn (không gọi sàn)
 //
+// 09/12/2026 — MẪU THEO KHỐI (docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.13). Ba đường trên là
+// của app 1.5.0 → 1.6.1 và GIỮ NGUYÊN khuôn dữ liệu (lớp tương thích: shop đã lưu mẫu mới thì
+// app cũ đọc / ghi qua phép đổi ở services/label-print/template/legacy.ts). Đường mới:
+//
+//   GET    /v2                 mẫu Mặc định + mẫu riêng + gian + sàn nào đã có khuôn tem
+//   PUT    /v2/default         { template } — lưu mẫu Mặc định (áp mọi gian chưa có mẫu riêng)
+//   POST   /v2/overrides       { name?, template, channelIds } — mẫu riêng cho vài gian
+//   PUT    /v2/overrides/:id   { name?, template?, channelIds? }
+//   DELETE /v2/overrides/:id   gian đang gán quay về mẫu Mặc định
+//   POST   /v2/preview         { platform, template, sample?, format? } → lệnh vẽ (JSON) hoặc PDF
+//                              trên TEM MẪU với ĐƠN MẪU — không gọi sàn, không đọc đơn của shop
+// Ghi: CHỈ CHỦ SHOP. Mọi truy vấn mẫu nằm ở services/label-print/template-store.ts.
+//
 // Mount TRƯỚC /api/orders trong app.ts (router đơn có /:id). Cùng chuỗi gác:
 // requireAuth + requirePermission("orders").
 // ============================================================
 
 import { Router } from "express";
 import { ChannelName, Prisma, Role } from "@prisma/client";
+import { channelScope } from "../lib/channel-filter";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
+import { platformHasMold, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
+import { previewOps, previewPdf } from "../services/label-print/preview";
+import { PRINT_SAMPLES } from "../services/label-print/samples";
+import { SHOP_MESSAGE_MAX } from "../services/label-print/template/content-rules";
+import {
+  legacyToPrintTemplate,
+  mergeLegacyIntoPrint,
+  printToLegacyTemplate,
+} from "../services/label-print/template/legacy";
+import { DEFAULT_PRINT_TEMPLATE, parsePrintTemplate } from "../services/label-print/template/schema";
+import {
+  createOverride,
+  deleteOverride,
+  listOverrides,
+  listTemplateChannels,
+  loadOwnerTemplateSet,
+  OVERRIDE_MAX,
+  saveDefaultTemplate,
+  TEMPLATE_NAME_MAX,
+  updateDefaultIfExists,
+  updateOverride,
+  type OverrideError,
+} from "../services/label-print/template-store";
 import { buildFakeLabelPdf } from "../services/fulfillment/fake-label-pdf";
 import {
   autoDetectEnabled,
@@ -28,8 +65,8 @@ import {
   overlayLabels,
   overlaySupported,
   parseLabelTemplate,
-  readLabelTemplates,
   DEFAULT_LABEL_TEMPLATE,
+  type LabelTemplate,
 } from "../services/label-overlay";
 
 const router = Router();
@@ -43,11 +80,12 @@ function readPlatform(raw: unknown): ChannelName | null {
 
 router.get("/", async (req: AuthRequest, res, next) => {
   try {
-    const owner = await prisma.user.findUnique({
-      where: { id: req.ownerId! },
-      select: { labelTemplates: true },
-    });
-    const saved = readLabelTemplates(owner?.labelTemplates);
+    // Shop đã lưu mẫu Mặc định bản mới → app cũ thấy mẫu đó đổi về khuôn cũ; chưa lưu → mẫu cũ y nguyên.
+    const set = await loadOwnerTemplateSet(req.ownerId!);
+    const saved: Partial<Record<ChannelName, LabelTemplate>> = {};
+    for (const p of OVERLAY_PLATFORMS) {
+      saved[p] = set.defaultTemplate ? printToLegacyTemplate(set.defaultTemplate, set.legacy[p]) : set.legacy[p];
+    }
     res.json({
       canEdit: req.userRole === Role.ADMIN,
       // Máy chủ có tự dò vùng bảng sản phẩm không. Không thì mẫu PHẢI có chiều cao vùng chèn
@@ -95,6 +133,13 @@ router.put("/", async (req: AuthRequest, res, next) => {
       where: { id: req.ownerId! },
       data: { labelTemplates: nextValue as Prisma.InputJsonObject },
     });
+    // Shop đã có mẫu Mặc định bản mới → đó mới là mẫu đang in: cập nhật đúng các ô app cũ biết
+    // (bật / tắt, cột bảng, dòng nhắn), giữ nguyên các khối mới. Chưa có thì KHÔNG tạo — shop
+    // vẫn chạy mẫu cũ theo sàn.
+    const set = await loadOwnerTemplateSet(req.ownerId!);
+    if (set.defaultTemplate) {
+      await updateDefaultIfExists(req.ownerId!, req.userId!, mergeLegacyIntoPrint(set.defaultTemplate, template));
+    }
     console.log(
       `[label-overlay] chủ shop ${req.ownerId} ${template.enabled ? "BẬT" : "TẮT"} mẫu phiếu ${platform}` +
         ` (sku=${template.showSku} phanLoai=${template.showVariant} ten=${template.showName}` +
@@ -150,6 +195,144 @@ router.post("/preview", async (req: AuthRequest, res, next) => {
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", 'inline; filename="hubsell-phieu-mau.pdf"');
     res.send(done.pdfs.get("sample"));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ============================================================
+// MẪU THEO KHỐI — /v2
+// ============================================================
+
+function ownerOnly(req: AuthRequest, res: import("express").Response): boolean {
+  if (req.userRole === Role.ADMIN) return true;
+  res.status(403).json({ error: "Chỉ chủ shop đổi được mẫu phiếu in" });
+  return false;
+}
+
+const OVERRIDE_ERROR: Record<OverrideError, { status: number; error: string }> = {
+  limit: { status: 409, error: `Mỗi shop tối đa ${OVERRIDE_MAX} mẫu riêng` },
+  "not-found": { status: 404, error: "Không tìm thấy mẫu riêng này" },
+  "bad-channel": { status: 400, error: "Danh sách gian không hợp lệ" },
+};
+
+router.get("/v2", async (req: AuthRequest, res, next) => {
+  try {
+    const ownerId = req.ownerId!;
+    const [set, overrides, channels] = await Promise.all([
+      loadOwnerTemplateSet(ownerId),
+      listOverrides(ownerId),
+      listTemplateChannels(ownerId, channelScope(req)),
+    ]);
+    // Chưa lưu mẫu mới: màn mở ra với ĐÚNG thứ shop đang in (mẫu cũ đang bật của app), không
+    // thì mặc định. `saved = false` để màn biết chưa có gì được lưu ở bản mới.
+    const legacy = OVERLAY_PLATFORMS.map((p) => set.legacy[p]).find((t) => t?.enabled);
+    const allowSample = sampleMoldsAllowed();
+    res.json({
+      canEdit: req.userRole === Role.ADMIN,
+      limits: { shopMessageMax: SHOP_MESSAGE_MAX, overrideMax: OVERRIDE_MAX, nameMax: TEMPLATE_NAME_MAX },
+      saved: set.defaultTemplate !== null,
+      fromLegacy: set.defaultTemplate === null && Boolean(legacy),
+      template: set.defaultTemplate ?? (legacy ? legacyToPrintTemplate(legacy) : DEFAULT_PRINT_TEMPLATE),
+      platforms: PLATFORMS.map((platform) => ({
+        platform,
+        // Sàn đã có khuôn tem → in được đủ các khối. Chưa có mà `legacy` = true thì chỉ in được
+        // bảng sản phẩm + dòng nhắn (bộ chèn cũ). Cả hai false = in nguyên phiếu sàn.
+        ready: platformHasMold(platform, { allowSample }),
+        legacy: overlaySupported(platform),
+      })),
+      overrides,
+      channels: channels.map((c) => ({
+        id: c.id,
+        shopName: c.shopName,
+        platform: c.channelName,
+        templateId: overrides.some((o) => o.id === c.labelTemplateId) ? c.labelTemplateId : null,
+      })),
+      samples: PRINT_SAMPLES.map((s) => ({ key: s.key, title: s.title })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/v2/default", async (req: AuthRequest, res, next) => {
+  try {
+    if (!ownerOnly(req, res)) return;
+    const template = await saveDefaultTemplate(req.ownerId!, req.userId!, req.body?.template);
+    console.log(
+      `[label-print] chủ shop ${req.ownerId} ${template.enabled ? "BẬT" : "TẮT"} mẫu Mặc định` +
+        ` (bang=${template.pickTable.on} mon=${template.itemCount} hoaToc=${template.express} inLai=${template.reprint}` +
+        ` khachNhan=${template.buyerNote} shopGhi=${template.sellerNote} gioIn=${template.printedAt}` +
+        ` nhan=${template.shopMessage ? "có" : "không"})`
+    );
+    res.json({ template });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/v2/overrides", async (req: AuthRequest, res, next) => {
+  try {
+    if (!ownerOnly(req, res)) return;
+    const done = await createOverride(req.ownerId!, req.userId!, req.body ?? {});
+    if (!done.ok) {
+      res.status(OVERRIDE_ERROR[done.error].status).json({ error: OVERRIDE_ERROR[done.error].error });
+      return;
+    }
+    res.status(201).json({ id: done.id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put("/v2/overrides/:id", async (req: AuthRequest, res, next) => {
+  try {
+    if (!ownerOnly(req, res)) return;
+    const done = await updateOverride(req.ownerId!, req.userId!, String(req.params.id), req.body ?? {});
+    if (!done.ok) {
+      res.status(OVERRIDE_ERROR[done.error].status).json({ error: OVERRIDE_ERROR[done.error].error });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/v2/overrides/:id", async (req: AuthRequest, res, next) => {
+  try {
+    if (!ownerOnly(req, res)) return;
+    if (!(await deleteOverride(req.ownerId!, String(req.params.id)))) {
+      res.status(404).json({ error: OVERRIDE_ERROR["not-found"].error });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/v2/preview", async (req: AuthRequest, res, next) => {
+  try {
+    const platform = readPlatform(req.body?.platform);
+    if (!platform) {
+      res.status(400).json({ error: "Thiếu sàn cần xem trước" });
+      return;
+    }
+    const template = parsePrintTemplate(req.body?.template);
+    if (req.body?.format === "pdf") {
+      const pdf = await previewPdf(platform, template, req.body?.sample);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", 'inline; filename="hubsell-phieu-mau.pdf"');
+      res.send(pdf);
+      return;
+    }
+    const ops = await previewOps(platform, template, req.body?.sample);
+    if (!ops) {
+      res.status(404).json({ error: "Sàn này chưa có tem mẫu để xem trước" });
+      return;
+    }
+    res.json(ops);
   } catch (err) {
     next(err);
   }

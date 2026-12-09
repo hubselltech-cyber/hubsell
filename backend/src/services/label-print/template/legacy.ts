@@ -1,0 +1,63 @@
+// ============================================================
+// MẪU CŨ ↔ MẪU MỚI (docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.13)
+//
+// Mẫu cũ (19/11/2026, app 1.5.0 → 1.6.1): mỗi SÀN một mẫu ở User.labelTemplates, chỉ có bảng
+// sản phẩm gọn + một dòng nhắn. Mẫu mới: một bộ KHỐI cho mọi sàn (schema.ts).
+//
+// Ba phép đổi, đều thuần:
+//   legacyToPrintTemplate   mẫu cũ → mẫu mới GIỮ ĐÚNG những gì khách đang in (khối mới tắt hết,
+//                           không tự bật thêm thứ khách chưa chọn).
+//   printToLegacyTemplate   mẫu mới → khuôn dữ liệu của app cũ (màn cũ đọc được) và của bộ chèn
+//                           cũ (sàn chưa có khuôn tem thì vẫn chèn bảng gọn như trước).
+//   mergeLegacyIntoPrint    app cũ lưu → cập nhật đúng các ô app cũ biết, giữ nguyên khối mới.
+// ============================================================
+
+import { parseLabelTemplate, type LabelTemplate } from "../../label-overlay/template";
+import { parsePrintTemplate, type PrintTemplate } from "./schema";
+
+export function legacyToPrintTemplate(old: LabelTemplate): PrintTemplate {
+  return parsePrintTemplate({
+    enabled: old.enabled,
+    pickTable: { on: true, sku: old.showSku, variant: old.showVariant, name: old.showName, location: false },
+    itemCount: false,
+    express: false,
+    reprint: false,
+    buyerNote: false,
+    sellerNote: false,
+    printedAt: false,
+    shopMessage: old.note,
+  });
+}
+
+/**
+ * `base` = mẫu cũ đang lưu của sàn đó: hai ô mẫu mới không có (mỗi đơn một tờ, chiều cao vùng
+ * chèn tự đặt) lấy từ đây. Mẫu mới tắt bảng nhặt hàng thì bản cũ coi như tắt — bộ chèn cũ chỉ
+ * biết vẽ bảng.
+ */
+export function printToLegacyTemplate(t: PrintTemplate, base?: LabelTemplate): LabelTemplate {
+  return parseLabelTemplate({
+    enabled: t.enabled && t.pickTable.on,
+    showSku: t.pickTable.sku,
+    showVariant: t.pickTable.variant,
+    showName: t.pickTable.name,
+    note: t.shopMessage,
+    onePage: base?.onePage,
+    manualZoneMm: base?.manualZoneMm ?? null,
+  });
+}
+
+export function mergeLegacyIntoPrint(current: PrintTemplate, old: LabelTemplate): PrintTemplate {
+  return parsePrintTemplate({
+    ...current,
+    enabled: old.enabled,
+    pickTable: {
+      ...current.pickTable,
+      // App cũ bật mẫu = muốn có bảng; tắt mẫu thì không đụng ô bảng của mẫu mới.
+      on: old.enabled ? true : current.pickTable.on,
+      sku: old.showSku,
+      variant: old.showVariant,
+      name: old.showName,
+    },
+    shopMessage: old.note,
+  });
+}

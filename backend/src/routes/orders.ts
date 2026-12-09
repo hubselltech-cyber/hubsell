@@ -1288,10 +1288,7 @@ router.get("/:id/saved-label", async (req: AuthRequest, res, next) => {
         channelId: true,
         orderCode: true,
         labelPrintedAt: true,
-        channel: { select: { labelArchiveEnabledAt: true, channelName: true } },
-        items: {
-          select: { productName: true, channelSku: true, quantity: true, variantName: true, externalId: true },
-        },
+        channel: { select: { labelArchiveEnabledAt: true } },
       },
     });
     if (!order) {
@@ -1335,13 +1332,7 @@ router.get("/:id/saved-label", async (req: AuthRequest, res, next) => {
     // tách được trang) thì để nguyên.
     const pdfOut = found.wholeBatch
       ? found.pdf
-      : await applySavedLabelTemplate({
-          ownerId: req.ownerId!,
-          platform: order.channel.channelName,
-          orderId: order.id,
-          items: order.items,
-          pdf: found.pdf,
-        });
+      : await applySavedLabelTemplate({ ownerId: req.ownerId!, orderId: order.id, pdf: found.pdf });
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `inline; filename="hubsell-van-don-${order.orderCode}.pdf"`);
     res.setHeader(

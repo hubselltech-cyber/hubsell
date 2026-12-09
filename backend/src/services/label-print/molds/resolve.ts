@@ -14,6 +14,15 @@ export function sampleMoldsAllowed(): boolean {
   return process.env.FULFILLMENT_FAKE === "1" && process.env.NODE_ENV !== "production";
 }
 
+/**
+ * Sàn này đã có ít nhất một khuôn dùng được chưa — hỏi TRƯỚC khi mở tệp, để lượt in biết đơn
+ * của sàn đi bộ khối mới hay còn đi bộ chèn cũ.
+ */
+export function platformHasMold(platform: ChannelName, opts: { allowSample: boolean; molds?: LabelMold[] }): boolean {
+  if (!PLATFORM_ANNOTATE[platform]) return false;
+  return (opts.molds ?? LABEL_MOLDS).some((m) => m.platform === platform && (!m.sampleOnly || opts.allowSample));
+}
+
 export function resolveMold(
   platform: ChannelName,
   page: { width: number; height: number },

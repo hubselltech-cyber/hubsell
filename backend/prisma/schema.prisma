@@ -505,6 +505,10 @@ model Channel {
   /// khách in vận đơn qua Hubsell, tệp được chép vào kho tệp (bucket riêng tư) để in lại sau khi
   /// hãng vận chuyển đã lấy kiện (sàn không trả phiếu nữa). Công tắc theo gian, chủ shop tự gạt.
   labelArchiveEnabledAt DateTime?
+  /// MẪU CHÚ THÍCH TRÊN VẬN ĐƠN riêng của gian (09/12/2026, bảng label_templates). NULL = dùng mẫu
+  /// Mặc định của shop. Không khóa ngoài: id trỏ tới mẫu đã xóa thì mã coi như NULL
+  /// (services/label-print/template/resolve.ts).
+  labelTemplateId       String?
 
   // ── ĐỒNG BỘ TỒN KHO THEO TỪNG GIAN (05/09 — thay switch toàn shop) ──
   /// BẬT = Hubsell là nguồn chuẩn tồn của gian này: mọi biến động kho tự đẩy
@@ -4970,6 +4974,25 @@ model PosSetting {
   updatedAt         DateTime @default(now()) @updatedAt
 
   @@map("pos_settings")
+}
+
+/// MẪU CHÚ THÍCH TRÊN VẬN ĐƠN theo KHỐI (09/12/2026, docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.13).
+/// Mỗi shop tối đa một dòng isDefault (áp mọi gian) + các mẫu riêng gán qua Channel.labelTemplateId.
+/// config = PrintTemplate (services/label-print/template/schema.ts). Mọi đọc ghi đi qua
+/// services/label-print/template-store.ts. Chỉ mục duy nhất MỘT PHẦN "một mẫu Mặc định mỗi shop"
+/// chỉ có trong SQL migration 20261209230000_label_templates: label_templates_owner_default_key.
+model LabelPrintTemplate {
+  id          String   @id @default(cuid())
+  ownerId     String
+  name        String
+  isDefault   Boolean  @default(false)
+  config      Json
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@index([ownerId])
+  @@map("label_templates")
 }
 
 /// KHÁCH HÀNG của shop (03/12/2026, lát 2, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 18.2 + 24).

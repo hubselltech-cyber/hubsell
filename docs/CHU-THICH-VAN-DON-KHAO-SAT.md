@@ -598,7 +598,7 @@ no-module-state: tổng 142 ca xanh. Em đã mở ảnh từng ca của TikTok +
 - Chưa in ra máy nhiệt thật — cỡ 5,5 pt đọc được trên màn, chưa biết trên giấy 203 dpi.
 - Ghi chú người mua / người bán chưa có trong database (bước 3) — ảnh ca K dùng dữ liệu mẫu.
 
-### 10.12 Bước 3 XONG trên local (09/12, 21:45) — lưu ghi chú người mua / người bán, CHƯA COMMIT
+### 10.12 Bước 3 XONG trên local (09/12, 21:45) — lưu ghi chú người mua / người bán (commit `f7c2f7e6`, chưa push)
 
 Bước 2 đã commit ở máy `a20f19f1` (chưa push).
 
@@ -639,6 +639,90 @@ Soi màn bảng đơn với 5 đơn demo có ghi chú ở 1280 / 1440 / 1700, s�
 - Ghi chú chưa đi vào tờ in thật (khối đã có từ bước 2, nối ở bước 4).
 - Đơn cũ không có ghi chú cho tới khi sàn báo đơn đổi và được đồng bộ lại.
 - App chưa hiện ghi chú (bước 6).
+
+### 10.13 Bước 4 XONG trên local (09/12, 22:20) — bảng mẫu mới + API + nối vào đường in thật, CHƯA COMMIT
+
+Anh: "Commit, làm bước 4". Bước 3 đã commit `f7c2f7e6` (ở máy, chưa push).
+
+**Điều giữ nguyên cho production:** sổ khuôn tem vẫn CHỈ có 3 khuôn tem mẫu (`sampleOnly`) → trên production không đơn
+nào đi bộ khối mới. Khách TikTok đang dùng mẫu của app (1.5.0 → 1.6.1) vẫn được chèn bảng gọn bằng bộ chèn cũ
+(`services/label-overlay`), cùng mẫu, cùng chiều cao vùng. Sổ khuôn chính là công tắc — không thêm cờ môi trường nào.
+
+**Database** — migration `20261209230000_label_templates` (đã áp DB local, chưa lên prod):
+- Bảng `label_templates` (`id`, `ownerId`, `name`, `isDefault`, `config` JSONB = `PrintTemplate`, `updatedById`, mốc
+  thời gian). Bật RLS. Chỉ mục `ownerId`; chỉ mục duy nhất MỘT PHẦN `("ownerId") WHERE "isDefault"` → mỗi shop đúng một
+  mẫu Mặc định (hai lần bấm Lưu cùng lúc không sinh hai dòng — có test).
+- `Channel.labelTemplateId TEXT NULL` (NULL = dùng mẫu Mặc định). Không khóa ngoài; lấy khóa `Channel` có
+  `lock_timeout 5s` + thử lại 40 lần. Xóa mẫu riêng thì mã gỡ gán trong cùng giao dịch; id mồ côi coi như NULL.
+- KHÔNG chuyển dữ liệu hàng loạt: `User.labelTemplates` (mẫu cũ theo sàn) giữ nguyên.
+
+**Luật "gian này in theo mẫu nào"** (`template/resolve.ts`, thuần):
+1. Mẫu riêng của gian → 2. mẫu Mặc định bản mới của shop (kể cả khi đang TẮT — chủ shop đã tự tắt thì mẫu cũ không
+   sống lại) → 3. shop chưa lưu mẫu mới nào: mẫu cũ theo sàn nếu đang bật (chỉ TikTok) → 4. in nguyên phiếu sàn.
+
+**Chia đường cho một lượt in** (`annotate.ts`):
+
+| Gian có mẫu | Sàn đã có khuôn tem | Đi đường nào |
+| --- | --- | --- |
+| mẫu mới, đang bật | có | bộ KHỐI mới (`render.ts`) |
+| mẫu mới, đang bật | chưa — sàn bộ chèn cũ làm được (TikTok) | bộ chèn cũ: bảng gọn + dòng nhắn, đổi từ mẫu mới (`printToLegacyTemplate`), giữ chiều cao vùng đã đặt |
+| mẫu mới, đang bật | chưa — sàn khác | in nguyên phiếu sàn, đếm `notReady` (không tính là lỗi) |
+| chỉ có mẫu cũ đang bật | không xét | bộ chèn cũ, y như trước |
+| tắt / không có | — | in nguyên phiếu sàn |
+
+Hai câu đọc mẫu cho cả lượt in, không câu nào theo từng đơn. Vị trí kệ chỉ đọc khi in kèm phiếu nhặt (như cũ) hoặc
+có đơn bật cột vị trí. Chữ vẫn được vẽ lúc ghép tệp (`fulfillment/merge-pdf.ts` nhận thêm móc `annotate`, truyền qua
+tham số nên `fulfillment/` không import ngược `label-print/`) → kho vận đơn đã in vẫn lưu bản GỐC của sàn. Móc ném
+lỗi giữa chừng → gỡ trang dở, chép nguyên phiếu sàn, lượt in không hỏng. In lại từ kho (`applySavedLabelTemplate`)
+đi cùng luật, tự đọc đơn (route không còn truyền món).
+
+**Lớp tương thích app cũ** (`template/legacy.ts` + ba đường gốc ở `routes/label-template.ts`, khuôn dữ liệu KHÔNG đổi):
+- Shop chưa có mẫu mới: GET / PUT đọc ghi `User.labelTemplates` y như trước, không tạo dòng mới.
+- Shop đã có mẫu mới: GET trả mẫu mới đổi về khuôn cũ (hai ô riêng của mẫu cũ — một tờ, chiều cao vùng — lấy từ bản
+  đang lưu); PUT ghi chỗ cũ VÀ cập nhật mẫu Mặc định mới đúng các ô app cũ biết (bật / tắt, ba cột bảng, dòng nhắn),
+  các khối mới giữ nguyên. App cũ tắt mẫu → mẫu mới tắt theo.
+- Mẫu cũ → mẫu mới (`legacyToPrintTemplate`): giữ đúng thứ khách đang in, KHÔNG tự bật khối mới.
+
+**API mới** (`/api/orders/label-template/v2…`, cùng cổng quyền `orders`; ghi CHỈ CHỦ SHOP, nhân viên xem):
+`GET /v2` (mẫu Mặc định — chưa lưu thì mở ra với đúng thứ đang in ở app cũ, `saved`, `fromLegacy`; mẫu riêng; gian
++ mẫu đang gán — không có gian quầy; `platforms[].ready` = sàn đã có khuôn; danh sách đơn mẫu; giới hạn) ·
+`PUT /v2/default` · `POST|PUT|DELETE /v2/overrides[/:id]` (tối đa 20 mẫu riêng / shop, tên ≤ 40 ký tự — em tự chọn;
+gian của shop khác / gian quầy → 400) · `POST /v2/preview` `{platform, template, sample?, format?}` → DANH SÁCH LỆNH VẼ
+(JSON: cỡ tờ, khung chú thích, lệnh vẽ, tờ kèm) cho web / app tự vẽ khung xem trước, hoặc PDF khi `format: "pdf"` —
+chạy trên tem mẫu + đơn mẫu, không gọi sàn, không đọc đơn của shop.
+
+**Tóm tắt lượt in** (`X-Hubsell-Labels`): `overlay {applied, missed}` giờ là TỔNG cả hai bộ (web / app hiện tại đọc
+số này, không phải sửa); thêm `annotate {applied, missed, extraSheets, truncatedNotes, notReady}` cho màn kết quả ở
+bước 5–6.
+
+**Tệp:** mới `label-print/annotate.ts`, `preview.ts`, `template-store.ts` (nơi DUY NHẤT chạm database của mẫu),
+`template/legacy.ts`, `template/resolve.ts`, `__tests__/template-route.test.ts`,
+`routes/__tests__/label-template-http-db.test.ts`; sửa `label-print/index.ts`, `render.ts` (thêm `skipped` = lý do
+không vẽ), `molds/resolve.ts` (`platformHasMold`), `fulfillment/merge-pdf.ts`, `routes/label-template.ts`,
+`routes/orders.ts`, `prisma/schema.prisma` (model `LabelPrintTemplate`, cột `Channel.labelTemplateId`).
+
+**Đã kiểm (local):**
+- `tsc` + `npm run build` backend sạch. `src/services` + test API mẫu + `fulfillment-pdf` + `order-sync-write`:
+  74 tệp, 817 ca xanh (25 ca mới: 16 đơn vị — đổi mẫu cũ ↔ mới, luật chọn mẫu, chia đường khi KHÔNG có khuôn như
+  production, ghép tệp, tờ cỡ lạ, móc ném lỗi; 9 ca qua HTTP + DB local — app cũ đọc / lưu trước và sau khi có mẫu
+  mới, quyền nhân viên, gian shop khác, lưu đôi cùng lúc, xem trước).
+- In thử qua HTTP với sàn giả lập (`backend-http-fulfill-demo`), 8 đơn đã chuẩn bị (3 TikTok hỏa tốc, 3 Shopee,
+  2 Lazada), soi ảnh từng tệp: (a) chưa bật gì → 8 tờ nguyên; (b) bật mẫu CŨ của app cho TikTok → 3 tờ TikTok có
+  bảng gọn kiểu cũ, 5 tờ kia nguyên (`overlay 3/0`); (c) lưu mẫu mới bật → 8/8 tờ có chú thích (HỎA TỐC, N MÓN,
+  IN LẠI, giờ in, dòng nhắn, bảng, Khách nhắn / Shop ghi), không tờ kèm; (d) mẫu riêng cho gian Lazada → hai tờ
+  Lazada in tên sản phẩm + dòng nhắn riêng, sáu tờ kia theo mẫu Mặc định; (e) tắt → ảnh trùng khít (a).
+  Tài khoản demo đã trả về trạng thái cũ (xóa dòng mẫu mới, tắt mẫu TikTok).
+
+**Chưa làm / chưa kiểm:**
+- Đường in lại từ kho (`saved-label`) chưa chạy qua HTTP — kho tệp không bật ở local; phần vẽ dùng chung móc đã test.
+- Tệp gộp của sàn (không tách được trang) vẫn in nguyên như trước — chưa chú thích.
+- Cột vị trí kệ trên vận đơn chưa thấy chữ thật: shop demo không dùng Vị trí chứa hàng.
+- Web / app chưa có màn mới (bước 5–6) — hiện chỉ gọi được bằng API. Màn kết quả chưa đọc `annotate`.
+- Migration chưa lên prod; chưa push gì.
+
+**Em tự chọn, anh chưa nhận xét:** shop đã lưu mẫu mới ở trạng thái tắt thì mẫu cũ không sống lại; mẫu mới bật mà
+sàn chưa có khuôn thì TikTok vẫn chèn bảng kiểu cũ (để khách không mất thứ đang có khi chuyển màn); tối đa 20 mẫu
+riêng; mẫu riêng là một mẫu ĐẦY ĐỦ (không kế thừa từng ô từ mẫu Mặc định).
 
 ### 10.7 Việc chưa chắc — nói trước
 

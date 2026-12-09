@@ -108,7 +108,7 @@ describe("renderOrderLabel — bộ đơn mẫu × 3 sàn × 2 mẫu in", () => 
 describe("renderOrderLabel — không bao giờ làm hỏng lượt in", () => {
   it("mẫu tắt: chép nguyên phiếu sàn, đủ mọi trang", async () => {
     const { result, pages, sourcePages } = await render(ChannelName.TIKTOK, sample("D"), DEFAULT_PRINT_TEMPLATE);
-    expect(result).toEqual({ applied: false, extraSheets: 0, composed: null, moldKey: null });
+    expect(result).toEqual({ applied: false, extraSheets: 0, composed: null, moldKey: null, skipped: "off" });
     expect(sourcePages).toBe(2);
     expect(pages).toBe(2);
   });

@@ -27,6 +27,12 @@ export interface RenderResult {
   composed: Composed | null;
   /** Khuôn tem đã dùng. */
   moldKey: string | null;
+  /**
+   * Vì sao KHÔNG vẽ (null khi đã vẽ): "off" mẫu tắt · "empty" đơn không có gì để in theo mẫu ·
+   * "no-mold" chưa có khuôn cho tờ này · "layout-error" dàn trang lỗi. Chỉ hai cái sau là
+   * "bật mẫu mà không in được" — nơi gọi đếm để báo khách.
+   */
+  skipped: "off" | "empty" | "no-mold" | "layout-error" | null;
 }
 
 export async function renderOrderLabel(
@@ -43,11 +49,11 @@ export async function renderOrderLabel(
 ): Promise<RenderResult> {
   const src = await PDFDocument.load(input.labelPdf, { ignoreEncryption: true });
   const all = src.getPageIndices();
-  const copyAll = async (): Promise<RenderResult> => {
+  const copyAll = async (skipped: NonNullable<RenderResult["skipped"]>): Promise<RenderResult> => {
     for (const page of await out.copyPages(src, all)) out.addPage(page);
-    return { applied: false, extraSheets: 0, composed: null, moldKey: null };
+    return { applied: false, extraSheets: 0, composed: null, moldKey: null, skipped };
   };
-  if (!input.template.enabled || all.length === 0) return copyAll();
+  if (!input.template.enabled || all.length === 0) return copyAll("off");
 
   const first = src.getPage(0);
   const mold = resolveMold(
@@ -55,13 +61,13 @@ export async function renderOrderLabel(
     { width: first.getWidth(), height: first.getHeight() },
     { allowSample: input.allowSampleMolds }
   );
-  if (!mold) return copyAll();
+  if (!mold) return copyAll("no-mold");
 
   let composed: Composed;
   let sheets: Composed[] = [];
   try {
     const contents = buildBlocks(input.facts, input.template);
-    if (contents.length === 0) return copyAll();
+    if (contents.length === 0) return copyAll("empty");
     const measurer = pdfMeasurer(fonts);
     composed = composeZone(contents, zoneFrame(mold), measurer);
     if (composed.overflow) {
@@ -74,12 +80,12 @@ export async function renderOrderLabel(
     }
   } catch (err) {
     console.error(`[label-print] dàn trang lỗi, in nguyên phiếu sàn: ${(err as Error).message}`);
-    return copyAll();
+    return copyAll("layout-error");
   }
 
   const pages = await out.copyPages(src, mold.dropExtraPages ? [0] : all);
   for (const page of pages) out.addPage(page);
   paintLabelZone(pages[0], mold, composed, fonts);
   addExtraSheets(out, sheets, fonts);
-  return { applied: true, extraSheets: sheets.length, composed, moldKey: mold.key };
+  return { applied: true, extraSheets: sheets.length, composed, moldKey: mold.key, skipped: null };
 }
