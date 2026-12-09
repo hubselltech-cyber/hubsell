@@ -80,7 +80,10 @@ export const LABEL_MOLDS: LabelMold[] = [
     dropExtraPages: false,
     sampleOnly: true,
   },
-  // ── Tem thật, đo 09/12 (docs mục 10.18) ───────────────────────────────────────────────────
+  // ── Tem thật, đo 09/12, BẬT 10/12 (docs mục 10.18) ────────────────────────────────────────
+  //    Trước khi bật, mỗi khuôn đã được soi + VẼ THỬ trên tem thật bằng script (khuôn ghi
+  //    `trial: true`, chạy PROBE_RENDER=1): viền khung vẽ ra đúng tọa độ, trang không xoay,
+  //    không trùm mã vạch / QR, không cắt nét kẻ. Khuôn mới cũng phải đi đúng trình tự đó.
   {
     // Tem TikTok kèm phiếu đóng gói. 18 đơn / 4 gian / J&T, hãng tên "GH…", Viettel × Standard, Next-day,
     // Bulky: tiêu đề bảng sản phẩm luôn ở cùng độ cao (đỉnh chữ 122,4 pt), phần tem phía trên
@@ -92,7 +95,6 @@ export const LABEL_MOLDS: LabelMold[] = [
     zone: { left: 5, bottom: 5, right: 293, top: 131 },
     dropExtraPages: true,
     sampleOnly: false,
-    trial: true,
   },
   {
     // Shopee — SPX Express. 12 đơn / 2 gian (1 và 3 món): ô "Nội dung hàng" nằm giữa hai nét kẻ
@@ -107,7 +109,6 @@ export const LABEL_MOLDS: LabelMold[] = [
     dropExtraPages: false,
     carriers: ["SPX Express"],
     sampleOnly: false,
-    trial: true,
   },
   {
     // Shopee — Giao Hàng Nhanh. Đo 4 đơn / 1 gian (đều 1 món): ô nằm giữa hai nét kẻ 79,0 và
@@ -121,6 +122,5 @@ export const LABEL_MOLDS: LabelMold[] = [
     dropExtraPages: false,
     carriers: ["Giao Hàng Nhanh"],
     sampleOnly: false,
-    trial: true,
   },
 ];

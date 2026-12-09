@@ -8,7 +8,7 @@ import {
   FAKE_CONTENT_BOX_TOP,
   FAKE_TIKTOK_TABLE_TOP,
 } from "../../fulfillment/fake-label-pdf";
-import { moldFitsCarrier, platformHasMold, resolveMold } from "../molds/resolve";
+import { moldFitsCarrier, platformHasMold, realMoldCarriers, resolveMold } from "../molds/resolve";
 import type { OrderFacts } from "../order-facts";
 import { embedPrintFonts, pdfMeasurer } from "../paint-pdf";
 import { renderOrderLabel } from "../render";
@@ -59,12 +59,28 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     }
   });
 
-  it("khuôn thật còn đang THỬ: production chưa vẽ gì, sàn chưa được coi là có khuôn", () => {
-    expect(LABEL_MOLDS.every((m) => m.sampleOnly || m.trial)).toBe(true);
-    for (const p of PLATFORMS) {
-      expect(resolveMold(p, A6, { allowSample: false, carrier: "SPX Express" })).toBeNull();
-      expect(platformHasMold(p, { allowSample: false })).toBe(false);
+  it("production (không dùng khuôn mẫu): TikTok mọi hãng, Shopee chỉ hãng đã đo, Lazada chưa có khuôn", () => {
+    const real = { allowSample: false };
+    const TIKTOK_PAGE = { width: 298, height: 420 };
+    const SHOPEE_PAGE = { width: 297.1, height: 419 };
+    expect(platformHasMold(ChannelName.TIKTOK, real)).toBe(true);
+    expect(platformHasMold(ChannelName.SHOPEE, real)).toBe(true);
+    expect(platformHasMold(ChannelName.LAZADA, real)).toBe(false);
+    expect(resolveMold(ChannelName.TIKTOK, TIKTOK_PAGE, { ...real, carrier: "Standard shipping · J&T Express" })?.key).toBe("tiktok-packing-slip");
+    expect(resolveMold(ChannelName.TIKTOK, TIKTOK_PAGE, { ...real, carrier: null })?.key).toBe("tiktok-packing-slip");
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Express" })?.key).toBe("shopee-spx-express");
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "Giao Hàng Nhanh" })?.key).toBe("shopee-ghn");
+    for (const carrier of ["SPX Express - Trong Ngày", "SPX Instant", "GHN - Hàng Cồng Kềnh", "Viettel Post", "VTP - Hàng Cồng Kềnh", null]) {
+      expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier })).toBeNull();
     }
+    expect(resolveMold(ChannelName.LAZADA, A6, { ...real, carrier: "J&T VN" })).toBeNull();
+    // Khổ trang lạ (A5, tem 100 × 150 xoay ngang…) → không vẽ.
+    expect(resolveMold(ChannelName.TIKTOK, { width: 420, height: 595 }, real)).toBeNull();
+    expect(realMoldCarriers(ChannelName.SHOPEE)).toEqual(["SPX Express", "Giao Hàng Nhanh"]);
+    expect(realMoldCarriers(ChannelName.TIKTOK)).toBeNull();
+    expect(realMoldCarriers(ChannelName.LAZADA)).toBeNull();
+    // Máy dev / xem trước (cho dùng khuôn mẫu) vẫn gặp khuôn mẫu trước.
+    for (const p of PLATFORMS) expect(resolveMold(p, A6, { allowSample: true })?.sampleOnly).toBe(true);
   });
 
   it("khuôn ghi hãng vận chuyển chỉ khớp ĐÚNG TÊN hãng; khuôn đang thử thì đường in bỏ qua", () => {

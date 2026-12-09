@@ -32,7 +32,7 @@ import { ChannelName, Prisma, Role } from "@prisma/client";
 import { channelScope } from "../lib/channel-filter";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
-import { platformHasMold, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
+import { platformHasMold, realMoldCarriers, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
 import { previewOps, previewPdf } from "../services/label-print/preview";
 import { PRINT_SAMPLES } from "../services/label-print/samples";
 import { SHOP_MESSAGE_MAX } from "../services/label-print/template/content-rules";
@@ -241,6 +241,9 @@ router.get("/v2", async (req: AuthRequest, res, next) => {
         // bảng sản phẩm + dòng nhắn (bộ chèn cũ, và shop này đã có chỗ đặt bảng). Cả hai false =
         // in nguyên phiếu sàn.
         ready: platformHasMold(platform, { allowSample }),
+        // Khuôn thật của sàn chỉ áp cho vài hãng vận chuyển (Shopee: mỗi hãng một bố cục tem) →
+        // màn nói rõ đơn hãng nào in được. null = mọi hãng. Máy dev dùng khuôn mẫu = mọi hãng.
+        carriers: allowSample ? null : realMoldCarriers(platform),
         legacy: overlaySupported(platform) && legacyCanPlace(set.legacy[platform], autoDetectEnabled()),
       })),
       overrides,

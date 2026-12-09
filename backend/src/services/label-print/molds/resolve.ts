@@ -23,6 +23,16 @@ export function platformHasMold(platform: ChannelName, opts: { allowSample: bool
   return (opts.molds ?? LABEL_MOLDS).some((m) => m.platform === platform && !m.trial && (!m.sampleOnly || opts.allowSample));
 }
 
+/**
+ * Các hãng vận chuyển mà khuôn THẬT của sàn này áp cho — để màn nói rõ với khách đơn hãng nào in
+ * được chú thích. null = không giới hạn theo hãng (hoặc sàn chưa có khuôn thật).
+ */
+export function realMoldCarriers(platform: ChannelName, molds: LabelMold[] = LABEL_MOLDS): string[] | null {
+  const real = molds.filter((m) => m.platform === platform && !m.sampleOnly && !m.trial);
+  if (real.length === 0 || real.some((m) => !m.carriers?.length)) return null;
+  return [...new Set(real.flatMap((m) => m.carriers ?? []))];
+}
+
 /** Tên hãng vận chuyển đưa về dạng để so: bỏ dấu, bỏ khoảng trắng, chữ thường. */
 export function carrierKey(name: string | null | undefined): string {
   return (name ?? "")

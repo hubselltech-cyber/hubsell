@@ -207,6 +207,7 @@ export function PreviewPane({
   const sample = samples.some((s) => s.key === pickedSample) ? pickedSample : (samples[0]?.key ?? DEFAULT_SAMPLE);
   const support = platformSupport(state, platform);
   const platformLabel = CHANNEL_META[platform].label;
+  const carriers = state.platforms.find((p) => p.platform === platform)?.carriers ?? null;
 
   // Sàn mới in được bảng + dòng nhắn → xem trước đúng phần đó, không vẽ thứ chưa in được.
   const shown = React.useMemo<PrintTemplate>(
@@ -304,6 +305,13 @@ export function PreviewPane({
             {support === "table-only" && (
               <p className="text-sm text-slate-700">
                 Trên vận đơn {platformLabel} hiện mới in được bảng sản phẩm và dòng nhắn.
+              </p>
+            )}
+            {support === "full" && carriers && carriers.length > 0 && (
+              <p className="text-sm text-slate-700">
+                Vận đơn {platformLabel} hiện in được chú thích với đơn giao qua {carriers.join(", ")}. Đơn của hãng vận
+                chuyển khác vẫn in nguyên phiếu của sàn. Ô hàng hóa trên vận đơn thật hẹp hơn hình minh họa, nên đơn
+                nhiều sản phẩm có thể cần tờ kèm sớm hơn.
               </p>
             )}
             {preview && preview.sheets.length > 0 && (

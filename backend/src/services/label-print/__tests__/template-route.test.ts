@@ -129,7 +129,7 @@ describe("gian này in theo mẫu nào", () => {
 describe("chia đường cho một lượt in", () => {
   const orders = () => [order("TIKTOK"), order("TIKTOK"), order("SHOPEE"), order("LAZADA")];
 
-  it("PRODUCTION (chưa có khuôn thật) + shop còn mẫu cũ: TikTok chèn bảng gọn y như trước, sàn khác in nguyên", () => {
+  it("PRODUCTION + shop còn mẫu cũ (chưa lưu mẫu mới): TikTok chèn bảng gọn y như trước, sàn khác in nguyên", () => {
     const routes = routeOrders(emptySet({ legacy: { TIKTOK: OLD_ON } }), orders(), { allowSampleMolds: false });
     expect(routes.blocks).toEqual([]);
     expect(routes.notReady).toBe(0);
@@ -139,13 +139,14 @@ describe("chia đường cho một lượt in", () => {
     expect(routes.legacy[0].orders).toHaveLength(2);
   });
 
-  it("PRODUCTION + shop đã lưu mẫu mới: TikTok vẫn chèn bảng (giữ chiều cao vùng đã đặt), sàn khác đếm 'chưa sẵn sàng'", () => {
+  it("PRODUCTION + shop đã lưu mẫu mới: TikTok và Shopee đã có khuôn thật → đi bộ khối mới (thôi bảng gọn kiểu cũ), Lazada đếm 'chưa sẵn sàng'", () => {
     const set = emptySet({ defaultTemplate: { ...NEW_ON, shopMessage: "Xin cảm ơn" }, legacy: { TIKTOK: OLD_ON } });
-    const routes = routeOrders(set, orders(), { allowSampleMolds: false });
-    expect(routes.blocks).toEqual([]);
-    expect(routes.notReady).toBe(2);
-    expect(routes.legacy).toHaveLength(1);
-    expect(routes.legacy[0].template).toMatchObject({ enabled: true, note: "Xin cảm ơn", manualZoneMm: 38, onePage: true });
+    const list = orders();
+    const routes = routeOrders(set, list, { allowSampleMolds: false });
+    const withMold = list.filter((o) => o.channel.channelName === "TIKTOK" || o.channel.channelName === "SHOPEE");
+    expect(routes.blocks.map((b) => b.order.id).sort()).toEqual(withMold.map((o) => o.id).sort());
+    expect(routes.notReady).toBe(list.length - withMold.length);
+    expect(routes.legacy).toEqual([]);
   });
 
   it("có khuôn (máy dev với tem mẫu): mọi sàn đi bộ khối mới, gian có mẫu riêng dùng mẫu riêng", () => {
@@ -160,11 +161,13 @@ describe("chia đường cho một lượt in", () => {
     expect(routes.blocks[0].template.shopMessage).toBe("");
   });
 
-  it("mẫu mới bật nhưng tắt bảng, sàn chưa có khuôn → TikTok không chèn gì (không vẽ bảng khách đã tắt)", () => {
+  it("mẫu mới bật nhưng tắt bảng: TikTok đi bộ khối mới, KHÔNG rơi về bảng gọn kiểu cũ (không vẽ bảng khách đã tắt)", () => {
     const set = emptySet({ defaultTemplate: { ...NEW_ON, pickTable: { ...NEW_ON.pickTable, on: false } }, legacy: { TIKTOK: OLD_ON } });
     const routes = routeOrders(set, [order("TIKTOK")], { allowSampleMolds: false });
     expect(routes.legacy).toEqual([]);
-    expect(routes.notReady).toBe(1);
+    expect(routes.blocks).toHaveLength(1);
+    expect(routes.blocks[0].template.pickTable.on).toBe(false);
+    expect(routes.notReady).toBe(0);
   });
 
   it("chỉ đơn bật cột vị trí mới cần đọc vị trí kệ", () => {

@@ -11563,6 +11563,8 @@ export interface PrintTemplatePlatform {
   ready: boolean;
   /** Chưa có khuôn nhưng bộ chèn cũ làm được: chỉ bảng sản phẩm + dòng nhắn. */
   legacy: boolean;
+  /** Chỉ đơn của các hãng vận chuyển này in được chú thích; null / thiếu = mọi hãng. */
+  carriers?: string[] | null;
 }
 
 export interface PrintTemplateState {
