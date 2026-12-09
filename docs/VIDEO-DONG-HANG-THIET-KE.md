@@ -3091,7 +3091,7 @@ Máy chủ: `lib/group-commit.ts` (bộ ghi gộp thuần) · `lib/pack-upload-t
 3. Quay thử 2–3 clip bằng webcam: video hiện ở danh sách, số giờ trừ đúng một lần, quay lại tem cũ báo "đã quay rồi". Lệch gì thì gỡ biến → về v1 ngay, vé đã cấp vẫn báo xong được.
 4. App dùng v2 từ bản dựng kho có màn quay (mục 40.5).
 
-## 43. LỖ HỔNG luật xóa đơn HỦY: đơn giao thất bại bị nhận nhầm là "hủy ngang" (09/12/2026 ~15:40, tìm ra khi tra đơn khách báo tráo hàng) — tối 09/12 ĐÃ SỬA trên LOCAL (43.1–43.3), ⏳ anh bảo commit + push
+## 43. LỖ HỔNG luật xóa đơn HỦY: đơn giao thất bại bị nhận nhầm là "hủy ngang" (09/12/2026 ~15:40, tìm ra khi tra đơn khách báo tráo hàng) — tối 09/12 ĐÃ SỬA, LÊN PROD `b8b73f73` 20:16 (43.1–43.4)
 
 - **Anh hỏi:** "Đơn hủy ngang theo luật là phải hết hạn khiếu nại mới được xóa đúng không?" → KHÔNG: L2 (1 ngày sau khi thấy hủy, sàn ngày quay + 7)
   là số EM tự chọn (mục 32.1). Câu anh chốt 25/11 "hết hạn khiếu nại 3 ngày thì xóa" chỉ đúng nguyên văn ở L4 / L7; L3 / L5 em áp số 3.
@@ -3132,7 +3132,7 @@ lẫn giao thất bại chưa lộ dấu.
 
 **Kết luận: KHÔNG có nguồn "chưa bàn giao" đủ chắc trên cả ba sàn → mặc định GIỮ mọi đơn hủy có video (đúng nhánh dự phòng của đề bài).**
 
-### 43.2 ĐÃ SỬA trên LOCAL (09/12 ~20:10) — CHƯA commit, CHƯA push
+### 43.2 ĐÃ SỬA (09/12 ~20:10 trên local → commit `b8b73f73` + push 20:13, xem 43.4)
 
 - `backend/src/lib/pack-video-retention.ts`: bỏ `leftWarehouse()` + cột `stockShippedAt` khỏi luật. `RetentionOrder` thêm
   `cancelledBeforePickup: boolean` = BẰNG CHỨNG CHẮC kiện chưa rời kho. Đơn `CANCELLED` không dấu hiệu hoàn:
@@ -3165,3 +3165,15 @@ lẫn giao thất bại chưa lộ dấu.
 - **Chưa làm / chờ anh:** commit + push (Render tự lên; lượt dọn 6 giờ đầu tiên sẽ in "Bảng luật xóa đổi sang bản 2026-12-09: gỡ
   hạn cũ của N video") · sau khi lên: đọc `/health`, đếm lại `deleteRule` trên prod · điểm phụ L3 / L5 (kho nhập nguyên vẹn / ca
   đóng + 3 xóa TRƯỚC hạn khiếu nại; kho bấm nhầm "nguyên vẹn" cho kiện bị tráo → mất bằng chứng) — KHÔNG code, chờ anh quyết.
+
+### 43.4 LÊN PROD `b8b73f73` (09/12 20:13 push, anh: "Commit và push")
+
+- Commit `b8b73f73` (4 tệp backend + 1 chuỗi frontend + docs mục 43 + PROGRESS); push 20:13. `/health` máy chủ web trả `b8b73f73` lúc
+  20:16:41. Push kéo theo 3 commit tách ngưỡng thẻ HQ đang nằm ở máy (`5685b3e7` + 2 commit ghi chép) — xem `docs/HQ-SUC-KHOE.md`.
+- **Lượt dọn đầu tiên của worker mới 20:26:09 (SQL chỉ đọc):** `maintenance_jobs` `pack-retention-rule-version` = `2026-12-09`,
+  gỡ **253** hạn cũ rồi tính lại ngay trong lượt. Sổ sau khi tính (video STORED, PACK 432 · UNBOX 90 — không đổi so với trước):
+  PACK chưa hạn 221 · giữ `RETURN_OPEN` 28 · L1 6 · L4 166 · L5 4 · L7 7; UNBOX giữ `RETURN_OPEN` 8 · `UNBOX_UNMATCHED` 13 · L5 41 ·
+  L7 28. **0 video L2, 0 video bị xóa trong lượt.** Chưa có video nào mang `PARCEL_RETURNING` (chưa có đơn hủy không dấu hiệu hoàn
+  nào có video) → nhánh mới CHƯA chạy trên dữ liệu thật, mới qua test.
+- Chưa kiểm: log worker Render (dòng "Bảng luật xóa đổi sang bản…"); chữ lý do giữ mới trên màn web; bản web trên Vercel.
+- Còn chờ anh: điểm phụ L3 / L5 (xóa trước hạn khiếu nại) · có lưu "trạng thái sàn trước khi hủy" để bật lại L2 không.
