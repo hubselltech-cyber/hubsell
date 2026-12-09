@@ -1,40 +1,83 @@
 // ============================================================
-// PROBE CHI DOC: HINH DANG VAN DON THAT cua san — de biet lop "chen bang san pham gon"
-// (docs/MOBILE-CHUAN-BI-HANG-IN-PHIEU.md muc 5–6, 19/11/2026) do dung vung tren phieu that
-// hay khong, TRUOC khi bat mau cho khach.
+// PROBE CHI DOC: HINH DANG VAN DON THAT cua san — do de dien SO KHUON TEM
+// (src/config/label-molds.ts) va tra loi cac gia thuyet cua docs/CHU-THICH-VAN-DON-KHAO-SAT.md
+// muc 6 + 10.16 TRUOC khi bat chu thich tren van don cho khach.
 //
-//   npx tsx scripts/label-shape-probe.ts "<shopName>" [SHOPEE|TIKTOK|LAZADA] [so don, mac dinh 5]
-//   vd: npx tsx scripts/label-shape-probe.ts "ANO Official" TIKTOK 8
+//   npx tsx scripts/label-shape-probe.ts "<shopName>" [SHOPEE|TIKTOK|LAZADA] [so don, mac dinh 5] [so don do them, mac dinh 2]
+//   vd: npx tsx scripts/label-shape-probe.ts "ANO Official" TIKTOK 8 2
 //
 // Lam gi: lay N don DA XU LY gan nhat cua gian (don con in duoc phieu), uu tien don NHIEU
-// DONG HANG, goi dung ham dang dung de in (adapter.fetchLabels, tung don) roi voi moi tep in
-// MOT dong: so trang, kho trang, co lop chu khong, dong tieu de bang san pham nam o dau, vung
-// chen se la bao nhieu mm tu day tem, trong vung do co dong nao KHONG phai bang san pham.
-// Cuoi cung gom theo hang van chuyen: vung chen nho nhat / lon nhat.
+// DONG HANG, goi dung ham dang dung de in (adapter.fetchLabels, tung don) roi do tung tep:
+//   dong 1  so trang, kho trang (pt), co lop chu khong, bao nhieu net ve / anh;
+//   dong 2  VUNG HANG HOA: khung (pt, goc duoi-trai — dung he cua LabelMold.zone), do tu net ke
+//           quanh dong moc hay chi uoc luong, trong vung co dong la khong, ma vach / anh gan
+//           nhat cach bao nhieu mm, dai giay trong lon nhat cua trang.
+// Cuoi cung gom theo hang van chuyen + kho trang va in DONG KHUON GOI Y.
 //
-// Tra loi nam gia thuyet G1–G5 cua docs muc 6:
-//   G1 bang bat dau o CUNG do cao voi moi don cung hang?   → cot zoneTop + bang tom tat theo hang
-//   G2 46 mm dung voi J&T? hang khac bao nhieu?            → nhu tren
-//   G3 trang 2 tro di la phan tran cua bang san pham?      → cot pages doi chieu items + dong p2
-//   G4 tep co lop chu + tieu de dung "Tong N mat hang"?    → cot text + head
-//   G5 trong vung chen khong co gi ngoai bang san pham?    → cot odd + dong "!! la"
+// Gia thuyet tra loi:
+//   G1  vung hang hoa nam CUNG cho voi moi don cung hang?   → bang tom tat (do lech top / bottom)
+//   G2  46 mm dung voi J&T? hang khac bao nhieu?            → nhu tren
+//   G3  trang 2 tro di la phan tran cua bang san pham?      → cot pages doi chieu items + dong p2
+//   G4  tep co lop chu + dong moc dung nhu da doan?         → cot text + head
+//   G5  trong vung khong co gi ngoai noi dung hang?         → cot odd + dong "!! la"
+//   G7  ma vach / QR cach vung bao xa (ne >= 5 mm du khong) → cot code
+//   G6  (LAZADA) xin kem danh sach mon thi danh sach nam o dau, tem co doi cho khong
+//   G11 (TIKTOK) tem tran SHIPPING_LABEL de trong nua duoi hay phong kin trang
+//   G12 (SHOPEE) get_shipping_document_data_info tra gi (duoc tu dung tem khong)
+// G6 / G11 / G12 chi chay voi [so don do them] don dau (mac dinh 2; dat 0 de bo qua).
 //
-// TU CHUA: khong import lop label-overlay (chua len prod luc viet script) — luat do vung o day
-// CHEP TU backend/src/services/label-overlay/locate.ts; khi lop do len prod thi doi sang import.
-// Chu in ra KHONG DAU, moi don mot dong ngan: Render Shell hien loi ky tu co dau va cat dong dai.
+// SO LENH GOI SAN: moi don toi da ~3 lenh lay phieu (nhu luc in). Moi don "do them":
+//   TikTok +1 lenh shipping_documents + 1 lan tai tep; Lazada +1 lenh document/get + 1 lan tai
+//   tep; Shopee +1 lenh get_shipping_document_data_info (KHONG gui recipient_address_info).
+//   Deu la lenh DOC cua don chua ban giao — khong doi trang thai don.
+//   Duong dan + tham so cua lenh Shopee G12 lay theo tri nho va SDK cong dong, CHUA doi chieu
+//   duoc tai lieu chinh thuc (open.shopee.com chan doc tu dong): san bao loi tham so thi day
+//   la cau tra loi can ghi lai, khong phai loi script.
 //
-// KHONG ghi bang nghiep vu, KHONG luu tep, KHONG in ten / SDT / dia chi nguoi mua (chi in dong
-// chu nam trong vung bang san pham va cac dong co chu "hang / san pham"). Lenh goi san deu la
-// lenh lay phieu cua don chua ban giao — khong doi trang thai don; moi don toi da ~3 lenh san.
-// Chay tren Render shell worker (token gian chi co o DB prod).
+// KHONG ghi bang nghiep vu, KHONG luu tep, KHONG in ten / SDT / dia chi nguoi mua: chi in dong
+// chu nam trong vung hang hoa va cac dong co chu "hang / san pham"; G12 chi in TEN truong + kieu
+// du lieu, khong in gia tri. Chu in ra KHONG DAU, dong ngan: Render Shell hien loi ky tu co dau.
+//
+// BO NHO: pdf.js nap ~115 MB va khong tu tra lai (xem label-overlay/read-page.ts) — chay luc
+// vang, giu so don <= 20; dong cuoi in RSS cua tien trinh.
+//
+// Chay tren Render shell worker (token gian chi co o DB prod). Tren may dev: dat
+// FULFILLMENT_FAKE=1 → tem + cac loai phieu "do them" lay tu san gia lap, KHONG goi san that.
 // ============================================================
 
 import "dotenv/config";
-import { ChannelName, ShippingStatus } from "@prisma/client";
+import { ChannelName, ShippingStatus, type Channel } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
+import { platformFetch } from "../src/lib/platform-http";
 import { getFulfillmentAdapter, type FulfillOrderRef } from "../src/services/fulfillment";
+import { buildFakeLabelPdf, type FakeLabelInput } from "../src/services/fulfillment/fake-label-pdf";
+import { getShippingDocument } from "../src/integrations/tiktok/client";
+import { getValidAccessToken } from "../src/integrations/tiktok/service";
+import { getPackageDocument } from "../src/integrations/lazada/client";
+import { getValidLazadaAccessToken } from "../src/integrations/lazada/service";
+import { callShopPost, type ShopeeEnvelope } from "../src/integrations/shopee/client";
+import { getShopeeConfig } from "../src/integrations/shopee/config";
+import { getValidShopeeAccessToken } from "../src/integrations/shopee/service";
+import {
+  codeBoxes,
+  diffGeometry,
+  emptyBands,
+  gapBetween,
+  lowestInk,
+  measureGoodsZone,
+  readLabelGeometry,
+  GOODS_ANCHORS,
+  type GeoLine,
+  type LabelGeometry,
+  type PageGeometry,
+} from "../src/services/label-print/molds/measure";
 
 const MM = 25.4 / 72;
+const FAKE = process.env.FULFILLMENT_FAKE === "1" && process.env.NODE_ENV !== "production";
+/** Do lech (pt) con coi la "cung mot cho" giua cac don — bang sai so kho trang cua molds/resolve.ts. */
+const FIXED_TOLERANCE = 2;
+
+type Platform = keyof typeof GOODS_ANCHORS;
 
 /** Bo dau tieng Viet + ky tu ngoai ASCII de doc duoc tren Render Shell. */
 function ascii(s: string, max = 44): string {
@@ -47,72 +90,238 @@ function ascii(s: string, max = 44): string {
     .trim();
   return t.length > max ? `${t.slice(0, max)}~` : t;
 }
+const mm = (pt: number) => (pt * MM).toFixed(0);
+const pt = (n: number) => n.toFixed(1);
+const rssMb = () => (process.memoryUsage().rss / 1024 / 1024).toFixed(0);
+const errText = (err: unknown) => ascii(err instanceof Error ? err.message : String(err), 90);
 
-interface Line {
-  text: string;
-  y: number;
+/** Dong nghi la cua phan san pham tren phieu bat ky san nao — tim moc cho luat moi. */
+const GOODS_HINT = /mặt hàng|sản phẩm|nội dung hàng|tổng sl|items?\b|sku|qty|số lượng/i;
+/** Dong KHONG duoc nam trong vung hang hoa: tien thu ho, chu ky, ma van don, ma don. */
+const ODD = /cod|thu hộ|tiền thu|chữ ký|ký nhận|mã vận|tracking|order id|người nhận|người gửi/i;
+
+interface ProbeOrder {
+  id: string;
+  orderCode: string;
+  trackingCode: string | null;
+  platformPackageId: string | null;
+  itemCount: number;
+  shippingCarrierName: string | null;
+}
+
+interface ZoneSample {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
   height: number;
 }
 
-/** Gom mau chu cung dong (lech duong goc <= 2 pt), noi theo chieu ngang. */
-function groupLines(items: { str: string; x: number; y: number; height: number }[]): Line[] {
-  const sorted = items.filter((i) => i.str.trim()).sort((a, b) => b.y - a.y || a.x - b.x);
-  const lines: { y: number; height: number; parts: { x: number; str: string }[] }[] = [];
-  for (const it of sorted) {
-    const line = lines.find((l) => Math.abs(l.y - it.y) <= 2);
-    if (line) {
-      line.parts.push({ x: it.x, str: it.str });
-      line.height = Math.max(line.height, it.height);
-    } else lines.push({ y: it.y, height: it.height, parts: [{ x: it.x, str: it.str }] });
+// ── Doc tep ─────────────────────────────────────────────────────────────────
+
+async function download(kind: "TIKTOK_FILE" | "LAZADA_FILE", url: string): Promise<Buffer | null> {
+  try {
+    const res = await platformFetch(kind, url);
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.subarray(0, 4).toString("latin1") === "%PDF" ? buf : null;
+  } catch {
+    return null;
   }
-  return lines.map((l) => ({
-    y: l.y,
-    height: l.height,
-    text: l.parts
-      .sort((a, b) => a.x - b.x)
-      .map((p) => p.str)
-      .join(" ")
-      .replace(/\s+/g, " ")
-      .trim(),
-  }));
 }
 
-/** Dong tieu de bang san pham (TikTok). Chep tu locate.ts ANCHORS. */
-const ANCHOR = /(tổng|tong)\s*\d+\s*(mặt hàng|mat hang)|total\s*\d+\s*items?/i;
-/** Dong nghi la cua phan san pham tren phieu bat ky san nao — tim moc cho luat moi. */
-const GOODS_HINT = /mặt hàng|sản phẩm|nội dung hàng|tổng sl|items?\b|sku|qty|số lượng/i;
-/** Dong KHONG duoc nam trong vung chen: tien thu ho, chu ky, ma van don, ma don. */
-const ODD = /cod|thu hộ|tiền thu|chữ ký|ký nhận|mã vận|tracking|order id|người nhận|người gửi/i;
-const ANCHOR_PAD = 5;
-const BOTTOM = 6;
-
-async function readPages(pdf: Buffer) {
-  const { getDocumentProxy } = await import("unpdf");
-  const doc = await getDocumentProxy(new Uint8Array(pdf));
-  const out: { width: number; height: number; items: number; lines: Line[] }[] = [];
-  for (let n = 1; n <= Math.min(doc.numPages, 2); n++) {
-    const page = await doc.getPage(n);
-    const vp = page.getViewport({ scale: 1 });
-    const content = await page.getTextContent();
-    const items = (content.items as { str?: string; transform?: number[]; height?: number }[])
-      .filter((i) => typeof i.str === "string" && Array.isArray(i.transform))
-      .map((i) => ({
-        str: i.str as string,
-        x: i.transform![4],
-        y: i.transform![5],
-        height: i.height || Math.abs(i.transform![3]) || 0,
-      }));
-    out.push({ width: vp.width, height: vp.height, items: items.length, lines: groupLines(items) });
-  }
-  return { pageCount: doc.numPages, pages: out };
+/** Tem cua san gia lap cho mot don — dung dung du lieu fake.ts dang dung, them loai phieu khac. */
+async function fakeLabel(channel: Channel, o: ProbeOrder, variant: FakeLabelInput["variant"]): Promise<Buffer> {
+  const row = await prisma.order.findUnique({
+    where: { id: o.id },
+    select: { items: { select: { productName: true, variantName: true, channelSku: true, quantity: true } } },
+  });
+  const pdf = await buildFakeLabelPdf({
+    platform: channel.channelName,
+    shopName: channel.shopName,
+    orderCode: o.orderCode,
+    trackingCode: o.trackingCode ?? `FAKE${o.orderCode.slice(-8)}`,
+    carrierName: o.shippingCarrierName ?? "SPX Express",
+    items: (row?.items ?? []).map((i) => ({ name: i.productName, variant: i.variantName, sku: i.channelSku, quantity: i.quantity })),
+    variant,
+  });
+  return Buffer.from(pdf);
 }
+
+// ── In ket qua do ───────────────────────────────────────────────────────────
+
+function shapeText(pdf: Buffer, geo: LabelGeometry): string {
+  const p = geo.pages[0];
+  const strokes = p.marks.filter((m) => m.kind !== "image").length;
+  const images = p.marks.filter((m) => m.kind === "image").length;
+  return (
+    `${(pdf.length / 1024).toFixed(0)}KB pages=${geo.pageCount} ${pt(p.width)}x${pt(p.height)}pt` +
+    `(${mm(p.width)}x${mm(p.height)}mm) text=${p.textItems} net=${strokes} anh=${images}` +
+    (p.rotate ? ` !! XOAY ${p.rotate} do` : "")
+  );
+}
+
+function bandText(page: PageGeometry): string {
+  const band = emptyBands(page)[0];
+  if (!band) return "trong=khong co";
+  return `trong lon nhat y=${mm(band.bottom)}..${mm(band.top)}mm (cao ${mm(band.top - band.bottom)}mm)`;
+}
+
+/** In dong "vung hang hoa" cua trang dau; tra mau do de gom theo hang. */
+function reportZone(platform: Platform, page: PageGeometry): ZoneSample | null {
+  if (page.textItems === 0) {
+    console.log("   vung: KHONG CO LOP CHU (tem la anh) - script khong do duoc, phai nhin tep");
+    return null;
+  }
+  const zone = measureGoodsZone(platform, page);
+  if (!zone) {
+    console.log(`   vung: KHONG THAY DONG MOC | ${bandText(page)}`);
+    for (const l of page.lines.filter((x) => GOODS_HINT.test(x.text)).slice(0, 4)) {
+      console.log(`   goi y y=${mm(l.y)}mm(${((l.y / page.height) * 100).toFixed(0)}%) "${ascii(l.text, 50)}"`);
+    }
+    return null;
+  }
+  const inside = page.lines.filter((l) => l.y <= zone.top && l.y >= zone.bottom && l !== zone.anchor);
+  const odd = inside.filter((l) => ODD.test(l.text));
+  const codes = codeBoxes(page);
+  const nearest = codes.length ? Math.min(...codes.map((c) => gapBetween(zone, c))) : null;
+  console.log(
+    `   vung[${zone.how}] L${pt(zone.left)} B${pt(zone.bottom)} R${pt(zone.right)} T${pt(zone.top)}pt ` +
+      `(cao ${mm(zone.top - zone.bottom)}mm, dinh cach day ${mm(zone.top)}mm) inZone=${inside.length} odd=${odd.length} ` +
+      `code=${nearest === null ? "khong thay" : `${mm(nearest)}mm`} head="${ascii(zone.anchor.text, 24)}"`
+  );
+  console.log(`   ${bandText(page)}`);
+  for (const l of odd.slice(0, 3)) console.log(`   !! la y=${mm(l.y)}mm "${ascii(l.text, 50)}"`);
+  return { left: zone.left, right: zone.right, top: zone.top, bottom: zone.bottom, width: page.width, height: page.height };
+}
+
+function yRange(lines: { page: number; line: GeoLine }[]): string {
+  const byPage = new Map<number, number[]>();
+  for (const l of lines) byPage.set(l.page, [...(byPage.get(l.page) ?? []), l.line.y]);
+  return [...byPage.entries()].map(([p, ys]) => `p${p}:${ys.length} dong y=${mm(Math.min(...ys))}..${mm(Math.max(...ys))}mm`).join(", ") || "0";
+}
+
+/** So tep dang in voi mot loai phieu khac cua cung kien. */
+function reportVariant(tag: string, name: string, base: LabelGeometry, pdf: Buffer, variant: LabelGeometry) {
+  const d = diffGeometry(base, variant);
+  console.log(`${tag} | ${name}: ${shapeText(pdf, variant)}`);
+  console.log(`   so voi tep dang in: giu nguyen cho ${d.kept} dong | mat ${yRange(d.gone)} | them ${yRange(d.added)}`);
+  for (const a of d.added.filter((x) => GOODS_HINT.test(x.line.text)).slice(0, 3)) {
+    console.log(`   them p${a.page} y=${mm(a.line.y)}mm "${ascii(a.line.text, 50)}"`);
+  }
+  return d;
+}
+
+// ── G11: tem tran TikTok ────────────────────────────────────────────────────
+
+async function probeTikTokBare(channel: Channel, o: ProbeOrder, tag: string, base: LabelGeometry): Promise<string> {
+  let pdf: Buffer | null;
+  if (FAKE) pdf = await fakeLabel(channel, o, "bare");
+  else {
+    if (!o.platformPackageId) return "chua luu ma kien";
+    const auth = await getValidAccessToken(channel);
+    const doc = await getShippingDocument({ ...auth, packageId: o.platformPackageId, documentType: "SHIPPING_LABEL" });
+    const url = doc.doc_url?.trim();
+    pdf = url ? await download("TIKTOK_FILE", url) : null;
+  }
+  if (!pdf) return "san khong tra tep SHIPPING_LABEL";
+  const geo = await readLabelGeometry(pdf);
+  const d = reportVariant(tag, "G11 tem tran", base, pdf, geo);
+  const page = geo.pages[0];
+  if (page.textItems === 0) return "tem tran la anh - phai nhin tep";
+  if (d.gone.length === 0 && d.added.length === 0) return "GIONG HET tep dang in (san khong tra ban gop cho kien nay?)";
+  const floor = lowestInk(page) ?? 0;
+  const bottomBand = emptyBands(page).find((b) => b.bottom === 0);
+  const same = Math.abs(page.width - base.pages[0].width) <= FIXED_TOLERANCE && Math.abs(page.height - base.pages[0].height) <= FIXED_TOLERANCE;
+  console.log(
+    `   tem tran: muc thap nhat y=${mm(floor)}mm | ${bottomBand ? `DE TRONG ${mm(bottomBand.top)}mm o day` : "KHONG de trong o day"} | kho ${same ? "bang" : "KHAC"} tep dang in`
+  );
+  return bottomBand ? `de trong ${mm(bottomBand.top)}mm o day, giu cho ${d.kept} dong` : `kin trang (muc toi y=${mm(floor)}mm)`;
+}
+
+// ── G6: Lazada xin kem danh sach mon ────────────────────────────────────────
+
+async function probeLazadaItemList(channel: Channel, o: ProbeOrder, tag: string, base: LabelGeometry): Promise<string> {
+  let pdf: Buffer | null = null;
+  if (FAKE) pdf = await fakeLabel(channel, o, "item-list");
+  else {
+    if (!o.platformPackageId) return "chua luu ma kien";
+    const token = await getValidLazadaAccessToken(channel);
+    const doc = await getPackageDocument(token, [o.platformPackageId], undefined, { printItemList: true });
+    if (doc.pdfUrl) {
+      pdf = await download("LAZADA_FILE", doc.pdfUrl);
+      const m = !pdf && /\/oss\/galaxy\/proxy\/(.+)$/.exec(doc.pdfUrl);
+      if (m) pdf = await download("LAZADA_FILE", `https://${m[1]}`);
+    }
+    if (!pdf && doc.file) {
+      const decoded = Buffer.from(doc.file, "base64");
+      pdf = decoded.subarray(0, 4).toString("latin1") === "%PDF" ? decoded : null;
+    }
+  }
+  if (!pdf) return "san khong tra tep PDF khi xin kem danh sach";
+  const geo = await readLabelGeometry(pdf);
+  const d = reportVariant(tag, "G6 kem danh sach mon", base, pdf, geo);
+  if (geo.pages[0].textItems === 0) return "tep la anh - phai nhin tep";
+  if (d.added.length === 0) return "KHONG them dong nao (san bo qua print_item_list?)";
+  const onLabelPage = d.added.filter((a) => a.page === 1).length;
+  const moved = d.gone.length;
+  if (onLabelPage === 0 && moved === 0) return `danh sach nam RIENG o trang sau (${geo.pageCount} trang), tem giu nguyen`;
+  return `danh sach CHEN VAO trang tem: them ${onLabelPage} dong o trang 1, ${moved} dong cua tem doi cho`;
+}
+
+// ── G12: Shopee tu dung tem ─────────────────────────────────────────────────
+
+/** Ten truong + kieu du lieu, KHONG in gia tri (co the la ten / dia chi nguoi nhan). */
+function keysOf(value: unknown): string {
+  if (!value || typeof value !== "object") return typeof value;
+  if (Array.isArray(value)) return `[${value.length}]${value.length ? ` cua {${keysOf(value[0])}}` : ""}`;
+  return Object.entries(value as Record<string, unknown>)
+    .map(([k, v]) => `${k}:${Array.isArray(v) ? `[${v.length}]` : v === null ? "null" : typeof v === "object" ? "{..}" : typeof v}`)
+    .join(" ");
+}
+
+function printWrapped(prefix: string, text: string) {
+  for (let i = 0; i < text.length; i += 110) console.log(`${prefix}${text.slice(i, i + 110)}`);
+}
+
+async function probeShopeeDataInfo(channel: Channel, o: ProbeOrder, tag: string): Promise<string> {
+  let response: Record<string, unknown> | undefined;
+  if (FAKE) {
+    // San gia lap: mau tra ve CHI de chay thu duong in ket qua, khong phai du lieu cua Shopee.
+    response = { shipping_document_info: { tracking_number: "x", shipping_carrier: "x", cod_amount: 0 }, recipient_address_info: [] };
+  } else {
+    try {
+      const { accessToken, shopId } = await getValidShopeeAccessToken(channel);
+      const raw = await callShopPost<ShopeeEnvelope & { response?: Record<string, unknown> }>(
+        "/api/v2/logistics/get_shipping_document_data_info",
+        accessToken,
+        shopId,
+        { order_sn: o.orderCode },
+        "get_shipping_document_data_info",
+        getShopeeConfig()
+      );
+      response = raw.response;
+    } catch (err) {
+      console.log(`${tag} | G12 data_info: SAN TU CHOI: ${errText(err)}`);
+      return `san tu choi: ${errText(err)}`;
+    }
+  }
+  console.log(`${tag} | G12 data_info${FAKE ? " (GIA LAP)" : ""}: truong tra ve = ${Object.keys(response ?? {}).join(", ") || "(rong)"}`);
+  const info = response?.shipping_document_info;
+  if (info) printWrapped("   shipping_document_info: ", keysOf(info));
+  return info ? `tra shipping_document_info ${Object.keys(info as object).length} truong` : "khong co shipping_document_info";
+}
+
+// ── Chinh ───────────────────────────────────────────────────────────────────
 
 async function main() {
   const shopName = process.argv[2];
   const platformArg = (process.argv[3] ?? "").toUpperCase();
   const take = Math.min(20, Math.max(1, Number(process.argv[4]) || 5));
+  const extra = process.argv[5] === undefined ? 2 : Math.min(5, Math.max(0, Number(process.argv[5]) || 0));
   if (!shopName) {
-    console.error('Cach dung: npx tsx scripts/label-shape-probe.ts "<shopName>" [SHOPEE|TIKTOK|LAZADA] [so don]');
+    console.error('Cach dung: npx tsx scripts/label-shape-probe.ts "<shopName>" [SHOPEE|TIKTOK|LAZADA] [so don] [so don do them]');
     process.exit(1);
   }
   const channel = await prisma.channel.findFirst({
@@ -123,44 +332,38 @@ async function main() {
     process.exit(1);
   }
   const adapter = getFulfillmentAdapter(channel.channelName);
-  if (!adapter?.supported) {
+  if (!adapter?.supported || !(channel.channelName in GOODS_ANCHORS)) {
     console.error(`San ${channel.channelName} chua co adapter in phieu`);
     process.exit(1);
   }
+  const platform = channel.channelName as Platform;
 
   // Don con in duoc phieu = Da xu ly (hang chua lay kien). Nhieu dong hang truoc: do la ca
   // bang san pham dai / tran trang can soi nhat.
-  const orders = await prisma.order.findMany({
+  const orders: ProbeOrder[] = await prisma.order.findMany({
     where: { channelId: channel.id, shippingStatus: ShippingStatus.PROCESSED },
     orderBy: [{ itemCount: "desc" }, { createdAt: "desc" }],
     take,
-    select: {
-      id: true,
-      orderCode: true,
-      trackingCode: true,
-      platformPackageId: true,
-      itemCount: true,
-      shippingCarrierName: true,
-    },
+    select: { id: true, orderCode: true, trackingCode: true, platformPackageId: true, itemCount: true, shippingCarrierName: true },
   });
-  console.log(`GIAN ${channel.channelName} "${ascii(channel.shopName)}" - ${orders.length} don Da xu ly`);
+  console.log(
+    `GIAN ${platform} "${ascii(channel.shopName)}" - ${orders.length} don Da xu ly${FAKE ? " | SAN GIA LAP (khong goi san that)" : ""}`
+  );
   if (orders.length === 0) return;
 
-  const byCarrier = new Map<string, number[]>();
+  const rssStart = rssMb();
+  const groups = new Map<string, ZoneSample[]>();
+  const extras: string[] = [];
+  const extraCarriers = new Set<string>();
   let n = 0;
   let withText = 0;
   let located = 0;
   let multiPage = 0;
-  let oddTotal = 0;
   for (const o of orders) {
     n += 1;
-    const tag = `#${n} ..${o.orderCode.slice(-6)} items=${o.itemCount} ${ascii(o.shippingCarrierName ?? "?", 14)}`;
-    const ref: FulfillOrderRef = {
-      id: o.id,
-      orderCode: o.orderCode,
-      trackingCode: o.trackingCode,
-      platformPackageId: o.platformPackageId,
-    };
+    const carrier = ascii(o.shippingCarrierName ?? "?", 14);
+    const tag = `#${n} ..${o.orderCode.slice(-6)} items=${o.itemCount} ${carrier}`;
+    const ref: FulfillOrderRef = { id: o.id, orderCode: o.orderCode, trackingCode: o.trackingCode, platformPackageId: o.platformPackageId };
     let pdf: Buffer | undefined;
     try {
       const res = await adapter.fetchLabels(channel, [ref]);
@@ -169,58 +372,81 @@ async function main() {
         console.log(`${tag} | SAN KHONG TRA PHIEU: ${ascii(res.failed[0]?.reason ?? "?", 70)}`);
         continue;
       }
+      // Ma kien vua hoi duoc trong luc lay phieu — dung luon cho phan do them, khong hoi lai san.
+      o.platformPackageId ??= res.discovered.get(o.id)?.packageId ?? null;
     } catch (err) {
-      console.log(`${tag} | LOI lay phieu: ${ascii(err instanceof Error ? err.message : String(err), 70)}`);
+      console.log(`${tag} | LOI lay phieu: ${errText(err)}`);
       continue;
     }
-    let read: Awaited<ReturnType<typeof readPages>>;
+    let geo: LabelGeometry;
     try {
-      read = await readPages(pdf);
+      geo = await readLabelGeometry(pdf);
     } catch (err) {
-      console.log(`${tag} | ${(pdf.length / 1024).toFixed(0)}KB KHONG DOC DUOC: ${ascii(String(err), 60)}`);
+      console.log(`${tag} | ${(pdf.length / 1024).toFixed(0)}KB KHONG DOC DUOC: ${errText(err)}`);
       continue;
     }
-    const p1 = read.pages[0];
-    if (p1.items > 0) withText += 1;
-    if (read.pageCount > 1) multiPage += 1;
-    const anchor = p1.lines.find((l) => ANCHOR.test(l.text));
-    const zoneTop = anchor ? anchor.y + anchor.height + ANCHOR_PAD : null;
-    const base =
-      `${tag} | ${(pdf.length / 1024).toFixed(0)}KB pages=${read.pageCount} ` +
-      `${(p1.width * MM).toFixed(0)}x${(p1.height * MM).toFixed(0)}mm text=${p1.items}`;
-    if (zoneTop !== null) {
+    const p1 = geo.pages[0];
+    if (p1.textItems > 0) withText += 1;
+    if (geo.pageCount > 1) multiPage += 1;
+    console.log(`${tag} | ${shapeText(pdf, geo)}`);
+    const sample = reportZone(platform, p1);
+    if (sample) {
       located += 1;
-      const mm = zoneTop * MM;
-      const key = ascii(o.shippingCarrierName ?? "?", 14);
-      byCarrier.set(key, [...(byCarrier.get(key) ?? []), mm]);
-      const inside = p1.lines.filter((l) => l.y <= zoneTop && l.y >= BOTTOM);
-      const odd = inside.filter((l) => ODD.test(l.text));
-      oddTotal += odd.length;
-      console.log(
-        `${base} zoneTop=${mm.toFixed(1)}mm(${((zoneTop / p1.height) * 100).toFixed(0)}%) ` +
-          `inZone=${inside.length} odd=${odd.length} head="${ascii(anchor!.text, 24)}"`
-      );
-      for (const l of odd.slice(0, 3)) console.log(`   !! la y=${(l.y * MM).toFixed(0)}mm "${ascii(l.text, 50)}"`);
-    } else {
-      console.log(`${base} zone=NONE`);
-      for (const l of p1.lines.filter((x) => GOODS_HINT.test(x.text)).slice(0, 4)) {
-        console.log(`   goi y y=${(l.y * MM).toFixed(0)}mm(${((l.y / p1.height) * 100).toFixed(0)}%) "${ascii(l.text, 50)}"`);
-      }
+      const key = `${carrier} ${pt(p1.width)}x${pt(p1.height)}`;
+      groups.set(key, [...(groups.get(key) ?? []), sample]);
     }
-    // G3: trang 2 la gi? In so mau chu + dong dau (dong dau la ten phan loai / san pham thi la
-    // phan tran cua bang; la ma van don / ten hang van chuyen thi la tem cua kien khac).
-    const p2 = read.pages[1];
-    if (p2) console.log(`   p2 text=${p2.items} dong dau: "${ascii(p2.lines[0]?.text ?? "", 50)}"`);
+    // G3: trang 2 la gi? Dong dau la ten phan loai / san pham thi la phan tran cua bang; la ma
+    // van don / ten hang van chuyen thi la tem cua kien khac.
+    const p2 = geo.pages[1];
+    if (p2) console.log(`   p2 text=${p2.textItems} dong dau: "${ascii(p2.lines[0]?.text ?? "", 50)}"`);
+
+    // Do them (G6 / G11 / G12): Shopee moi hang van chuyen mot don, hai san kia `extra` don dau.
+    const wantExtra = platform === "SHOPEE" ? !extraCarriers.has(carrier) && extraCarriers.size < extra : extras.length < extra;
+    if (!wantExtra) continue;
+    extraCarriers.add(carrier);
+    try {
+      const verdict =
+        platform === "TIKTOK"
+          ? await probeTikTokBare(channel, o, tag, geo)
+          : platform === "LAZADA"
+            ? await probeLazadaItemList(channel, o, tag, geo)
+            : await probeShopeeDataInfo(channel, o, tag);
+      extras.push(`${carrier}: ${verdict}`);
+    } catch (err) {
+      console.log(`${tag} | LOI do them: ${errText(err)}`);
+      extras.push(`${carrier}: LOI ${errText(err)}`);
+    }
   }
 
-  console.log(
-    `TOM TAT: ${orders.length} don | co lop chu ${withText} | do duoc vung ${located} | >1 trang ${multiPage} | dong la trong vung ${oddTotal}`
-  );
-  for (const [carrier, list] of byCarrier) {
+  console.log(`TOM TAT: ${orders.length} don | co lop chu ${withText} | do duoc vung ${located} | >1 trang ${multiPage}`);
+  const spread = (list: number[]) => Math.max(...list) - Math.min(...list);
+  for (const [key, list] of groups) {
+    const tops = list.map((s) => s.top);
+    const bottoms = list.map((s) => s.bottom);
+    const lefts = list.map((s) => s.left);
+    const rights = list.map((s) => s.right);
+    // TikTok: day bang doi theo so dong hang → day cua khuon = mep muc THAP NHAT da gap.
+    const fixedDims = platform === "TIKTOK" ? [tops, lefts, rights] : [tops, bottoms, lefts, rights];
+    const fixed = fixedDims.every((d) => spread(d) <= FIXED_TOLERANCE);
     console.log(
-      `  ${carrier}: ${list.length} don, zoneTop ${Math.min(...list).toFixed(1)}..${Math.max(...list).toFixed(1)} mm`
+      `  ${key}: ${list.length} don | top ${pt(Math.min(...tops))}..${pt(Math.max(...tops))} bottom ${pt(Math.min(...bottoms))}..${pt(Math.max(...bottoms))} ` +
+        `left ${pt(Math.min(...lefts))}..${pt(Math.max(...lefts))} right ${pt(Math.min(...rights))}..${pt(Math.max(...rights))} pt`
     );
+    if (!fixed) console.log("     => KHONG CO DINH giua cac don: chua dien khuon duoc, phai do tung tep hoac tach theo dau hieu khac");
+    else if (list.length < 3) console.log("     => co dinh nhung moi it hon 3 don: do them truoc khi dien khuon");
+    else {
+      console.log(
+        `     => KHUON GOI Y (nhin lai tep truoc khi dan): platform ${platform}, page ${pt(list[0].width)}x${pt(list[0].height)}, ` +
+          `zone { left: ${pt(Math.max(...lefts))}, bottom: ${pt(platform === "TIKTOK" ? Math.min(...bottoms) : Math.max(...bottoms))}, ` +
+          `right: ${pt(Math.min(...rights))}, top: ${pt(Math.min(...tops))} }` +
+          (platform === "TIKTOK" ? " | day = mep muc thap nhat da gap, khuon that lay le day cua tem" : "")
+      );
+    }
   }
+  const label = platform === "TIKTOK" ? "G11 tem tran" : platform === "LAZADA" ? "G6 kem danh sach mon" : "G12 tu dung tem";
+  if (extra === 0) console.log(`${label}: bo qua (so don do them = 0)`);
+  for (const line of extras) console.log(`${label} | ${line}`);
+  console.log(`RSS ${rssMb()} MB (truoc khi doc tep dau tien: ${rssStart} MB)`);
 }
 
 main()

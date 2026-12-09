@@ -1,0 +1,148 @@
+import { ChannelName } from "@prisma/client";
+import { describe, expect, it } from "vitest";
+import { LABEL_MOLDS } from "../../../config/label-molds";
+import { buildFakeLabelPdf, type FakeLabelInput } from "../../fulfillment/fake-label-pdf";
+import {
+  boxAround,
+  codeBoxes,
+  concat,
+  diffGeometry,
+  emptyBands,
+  gapBetween,
+  horizontalRules,
+  lowestInk,
+  measureGoodsZone,
+  readLabelGeometry,
+  type PageGeometry,
+} from "../molds/measure";
+
+// Bộ đo hình dạng tem (docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.16) — phép thử chính: ĐO TEM
+// MẪU PHẢI RA ĐÚNG KHUÔN TEM MẪU đang ghi tay ở config/label-molds.ts. Đo sai ở đây thì số đo
+// trên phiếu thật (bước 8) cũng sai.
+
+const items = (n: number): FakeLabelInput["items"] =>
+  Array.from({ length: n }, (_, i) => ({ name: `Áo thun cổ tròn mẫu ${i + 1}`, variant: "Đen, L", sku: `AT${i + 1}`, quantity: i + 1 }));
+
+const label = (platform: ChannelName, n: number, variant?: FakeLabelInput["variant"]) =>
+  buildFakeLabelPdf({
+    platform,
+    shopName: "Shop thử",
+    orderCode: "2612090001",
+    trackingCode: "SPXVN0123456789",
+    carrierName: "SPX Express",
+    items: items(n),
+    variant,
+  });
+
+const mold = (key: string) => LABEL_MOLDS.find((m) => m.key === key)!;
+
+describe("đo tem mẫu ra đúng khuôn tem mẫu", () => {
+  it.each([
+    [ChannelName.SHOPEE, "sample-shopee-content-box"],
+    [ChannelName.LAZADA, "sample-lazada-content-box"],
+  ] as const)("ô Nội dung hàng của tem %s", async (platform, key) => {
+    const geo = await readLabelGeometry(await label(platform, 3));
+    const page = geo.pages[0];
+    const zone = measureGoodsZone(platform, page)!;
+    const want = mold(key);
+    expect(geo.pageCount).toBe(1);
+    expect(page.width).toBeCloseTo(want.page.width, 1);
+    expect(page.height).toBeCloseTo(want.page.height, 1);
+    expect(zone.how).toBe("box");
+    expect(zone.left).toBeCloseTo(want.zone.left, 0);
+    expect(zone.right).toBeCloseTo(want.zone.right, 0);
+    expect(zone.top).toBeCloseTo(want.zone.top, 0);
+    expect(zone.bottom).toBeCloseTo(want.zone.bottom, 0);
+  });
+
+  it("bảng sản phẩm của tem TikTok: đỉnh bảng cố định, đơn 6 món tràn sang trang 2", async () => {
+    const want = mold("sample-tiktok-packing-slip");
+    for (const n of [1, 6]) {
+      const geo = await readLabelGeometry(await label(ChannelName.TIKTOK, n));
+      const zone = measureGoodsZone("TIKTOK", geo.pages[0])!;
+      expect(zone.how).toBe("box");
+      expect(zone.top).toBeCloseTo(want.zone.top, 0);
+      expect(zone.left).toBeCloseTo(want.zone.left, 0);
+      expect(zone.right).toBeCloseTo(want.zone.right, 0);
+      // Đáy bảng thay đổi theo số dòng nhưng không bao giờ thấp hơn đáy khuôn.
+      expect(zone.bottom).toBeGreaterThanOrEqual(want.zone.bottom - 0.5);
+      expect(geo.pageCount).toBe(n === 6 ? 2 : 1);
+    }
+  });
+
+  it("mã vạch của tem mẫu nằm ngoài vùng hàng hóa, cách hơn 5 mm", async () => {
+    const page = (await readLabelGeometry(await label(ChannelName.SHOPEE, 3))).pages[0];
+    const zone = measureGoodsZone("SHOPEE", page)!;
+    const codes = codeBoxes(page);
+    expect(codes).toHaveLength(1);
+    expect(codes[0].right - codes[0].left).toBeGreaterThan(page.width * 0.6);
+    expect(gapBetween(zone, codes[0])).toBeGreaterThan((5 * 72) / 25.4);
+  });
+});
+
+describe("so hai loại phiếu của cùng một kiện", () => {
+  it("tem TikTok trần: không còn bảng sản phẩm, nửa dưới là giấy trống tới đáy", async () => {
+    const base = await readLabelGeometry(await label(ChannelName.TIKTOK, 6));
+    const bare = await readLabelGeometry(await label(ChannelName.TIKTOK, 6, "bare"));
+    expect(bare.pageCount).toBe(1);
+    expect(measureGoodsZone("TIKTOK", bare.pages[0])).toBeNull();
+    const band = emptyBands(bare.pages[0])[0];
+    expect(band.bottom).toBe(0);
+    expect(band.top - band.bottom).toBeGreaterThan(150);
+    expect(Math.abs(band.top - lowestInk(bare.pages[0])!)).toBeLessThanOrEqual(1);
+    // Tem có bảng thì không còn dải trống nào chạm đáy trang.
+    expect(emptyBands(base.pages[0]).some((b) => b.bottom === 0)).toBe(false);
+    // Phần tem phía trên giữ nguyên chỗ: không dòng nào của tem trần là dòng mới.
+    const diff = diffGeometry(base, bare);
+    expect(diff.added).toHaveLength(0);
+    expect(diff.kept).toBeGreaterThan(5);
+    expect(diff.gone.length).toBeGreaterThan(0);
+  });
+
+  it("tem Lazada kèm danh sách món: trang tem giữ nguyên, danh sách nằm riêng ở trang 2", async () => {
+    const base = await readLabelGeometry(await label(ChannelName.LAZADA, 3));
+    const withList = await readLabelGeometry(await label(ChannelName.LAZADA, 3, "item-list"));
+    expect(withList.pageCount).toBe(2);
+    const diff = diffGeometry(base, withList);
+    expect(diff.gone).toHaveLength(0);
+    expect(diff.added.length).toBe(4);
+    expect(diff.added.every((a) => a.page === 2)).toBe(true);
+  });
+});
+
+describe("phân tích thuần", () => {
+  const page = (over: Partial<PageGeometry>): PageGeometry => ({ width: 300, height: 400, rotate: 0, textItems: 0, lines: [], marks: [], ...over });
+  const stroke = (left: number, bottom: number, right: number, top: number) => ({ left, bottom, right, top, kind: "stroke" as const, white: false });
+
+  it("concat: dịch rồi phóng", () => {
+    expect(concat([2, 0, 0, 2, 0, 0], [1, 0, 0, 1, 10, 5])).toEqual([2, 0, 0, 2, 20, 10]);
+  });
+
+  it("ô vẽ bằng bốn nét rời vẫn đo được nhờ nét ngang trên và dưới dòng mốc", () => {
+    const p = page({
+      lines: [{ text: "Nội dung hàng", x: 14, right: 80, y: 250, height: 7 }],
+      marks: [stroke(10, 260, 290, 260), stroke(10, 180, 290, 180), stroke(10, 180, 10, 260), stroke(10, 100, 60, 100)],
+    });
+    expect(horizontalRules(p).map((r) => r.y)).toEqual([260, 180]);
+    expect(boxAround(p, p.lines[0])).toEqual({ left: 10, right: 290, top: 260, bottom: 180 });
+    const zone = measureGoodsZone("SHOPEE", p)!;
+    expect([zone.top, zone.bottom, zone.how]).toEqual([260, 180, "box"]);
+  });
+
+  it("không có nét kẻ quanh dòng mốc → báo là ước lượng, không bịa khung", () => {
+    const p = page({ lines: [{ text: "Tổng 3 mặt hàng", x: 20, right: 90, y: 120, height: 7 }] });
+    expect(measureGoodsZone("TIKTOK", p)!.how).toBe("guess");
+    expect(measureGoodsZone("SHOPEE", p)).toBeNull();
+  });
+
+  it("dải trống: ô tô trắng không tính là mực, ruột ô có viền vẫn là giấy trống", () => {
+    const p = page({
+      lines: [{ text: "a", x: 10, right: 20, y: 380, height: 8 }],
+      marks: [stroke(10, 100, 290, 300), { left: 0, bottom: 0, right: 300, top: 400, kind: "fill", white: true }],
+    });
+    const bands = emptyBands(p);
+    expect(bands[0]).toEqual({ bottom: 100.5, top: 299.5 });
+    expect(bands[1]).toEqual({ bottom: 0, top: 99.5 });
+    expect(lowestInk(p)).toBe(100);
+  });
+});

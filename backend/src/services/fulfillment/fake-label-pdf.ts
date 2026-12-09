@@ -21,6 +21,14 @@ export interface FakeLabelInput {
   trackingCode: string;
   carrierName: string;
   items: { name: string; variant: string | null; sku: string; quantity: number }[];
+  /**
+   * Loại phiếu KHÁC của cùng một kiện — chỉ để script đo (scripts/label-shape-probe.ts) có hai
+   * bản mà so trên máy dev. Hình dạng thật của hai loại này CHƯA ai thấy (giả thuyết G6, G11):
+   *   "bare"      tem TikTok trần (SHIPPING_LABEL): không có bảng sản phẩm, nửa dưới để trống;
+   *   "item-list" tem Lazada xin kèm danh sách món (print_item_list): thêm trang danh sách ở sau.
+   * Bỏ trống = tem đang in hằng ngày.
+   */
+  variant?: "bare" | "item-list";
 }
 
 function box(page: PDFPage, x: number, y: number, w: number, h: number) {
@@ -84,7 +92,9 @@ export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Arr
   }
   y -= blockH;
 
-  if (input.platform === "TIKTOK") {
+  if (input.platform === "TIKTOK" && input.variant === "bare") {
+    // Tem trần: dừng ở khối người nhận, phần còn lại của trang để trống.
+  } else if (input.platform === "TIKTOK") {
     // Bảng sản phẩm của sàn ở nửa dưới — dài thì tràn sang trang 2 ("in sang 2 tờ").
     const total = input.items.reduce((s, i) => s + i.quantity, 0);
     const rowH = 26;
@@ -135,6 +145,20 @@ export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Arr
     page.drawText("Tiền thu Người nhận:", { x: M + 4, y: y - 14, size: 7.5, font: regular });
     page.drawText("0 VND", { x: M + 4, y: y - 32, size: 15, font: bold });
     page.drawText("Chữ ký người nhận", { x: M + W * 0.62, y: y - 14, size: 7, font: regular });
+    if (input.variant === "item-list") {
+      const rows = 30;
+      for (let i = 0; i < Math.max(1, input.items.length); i += rows) {
+        const p2 = doc.addPage([A6_WIDTH, A6_HEIGHT]);
+        let yy = A6_HEIGHT - M - 12;
+        p2.drawText(`Danh sách sản phẩm - ${input.orderCode}`, { x: M + 4, y: yy, size: 8, font: bold });
+        yy -= 14;
+        for (const [k, it] of input.items.slice(i, i + rows).entries()) {
+          const line = `${i + k + 1}. ${it.sku} - ${it.name}${it.variant ? `, ${it.variant}` : ""} x ${it.quantity}`;
+          p2.drawText(fit(line, regular, 6.5, W - 10), { x: M + 4, y: yy, size: 6.5, font: regular });
+          yy -= 11;
+        }
+      }
+    }
   }
 
   return doc.save();

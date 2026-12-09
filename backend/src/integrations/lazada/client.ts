@@ -1448,11 +1448,14 @@ export interface LazadaPackageDocument {
 export async function getPackageDocument(
   accessToken: string,
   packageIds: string[],
-  cfg: LazadaConfig = getLazadaConfig()
+  cfg: LazadaConfig = getLazadaConfig(),
+  // Chỉ script đo phiếu (scripts/label-shape-probe.ts, giả thuyết G6) bật printItemList;
+  // đường in hằng ngày luôn xin tem KHÔNG kèm danh sách món.
+  opts: { printItemList?: boolean } = {}
 ): Promise<LazadaPackageDocument> {
   const getDocumentReq = {
     doc_type: "PDF",
-    print_item_list: false,
+    print_item_list: opts.printItemList === true,
     packages: packageIds.map((id) => ({ package_id: id })),
   };
   const raw = await callLazada<LazadaEnvelope & { data?: unknown }>(

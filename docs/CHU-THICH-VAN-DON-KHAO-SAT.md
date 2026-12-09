@@ -724,7 +724,7 @@ không vẽ), `molds/resolve.ts` (`platformHasMold`), `fulfillment/merge-pdf.ts`
 sàn chưa có khuôn thì TikTok vẫn chèn bảng kiểu cũ (để khách không mất thứ đang có khi chuyển màn); tối đa 20 mẫu
 riêng; mẫu riêng là một mẫu ĐẦY ĐỦ (không kế thừa từng ô từ mẫu Mặc định).
 
-### 10.14 Bước 5 XONG trên local (09/12, 23:10) — trang web `/orders/print-template` + lối vào (commit `fa4db21d`, chưa push)
+### 10.14 Bước 5 XONG trên local (09/12, 22:40) — trang web `/orders/print-template` + lối vào (commit `fa4db21d`, chưa push)
 
 Anh: "Commit, làm bước 5". Bước 4 đã commit `3a8199dd` (ở máy, chưa push).
 
@@ -780,7 +780,7 @@ còn "In ở đâu").
 **Em tự chọn, anh chưa nhận xét:** phải bấm "Lưu & áp dụng" (không tự lưu từng ô); dãy 7 đơn mẫu; mẫu riêng mới
 bật sẵn; dòng lối vào chỉ đặt ở hộp In của thanh chọn nhiều đơn (hộp Chuẩn bị hàng không có, tránh rời hộp giữa chừng).
 
-### 10.15 Bước 6 XONG trên local (09/12, 23:55) — màn app "Tùy chỉnh phiếu in" viết lại + ghi chú đơn trên app, CHƯA COMMIT
+### 10.15 Bước 6 XONG trên local (09/12, 23:00) — màn app "Tùy chỉnh phiếu in" viết lại + ghi chú đơn trên app (commit `244cb26a`, chưa push)
 
 Anh: "Commit, làm bước 6". Bước 5 đã commit `fa4db21d` (ở máy, chưa push).
 
@@ -846,6 +846,71 @@ TikTok đi bộ chèn cũ, mà bộ chèn cũ chỉ đặt được bảng khi s
 
 **Em tự chọn, anh chưa nhận xét:** giữ tên "Tùy chỉnh phiếu in" trên app (web gọi "Chú thích trên vận đơn"); mẫu
 riêng cho gian chỉ tạo trên web; ghi chú chỉ hiện ở Chi tiết đơn; sửa cờ `legacy` như trên.
+
+### 10.16 Bước 7 XONG trên local (09/12, 23:15) — script đo phiếu mở rộng (đã commit ở máy cùng mục này, chưa push), CHƯA chạy trên phiếu thật
+
+Anh: "Commit, làm bước 7". Bước 6 đã commit `244cb26a` (ở máy, chưa push).
+
+**Script giờ làm gì** — `backend/scripts/label-shape-probe.ts "<tên gian>" [SÀN] [số đơn, mặc định 5] [số đơn đo thêm, mặc định 2]`:
+- Với mỗi đơn Đã xử lý (ưu tiên đơn nhiều dòng hàng), lấy vận đơn bằng đúng hàm đang dùng để in rồi in hai dòng:
+  hình dạng tệp (số trang, khổ trang theo pt, có lớp chữ không, số nét vẽ / ảnh) và **vùng hàng hóa** — khung
+  `left / bottom / right / top` theo pt, gốc dưới-trái, **đúng hệ của `LabelMold.zone`**; đo từ nét kẻ quanh dòng mốc
+  (`box`) hay chỉ ước lượng (`guess`); trong vùng có dòng lạ không (G5); mã vạch / ảnh gần nhất cách bao nhiêu mm
+  (G7); dải giấy trống lớn nhất của trang.
+- Cuối cùng gom theo **hãng vận chuyển + khổ trang**: độ lệch từng cạnh giữa các đơn (G1, G2). Lệch ≤ 2 pt và có
+  ≥ 3 đơn thì in **dòng khuôn gợi ý** để dán vào `config/label-molds.ts`; lệch hơn thì nói rõ "không cố định";
+  dưới 3 đơn thì nói "đo thêm". (2 pt = sai số khổ trang đang dùng ở `molds/resolve.ts`; 3 đơn là em tự chọn.)
+- **Đo thêm** cho N đơn đầu (đặt 0 để bỏ):
+  - **G11 — TikTok:** xin thêm tem trần `SHIPPING_LABEL` của cùng kiện, so với tệp đang in: dòng nào giữ nguyên
+    chỗ, dòng nào mất; tem trần **để trống bao nhiêu mm ở đáy** hay kín trang; khổ có bằng tệp đang in không.
+  - **G6 — Lazada:** xin lại vận đơn với `print_item_list: true`, so với tệp đang in: danh sách món nằm **riêng ở
+    trang sau** hay **chen vào trang tem** (và làm bao nhiêu dòng của tem dời chỗ).
+  - **G12 — Shopee:** gọi `get_shipping_document_data_info` cho mỗi hãng một đơn; in lời từ chối của sàn nguyên
+    văn, hoặc **tên trường + kiểu dữ liệu** sàn trả (không in giá trị, không gửi `recipient_address_info`).
+- Chữ in ra không dấu, dòng ngắn (Render Shell); không lưu tệp; không in tên / SĐT / địa chỉ người mua; dòng cuối
+  in bộ nhớ tiến trình.
+
+**Số lệnh gọi sàn:** mỗi đơn ≤ ~3 lệnh lấy phiếu (như lúc in). Mỗi đơn "đo thêm": TikTok +1 lệnh + 1 lần tải tệp;
+Lazada +1 lệnh + 1 lần tải tệp; Shopee +1 lệnh. Chạy mặc định (5 đơn, đo thêm 2) ≈ 15 lệnh + 2–4 lệnh đo thêm cho
+một gian. Tất cả là lệnh đọc của đơn chưa bàn giao, không đổi trạng thái đơn.
+
+**Mã mới / sửa**
+- `services/label-print/molds/measure.ts` (mới): đọc lớp chữ + danh sách lệnh vẽ của PDF (pdf.js qua gói `unpdf`
+  đã có sẵn), và các phép phân tích thuần: nét kẻ ngang, ô chứa một dòng chữ, dải giấy trống, khung mã vạch / ảnh,
+  so hai tệp, vùng hàng hóa theo sàn. Chỉ script và test gọi — **không nằm trên đường in** (pdf.js tốn bộ nhớ).
+  Em đặt trong `src/` thay vì nhét hết vào script để có test: số đo sai thì khuôn tem sai.
+- `services/label-print/__tests__/measure.test.ts` (mới, 10 ca): **đo tem mẫu phải ra đúng khuôn tem mẫu** đang
+  ghi tay ở `config/label-molds.ts` (cả 3 sàn, lệch < 0,5 pt); ô vẽ bằng bốn nét rời vẫn đo được; không có nét kẻ
+  thì báo "ước lượng" chứ không bịa khung; ô tô trắng không tính là mực.
+- `fulfillment/fake-label-pdf.ts`: thêm `variant` — `"bare"` (tem TikTok trần) và `"item-list"` (tem Lazada kèm
+  trang danh sách món). Hình dạng thật của hai loại này chưa ai thấy; chỉ để script có hai bản mà so trên máy dev.
+  Không truyền `variant` thì tem mẫu y như cũ.
+- `integrations/lazada/client.ts`: `getPackageDocument` thêm tham số tùy chọn `printItemList` (mặc định tắt —
+  đường in hằng ngày không đổi).
+- `scripts/label-shape-probe.ts`: viết lại trên bộ đo mới; bỏ phần luật đo chép tay.
+
+**Đã kiểm (local, sàn giả lập, tài khoản demo):** chạy script cho 3 sàn — đo ra đúng khuôn mẫu (TikTok đỉnh bảng
+132 pt; Shopee / Lazada ô 113,5 → 209,5 pt), G11 báo "để trống 74 mm ở đáy", G6 báo "danh sách nằm riêng ở trang
+sau", G12 in tên trường của mẫu giả; gian không tồn tại báo lỗi gọn. `tsc` + `npm run build` máy chủ sạch; 9 tệp
+test phần in + tem mẫu + mẫu in 134 ca xanh (10 ca mới).
+**Bộ nhớ (máy dev, tem mẫu):** ~150 MB trước khi đọc tệp đầu tiên → ~340–365 MB sau đó, gần như không tăng theo
+số tệp (1 tệp 348 MB, 20 tệp 340 MB, 25 tệp 365 MB) — phần lớn là nạp pdf.js. Phiếu thật có ảnh có thể tốn hơn.
+→ Trên Render shell chạy lúc vắng, từng sàn một.
+
+**Chưa kiểm / chưa chắc**
+- **Chưa gọi sàn thật lần nào:** ba đường "đo thêm" (TikTok `SHIPPING_LABEL`, Lazada `print_item_list`, Shopee
+  `get_shipping_document_data_info`) mới qua được biên dịch; trên máy dev chúng lấy từ sàn giả lập.
+- **Lệnh Shopee G12:** đường dẫn + tham số lấy theo trí nhớ và SDK cộng đồng (congminh1254/shopee-sdk); trang tài
+  liệu chính thức `open.shopee.com` chặn đọc tự động nên chưa đối chiếu. Sàn báo lỗi tham số thì ghi lại lời báo.
+- **Tem thật có thể là ảnh** (không có lớp chữ / nét vẽ): script nói rõ "không đo được, phải nhìn tệp" chứ không
+  đoán. Khi đó cần lưu một tệp về để nhìn — script cố ý không lưu tệp, sẽ phải bàn riêng.
+- **Dòng mốc của tem Lazada** là đoán (chưa thấy phiếu Lazada thật); không khớp thì script in các dòng "gợi ý" để
+  bổ sung luật.
+- Trang bị xoay: script chỉ cảnh báo, không tự quy đổi tọa độ.
+
+**Thứ tự cho bước 8 (mỗi việc cần anh đồng ý riêng):** push 7 commit → Render dựng xong → áp 2 migration
+(`order_notes`, `label_templates`) → chạy script trên Render shell worker, mỗi sàn một gian → điền khuôn thật vào
+`config/label-molds.ts` → đọc một đơn thật có ghi chú mỗi sàn (G8) rồi mới bật `SHOPEE_ORDER_NOTE_FIELD` → OTA app.
 
 ### 10.7 Việc chưa chắc — nói trước
 
