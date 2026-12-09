@@ -1,7 +1,7 @@
 import { ChannelName } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import { LABEL_MOLDS } from "../../../config/label-molds";
-import { buildFakeLabelPdf, type FakeLabelInput } from "../../fulfillment/fake-label-pdf";
+import { buildFakeLabelPdf, FAKE_SPX, type FakeLabelInput } from "../../fulfillment/fake-label-pdf";
 import {
   GOODS_ANCHORS,
   anchorKey,
@@ -39,10 +39,24 @@ const label = (platform: ChannelName, n: number, variant?: FakeLabelInput["varia
 const mold = (key: string) => LABEL_MOLDS.find((m) => m.key === key)!;
 
 describe("đo tem mẫu ra đúng khuôn tem mẫu", () => {
-  it.each([
-    [ChannelName.SHOPEE, "sample-shopee-content-box"],
-    [ChannelName.LAZADA, "sample-lazada-content-box"],
-  ] as const)("ô Nội dung hàng của tem %s", async (platform, key) => {
+  it("tem Shopee mẫu vẽ theo số đo tem SPX thật: ô Nội dung hàng giữa hai nét kẻ, khuôn mẫu = khuôn thật", async () => {
+    const page = (await readLabelGeometry(await label(ChannelName.SHOPEE, 3))).pages[0];
+    const zone = measureGoodsZone("SHOPEE", page)!;
+    expect(zone.how).toBe("box");
+    expect(zone.top).toBeCloseTo(FAKE_SPX.goodsTop, 0);
+    expect(zone.bottom).toBeCloseTo(FAKE_SPX.goodsBottom, 0);
+    expect(zone.left).toBeCloseTo(FAKE_SPX.left, 0);
+    expect(zone.right).toBeCloseTo(FAKE_SPX.right, 0);
+    // Khung của khuôn mẫu = khung của khuôn thật SPX Express → tờ xem trước ra đúng cỡ khách sẽ in.
+    const sampleMold = mold("sample-shopee-spx");
+    expect(sampleMold.zone).toEqual(mold("shopee-spx-express").zone);
+    // Khung chỉ lấy cột trái của ô: trong hai nét kẻ, bên trái mã QR, phía trên dòng lưu ý của sàn.
+    expect(sampleMold.zone.top).toBeLessThan(FAKE_SPX.goodsTop);
+    expect(sampleMold.zone.right).toBeLessThan(FAKE_SPX.qr.left);
+    expect(sampleMold.zone.bottom).toBeGreaterThan(FAKE_SPX.noteTop);
+  });
+
+  it.each([[ChannelName.LAZADA, "sample-lazada-content-box"]] as const)("ô Nội dung hàng của tem %s", async (platform, key) => {
     const geo = await readLabelGeometry(await label(platform, 3));
     const page = geo.pages[0];
     const zone = measureGoodsZone(platform, page)!;
@@ -77,7 +91,7 @@ describe("đo tem mẫu ra đúng khuôn tem mẫu", () => {
     const zone = measureGoodsZone("SHOPEE", page)!;
     const codes = codeBoxes(page);
     expect(codes).toHaveLength(1);
-    expect(codes[0].right - codes[0].left).toBeGreaterThan(page.width * 0.6);
+    expect(codes[0].right - codes[0].left).toBeGreaterThan(page.width * 0.4);
     expect(gapBetween(zone, codes[0])).toBeGreaterThan((5 * 72) / 25.4);
   });
 });

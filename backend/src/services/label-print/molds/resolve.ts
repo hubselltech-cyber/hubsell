@@ -3,8 +3,10 @@
 // `carriers`). Không chắc thì trả null — nơi gọi in nguyên phiếu sàn ("không che mò").
 // ============================================================
 
+import type { ZoneStyle } from "../layout/compose";
 import type { ChannelName } from "@prisma/client";
-import { LABEL_MOLDS, PLATFORM_ANNOTATE, type LabelMold } from "../../../config/label-molds";
+import { LABEL_MOLDS, PLATFORM_ANNOTATE, type LabelMold, type MoldCompact, type MoldRect } from "../../../config/label-molds";
+import type { PrintLayout } from "../template/schema";
 
 /** Sai số cỡ trang chấp nhận (pt) — PDF của sàn làm tròn khác nhau vài phần mười. */
 const PAGE_TOLERANCE = 2;
@@ -70,4 +72,46 @@ export function resolveMold(
     return mold;
   }
   return null;
+}
+
+/** Cách đặt chú thích trong khung theo kiểu mẫu (layout/compose.ts): đuôi phiếu là dải ngang, tem rút gọn là khung rộng. */
+export function zoneStyle(layout: PrintLayout): ZoneStyle {
+  return layout === "tail" ? "strip" : layout === "compact" ? "panel" : "stack";
+}
+
+/** Chỗ in chú thích trên một tem, theo kiểu mẫu. */
+export interface MoldPlacement {
+  /** Kiểu THỰC SỰ dùng — tem chưa đo (hoặc chưa bật) chỗ cho kiểu khách chọn thì về "inside". */
+  layout: PrintLayout;
+  zone: MoldRect;
+  /** Chỉ kiểu "compact": cách sắp lại tem trên trang mới. null = giữ nguyên cả trang. */
+  compact: MoldCompact | null;
+}
+
+const layoutLive = (mold: LabelMold, layout: PrintLayout, allowTrial: boolean) =>
+  allowTrial || !mold.trialLayouts?.includes(layout);
+
+export function moldPlacement(mold: LabelMold, layout: PrintLayout, opts: { allowTrial?: boolean } = {}): MoldPlacement {
+  const allowTrial = opts.allowTrial === true;
+  if (layout === "compact" && mold.compact && layoutLive(mold, layout, allowTrial)) {
+    return { layout, zone: mold.compact.zone, compact: mold.compact };
+  }
+  if (layout === "tail" && mold.tail && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.tail, compact: null };
+  return { layout: "inside", zone: mold.zone, compact: null };
+}
+
+/**
+ * Các kiểu mẫu mà sàn này in được (ít nhất một khuôn dùng được đã đo VÀ đã bật chỗ cho kiểu đó) —
+ * để màn chỉ cho khách chọn kiểu in ra được thật. "inside" luôn có khi sàn có khuôn.
+ */
+export function platformLayouts(platform: ChannelName, opts: { allowSample: boolean; molds?: LabelMold[] }): PrintLayout[] {
+  if (!PLATFORM_ANNOTATE[platform]) return [];
+  const usable = (opts.molds ?? LABEL_MOLDS).filter(
+    (m) => m.platform === platform && !m.trial && (opts.allowSample ? m.sampleOnly : !m.sampleOnly)
+  );
+  if (usable.length === 0) return [];
+  const out: PrintLayout[] = ["inside"];
+  if (usable.some((m) => m.tail && layoutLive(m, "tail", false))) out.push("tail");
+  if (usable.some((m) => m.compact && layoutLive(m, "compact", false))) out.push("compact");
+  return out;
 }

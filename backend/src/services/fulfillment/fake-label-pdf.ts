@@ -1,9 +1,11 @@
 // ============================================================
 // VẬN ĐƠN MẪU cho adapter giả lập (fake.ts) và cho test lớp chèn thông tin lên phiếu.
 //
-// KHÔNG phải vận đơn thật: bố cục chỉ BẮT CHƯỚC hai dạng phiếu hay gặp để có thứ soi
+// KHÔNG phải vận đơn thật: bố cục chỉ BẮT CHƯỚC các dạng phiếu hay gặp để có thứ soi
 // giao diện và kiểm thuật toán — tem TikTok kèm bảng sản phẩm ở nửa dưới (bảng dài thì
-// tràn sang trang 2), tem Shopee có ô "Nội dung hàng" ở giữa và dòng tiền thu ở đáy.
+// tràn sang trang 2); tem Shopee vẽ theo số đo tem SPX Express thật (10/12/2026, docs
+// CHU-THICH-VAN-DON mục 10.18: hai nét kẻ của ô "Nội dung hàng", mã QR, dòng lưu ý) — phần đầu
+// tem và phần đuôi chưa đo, dựng theo hình anh Trung gửi; tem Lazada là bố cục minh họa chung.
 // Vị trí thật của từng khối trên phiếu thật phải đo bằng scripts/label-shape-probe.ts.
 // ============================================================
 
@@ -46,9 +48,141 @@ function fit(text: string, font: PDFFont, size: number, maxWidth: number): strin
 export const FAKE_TIKTOK_ROWS_PAGE1 = 4;
 /** Mép trên của bảng sản phẩm trên tem TikTok mẫu (pt, tính từ đáy trang). */
 export const FAKE_TIKTOK_TABLE_TOP = 132;
-/** Ô "Nội dung hàng" trên tem Shopee / Lazada mẫu: mép trên (pt, tính từ đáy trang) và chiều cao. */
+/** Ô "Nội dung hàng" trên tem Lazada mẫu: mép trên (pt, tính từ đáy trang) và chiều cao. */
 export const FAKE_CONTENT_BOX_TOP = A6_HEIGHT - 8 - 20 - 44 - 20 - 118;
 export const FAKE_CONTENT_BOX_HEIGHT = 96;
+
+/**
+ * Số đo của tem Shopee mẫu (pt, gốc DƯỚI-TRÁI) = số ĐO ĐƯỢC trên tem SPX Express thật của 3 gian
+ * (10/12/2026, docs CHU-THICH-VAN-DON mục 10.18 + 10.20; chú thích đầy đủ ở config/label-molds.ts).
+ * Chữ trên tem mẫu là chữ giả; cỡ chữ ở vài chỗ nhỏ hơn tem thật cho vừa phông Roboto.
+ */
+export const FAKE_SPX = {
+  /** Hai nét kẻ của ô "Nội dung hàng" chạy từ `left` tới `right`. */
+  left: 9.7,
+  right: 287.3,
+  top: 415.7,
+  bottom: 5.0,
+  headerBottom: 352.1,
+  addressBottom: 279.5,
+  goodsTop: 251.8,
+  goodsBottom: 102.2,
+  barcode: { left: 136.9, bottom: 385.4, right: 282.8, top: 413.1 },
+  qr: { left: 214.7, bottom: 182.6, right: 285.8, top: 250.7 },
+  noteTop: 128.8,
+  signature: { left: 148.5, bottom: 50.6, right: 282.4, top: 89.5 },
+  /** Đường chân chữ của số tiền thu — kiểu "Chèn đuôi phiếu" phải nằm DƯỚI dòng này. */
+  codBaseline: 58.5,
+  footerRule: 31.1,
+} as const;
+
+/** Ô vuông đen-trắng trông như mã QR (không mang dữ liệu) — suy từ mã vận đơn để mỗi đơn một hình. */
+function drawFakeQr(page: PDFPage, seed: string, left: number, bottom: number, size: number) {
+  const n = 25;
+  const cell = size / n;
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const finder = (r: number, c: number) => {
+    const inBox = (r0: number, c0: number) => r >= r0 && r < r0 + 7 && c >= c0 && c < c0 + 7;
+    const ring = (r0: number, c0: number) => {
+      const dr = r - r0;
+      const dc = c - c0;
+      return dr === 0 || dr === 6 || dc === 0 || dc === 6 || (dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4);
+    };
+    for (const [r0, c0] of [[0, 0], [0, n - 7], [n - 7, 0]] as const) if (inBox(r0, c0)) return ring(r0, c0);
+    return null;
+  };
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      h = Math.imul(h ^ (r * 31 + c), 16777619);
+      const dark = finder(r, c) ?? ((h >>> 13) & 1) === 1;
+      if (dark) page.drawRectangle({ x: left + c * cell, y: bottom + size - (r + 1) * cell, width: cell + 0.05, height: cell + 0.05, color: INK });
+    }
+  }
+}
+
+function drawSpxLabel(page: PDFPage, input: FakeLabelInput, regular: PDFFont, bold: PDFFont) {
+  const G = FAKE_SPX;
+  const hline = (y: number, x1: number = G.left, x2 = 288.8) => page.drawLine({ start: { x: x1, y }, end: { x: x2, y }, thickness: 0.8 });
+  const vline = (x: number, y1: number, y2: number) => page.drawLine({ start: { x, y: y1 }, end: { x, y: y2 }, thickness: 0.8 });
+  const centered = (text: string, font: PDFFont, size: number, x1: number, x2: number, y: number) =>
+    page.drawText(text, { x: x1 + (x2 - x1 - font.widthOfTextAtSize(text, size)) / 2, y, size, font });
+  page.drawRectangle({ x: 9.2, y: G.bottom, width: 279.4, height: G.top - G.bottom, borderColor: INK, borderWidth: 1 });
+
+  // Dải đầu: logo sàn, logo hãng, mã vạch, mã vận đơn, mã đơn hàng.
+  page.drawText("Shopee", { x: 30, y: 391, size: 22, font: bold });
+  page.drawText("SPX", { x: 37, y: 357.5, size: 30, font: bold });
+  drawBarcode(page, input.trackingCode, G.barcode.left, G.barcode.top, G.barcode.right - G.barcode.left, G.barcode.top - G.barcode.bottom);
+  page.drawText(fit(`Mã vận đơn: ${input.trackingCode}`, bold, 7.5, 140), { x: 141.4, y: 371.9, size: 7.5, font: bold });
+  page.drawText(fit(`Mã đơn hàng: ${input.orderCode}`, regular, 7.5, 112), { x: 140.4, y: 359.2, size: 7.5, font: regular });
+  page.drawRectangle({ x: 256, y: 355.5, width: 30, height: 9, color: INK });
+  page.drawText("MẪU THỬ", { x: 258, y: 358, size: 5.5, font: bold, color: rgb(1, 1, 1) });
+  hline(G.headerBottom);
+
+  // Từ / Đến.
+  vline(148.5, G.addressBottom, G.headerBottom);
+  page.drawText("Từ:", { x: 11.3, y: 344.2, size: 7.5, font: bold });
+  page.drawText(fit(input.shopName, bold, 7.5, 132), { x: 11.3, y: 333.8, size: 7.5, font: bold });
+  page.drawText("Hẻm 9*, đường T*** N***, Xã N** B*,", { x: 11.3, y: 326.3, size: 7, font: regular });
+  page.drawText("Thành phố H* C** M***", { x: 11.3, y: 318.8, size: 7, font: regular });
+  page.drawText("Đến:", { x: 151.3, y: 344.2, size: 7.5, font: bold });
+  page.drawText("n****m", { x: 151.3, y: 333.8, size: 7.5, font: bold });
+  page.drawText("Số 6* ngõ 1*, P******* D** T**,", { x: 151.3, y: 326.3, size: 7, font: regular });
+  page.drawText("Phường T** M*, Quận H*** M**,", { x: 151.3, y: 318.8, size: 7, font: regular });
+  page.drawText("Thành phố H* N**", { x: 151.3, y: 311.3, size: 7, font: regular });
+  hline(G.addressBottom);
+
+  // Hàng mã phân tuyến.
+  vline(205, G.goodsTop, G.addressBottom);
+  centered("HN-21-08-HN03-N", bold, 17.2, G.left, 205, 260.4);
+  centered("HN - 01", bold, 14, 205, 288.8, 261);
+  hline(G.goodsTop, G.left, G.right);
+
+  // Ô "Nội dung hàng": danh sách của sàn + dòng lưu ý ở cột trái, QR + mã phụ + ngày đặt ở cột phải.
+  const total = input.items.reduce((s, i) => s + i.quantity, 0);
+  page.drawText(`Nội dung hàng (Tổng SL sản phẩm: ${total})`, { x: 11.3, y: 242.5, size: 7, font: bold });
+  let yy = 230.5;
+  for (const [i, it] of input.items.slice(0, 13).entries()) {
+    const line = `${i + 1}. ${it.name}${it.variant ? `, ${it.variant}` : ""}, SL: ${it.quantity}`;
+    page.drawText(fit(line, regular, 6.8, 194), { x: 11.3, y: yy, size: 6.8, font: regular });
+    yy -= 7.5;
+  }
+  // Khung ảnh QR trên tem thật rộng 71,1 × cao 68,1 → ô QR vuông cạnh 68,1, canh giữa theo bề ngang.
+  const qrSize = G.qr.top - G.qr.bottom;
+  drawFakeQr(page, input.trackingCode, G.qr.left + (G.qr.right - G.qr.left - qrSize) / 2, G.qr.bottom, qrSize);
+  centered("HCA-51-13-", bold, 12, G.qr.left, G.qr.right, 165.4);
+  centered("8PX-N", bold, 12, G.qr.left, G.qr.right, 153.5);
+  page.drawText("Ngày đặt hàng:", { x: 214.7, y: 137.8, size: 7.5, font: regular });
+  centered("08-12-2026", bold, 11, G.qr.left, G.qr.right, 122.8);
+  centered("23:34", bold, 11, G.qr.left, G.qr.right, 110.8);
+  for (const [i, line] of [
+    "Người gửi cam kết hàng hóa có đủ hóa đơn, chứng từ theo quy định và",
+    "chịu trách nhiệm về nội dung hàng hóa. Kiểm tra tên sản phẩm và đối",
+    "chiếu Mã vận đơn / Mã đơn hàng trên ứng dụng trước khi nhận hàng",
+    "(dòng lưu ý của sàn trên tem mẫu).",
+  ].entries()) {
+    page.drawText(fit(line, regular, 5.6, 196), { x: 11.3, y: 122.8 - i * 6, size: 5.6, font: regular });
+  }
+  hline(G.goodsBottom, G.left, G.right);
+
+  // Đuôi phiếu: tiền thu, khối lượng, ô chữ ký người nhận, chỉ dẫn giao hàng, chân tem của hãng.
+  const S = G.signature;
+  page.drawText("Tiền thu Người nhận:", { x: 12.7, y: 93.6, size: 7.5, font: regular });
+  page.drawText("Khối lượng tối đa: 1.300 g", { x: 151, y: 93.6, size: 7.5, font: regular });
+  centered("0 VND", bold, 17.2, 9.7, 145.8, G.codBaseline);
+  box(page, S.left, S.bottom, S.right - S.left, S.top - S.bottom);
+  centered("Chữ ký người nhận", bold, 7.5, S.left, S.right, 82.4);
+  centered("Xác nhận hàng nguyên vẹn, không", regular, 6.5, S.left, S.right, 73.4);
+  centered("móp/méo, bể/vỡ", regular, 6.5, S.left, S.right, 65.9);
+  page.drawText("Chỉ dẫn giao hàng: Không đồng kiểm; Chuyển hoàn sau 3 lần phát; Lưu kho tối đa 5 ngày", {
+    x: 11.3,
+    y: 41.2,
+    size: 6.3,
+    font: bold,
+  });
+  hline(G.footerRule, G.left, G.right);
+  centered("(Chân tem của hãng: tuyển dụng, tổng đài — tem mẫu)", regular, 7, G.left, G.right, 15.8);
+}
 
 export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -60,10 +194,14 @@ export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Arr
   const W = A6_WIDTH - M * 2;
 
   const page = doc.addPage([A6_WIDTH, A6_HEIGHT]);
+  if (input.platform === "SHOPEE") {
+    drawSpxLabel(page, input, regular, bold);
+    return doc.save();
+  }
   let y = A6_HEIGHT - M;
 
   // Đầu tem: sàn · hãng · dịch vụ
-  const platformLabel = input.platform === "TIKTOK" ? "TikTok Shop" : input.platform === "SHOPEE" ? "Shopee" : "Lazada";
+  const platformLabel = input.platform === "TIKTOK" ? "TikTok Shop" : "Lazada";
   page.drawText(platformLabel, { x: M + 2, y: y - 12, size: 11, font: bold });
   page.drawText(fit(input.carrierName, bold, 11, 110), { x: M + 96, y: y - 12, size: 11, font: bold });
   page.drawRectangle({ x: A6_WIDTH - M - 78, y: y - 16, width: 78, height: 15, color: INK });
@@ -126,7 +264,7 @@ export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Arr
       drawRows(p2, A6_HEIGHT - M, rest.slice(i, i + 14), false);
     }
   } else {
-    // Shopee / Lazada: ô "Nội dung hàng" ở giữa, dòng tiền thu + chữ ký ở đáy.
+    // Lazada: ô "Nội dung hàng" ở giữa, dòng tiền thu + chữ ký ở đáy.
     const total = input.items.reduce((s, i) => s + i.quantity, 0);
     const contentH = FAKE_CONTENT_BOX_HEIGHT;
     box(page, M, y - contentH, W, contentH);

@@ -180,6 +180,82 @@ describe("composeZone", () => {
   });
 });
 
+describe("composeZone — cách đặt theo dáng khung (strip / panel)", () => {
+  const m = fakeMeasurer;
+  const COUNT: BlockContent = { type: "badge", text: "6 MÓN", style: "solid", big: { value: "6", unit: "MÓN" } };
+  const EXPRESS: BlockContent = { type: "badge", text: "HỎA TỐC", style: "solid" };
+  const note: BlockContent = { type: "note", label: "Khách nhắn:", text: "Gọi trước khi giao" };
+  const STRIP: Frame = { width: 277.6, height: 43.7 };
+  const PANEL: Frame = { width: 279.4, height: 217.7 };
+  const rects = (c: Composed) => c.ops.filter((o): o is Extract<DrawOp, { op: "rect" }> => o.op === "rect");
+  const blackBoxes = (c: Composed) => rects(c).filter((r) => r.fill === "black");
+  const skuTexts = (c: Composed) => texts(c.ops).filter((t) => t.bold && t.text.startsWith("SKU-"));
+
+  it("stack (mặc định) không đổi: dấu số món vẫn là một dấu trên hàng đầu, có đủ chữ '6 MÓN'", () => {
+    const c = composeZone([COUNT, tableOf(3)], ZONE, m);
+    expect(texts(c.ops).some((t) => t.text === "6 MÓN")).toBe(true);
+    expect(c).toEqual(composeZone([COUNT, tableOf(3)], ZONE, m, "stack"));
+  });
+
+  it("strip: ô số món dựng ở mép trái cao hết dải, bảng nằm bên phải và được trọn chiều cao (3 dòng một cột cỡ 9)", () => {
+    const c = composeZone([COUNT, tableOf(3)], STRIP, m, "strip");
+    expectInside(c, m);
+    const box = blackBoxes(c).sort((a, b) => b.h - a.h)[0];
+    expect(box.x).toBeCloseTo(4, 1);
+    expect(box.h).toBeCloseTo(STRIP.height - 8, 1);
+    expect(texts(c.ops).some((t) => t.text === "6" && t.ink === "white")).toBe(true);
+    expect(texts(c.ops).some((t) => t.text === "6 MÓN")).toBe(false);
+    for (const t of skuTexts(c)) expect(t.x).toBeGreaterThan(box.x + box.w);
+    expect(c.table).toEqual({ columns: 1, size: 9, rows: 3 });
+    // Cùng đơn đó xếp chồng trong dải này thì mất một hàng cho dấu → phải chia hai cột chữ nhỏ.
+    expect(composeZone([COUNT, tableOf(3)], STRIP, m, "stack").table!.columns).toBe(2);
+  });
+
+  it("strip: đơn một món (không có dấu số món) → không có ô, bảng dùng trọn bề ngang", () => {
+    const c = composeZone([tableOf(1, { quantity: 1 })], STRIP, m, "strip");
+    expect(blackBoxes(c)).toHaveLength(0);
+    expect(skuTexts(c)[0].x).toBeLessThan(30);
+  });
+
+  it("strip: dấu khác (hỏa tốc) vẫn nằm trên hàng dấu, bên phải ô số món", () => {
+    const c = composeZone([COUNT, EXPRESS, tableOf(2)], STRIP, m, "strip");
+    expectInside(c, m);
+    const express = texts(c.ops).find((t) => t.text === "HỎA TỐC")!;
+    expect(express.x).toBeGreaterThan(4 + 32);
+  });
+
+  it("panel: ô số món ở góc trên-phải; dòng nằm ngang ô đó né sang trái, dòng bên dưới dùng trọn bề ngang", () => {
+    const long = { parts: [{ text: "SKU-X", bold: true }, { text: "phân loại rất dài ".repeat(12), bold: false }] };
+    const c = composeZone([COUNT, tableOf(8, long)], PANEL, m, "panel");
+    expectInside(c, m);
+    const box = blackBoxes(c).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    expect(box.x + box.w).toBeCloseTo(PANEL.width - 4, 1);
+    expect(box.y).toBeCloseTo(4, 1);
+    const right = (t: { x: number; text: string; size: number; bold: boolean }) => t.x + m.width(t.text, t.size, t.bold);
+    const beside = texts(c.ops).filter((t) => t.ink === "black" && t.y < box.y + box.h);
+    const below = texts(c.ops).filter((t) => t.ink === "black" && t.y - t.size > box.y + box.h + 2);
+    expect(beside.length).toBeGreaterThan(0);
+    for (const t of beside) expect(right(t), `"${t.text}" đè ô số món`).toBeLessThanOrEqual(box.x - 1);
+    expect(Math.max(...below.map(right))).toBeGreaterThan(box.x);
+  });
+
+  it("panel: đơn ít dòng in chữ to (cỡ 11), đơn 20 dòng vẫn một cột", () => {
+    expect(composeZone([COUNT, tableOf(3)], PANEL, m, "panel").table).toEqual({ columns: 1, size: 11, rows: 3 });
+    expect(composeZone([COUNT, tableOf(20)], PANEL, m, "panel").table!.columns).toBe(1);
+    expect(composeZone([COUNT, tableOf(45)], PANEL, m, "panel").overflow).toBe(false);
+  });
+
+  it("panel: ghi chú bắt đầu DƯỚI ô số món (không chen ngang ô), có nét kẻ ngăn với bảng, chữ cỡ 8", () => {
+    const c = composeZone([COUNT, tableOf(1), note], PANEL, m, "panel");
+    expectInside(c, m);
+    const label = texts(c.ops).find((t) => t.text.startsWith("Khách nhắn:"))!;
+    expect(label.size).toBe(8);
+    expect(label.y - label.size).toBeGreaterThanOrEqual(4 + 34);
+    const rule = c.ops.find((o) => o.op === "line" && o.ink === "black" && o.y1 === o.y2 && o.y1 < label.y);
+    expect(rule).toBeDefined();
+  });
+});
+
 describe("composeSheets — tờ kèm", () => {
   const m = fakeMeasurer;
   const SHEET: Frame = { width: 273, height: 395 };

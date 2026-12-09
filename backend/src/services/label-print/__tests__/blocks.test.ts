@@ -5,7 +5,7 @@ import { vnDayTime } from "../blocks/types";
 import type { BlockContent, TableContent } from "../layout/content";
 import { buildOrderFacts, compactLocation, type OrderFacts } from "../order-facts";
 import { cleanShopMessage, hasLink, SHOP_MESSAGE_MAX } from "../template/content-rules";
-import { DEFAULT_PRINT_TEMPLATE, parsePrintTemplate, type PrintTemplate } from "../template/schema";
+import { DEFAULT_PRINT_TEMPLATE, parsePrintTemplate, parsePrintTemplateForSave, type PrintTemplate } from "../template/schema";
 
 const ON: PrintTemplate = { ...DEFAULT_PRINT_TEMPLATE, enabled: true };
 
@@ -38,7 +38,7 @@ describe("khối chú thích — chỉ in khi có", () => {
   it("dấu N MÓN: từ 2 món, đếm theo tổng SỐ LƯỢNG chứ không theo số dòng", () => {
     expect(buildBlocks(facts({ totalQuantity: 1 }), ON).some((c) => c.type === "badge")).toBe(false);
     const c = buildBlocks(facts({ totalQuantity: 5 }), ON);
-    expect(c[0]).toEqual({ type: "badge", text: "5 MÓN", style: "solid" });
+    expect(c[0]).toEqual({ type: "badge", text: "5 MÓN", style: "solid", big: { value: "5", unit: "MÓN" } });
   });
 
   it("hỏa tốc + in lại: đủ ba dấu, đúng thứ tự, tem in lại có chữ rút gọn và giờ Việt Nam", () => {
@@ -47,7 +47,7 @@ describe("khối chú thích — chỉ in khi có", () => {
       ON
     );
     expect(c.filter((x) => x.type === "badge")).toEqual([
-      { type: "badge", text: "3 MÓN", style: "solid" },
+      { type: "badge", text: "3 MÓN", style: "solid", big: { value: "3", unit: "MÓN" } },
       { type: "badge", text: "HỎA TỐC", style: "solid" },
       { type: "badge", text: "IN LẠI · lần đầu 08/12 14:20", short: "IN LẠI 08/12 14:20", style: "outline" },
     ]);
@@ -143,6 +143,16 @@ describe("dữ liệu đơn", () => {
 });
 
 describe("mẫu + luật nội dung", () => {
+  it("kiểu mẫu: giá trị lạ → inside; app bản cũ lưu mà không gửi layout thì GIỮ kiểu đang lưu", () => {
+    expect(parsePrintTemplate({ layout: "tail" }).layout).toBe("tail");
+    expect(parsePrintTemplate({ layout: "ngang" }).layout).toBe("inside");
+    expect(parsePrintTemplate({}).layout).toBe("inside");
+    // App không gửi `layout` → giữ "compact" khách đã chọn trên web; web gửi rõ "inside" → đổi về inside.
+    expect(parsePrintTemplateForSave({ enabled: true }, { layout: "compact" }).layout).toBe("compact");
+    expect(parsePrintTemplateForSave({ enabled: true, layout: "inside" }, { layout: "compact" }).layout).toBe("inside");
+    expect(parsePrintTemplateForSave({ enabled: true }, null).layout).toBe("inside");
+  });
+
   it("parsePrintTemplate: dữ liệu lạ → mặc định; giữ đúng ô hợp lệ", () => {
     expect(parsePrintTemplate(null)).toEqual(DEFAULT_PRINT_TEMPLATE);
     expect(parsePrintTemplate("x")).toEqual(DEFAULT_PRINT_TEMPLATE);

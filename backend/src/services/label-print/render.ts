@@ -10,13 +10,14 @@ import type { ChannelName } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { buildBlocks } from "./blocks";
 import { composeSheets, composeZone } from "./layout/compose";
+import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
-import { resolveMold } from "./molds/resolve";
+import { moldPlacement, resolveMold } from "./molds/resolve";
 import type { OrderFacts } from "./order-facts";
 import { pdfMeasurer, type PrintFonts } from "./paint-pdf";
 import { addExtraSheets, sheetFrame } from "./surfaces/extra-sheet";
-import { paintLabelZone, zoneFrame } from "./surfaces/label-zone";
-import type { PrintTemplate } from "./template/schema";
+import { addCompactPage, paintLabelZone, zoneFrame } from "./surfaces/label-zone";
+import type { PrintLayout, PrintTemplate } from "./template/schema";
 
 export interface RenderResult {
   /** Đã vẽ chú thích lên vận đơn. */
@@ -27,6 +28,8 @@ export interface RenderResult {
   composed: Composed | null;
   /** Khuôn tem đã dùng. */
   moldKey: string | null;
+  /** Kiểu mẫu thực sự đã in (null khi không vẽ) — tem chưa đo chỗ cho kiểu khách chọn thì là "inside". */
+  layout: PrintLayout | null;
   /**
    * Vì sao KHÔNG vẽ (null khi đã vẽ): "off" mẫu tắt · "empty" đơn không có gì để in theo mẫu ·
    * "no-mold" chưa có khuôn cho tờ này · "layout-error" dàn trang lỗi. Chỉ hai cái sau là
@@ -55,7 +58,7 @@ export async function renderOrderLabel(
   const all = src.getPageIndices();
   const copyAll = async (skipped: NonNullable<RenderResult["skipped"]>): Promise<RenderResult> => {
     for (const page of await out.copyPages(src, all)) out.addPage(page);
-    return { applied: false, extraSheets: 0, composed: null, moldKey: null, skipped };
+    return { applied: false, extraSheets: 0, composed: null, moldKey: null, layout: null, skipped };
   };
   if (!input.template.enabled || all.length === 0) return copyAll("off");
 
@@ -66,6 +69,7 @@ export async function renderOrderLabel(
     { allowSample: input.allowSampleMolds, carrier: input.carrier, allowTrial: input.allowTrialMolds === true }
   );
   if (!mold) return copyAll("no-mold");
+  const place = moldPlacement(mold, input.template.layout, { allowTrial: input.allowTrialMolds === true });
 
   let composed: Composed;
   let sheets: Composed[] = [];
@@ -73,7 +77,7 @@ export async function renderOrderLabel(
     const contents = buildBlocks(input.facts, input.template);
     if (contents.length === 0) return copyAll("empty");
     const measurer = pdfMeasurer(fonts);
-    composed = composeZone(contents, zoneFrame(mold), measurer);
+    composed = composeZone(contents, zoneFrame(place.zone), measurer, zoneStyle(place.layout));
     if (composed.overflow) {
       sheets = composeSheets(
         contents,
@@ -87,9 +91,16 @@ export async function renderOrderLabel(
     return copyAll("layout-error");
   }
 
-  const pages = await out.copyPages(src, mold.dropExtraPages ? [0] : all);
-  for (const page of pages) out.addPage(page);
-  paintLabelZone(pages[0], mold, composed, fonts);
+  if (place.compact) {
+    // Rút gọn: trang đầu dựng lại từ các mảnh giữ; trang sau của sàn (nếu khuôn không bỏ) chép nguyên.
+    const page = await addCompactPage(out, first, place.compact);
+    paintLabelZone(page, place.zone, composed, fonts);
+    if (!mold.dropExtraPages) for (const rest of await out.copyPages(src, all.slice(1))) out.addPage(rest);
+  } else {
+    const pages = await out.copyPages(src, mold.dropExtraPages ? [0] : all);
+    for (const page of pages) out.addPage(page);
+    paintLabelZone(pages[0], place.zone, composed, fonts);
+  }
   addExtraSheets(out, sheets, fonts);
-  return { applied: true, extraSheets: sheets.length, composed, moldKey: mold.key, skipped: null };
+  return { applied: true, extraSheets: sheets.length, composed, moldKey: mold.key, layout: place.layout, skipped: null };
 }

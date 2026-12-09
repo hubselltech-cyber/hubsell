@@ -6,10 +6,18 @@
 // → dòng nhắn của shop → bảng nhặt hàng → ghi chú. Bảng được ưu tiên chỗ: ghi chú giữ trước
 // tối đa 2 dòng mỗi cái, bảng không vừa thì ghi chú lùi còn 1 dòng, vẫn không vừa mới báo TRÀN
 // (`overflow`) — khi đó khung chỉ ghi "xem tờ kèm" và bảng đầy đủ nằm ở composeSheets().
+//
+// CÁCH ĐẶT theo dáng khung (`ZoneStyle`, anh Trung 10/12/2026: mẫu tờ phiếu đã sắp lại thì chỗ
+// đặt chú thích cũng phải hợp từng mẫu):
+//   "stack"  khung ô hàng hóa (Chuẩn): xếp chồng như trên — KHÔNG đổi so với bản đang chạy;
+//   "strip"  dải ngang thấp ở đuôi phiếu: Ô SỐ MÓN lớn dựng ở mép trái cao hết dải, phần còn
+//            lại xếp chồng bên phải → không mất một hàng cho dấu, bảng được trọn chiều cao;
+//   "panel"  khung rộng của tem rút gọn: Ô SỐ MÓN lớn ở góc trên-phải (các dòng nằm ngang ô
+//            đó tự thu hẹp), bảng thử chữ to trước, ghi chú chữ to hơn và có nét kẻ ngăn.
 // ============================================================
 
 import type { AsideContent, BadgeContent, BlockContent, LineContent, NoteContent, TableContent, TableRow } from "./content";
-import { fitTable, rowsThatFit, ROW_EXTRA, type TableFit } from "./fit";
+import { fitTable, rowsThatFit, ROW_EXTRA, SIZES_ONE_COL, SIZES_ONE_COL_ROOMY, type TableFit } from "./fit";
 import { printable, truncateEnd, truncateStart, wrapText, type TextMeasurer } from "./measure";
 import type { Composed, DrawOp, Frame, Ink } from "./ops";
 
@@ -29,6 +37,14 @@ const LEAD_PART_SHARE = 0.55;
 /** Tờ kèm: cỡ chữ bảng khi phải chia nhiều tờ. */
 const SHEET_PAGED_SIZE = 7;
 const SHEET_NOTE_MAX_LINES = 8;
+
+export type ZoneStyle = "stack" | "strip" | "panel";
+/** Ô số món lớn. strip: cao hết dải, rộng `STRIP_BOX_W`; panel: ô cố định ở góc trên-phải. */
+const STRIP_BOX_W = 32;
+const PANEL_BOX = { w: 44, h: 34 };
+const BOX_GAP = 6;
+/** Ghi chú ở khung rộng: thử chữ to hơn trước. */
+const NOTE_SIZES_ROOMY = [8, 7.5, ...NOTE_SIZES];
 
 class Pen {
   readonly ops: DrawOp[] = [];
@@ -153,7 +169,17 @@ function drawRow(pen: Pen, m: TextMeasurer, row: TableRow, x: number, top: numbe
 }
 
 /** Vẽ bảng theo cột; trả chiều cao đã dùng. */
-function drawTable(pen: Pen, m: TextMeasurer, rows: TableRow[], x: number, y: number, width: number, fit: TableFit): number {
+function drawTable(
+  pen: Pen,
+  m: TextMeasurer,
+  rows: TableRow[],
+  x: number,
+  y: number,
+  width: number,
+  fit: TableFit,
+  /** Mép phải được phép của một dòng có đỉnh ở `top` (ô số món chiếm góc trên-phải). */
+  rightLimit: (top: number) => number = () => Infinity
+): number {
   const perCol = fit.columns === 2 ? Math.ceil(rows.length / 2) : rows.length;
   const colW = fit.columns === 2 ? (width - COL_GAP) / 2 : width;
   rows.forEach((row, i) => {
@@ -162,8 +188,9 @@ function drawTable(pen: Pen, m: TextMeasurer, rows: TableRow[], x: number, y: nu
     const cx = x + col * (colW + COL_GAP);
     const top = y + idx * fit.rowHeight;
     // Đường kẻ mảnh giữa các dòng — mắt không trượt dòng khi nhặt hàng.
-    if (idx > 0) pen.line(cx, top, cx + colW, top, 0.25, "gray");
-    drawRow(pen, m, row, cx, top, colW, fit);
+    const rowW = Math.min(cx + colW, rightLimit(top)) - cx;
+    if (idx > 0) pen.line(cx, top, cx + rowW, top, 0.25, "gray");
+    drawRow(pen, m, row, cx, top, rowW, fit);
   });
   const height = perCol * fit.rowHeight;
   if (fit.columns === 2) {
@@ -182,6 +209,19 @@ interface NotePrep {
   labelW: number;
   /** Số dòng cần để in đủ (chặn 20). */
   needed: number;
+}
+
+/** Ô số món lớn: nền đen, số to canh giữa, đơn vị nhỏ bên dưới. Số quá dài thì co chữ cho vừa ô. */
+function drawCountBox(pen: Pen, m: TextMeasurer, big: NonNullable<BadgeContent["big"]>, x: number, y: number, w: number, h: number) {
+  pen.rect(x, y, w, h, { fill: "black" });
+  const unitSize = Math.min(7, h * 0.2);
+  let size = Math.min(22, h * 0.56);
+  while (size > 8 && m.width(big.value, size, true) > w - 6) size -= 1;
+  const blockH = size * 0.74 + 2.5 + unitSize * 0.74;
+  const numBase = y + (h - blockH) / 2 + size * 0.74;
+  pen.text(x + (w - m.width(big.value, size, true)) / 2, numBase, big.value, size, true, "white");
+  const unit = printable(m, big.unit, true);
+  pen.text(x + (w - m.width(unit, unitSize, true)) / 2, numBase + 2.5 + unitSize * 0.74, unit, unitSize, true, "white");
 }
 
 function prepNote(m: TextMeasurer, note: NoteContent, width: number, size: number = NOTE_SIZES[0]): NotePrep {
@@ -213,55 +253,86 @@ function drawNote(
 
 // ---------- khung trên vận đơn ----------
 
-/** Xếp nội dung vào khung vùng hàng hóa của MỘT vận đơn. */
-export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasurer): Composed {
+/** Xếp nội dung vào khung chú thích của MỘT vận đơn; `style` = cách đặt theo dáng khung (đầu tệp). */
+export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasurer, style: ZoneStyle = "stack"): Composed {
   const pen = new Pen();
   // Phủ trắng đúng khung rồi viền mảnh — chú thích trông là một khối của tem.
   pen.rect(0, 0, frame.width, frame.height, { fill: "white", stroke: 0.8 });
-  const x = PAD;
-  const width = frame.width - PAD * 2;
+  let x = PAD;
+  let width = frame.width - PAD * 2;
   const bottom = frame.height - PAD;
   let y = PAD;
   const dropped: string[] = [];
 
-  const badges = contents.filter(isBadge);
+  // Ô số món lớn (strip / panel): tách khỏi hàng dấu.
+  const count = style === "stack" ? undefined : contents.filter(isBadge).find((b) => b.big);
+  /** panel: đáy của ô số món — dòng nào có đỉnh cao hơn mức này phải né sang trái. */
+  let boxBottom = -1;
+  let boxLeft = Infinity;
+  if (count?.big && style === "strip") {
+    drawCountBox(pen, m, count.big, x, y, STRIP_BOX_W, bottom - y);
+    x += STRIP_BOX_W + BOX_GAP;
+    width -= STRIP_BOX_W + BOX_GAP;
+  } else if (count?.big && style === "panel") {
+    boxLeft = x + width - PANEL_BOX.w;
+    boxBottom = y + PANEL_BOX.h;
+    drawCountBox(pen, m, count.big, boxLeft, y, PANEL_BOX.w, PANEL_BOX.h);
+  }
+  const rightAt = (top: number) => (top < boxBottom ? boxLeft - BOX_GAP : x + width);
+  const widthAt = (top: number) => rightAt(top) - x;
+  const roomy = style === "panel";
+  const noteSizes = roomy ? NOTE_SIZES_ROOMY : NOTE_SIZES;
+
+  const badges = contents.filter(isBadge).filter((b) => b !== count);
   const aside = contents.find(isAside);
   if (badges.length > 0 || aside) {
-    const row = drawBadgeRow(pen, m, badges, aside ? printable(m, aside.text, false) : null, x, y, width);
+    const row = drawBadgeRow(pen, m, badges, aside ? printable(m, aside.text, false) : null, x, y, widthAt(y));
     if (row.droppedAside) dropped.push("aside");
     y += BADGE.height + GAP;
   }
   for (const line of contents.filter(isLine)) {
-    drawBoxedLine(pen, m, line.text, x, y, width);
+    drawBoxedLine(pen, m, line.text, x, y, widthAt(y));
     y += LINE.height + GAP;
   }
 
   const rawNotes = contents.filter(isNote);
-  const firstPrep = rawNotes.map((n) => prepNote(m, n, width));
+  const firstPrep = rawNotes.map((n) => prepNote(m, n, width, noteSizes[0]));
+  // panel: thêm chỗ cho nét kẻ ngăn bảng với ghi chú.
+  const noteRule = roomy && rawNotes.length > 0 ? 4 : 0;
   const reserve = (maxEach: number) =>
     firstPrep.reduce((s, n) => s + Math.min(n.needed, maxEach) * noteLineHeight(n.size), 0) +
-    (firstPrep.length > 0 ? GAP : 0);
+    (firstPrep.length > 0 ? GAP + noteRule : 0);
 
   const table = contents.find(isTable);
   let overflow = false;
   let tableInfo: Composed["table"] = null;
   if (table && table.rows.length > 0) {
-    const count = table.rows.length;
-    const fit = fitTable(count, bottom - y - reserve(2)) ?? fitTable(count, bottom - y - reserve(1));
+    const rowCount = table.rows.length;
+    const sizes = roomy ? SIZES_ONE_COL_ROOMY : SIZES_ONE_COL;
+    const fit =
+      (roomy ? fitTable(rowCount, bottom - y - reserve(4), sizes) : null) ??
+      fitTable(rowCount, bottom - y - reserve(2), sizes) ??
+      fitTable(rowCount, bottom - y - reserve(1), sizes);
     if (fit) {
-      y += drawTable(pen, m, table.rows, x, y, width, fit) + GAP;
-      tableInfo = { columns: fit.columns, size: fit.size, rows: count };
+      y += drawTable(pen, m, table.rows, x, y, width, fit, rightAt) + GAP;
+      tableInfo = { columns: fit.columns, size: fit.size, rows: rowCount };
     } else {
       overflow = true;
-      drawBoxedLine(pen, m, `${count} dòng hàng · ${table.totalQuantity} sản phẩm — xem tờ kèm`, x, y, width);
+      drawBoxedLine(pen, m, `${rowCount} dòng hàng · ${table.totalQuantity} sản phẩm — xem tờ kèm`, x, y, widthAt(y));
       y += LINE.height + GAP;
     }
+  }
+  // Ghi chú không chen vào ngang ô số món: bảng ngắn thì ghi chú bắt đầu dưới đáy ô.
+  if (rawNotes.length > 0 && y < boxBottom + GAP) y = boxBottom + GAP;
+  if (noteRule > 0 && bottom - y > noteRule + noteLineHeight(noteSizes[noteSizes.length - 1])) {
+    pen.line(x, y + 0.5, x + width, y + 0.5, 0.6);
+    y += noteRule;
   }
 
   // Cỡ chữ ghi chú: cỡ lớn nhất mà MỌI ghi chú in đủ trong chỗ còn lại; không cỡ nào đủ thì
   // dùng cỡ nhỏ nhất rồi cắt.
   let notes = firstPrep;
-  for (const size of NOTE_SIZES) {
+  for (const size of noteSizes) {
     notes = rawNotes.map((n) => prepNote(m, n, width, size));
     if (notes.reduce((s, n) => s + n.needed, 0) * noteLineHeight(size) <= bottom - y) break;
   }

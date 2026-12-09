@@ -14,6 +14,21 @@
 // ============================================================
 
 import { ChannelName } from "@prisma/client";
+import type { PrintLayout } from "../services/label-print/template/schema";
+
+/** Hình chữ nhật trên trang, pt, gốc ở góc DƯỚI-TRÁI (hệ tọa độ PDF). */
+export interface MoldRect {
+  left: number;
+  bottom: number;
+  right: number;
+  top: number;
+}
+
+export interface MoldCompact {
+  keep: { from: MoldRect; to: { left: number; bottom: number }; scale?: number }[];
+  lines?: { x1: number; y1: number; x2: number; y2: number }[];
+  zone: MoldRect;
+}
 
 export interface LabelMold {
   key: string;
@@ -21,9 +36,26 @@ export interface LabelMold {
   /** Cỡ trang khuôn này áp cho (pt). */
   page: { width: number; height: number };
   /** Khung vùng hàng hóa, pt, gốc ở góc DƯỚI-TRÁI của trang (hệ tọa độ PDF). */
-  zone: { left: number; bottom: number; right: number; top: number };
+  zone: MoldRect;
   /** Bỏ các trang sau trang đầu (phần tràn của bảng sản phẩm sàn — tem TikTok kèm phiếu đóng gói). */
   dropExtraPages: boolean;
+  /**
+   * Kiểu "Chèn đuôi phiếu": khung ở ĐUÔI tờ vận đơn (cùng hệ tọa độ với `zone`). Bỏ trống = tem
+   * này chưa đo đuôi → in theo `zone`. Tem TikTok không cần: `zone` của nó vốn đã là đuôi phiếu.
+   */
+  tail?: MoldRect;
+  /**
+   * Kiểu "Rút gọn": dựng TRANG MỚI cùng khổ và SẮP LẠI tem cho gọn — các mảnh `keep` của tem sàn
+   * (mã vạch, người nhận, tiền thu, mã phân tuyến, QR…) được đặt ở chỗ mới `to` (mảnh chữ có thể thu
+   * nhỏ bằng `scale`; mã vạch / QR luôn giữ 1:1), `lines` là nét kẻ Hubsell vẽ thêm cho liền khung,
+   * rồi in chú thích vào `zone`. Bỏ trống = chưa đo → in theo `zone` của kiểu Chuẩn.
+   */
+  compact?: MoldCompact;
+  /**
+   * Kiểu ĐÃ ĐIỀN SỐ nhưng CHƯA BẬT trên khuôn này: đường in coi như chưa có (in theo Chuẩn), chỉ
+   * script đo dùng để vẽ thử lên tem thật. Cùng ý với `trial` nhưng cho từng kiểu mẫu.
+   */
+  trialLayouts?: PrintLayout[];
   /**
    * Chỉ áp cho đơn của các hãng vận chuyển này — so ĐÚNG TÊN (bỏ dấu, bỏ khoảng trắng, chữ thường:
    * "SPX Express" không khớp "SPX Express - Trong Ngày"). Bỏ trống = mọi hãng của sàn.
@@ -51,6 +83,45 @@ export const PLATFORM_ANNOTATE: Record<ChannelName, boolean> = {
 
 const A6 = { width: 297.64, height: 419.53 };
 
+// ── Shopee · SPX Express: hai kiểu mẫu ngoài "Chuẩn" — số ĐO 10/12/2026 trên tem thật của 3 gian
+//    (PROBE_DUMP, bản 7623400c; bố cục giống hệt nhau ở cả ba): logo Shopee L28,4 B385,4 R114,5
+//    T412,3 · logo SPX L35,2 B354,0 R111,5 T382,4 · mã vạch L136,9 B385,4 R282,8 T413,1 · "Mã vận
+//    đơn" chân chữ 371,9 · "Mã đơn hàng" 359,2 · nét kẻ 352,1 · Từ (x từ 11,3) / Đến (x từ 151,3):
+//    chân chữ 344,2 → 311,3 · nét kẻ 279,5 · mã phân tuyến chân chữ 260,4 (cỡ 17,2) · ô hàng hóa
+//    251,8 … 102,2 · dưới QR: mã phụ 165,4 + 153,5 (cỡ 12), "Ngày đặt hàng:" 137,8, ngày 122,8, giờ
+//    110,8 · đuôi: "Tiền thu Người nhận:" 93,6 · ô chữ ký x 148,5…282,4, y 50,6…89,5 · SỐ TIỀN THU
+//    chân chữ 58,5 (cỡ 17,2, canh giữa x ≈ 77,8) · "Chỉ dẫn giao hàng" 41,2 · nét kẻ 31,1 · ba
+//    dòng chân tem 24,0 / 15,8 / 6,8 · viền ngoài 5,0 … 415,7, x 8,6 … 289,1.
+/** Đuôi phiếu: DƯỚI ô chữ ký (đáy ô 50,6) và dưới số tiền thu — che dòng "Chỉ dẫn giao hàng" + chân tem của hãng. */
+const SPX_TAIL: MoldRect = { left: 9.7, bottom: 5.8, right: 287.3, top: 49.5 };
+/**
+ * Rút gọn — tem sắp lại (anh Trung 10/12: "làm phải đẹp tí, chỉ ẩn bớt đi thì ý nghĩa gì", kèm hình mẫu):
+ *   dải đầu (logo, mã vạch, mã vận đơn)             giữ nguyên chỗ
+ *   hàng 2: Đến (dời sang trái) | ngày đặt (thu 75%) | QR + mã phụ (dời lên)
+ *           Tiền thu Người nhận + số tiền (dời lên dưới ô Đến)
+ *   hàng 3: mã phân tuyến (dời lên 29 pt)
+ *   còn lại (217 pt × trọn bề ngang): sản phẩm cần nhặt.
+ * BỎ: ô Từ (người gửi), danh sách hàng + dòng lưu ý của sàn, khối lượng, ô chữ ký, chỉ dẫn giao hàng, chân tem.
+ */
+const SPX_COMPACT: MoldCompact = {
+  keep: [
+    { from: { left: 0, bottom: 351.7, right: 297, top: 419 }, to: { left: 0, bottom: 351.7 } },
+    { from: { left: 149.4, bottom: 280.2, right: 287.4, top: 351.7 }, to: { left: 10, bottom: 280.2 } },
+    { from: { left: 211.5, bottom: 150.5, right: 290, top: 251.4 }, to: { left: 211.5, bottom: 250.8 } },
+    { from: { left: 212, bottom: 107.5, right: 288, top: 146.5 }, to: { left: 151, bottom: 316 }, scale: 0.75 },
+    { from: { left: 10.5, bottom: 90.5, right: 100, top: 101.5 }, to: { left: 10.5, bottom: 268.5 } },
+    { from: { left: 10.5, bottom: 55.5, right: 147.3, top: 77.5 }, to: { left: 10.5, bottom: 251.6 } },
+    { from: { left: 0, bottom: 252.3, right: 297, top: 279.9 }, to: { left: 0, bottom: 223.1 } },
+  ],
+  lines: [
+    { x1: 9.2, y1: 250.7, x2: 9.2, y2: 351.7 },
+    { x1: 149.3, y1: 250.7, x2: 149.3, y2: 351.7 },
+    { x1: 210.6, y1: 250.7, x2: 210.6, y2: 351.7 },
+    { x1: 9.2, y1: 280.2, x2: 149.3, y2: 280.2 },
+  ],
+  zone: { left: 9.2, bottom: 5.4, right: 288.6, top: 223.1 },
+};
+
 export const LABEL_MOLDS: LabelMold[] = [
   // ── Tem mẫu (sàn giả lập trên máy dev, test, xem trước) — ĐỨNG TRƯỚC khuôn thật để nơi nào
   //    cho dùng tem mẫu thì luôn gặp khuôn mẫu trước; production in thật bỏ qua cả ba. ────────
@@ -58,24 +129,30 @@ export const LABEL_MOLDS: LabelMold[] = [
     key: "sample-tiktok-packing-slip",
     platform: ChannelName.TIKTOK,
     page: A6,
-    // Bảng sản phẩm của sàn: từ FAKE_TIKTOK_TABLE_TOP xuống lề đáy.
+    // Bảng sản phẩm của sàn: từ FAKE_TIKTOK_TABLE_TOP xuống lề đáy — vốn đã là đuôi phiếu.
     zone: { left: 8, bottom: 8, right: 289.64, top: 132 },
+    // Tem TikTok thật có nửa trên khác nhau theo hãng (đo 10/12) → chưa có kiểu Rút gọn.
     dropExtraPages: true,
     sampleOnly: true,
   },
   {
-    key: "sample-shopee-content-box",
+    // Tem mẫu Shopee vẽ theo ĐÚNG số đo tem SPX Express thật (docs mục 10.18) → khung của tem
+    // mẫu = khung của khuôn thật `shopee-spx-express`, tờ xem trước ra đúng cỡ khách sẽ in.
+    key: "sample-shopee-spx",
     platform: ChannelName.SHOPEE,
     page: A6,
-    // Ô "Nội dung hàng": FAKE_CONTENT_BOX_TOP, cao FAKE_CONTENT_BOX_HEIGHT.
-    zone: { left: 8, bottom: 113.53, right: 289.64, top: 209.53 },
+    zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
+    tail: SPX_TAIL,
+    compact: SPX_COMPACT,
     dropExtraPages: false,
     sampleOnly: true,
   },
   {
+    // Tem Lazada thật là ẢNH, mới gặp 1 đơn → tem mẫu vẫn là bố cục minh họa chung.
     key: "sample-lazada-content-box",
     platform: ChannelName.LAZADA,
     page: A6,
+    // Ô "Nội dung hàng": FAKE_CONTENT_BOX_TOP, cao FAKE_CONTENT_BOX_HEIGHT.
     zone: { left: 8, bottom: 113.53, right: 289.64, top: 209.53 },
     dropExtraPages: false,
     sampleOnly: true,
@@ -106,6 +183,10 @@ export const LABEL_MOLDS: LabelMold[] = [
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
     zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
+    // Hai kiểu dưới đã điền số đo thật nhưng CHƯA vẽ thử trên tem thật → còn ở chế độ thử.
+    tail: SPX_TAIL,
+    compact: SPX_COMPACT,
+    trialLayouts: ["tail", "compact"],
     dropExtraPages: false,
     carriers: ["SPX Express"],
     sampleOnly: false,

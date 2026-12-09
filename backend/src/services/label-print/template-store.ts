@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { readLabelTemplates } from "../label-overlay/template";
 import type { OwnerTemplateSet } from "./template/resolve";
-import { parsePrintTemplate, type PrintTemplate } from "./template/schema";
+import { parsePrintTemplate, parsePrintTemplateForSave, type PrintTemplate } from "./template/schema";
 
 /** Số mẫu riêng tối đa của một shop — em tự chọn; đủ cho shop 20 gian mỗi gian một mẫu. */
 export const OVERRIDE_MAX = 20;
@@ -82,7 +82,8 @@ export async function listTemplateChannels(ownerId: string, scope: Prisma.Channe
  * chặn dòng thứ hai, lần sau ghi đè dòng đã có.
  */
 export async function saveDefaultTemplate(ownerId: string, actorId: string, raw: unknown): Promise<PrintTemplate> {
-  const template = parsePrintTemplate(raw);
+  const current = await prisma.labelPrintTemplate.findFirst({ where: { ownerId, isDefault: true }, select: { config: true } });
+  const template = parsePrintTemplateForSave(raw, current?.config);
   const config = template as unknown as Prisma.InputJsonObject;
   const update = () =>
     prisma.labelPrintTemplate.updateMany({
@@ -170,7 +171,7 @@ export async function updateOverride(
 ): Promise<{ ok: true } | { ok: false; error: OverrideError }> {
   const row = await prisma.labelPrintTemplate.findFirst({
     where: { id, ownerId, isDefault: false },
-    select: { id: true, name: true },
+    select: { id: true, name: true, config: true },
   });
   if (!row) return { ok: false, error: "not-found" };
   const channelIds = input.channelIds === undefined ? undefined : await ownedChannelIds(ownerId, input.channelIds);
@@ -181,7 +182,7 @@ export async function updateOverride(
       data: {
         ...(input.name !== undefined ? { name: cleanTemplateName(input.name, row.name) } : {}),
         ...(input.template !== undefined
-          ? { config: parsePrintTemplate(input.template) as unknown as Prisma.InputJsonObject }
+          ? { config: parsePrintTemplateForSave(input.template, row.config) as unknown as Prisma.InputJsonObject }
           : {}),
         updatedById: actorId,
       },

@@ -15,9 +15,20 @@ export interface PickTableOptions {
   location: boolean;
 }
 
+/**
+ * KIỂU MẪU — chú thích nằm ở đâu trên tờ vận đơn (anh Trung 10/12/2026):
+ *   "inside"  Chuẩn: viết vào ô hàng hóa của sàn, phần còn lại của tem giữ nguyên;
+ *   "tail"    Chèn đuôi phiếu: cắt hẳn phần đuôi tờ vận đơn (ô chữ ký…) để in chú thích;
+ *   "compact" Rút gọn: chỉ giữ mã vạch, mã phân tuyến, mã QR của sàn — phần còn lại dành cho hàng.
+ * Tem nào chưa đo được chỗ cho kiểu đã chọn thì in theo "inside".
+ */
+export const PRINT_LAYOUTS = ["inside", "tail", "compact"] as const;
+export type PrintLayout = (typeof PRINT_LAYOUTS)[number];
+
 export interface PrintTemplate {
   /** Công tắc tổng. Tắt = in nguyên phiếu sàn. */
   enabled: boolean;
+  layout: PrintLayout;
   pickTable: PickTableOptions;
   /** Dấu "N MÓN" — chỉ in khi đơn từ 2 món. */
   itemCount: boolean;
@@ -42,6 +53,7 @@ export interface PrintTemplate {
  */
 export const DEFAULT_PRINT_TEMPLATE: PrintTemplate = {
   enabled: false,
+  layout: "inside",
   pickTable: { on: true, sku: true, variant: true, name: false, location: false },
   itemCount: true,
   express: true,
@@ -62,6 +74,7 @@ export function parsePrintTemplate(raw: unknown): PrintTemplate {
   const t = (r.pickTable && typeof r.pickTable === "object" ? r.pickTable : {}) as Record<string, unknown>;
   return {
     enabled: bool(r.enabled, d.enabled),
+    layout: PRINT_LAYOUTS.includes(r.layout as PrintLayout) ? (r.layout as PrintLayout) : d.layout,
     pickTable: {
       on: bool(t.on, d.pickTable.on),
       sku: bool(t.sku, d.pickTable.sku),
@@ -77,4 +90,14 @@ export function parsePrintTemplate(raw: unknown): PrintTemplate {
     printedAt: bool(r.printedAt, d.printedAt),
     shopMessage: typeof r.shopMessage === "string" ? cleanShopMessage(r.shopMessage) : d.shopMessage,
   };
+}
+
+/**
+ * Đọc mẫu khách vừa gửi lên để LƯU. App điện thoại bản chưa biết `layout` không gửi trường này —
+ * khi đó giữ kiểu mẫu đang lưu (`previous`), không lặng lẽ trả về "inside".
+ */
+export function parsePrintTemplateForSave(raw: unknown, previous: unknown): PrintTemplate {
+  const next = parsePrintTemplate(raw);
+  const sent = raw && typeof raw === "object" && "layout" in (raw as Record<string, unknown>);
+  return sent ? next : { ...next, layout: parsePrintTemplate(previous).layout };
 }

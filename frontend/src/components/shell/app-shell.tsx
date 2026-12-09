@@ -417,7 +417,7 @@ const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/guide", title: "Hướng dẫn sử dụng" },
   // Hai trang con đứng TRƯỚC "/orders" (match tiền tố).
   { prefix: "/orders/packing", title: "Đóng gói & bàn giao" },
-  { prefix: "/orders/print-template", title: "Chú thích trên vận đơn" },
+  { prefix: "/orders/print-template", title: "Thiết lập phiếu in" },
   { prefix: "/orders/videos/record", title: "Quay video đóng hàng" },
   { prefix: "/orders/videos", title: "Video đóng hàng" },
   { prefix: "/orders", title: "Quản lý đơn hàng" },

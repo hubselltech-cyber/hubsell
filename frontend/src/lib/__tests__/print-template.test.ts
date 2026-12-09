@@ -11,6 +11,7 @@ import {
   annotateNotices,
   annotationOn,
   assignableChannels,
+  availableLayouts,
   featuredSamples,
   platformSupport,
   previewPlatforms,
@@ -20,6 +21,7 @@ import {
 
 const T: PrintTemplate = {
   enabled: true,
+  layout: "inside",
   pickTable: { on: true, sku: true, variant: true, name: false, location: false },
   itemCount: true,
   express: true,
@@ -176,4 +178,24 @@ test("in mẻ lớn: cộng số chú thích của từng phần; phần không 
   assert.deepEqual(merged.overlay, { applied: 6, missed: 1 });
   assert.deepEqual(merged.annotate, { applied: 6, missed: 1, extraSheets: 3, truncatedNotes: 1, notReady: 3 });
   assert.equal(mergeLabelSummaries([summary(), summary()]).overlay, undefined);
+});
+
+test("kiểu mẫu: đổi kiểu là có thay đổi chưa lưu; chỉ cho chọn kiểu mà sàn của shop in ra được", () => {
+  assert.equal(sameTemplate(T, { ...T, layout: "tail" }), false);
+  const s = state({
+    platforms: [
+      { platform: "SHOPEE", ready: true, legacy: false, layouts: ["inside", "tail", "compact"] },
+      { platform: "TIKTOK", ready: true, legacy: false, layouts: ["inside"] },
+      { platform: "LAZADA", ready: false, legacy: false, layouts: [] },
+    ],
+    channels: [
+      { id: "c1", shopName: "A", platform: "TIKTOK", templateId: null },
+      { id: "c2", shopName: "B", platform: "SHOPEE", templateId: null },
+    ],
+  });
+  assert.deepEqual(availableLayouts(s), ["inside", "tail", "compact"]);
+  // Mẫu riêng chỉ gán gian TikTok → chỉ có kiểu Chuẩn (không hiện ô chọn mẫu).
+  assert.deepEqual(availableLayouts(s, ["c1"]), ["inside"]);
+  // Máy chủ bản cũ không trả `layouts` → coi như chỉ có kiểu Chuẩn.
+  assert.deepEqual(availableLayouts(state()), ["inside"]);
 });

@@ -13,17 +13,19 @@ import { PDFDocument } from "pdf-lib";
 import { buildFakeLabelPdf } from "../fulfillment/fake-label-pdf";
 import { buildBlocks } from "./blocks";
 import { composeSheets, composeZone } from "./layout/compose";
+import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
-import { resolveMold } from "./molds/resolve";
+import { moldPlacement, resolveMold } from "./molds/resolve";
 import type { OrderFacts } from "./order-facts";
 import { embedPrintFonts, pdfMeasurer } from "./paint-pdf";
 import { renderOrderLabel } from "./render";
 import { PRINT_SAMPLES } from "./samples";
 import { sheetFrame } from "./surfaces/extra-sheet";
 import { zoneFrame } from "./surfaces/label-zone";
-import type { PrintTemplate } from "./template/schema";
+import type { PrintLayout, PrintTemplate } from "./template/schema";
 
 export const DEFAULT_SAMPLE_KEY = "C";
+const SAMPLE_TRACKING = "860000000001";
 
 export function sampleFacts(key: unknown): OrderFacts {
   const found = PRINT_SAMPLES.find((s) => s.key === key) ?? PRINT_SAMPLES.find((s) => s.key === DEFAULT_SAMPLE_KEY)!;
@@ -36,7 +38,7 @@ async function sampleLabel(platform: ChannelName, facts: OrderFacts): Promise<Ui
     platform,
     shopName: "Gian hàng mẫu",
     orderCode: facts.orderCode,
-    trackingCode: facts.trackingCode ?? "860000000001",
+    trackingCode: facts.trackingCode ?? SAMPLE_TRACKING,
     carrierName: "Hãng vận chuyển mẫu",
     items: facts.lines.map((l) => ({ name: l.name, variant: l.variant, sku: l.sku ?? "", quantity: l.quantity })),
   });
@@ -50,6 +52,21 @@ export interface PreviewOps {
   label: Composed;
   /** Tờ kèm (rỗng khi đơn gọn trong một tờ). */
   sheets: Composed[];
+  /** Kiểu mẫu đang vẽ (tem mẫu chưa có chỗ cho kiểu được chọn thì là "inside"). */
+  layout: PrintLayout;
+  /**
+   * Kiểu "Rút gọn": các mảnh của tem sàn được giữ và chỗ mới của chúng, gốc TRÊN-TRÁI (pt) — nơi
+   * vẽ cắt hình tem theo `from`, thu theo `scale` rồi dời tới `to`. null = giữ nguyên cả tờ.
+   */
+  keep:
+    | { from: { left: number; top: number; width: number; height: number }; to: { left: number; top: number }; scale: number }[]
+    | null;
+  /** Nét kẻ Hubsell vẽ thêm trên trang rút gọn (gốc TRÊN-TRÁI). */
+  rules: { x1: number; y1: number; x2: number; y2: number }[];
+  /** Hàng của đơn mẫu như sàn in trên tem (tên, phân loại, số lượng) — để hình tem mẫu khớp đơn mẫu. */
+  lines: { name: string; variant: string | null; quantity: number }[];
+  trackingCode: string;
+  orderCode: string;
 }
 
 /**
@@ -62,22 +79,38 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
   const page = label.getPage(0).getSize();
   const mold = resolveMold(platform, page, { allowSample: true });
   if (!mold) return null;
+  const place = moldPlacement(mold, template.layout);
   const measurer = pdfMeasurer(await embedPrintFonts(await PDFDocument.create()));
   const contents = buildBlocks(facts, { ...template, enabled: true });
-  const composed = composeZone(contents, zoneFrame(mold), measurer);
+  const composed = composeZone(contents, zoneFrame(place.zone), measurer, zoneStyle(place.layout));
   const sheets = composed.overflow
     ? composeSheets(contents, { orderCode: facts.orderCode, trackingCode: facts.trackingCode }, sheetFrame(), measurer)
     : [];
   return {
     page,
     zone: {
-      left: mold.zone.left,
-      top: page.height - mold.zone.top,
-      width: mold.zone.right - mold.zone.left,
-      height: mold.zone.top - mold.zone.bottom,
+      left: place.zone.left,
+      top: page.height - place.zone.top,
+      width: place.zone.right - place.zone.left,
+      height: place.zone.top - place.zone.bottom,
     },
     label: composed,
     sheets,
+    layout: place.layout,
+    keep:
+      place.compact?.keep.map((k) => {
+        const scale = k.scale ?? 1;
+        const height = k.from.top - k.from.bottom;
+        return {
+          from: { left: k.from.left, top: page.height - k.from.top, width: k.from.right - k.from.left, height },
+          to: { left: k.to.left, top: page.height - (k.to.bottom + height * scale) },
+          scale,
+        };
+      }) ?? null,
+    rules: (place.compact?.lines ?? []).map((l) => ({ x1: l.x1, y1: page.height - l.y1, x2: l.x2, y2: page.height - l.y2 })),
+    lines: facts.lines.map((l) => ({ name: l.name, variant: l.variant, quantity: l.quantity })),
+    trackingCode: facts.trackingCode ?? SAMPLE_TRACKING,
+    orderCode: facts.orderCode,
   };
 }
 

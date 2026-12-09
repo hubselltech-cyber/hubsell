@@ -63,8 +63,8 @@ import { LABEL_MOLDS } from "../src/config/label-molds";
 import { embedPrintFonts } from "../src/services/label-print/paint-pdf";
 import { renderOrderLabel } from "../src/services/label-print/render";
 import { PRINT_SAMPLES } from "../src/services/label-print/samples";
-import { DEFAULT_PRINT_TEMPLATE } from "../src/services/label-print/template/schema";
-import { moldFitsCarrier, moldFitsPage } from "../src/services/label-print/molds/resolve";
+import { DEFAULT_PRINT_TEMPLATE, PRINT_LAYOUTS, type PrintLayout } from "../src/services/label-print/template/schema";
+import { moldFitsCarrier, moldFitsPage, moldPlacement } from "../src/services/label-print/molds/resolve";
 import { platformFetch } from "../src/lib/platform-http";
 import { getFulfillmentAdapter, type FulfillOrderRef } from "../src/services/fulfillment";
 import { buildFakeLabelPdf, type FakeLabelInput } from "../src/services/fulfillment/fake-label-pdf";
@@ -126,6 +126,10 @@ const isOdd = (text: string) => ODD.test(text) || ODD_KEY.test(anchorKey(text));
 /** PROBE_RENDER=1: ve thu chu thich len tem that bang ham ve cua duong in (don mau PROBE_SAMPLE, mac dinh C = 3 dong). */
 const RENDER = process.env.PROBE_RENDER === "1";
 const RENDER_SAMPLE = process.env.PROBE_SAMPLE ?? "C";
+/** PROBE_LAYOUT=tail|compact: ve thu theo kieu mau do (ke ca kieu con THU tren khuon); mac dinh inside. */
+const RENDER_LAYOUT: PrintLayout = (PRINT_LAYOUTS as readonly string[]).includes(process.env.PROBE_LAYOUT ?? "")
+  ? (process.env.PROBE_LAYOUT as PrintLayout)
+  : "inside";
 /** Chi do don cua hang van chuyen co ten chua chuoi nay (PROBE_CARRIER="J&T") — de do tung hang mot. */
 const CARRIER = (process.env.PROBE_CARRIER ?? "").trim();
 
@@ -286,7 +290,7 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
     labelPdf: pdf,
     platform: platform as ChannelName,
     facts,
-    template: { ...DEFAULT_PRINT_TEMPLATE, enabled: true },
+    template: { ...DEFAULT_PRINT_TEMPLATE, enabled: true, layout: RENDER_LAYOUT },
     carrier,
     allowSampleMolds: false,
     allowTrialMolds: true,
@@ -295,7 +299,8 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
     console.log(`   ve thu: KHONG ve (${res.skipped})`);
     return;
   }
-  const z = LABEL_MOLDS.find((m) => m.key === res.moldKey)!.zone;
+  // Khung cua DUNG kieu mau vua ve (kieu chua do tren khuon nay thi duong in tu ve inside).
+  const z = moldPlacement(LABEL_MOLDS.find((m) => m.key === res.moldKey)!, res.layout ?? "inside", { allowTrial: true }).zone;
   const geo = await readLabelGeometry(Buffer.from(await out.save()));
   const d = diffGeometry(base, geo);
   const added = d.added.filter((a) => a.page === 1);
@@ -309,7 +314,7 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
   const w = [...p.marks].sort((m1, m2) => off(m1) - off(m2))[0];
   const fits = w !== undefined && off(w) < 1.5;
   console.log(
-    `   ve thu ${res.moldKey}: trang ${geo.pageCount} (goc ${base.pageCount}) xoay=${p.rotate} | them ${added.length} dong, NGOAI KHUNG ${outside.length} | ` +
+    `   ve thu ${res.moldKey} [${res.layout ?? "inside"}]: trang ${geo.pageCount} (goc ${base.pageCount}) xoay=${p.rotate} | them ${added.length} dong, NGOAI KHUNG ${outside.length} | ` +
       `vien khung ${w ? `L${pt(w.left)} B${pt(w.bottom)} R${pt(w.right)} T${pt(w.top)}` : "khong thay"} ${fits ? "= DUNG KHUNG" : "!! LECH KHUNG"} | ` +
       `dong goc giu cho ${d.kept}, mat ${d.gone.length} | to kem ${res.extraSheets}`
   );

@@ -32,7 +32,7 @@ import { ChannelName, Prisma, Role } from "@prisma/client";
 import { channelScope } from "../lib/channel-filter";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
-import { platformHasMold, realMoldCarriers, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
+import { platformHasMold, platformLayouts, realMoldCarriers, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
 import { previewOps, previewPdf } from "../services/label-print/preview";
 import { PRINT_SAMPLES } from "../services/label-print/samples";
 import { SHOP_MESSAGE_MAX } from "../services/label-print/template/content-rules";
@@ -244,6 +244,8 @@ router.get("/v2", async (req: AuthRequest, res, next) => {
         // Khuôn thật của sàn chỉ áp cho vài hãng vận chuyển (Shopee: mỗi hãng một bố cục tem) →
         // màn nói rõ đơn hãng nào in được. null = mọi hãng. Máy dev dùng khuôn mẫu = mọi hãng.
         carriers: allowSample ? null : realMoldCarriers(platform),
+        // Kiểu mẫu in ra được thật với sàn này (khuôn đã đo chỗ cho kiểu đó). Kiểu chưa có → in theo "inside".
+        layouts: platformLayouts(platform, { allowSample }),
         legacy: overlaySupported(platform) && legacyCanPlace(set.legacy[platform], autoDetectEnabled()),
       })),
       overrides,
@@ -324,7 +326,11 @@ router.post("/v2/preview", async (req: AuthRequest, res, next) => {
       res.status(400).json({ error: "Thiếu sàn cần xem trước" });
       return;
     }
-    const template = parsePrintTemplate(req.body?.template);
+    // Xem trước luôn vẽ trên TEM MẪU, nhưng chỉ theo kiểu mẫu mà sàn này IN RA ĐƯỢC THẬT (khuôn thật
+    // đã đo chỗ) — kiểu chưa có thì vẽ theo "inside", đúng thứ khách sẽ nhận.
+    const parsed = parsePrintTemplate(req.body?.template);
+    const layouts = platformLayouts(platform, { allowSample: sampleMoldsAllowed() });
+    const template = { ...parsed, layout: layouts.includes(parsed.layout) ? parsed.layout : ("inside" as const) };
     if (req.body?.format === "pdf") {
       const pdf = await previewPdf(platform, template, req.body?.sample);
       res.setHeader("Content-Type", "application/pdf");

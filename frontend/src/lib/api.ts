@@ -11537,9 +11537,13 @@ export function voidDebtPayment(entryId: string, reason: string) {
 // Kiểu chép từ backend/src/services/label-print/template/schema.ts + layout/ops.ts.
 // ============================================================
 
+/** Kiểu mẫu: chú thích nằm ở đâu trên tờ vận đơn. */
+export type PrintLayout = "inside" | "tail" | "compact";
+
 export interface PrintTemplate {
   /** Công tắc tổng. Tắt = in nguyên phiếu sàn. */
   enabled: boolean;
+  layout: PrintLayout;
   pickTable: { on: boolean; sku: boolean; variant: boolean; name: boolean; location: boolean };
   itemCount: boolean;
   express: boolean;
@@ -11565,6 +11569,8 @@ export interface PrintTemplatePlatform {
   legacy: boolean;
   /** Chỉ đơn của các hãng vận chuyển này in được chú thích; null / thiếu = mọi hãng. */
   carriers?: string[] | null;
+  /** Kiểu mẫu in ra được thật với sàn này; kiểu không có ở đây thì in theo "inside". */
+  layouts?: PrintLayout[];
 }
 
 export interface PrintTemplateState {
@@ -11603,6 +11609,18 @@ export interface PrintTemplatePreview {
   label: PrintComposed;
   /** Tờ kèm cho đơn bảng hàng không vừa (rỗng khi gọn trong một tờ). */
   sheets: PrintComposed[];
+  /** Kiểu mẫu máy chủ thực sự vẽ (sàn chưa in được kiểu đã chọn thì là "inside"). */
+  layout: PrintLayout;
+  /** Kiểu "Rút gọn": mảnh tem sàn được giữ (`from`) và chỗ mới của nó (`to`), gốc TRÊN-TRÁI. null = giữ cả tờ. */
+  keep:
+    | { from: { left: number; top: number; width: number; height: number }; to: { left: number; top: number }; scale: number }[]
+    | null;
+  /** Nét kẻ Hubsell vẽ thêm trên trang rút gọn (gốc TRÊN-TRÁI). */
+  rules: { x1: number; y1: number; x2: number; y2: number }[];
+  /** Hàng của đơn mẫu như sàn in trên tem. */
+  lines: { name: string; variant: string | null; quantity: number }[];
+  trackingCode: string;
+  orderCode: string;
 }
 
 const PRINT_TEMPLATE_API = "/api/orders/label-template/v2";

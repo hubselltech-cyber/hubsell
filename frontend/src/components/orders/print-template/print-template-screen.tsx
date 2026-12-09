@@ -19,13 +19,14 @@ import {
   type PrintTemplate,
   type PrintTemplateState,
 } from "@/lib/api";
-import { printsNothing, sameTemplate } from "@/lib/print-template";
+import { availableLayouts, printsNothing, sameTemplate } from "@/lib/print-template";
 import { qk } from "@/lib/query-keys";
 import { TEXT_SUB } from "@/lib/typography";
 import { useApiQuery } from "@/lib/use-api-query";
 import { cn } from "@/lib/utils";
 
 import { BlockList } from "./block-list";
+import { LayoutPicker } from "./layout-picker";
 import { PreviewPane } from "./sheet-preview";
 import { ShopTemplatePicker, type TemplateTarget } from "./shop-template-picker";
 
@@ -76,6 +77,7 @@ function Editor({ state }: { state: PrintTemplateState }) {
     }
   }
 
+  const layouts = availableLayouts(state, override?.channelIds);
   const showPicker = state.overrides.length > 0 || (canEdit && state.channels.length >= 2);
 
   return (
@@ -129,6 +131,22 @@ function Editor({ state }: { state: PrintTemplateState }) {
             </label>
           </CardContent>
         </Card>
+
+        {layouts.length > 1 && (
+          <Card className={cn("shadow-sm transition-opacity", !draft.enabled && "opacity-60")}>
+            <CardHeader>
+              <CardTitle>Mẫu phiếu</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <LayoutPicker
+                value={draft.layout}
+                onChange={(layout) => change({ ...draft, layout })}
+                available={layouts}
+                disabled={!canEdit || saving || !draft.enabled}
+              />
+            </CardContent>
+          </Card>
+        )}
 
         <Card className={cn("shadow-sm transition-opacity", !draft.enabled && "opacity-60")}>
           <CardHeader>

@@ -1058,6 +1058,192 @@ mua, nhưng lần sau nên che.
 - Gian `ACTIVE` mà không có token (2 gian gặp trong lúc đo): chưa tra.
 - G8 (đọc đơn thật có ghi chú) + cờ `SHOPEE_ORDER_NOTE_FIELD`: chưa làm, cờ vẫn tắt. OTA app: chưa.
 
+### 10.19 Thiết lập phiếu in: lối vào mới, tờ mô phỏng giống tem thật, ba KIỂU MẪU (10/12, 01:20) — LOCAL, chưa commit
+
+> ⚠️ Phần **Rút gọn** và **Chèn đuôi phiếu** ở mục này đã được LÀM LẠI theo số đo tem thật — đọc mục **10.20**.
+> Những gì 10.20 không nhắc (lối vào, rào `layouts`, giữ kiểu khi app lưu) vẫn đúng như dưới đây.
+
+Anh Trung 10/12 (sau khi bật ba khuôn, kèm ảnh hộp In + tờ xem trước + một tem SPX của công cụ khác có dòng ghi chú
+chèn ở đuôi): (1) đưa lối vào lên cạnh tiêu đề hộp In, đổi tên **"Thiết lập phiếu in"**, làm rõ hơn; (2) tờ mô phỏng
+phải giả lập màu sắc + vị trí như tờ phiếu của từng sàn; (3) thêm mẫu khác, vd **mẫu rút gọn** chỉ còn mã vạch + tên
+sản phẩm + mã QR; (4) tham khảo mẫu **cắt hẳn đuôi tờ phiếu** để chèn vào.
+
+**Đã làm trên local (web + máy chủ; app CHƯA)**
+1. **Lối vào:** dòng chữ nhỏ ở chân hộp In → nút viên thuốc cạnh tiêu đề "In N đơn": biểu tượng + "Thiết lập phiếu in"
+   + chấm trạng thái "Đang bật / Đang tắt" (`print-options.tsx`). Tên trang trên thanh đầu đổi thành "Thiết lập phiếu
+   in" (`app-shell.tsx`).
+2. **Tờ mô phỏng** (`print-template/label-art.tsx`, thay khung xám): vẽ tem từng sàn có màu logo —
+   - Shopee = tem **SPX Express**, đúng số đo thật ở mục 10.18 (hai nét kẻ ô "Nội dung hàng" 251,8 / 102,2, QR
+     L214,7 B182,6 R285,8 T250,7, dòng lưu ý của sàn ở đáy ô). **Phần đầu tem và phần đuôi CHƯA đo** — dựng theo
+     hình anh gửi (logo + mã vạch ở đầu, Từ / Đến, mã phân tuyến; đuôi: tiền thu, khối lượng, ô chữ ký).
+   - TikTok = tem kèm phiếu đóng gói (bảng sản phẩm của sàn ở đuôi). Lazada = bố cục minh họa chung (tem thật là ảnh).
+   - Tem mẫu của máy chủ (`fake-label-pdf.ts`, dùng cho "In thử" + sàn giả lập + test) vẽ lại CÙNG bố cục; khuôn mẫu
+     Shopee đổi tên `sample-shopee-spx`, khung = khung của khuôn thật `shopee-spx-express` → **xem trước Shopee nay
+     đúng cỡ khách sẽ in** (hết điểm tồn "xem trước rộng hơn khung thật"; đã bỏ câu chữa cháy trên trang).
+   - Mẫu đang TẮT: tờ mô phỏng vẽ nguyên tem sàn (đúng thứ in ra), không còn vẽ chú thích mờ.
+3. **Kiểu mẫu** — trường mới `PrintTemplate.layout` (`inside` | `tail` | `compact`, mặc định `inside`), thẻ "Mẫu phiếu"
+   ba ô có hình nhỏ (`layout-picker.tsx`):
+   - **Chuẩn** (`inside`): như đang chạy — viết vào ô hàng hóa.
+   - **Chèn đuôi phiếu** (`tail`): khung ở đuôi tờ vận đơn (`LabelMold.tail`), che ô chữ ký người nhận, GIỮ số tiền
+     thu; danh sách hàng của sàn còn nguyên. Trên tem mẫu SPX đuôi chỉ cao 54 pt (19 mm): đơn 3 dòng vừa, có thêm
+     dòng nhắn hoặc nhiều dòng hơn là ra tờ kèm.
+   - **Rút gọn** (`compact`): dựng TRANG MỚI cùng khổ, chỉ cho hiện các mảnh giữ của tem sàn (`LabelMold.compact.keep`:
+     dải đầu có mã vạch, hàng mã phân tuyến, cột QR) ở chỗ mới, phần còn lại là khung chú thích (tem mẫu SPX:
+     200 × 309 pt so với 200 × 120 pt của Chuẩn). **Bỏ địa chỉ người nhận + tiền thu + chữ ký.**
+   - Trang gốc nhúng MỘT lần, mỗi mảnh vẽ lại qua khung cắt (thử cách nhúng riêng từng mảnh: nội dung trang bị chép
+     đủ số mảnh → tệp ghép phình). Phần ngoài khung cắt không in ra nhưng lớp chữ vẫn nằm trong tệp.
+   - TikTok không có đuôi riêng (khung Chuẩn vốn đã là đuôi phiếu) → chọn "Chèn đuôi" thì đơn TikTok in theo Chuẩn.
+
+**Rào để không hứa thứ chưa in được**
+- `moldPlacement(mold, layout)`: khuôn chưa đo chỗ cho kiểu được chọn → in theo `inside`, không hỏng lượt in.
+- `GET /v2` trả `platforms[].layouts` = kiểu mà khuôn THẬT của sàn in ra được; `POST /v2/preview` chỉ vẽ kiểu nằm
+  trong danh sách đó. **Khuôn thật hiện chưa có `tail` / `compact` → trên production cả hai sàn chỉ có `inside`,
+  thẻ "Mẫu phiếu" KHÔNG hiện** (chỉ hiện khi có từ 2 kiểu). Máy dev (sàn giả lập) thấy đủ ba kiểu trên tem mẫu.
+- App điện thoại chưa biết `layout`: lưu mẫu từ app mà không gửi trường này thì máy chủ GIỮ kiểu đang lưu
+  (`parsePrintTemplateForSave`), không lặng lẽ trả về Chuẩn.
+
+**Kiểm:** backend tsc + `npm run build` sạch, phần in + route 195 ca xanh (ca mới: kiểu mẫu trên tem mẫu, mảnh giữ
+không đè khung, production chỉ có `inside`, giữ kiểu khi app lưu); web tsc + eslint + `npm run build` sạch, test thư
+viện trang 11/11. Nhìn bằng mắt: tệp "In thử" của ba kiểu (Shopee, TikTok) đổi ra ảnh; trang local
+`/orders/print-template` bật công tắc, bấm lần lượt ba kiểu ở Shopee + TikTok; hộp In có nút mới.
+
+**CHƯA làm / phải biết**
+- **Chưa in được với tem thật:** cần đo trên production (script chỉ đọc, đúng trình tự thử → soi → vẽ thử → bật):
+  đuôi tem SPX / GHN (chân chữ số tiền thu, ô chữ ký) cho `tail`; dải mã vạch, hàng mã phân tuyến, cột QR cho
+  `compact`; TikTok: dải mã vạch + cột mã phân tuyến. ⏳ chờ anh đồng ý chạy đo.
+- **Ý kiến của em về Rút gọn (chưa hỏi hãng):** tem không còn địa chỉ người nhận và số tiền thu — shipper giao hàng
+  đọc hai thứ đó bằng mắt. Bản nháp vẫn giữ mã phân tuyến. Anh chốt giữ / bỏ phần nào trước khi đo.
+- Mảnh giữ dùng tọa độ trang gốc với gốc MediaBox (0, 0) và trang không xoay — tem thật phải vẽ thử mới chắc.
+- Tem mẫu Lazada vẫn là bố cục minh họa; đầu + đuôi tem SPX mẫu là dựng theo hình, chưa đo.
+- App: màn "Tùy chỉnh phiếu in" chưa có thẻ chọn mẫu, hình xem trước app chưa đổi. Thẻ "Mẫu phiếu" đã soi nền tối + 1280 / 1440
+  (màn dưới 1536 xếp dọc ba thẻ, không tràn ngang); hộp In chưa soi nền tối. Chưa commit.
+
+### 10.20 Đo đầu + đuôi tem thật, làm lại mẫu Rút gọn thành TEM SẮP LẠI (10/12, 01:30–02:40) — LOCAL, chưa commit
+
+Anh Trung 10/12: "Đo đi em" (chạy script đo chỉ đọc trên production), rồi gửi hình một tem SPX rút gọn của công cụ
+khác: **"làm phải đẹp tí chứ. em chỉ ẩn bớt đi thì ý nghĩa gì"** → Rút gọn phải là bố cục SẮP LẠI, không phải tem cũ
+bị che bớt.
+
+**Số đo (PROBE_DUMP, bản prod `7623400c`, chỉ đọc, chữ đã che; pt, gốc dưới-trái, trang 297,64 × 419,53)**
+
+| Chỗ trên tem | SPX Express (3 gian, giống hệt) | Giao Hàng Nhanh (2 gian) |
+|---|---|---|
+| Viền ngoài | y 5,0 … 415,7 · x 8,6 … 289,1 | nét 409,7 trên, 2,7–11,7 dưới |
+| Logo sàn / logo hãng | L28,4 B385,4 R114,5 T412,3 / L35,2 B354,0 R111,5 T382,4 | L14,2 B385,4 R95,0 T409,3 / L29,9 B366,7 R113,0 T382,4 |
+| Mã vạch | L136,9 B385,4 R282,8 T413,1 | L127,2 B386,9 R276,8 T407,8 |
+| "Mã vận đơn" / "Mã đơn hàng" (chân chữ) | 371,9 / 359,2 | 377,1 / 367,4 |
+| Nét kẻ dưới dải đầu | 352,1 | 361,8 |
+| Từ / Đến (chân chữ; cột Đến từ x ≈ 151,3) | 344,2 → 311,3 | 353,2 → 315,1 |
+| Nét kẻ dưới Từ / Đến | **279,5** (trước đoán 286) | 297,5 |
+| Mã phân tuyến (chân chữ, cỡ) | 260,4, cỡ 17,2 | 273,9, cỡ 25,4 |
+| Ô "Nội dung hàng" | 251,8 … 102,2 | 268,3 … 79,0 |
+| QR | L214,7 B182,6 R285,8 T250,7 | L211,7 B205,8 R282,8 T264,9 |
+| Dưới QR | mã phụ 165,4 + 153,5 (cỡ 12), "Ngày đặt hàng:" 137,8, ngày 122,8, giờ 110,8 | ngày 98,8 |
+| "Tiền thu Người nhận:" / khối lượng | 93,6 | 65,9 |
+| Ô chữ ký | x 148,5 … 282,4 · y 50,6 … 89,5 | x 141,8 … 280,9 · y 26,7 … 62,6 |
+| **Số tiền thu** | chân chữ 58,5, cỡ 17,2, x 52,4 … 103,1 | chân chữ 39,0, cỡ 16,5 |
+| "Chỉ dẫn giao hàng" | 41,2 | 15,1 |
+| Chân tem của hãng | nét kẻ 31,1; chữ 24,0 / 15,8 / 6,8 | chữ 6,1 |
+
+- **TikTok** (3 gian): nửa trên tem KHÁC NHAU theo hãng — mã vạch / logo ở L115…192 hoặc L123…181, nét kẻ ở những
+  cao độ khác nhau (396 / 339 / 323 … so với 388 / 327 / 313 …); script báo "cố định nhưng mỗi hãng ít hơn 3 đơn".
+  → **chưa đủ số cho Rút gọn TikTok**, phải đo thêm theo từng hãng (`PROBE_CARRIER`). Khung Chuẩn TikTok soi lại vẫn
+  sạch (che 11–12 dòng của bảng sàn, 0 dòng bị cắt ngang, 0 nét kẻ bị cắt).
+- Tệp tạm `/tmp/d1…d8.log` trên worker đã xóa (đếm lại còn 0).
+
+**Phát hiện trên khuôn ĐANG CHẠY** `shopee-spx-express` (đáy khung 131): đơn có danh sách hàng dài tối đa thì dòng
+hàng thấp nhất của sàn có chân chữ 125,8, đỉnh 133,3 → khung che nửa trên của dòng đó, **còn sót nửa dưới chữ** ngay
+dưới viền khung (xấu, không hỏng mã). Lần soi 00:15 chỉ thấy tới 133,3 là đỉnh chữ nên hạ đáy 136 → 131 là chưa
+đủ. Dòng lưu ý cố định của sàn bắt đầu ở chân chữ 122,8 (đỉnh ~128,8) nên hạ đáy xuống nữa sẽ cắt dòng lưu ý. **Chưa
+sửa** — hai hướng: (a) hạ đáy khung xuống ~124 và chấp nhận che dòng đầu của lưu ý; (b) giữ 131. ⏳ anh chốt.
+
+**Thiết kế lại hai kiểu trên tem SPX (`config/label-molds.ts`: `SPX_TAIL`, `SPX_COMPACT`)**
+
+- **Chèn đuôi phiếu** — khung L9,7 B5,8 R287,3 T49,5 (277,6 × 43,7 pt ≈ 15 mm): DƯỚI ô chữ ký (đáy ô 50,6) và dưới
+  số tiền thu. **Giữ nguyên** tiền thu, khối lượng, ô chữ ký; **che** dòng "Chỉ dẫn giao hàng" + ba dòng chân tem của
+  hãng. (Bản nháp 10.19 che ô chữ ký — bỏ, vì đo ra ô chữ ký nằm ngang hàng số tiền thu.) Sức chứa: đơn 3 dòng vừa
+  (2 cột, cỡ 7); nhiều hơn hoặc có lời nhắn → tờ kèm.
+- **Rút gọn** — trang mới cùng khổ, tem SẮP LẠI bằng chính các mảnh của tem sàn (mã vạch / QR giữ 1:1):
+
+  | Hàng | Nội dung | Lấy từ (tem gốc) → đặt ở |
+  |---|---|---|
+  | 1 | Dải đầu: logo, mã vạch, mã vận đơn, mã đơn | y 351,7…419 → giữ chỗ |
+  | 2 | Ô "Đến" (dời sang trái) · ngày đặt hàng (thu 75 %) · QR + mã phụ (dời lên) | x 149,4…287,4 → x 10; y 107,5…146,5 → (151; 316); y 150,5…251,4 → y 250,8 |
+  | 2b | "Tiền thu Người nhận" + số tiền (dời lên dưới ô Đến) | y 90,5…101,5 → 268,5; y 55,5…77,5 → 251,6 |
+  | 3 | Mã phân tuyến | y 252,3…279,9 → 223,1 |
+  | 4 | Sản phẩm cần nhặt — khung L9,2 B5,4 R288,6 T223,1 = **279,4 × 217,7 pt** (Chuẩn: 200 × 120) | Hubsell vẽ |
+
+  **BỎ:** ô Từ (người gửi), danh sách hàng + dòng lưu ý của sàn, khối lượng, ô chữ ký, chỉ dẫn giao hàng, chân tem.
+  **GIỮ** người nhận + tiền thu (ý kiến em ở 10.19 về shipper cần đọc hai thứ này — nay đã giữ, hết điểm đó).
+  Bốn nét kẻ Hubsell vẽ thêm cho liền khung (`MoldCompact.lines`). Mảnh có `scale` chỉ dùng cho chữ; mã vạch, QR
+  không co giãn.
+  Sức chứa trên tem mẫu: đơn 20 dòng 1 cột cỡ 7; **đơn 45 dòng vẫn gọn một tờ** (2 cột cỡ 5,5) — Chuẩn phải ra tờ kèm.
+- TikTok / Lazada: bỏ `tail` / `compact` nháp trên khuôn mẫu (chưa có số đo thật để dựng) → hai sàn này chỉ có Chuẩn.
+
+**Mã đổi theo**
+- `LabelMold.compact` kiểu mới `MoldCompact { keep[{from,to,scale?}], lines?, zone }`; **`LabelMold.trialLayouts`** —
+  kiểu đã điền số nhưng CHƯA bật trên khuôn: đường in bỏ qua (về `inside`), `platformLayouts` không kể, chỉ script đo
+  dùng qua `allowTrialMolds`. Khuôn thật `shopee-spx-express` đã gắn `tail` + `compact` với
+  `trialLayouts: ["tail","compact"]` → **production không đổi gì**, thẻ "Mẫu phiếu" vẫn chưa hiện.
+- `addCompactPage` vẽ mảnh có thu nhỏ + nét kẻ; `preview.ts` trả `keep[].scale` + `rules`; `sheet-preview.tsx` vẽ đúng
+  như tệp in; hình nhỏ + câu gợi ý của hai thẻ đổi theo thiết kế mới.
+- **Tem mẫu SPX vẽ lại theo số đo thật** cả đầu lẫn đuôi (`fake-label-pdf.ts` `FAKE_SPX`, `label-art.tsx`): nét kẻ
+  279,5, ô chữ ký, số tiền thu 58,5, dòng chỉ dẫn, nét 31,1, chân tem.
+- Script đo thêm `PROBE_LAYOUT=tail|compact` cho bước vẽ thử (so chữ vẽ thêm + viền khung với khung của ĐÚNG kiểu đó).
+
+**Kiểm:** backend tsc + `npm run build` sạch, phần in + route **196 ca xanh** (ca mới: kiểu còn thử trên khuôn thật
+bị đường in bỏ qua; số tiền thu / người nhận / mã phân tuyến / QR / mã vạch nằm trọn trong mảnh giữ, người gửi thì
+không; đơn 45 dòng Rút gọn một tờ; tệp Rút gọn không nặng quá 1,3 lần tệp Chuẩn); web tsc + eslint sạch, test thư
+viện 11/11. Nhìn bằng mắt: tệp "In thử" của Chuẩn / Chèn đuôi / Rút gọn (đơn 3 dòng và 20 dòng) đổi ra ảnh; trang
+local bật công tắc + chọn Rút gọn.
+
+**CHƯA làm / phải biết**
+- **Hai kiểu mới CHƯA vẽ thử trên tem thật.** Bước kế (cần push rồi chạy trên worker, chỉ đọc):
+  `PROBE_RENDER=1 PROBE_LAYOUT=compact PROBE_CARRIER="SPX Express" npx tsx scripts/label-shape-probe.ts --auto SHOPEE`
+  (và `tail`), đạt thì gỡ `trialLayouts` — chỉ khi anh đồng ý. Điểm phải nhìn kỹ: mảnh "Đến" có địa chỉ 4–5 dòng,
+  số tiền thu nhiều chữ số (bề ngang mảnh 136,8 pt), mảnh ngày đặt thu 75 % có sát mép không.
+- Script vẽ thử chỉ ĐO (chữ thêm, viền khung, số trang); **chưa có cách NHÌN tem thật đã sắp lại** vì script không
+  lưu tệp. Muốn nhìn phải in một đơn thật của một gian đồng ý thử.
+- Rút gọn cho GHN chưa dựng (có số đo ở bảng trên, bố cục khác SPX). TikTok chưa đủ số.
+- Phần ngoài khung cắt không in ra nhưng lớp chữ (cả địa chỉ người gửi) vẫn nằm trong tệp PDF — tệp in của chính shop.
+- Nền tối của tờ mô phỏng kiểu mới chưa soi lại (lần trước soi với bố cục cũ); hộp In chưa soi nền tối; app chưa có
+  thẻ chọn mẫu.
+
+### 10.21 Chỗ đặt chú thích theo từng mẫu tờ phiếu (10/12, 03:10) — LOCAL, chưa commit
+
+Anh Trung 10/12: **"Khi em tinh chỉnh được các mẫu tờ phiếu rồi thì cũng xem xét tới việc đặt cho chú thích nữa"**.
+Em hiểu (diễn giải của em, anh chưa xác nhận): tem đã sắp lại thì phần Hubsell in thêm — số món, sản phẩm cần nhặt,
+lời nhắn, ghi chú — cũng phải được đặt chỗ cho hợp dáng khung của từng mẫu, không xếp y một kiểu cho mọi khung.
+
+**Trước đó:** `composeZone` chỉ có một cách xếp chồng (hàng dấu → dòng nhắn → bảng → ghi chú) cho mọi khung. Ở dải
+đuôi phiếu cao 44 pt, riêng hàng dấu đã ăn 14,5 pt → đơn 3 dòng phải chia hai cột chữ cỡ 7.
+
+**Nay — ba cách đặt theo dáng khung** (`layout/compose.ts` `ZoneStyle`; `molds/resolve.ts` `zoneStyle(layout)`):
+
+| Mẫu | Cách đặt | Khác gì |
+|---|---|---|
+| Chuẩn (`inside`) | `stack` | **Không đổi một lệnh vẽ nào** so với bản đang chạy trên production. |
+| Chèn đuôi phiếu (`tail`) | `strip` | **Ô số món lớn** (nền đen, số to, chữ "MÓN" nhỏ bên dưới) dựng ở mép trái, cao hết dải, rộng 32 pt; mọi thứ khác xếp bên phải. Bảng được trọn chiều cao → đơn 3 dòng in MỘT cột cỡ 9. Đơn một món không có ô, bảng dùng trọn bề ngang. |
+| Rút gọn (`compact`) | `panel` | Ô số món lớn 44 × 34 pt ở **góc trên-phải** (như hình mẫu anh gửi); dòng nào nằm ngang ô đó tự thu hẹp, dòng bên dưới dùng trọn bề ngang. Bảng thử chữ to trước (11 → 10 → 9 …): đơn 3 dòng cỡ 11, đơn 20 dòng vẫn một cột cỡ 7,5. Ghi chú chữ cỡ 8, bắt đầu DƯỚI ô số món, có nét kẻ ngăn với bảng; giữ tối đa 4 dòng mỗi ghi chú trước khi bảng phải co. |
+
+- Dấu số món có thêm trường `BadgeContent.big { value, unit }` (`blocks/item-count-badge.ts`); `stack` vẫn vẽ bằng
+  `text` "N MÓN" như cũ. Dấu HỎA TỐC / IN LẠI, giờ in, dòng nhắn của shop vẫn ở hàng đầu — ở `strip` nằm bên phải ô
+  số món, ở `panel` né ô số món.
+- Web và app vẽ từ CHÍNH danh sách lệnh vẽ của máy chủ → tờ mô phỏng đổi theo, không sửa mã web.
+- Số tự chọn, chưa in thử ra giấy: cỡ chữ 11 / 10 cho bảng ở khung rộng, ô 44 × 34 và 32 pt, ghi chú cỡ 8.
+
+**Kiểm:** backend tsc + `npm run build` sạch, phần in + route **203 ca xanh** (7 ca mới cho `strip` / `panel`: ô số
+món đúng chỗ, chữ không đè ô, đơn một món không có ô, cỡ chữ, ghi chú dưới ô + có nét kẻ, `stack` không đổi); web
+tsc sạch. Nhìn bằng mắt: tệp "In thử" của Rút gọn (3 dòng có tên, lời nhắn + ghi chú dài, hỏa tốc + in lại + giờ
+in, 20 dòng) và Chèn đuôi (3 dòng, hỏa tốc + in lại, ghi chú dài, 1 món); trang local chọn Rút gọn.
+
+**CHƯA làm / phải biết**
+- Chèn đuôi + ghi chú dài: dải chỉ còn chỗ cho 2 dòng ghi chú khách, phần sau bị cắt "…" (không ra tờ kèm vì bảng
+  vẫn vừa). Đây là giới hạn của dải 15 mm, không phải lỗi dàn.
+- Chưa có lựa chọn cho khách về chỗ đặt (vd ô số món trái / phải) — em giữ đúng "khách cần đơn giản"; nếu anh muốn
+  khách tự chọn thì là việc thêm.
+- Chưa in ra giấy; hai mẫu mới vẫn chỉ chạy trên tem mẫu (mục 10.20).
+
 ### 10.7 Việc chưa chắc — nói trước
 
 - Khung vùng hàng hóa trên tem thật **chưa có số đo**; cả bước 1–7 chạy trên tem giả. Không bật cho khách trước bước 8.

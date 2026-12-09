@@ -11,6 +11,11 @@ export interface BadgeContent {
   short?: string;
   /** solid = đảo màu (nền đen chữ trắng); outline = viền. */
   style: "solid" | "outline";
+  /**
+   * Dấu SỐ MÓN: ở khung kiểu "strip" / "panel" được tách khỏi hàng dấu và vẽ thành Ô SỐ LỚN
+   * (số to, đơn vị nhỏ bên dưới). Khung kiểu "stack" vẫn vẽ như một dấu thường bằng `text`.
+   */
+  big?: { value: string; unit: string };
 }
 
 /** Chữ nhỏ canh phải cùng hàng với dấu (giờ in). Hết chỗ thì bỏ, không đẩy dòng. */

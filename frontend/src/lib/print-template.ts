@@ -6,7 +6,7 @@
  * có đơn có dấu, có đơn không.
  */
 
-import type { ChannelName, LabelSummary, PrintTemplate, PrintTemplateState } from "@/lib/api";
+import type { ChannelName, LabelSummary, PrintLayout, PrintTemplate, PrintTemplateState } from "@/lib/api";
 
 export type BlockKey = "buyerNote" | "sellerNote" | "itemCount" | "express" | "reprint" | "printedAt";
 
@@ -33,6 +33,7 @@ export const TABLE_COLUMNS: { key: TableColumnKey; title: string }[] = [
 export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
   return (
     a.enabled === b.enabled &&
+    a.layout === b.layout &&
     a.pickTable.on === b.pickTable.on &&
     a.pickTable.sku === b.pickTable.sku &&
     a.pickTable.variant === b.pickTable.variant &&
@@ -46,6 +47,21 @@ export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
     a.printedAt === b.printedAt &&
     a.shopMessage.trim() === b.shopMessage.trim()
   );
+}
+
+/** Ba kiểu mẫu — thứ tự hiện trên màn. Chữ viết cho người bán, không nhắc tới "khung" hay "khuôn". */
+export const LAYOUT_OPTIONS: { key: PrintLayout; title: string; hint: string }[] = [
+  { key: "inside", title: "Chuẩn", hint: "In vào ô hàng hóa của vận đơn. Phần còn lại của tem giữ nguyên." },
+  { key: "tail", title: "Chèn đuôi phiếu", hint: "In vào đuôi tờ vận đơn, dưới ô chữ ký. Danh sách hàng của sàn giữ nguyên; dòng chỉ dẫn giao hàng và chân tem của hãng bị che." },
+  { key: "compact", title: "Rút gọn", hint: "Sắp lại tem cho gọn: mã vạch, người nhận, tiền thu, mã phân tuyến, mã QR dồn lên trên; phần còn lại dành cho sản phẩm. Bỏ ô người gửi và ô chữ ký." },
+];
+
+/** Kiểu mẫu mà ÍT NHẤT một sàn đang xem in ra được thật — kiểu khác không cho chọn. */
+export function availableLayouts(state: PrintTemplateState, channelIds?: string[]): PrintLayout[] {
+  const platforms = previewPlatforms(state, channelIds);
+  const found = new Set<PrintLayout>(["inside"]);
+  for (const p of state.platforms) if (platforms.includes(p.platform)) for (const l of p.layouts ?? []) found.add(l);
+  return LAYOUT_OPTIONS.map((o) => o.key).filter((k) => found.has(k));
 }
 
 /** Bật mẫu mà không tích ô nào và không có dòng nhắn → tờ in ra y như phiếu sàn. */

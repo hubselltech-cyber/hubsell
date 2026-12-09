@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Loader2, Printer } from "lucide-react";
+import { Loader2, Printer, SlidersHorizontal } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -111,22 +111,32 @@ export function PrintOptionsFields({
 }
 
 /**
- * Dòng lối vào trang chỉnh chú thích (09/12/2026, docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.2):
- * "Chú thích trên vận đơn: Đang tắt · Thiết lập". Chưa tải xong / lỗi thì không vẽ gì — hộp in
- * vẫn dùng bình thường.
+ * Lối vào trang "Thiết lập phiếu in" — nút nhỏ nằm cạnh tiêu đề hộp In (anh Trung 10/12/2026: đưa
+ * lên đầu hộp, đổi tên, làm rõ hơn dòng chữ nhỏ ở chân hộp). Chấm xanh + chữ "Đang bật" khi shop
+ * đang in chú thích lên vận đơn. Chưa tải xong / lỗi thì không vẽ gì — hộp in vẫn dùng bình thường.
  */
 function PrintTemplateEntry({ enabled }: { enabled: boolean }) {
   const { data } = useApiQuery({ queryKey: qk.printTemplate(), queryFn: fetchPrintTemplateState, enabled });
   if (!data) return null;
   const on = annotationOn(data);
   return (
-    <p className="text-xs text-muted-foreground">
-      Chú thích trên vận đơn: <span className={cn(on && "font-medium text-slate-900")}>{on ? "Đang bật" : "Đang tắt"}</span>
-      {" · "}
-      <Link href="/orders/print-template" className="font-medium text-primary underline-offset-4 hover:underline">
-        {data.canEdit ? "Thiết lập" : "Xem mẫu"}
-      </Link>
-    </p>
+    <Link
+      href="/orders/print-template"
+      title={on ? "Đang in chú thích lên vận đơn" : "Chưa bật in chú thích lên vận đơn"}
+      className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/5 px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <SlidersHorizontal className="size-3.5" />
+      {data.canEdit ? "Thiết lập phiếu in" : "Xem mẫu phiếu in"}
+      <span
+        className={cn(
+          "ml-0.5 inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[11px] font-normal",
+          on ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300" : "bg-muted text-muted-foreground"
+        )}
+      >
+        <span className={cn("size-1.5 rounded-full", on ? "bg-emerald-500" : "bg-muted-foreground/50")} />
+        {on ? "Đang bật" : "Đang tắt"}
+      </span>
+    </Link>
   );
 }
 
@@ -169,7 +179,10 @@ export function PrintOptionsDialog({
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>In {formatNumber(count)} đơn</DialogTitle>
+          <DialogTitle className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pr-6">
+            <span>In {formatNumber(count)} đơn</span>
+            <PrintTemplateEntry enabled={open} />
+          </DialogTitle>
           <DialogDescription>
             Chọn loại phiếu cần in. Cả hai đều khổ A6, in liền một lượt.
             {withoutLabel > 0 &&
@@ -177,7 +190,6 @@ export function PrintOptionsDialog({
           </DialogDescription>
         </DialogHeader>
         <PrintOptionsFields value={opts} onChange={setOpts} disabled={busy} />
-        <PrintTemplateEntry enabled={open} />
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             Hủy
