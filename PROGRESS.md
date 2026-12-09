@@ -6,14 +6,16 @@
 
 ---
 
-## Phiên 09/12 (13:40) — Anh gửi ảnh HQ đỏ "Hàng đợi bền 621 việc chờ (đông nhất stock.verify: 557)": "lại chậm rồi" — ĐÃ ĐO prod + SỬA Ở MÁY, CHƯA commit / CHƯA lên prod
+## Phiên 09/12 (13:40) — Anh gửi ảnh HQ đỏ "Hàng đợi bền 621 việc chờ (đông nhất stock.verify: 557)": "lại chậm rồi" — ĐÃ ĐO prod + SỬA; COMMIT `234c7495` + PUSH ~13:56 09/12 (anh: "Push lên prod"), ĐÃ LÊN PROD 13:57, hàng đợi về 0 lúc 14:02
 
 - **Không phải lỗi cũ:** `evt.order` 0 việc chờ, hộp thư đến 0 → đơn hàng không trễ (lát 1 webhook TikTok qua cổng vẫn giữ). Dồn ở `stock.verify` — việc đọc lại tồn Shopee 3 phút sau khi đẩy.
 - **Số đo (SQL chỉ đọc Supabase 13:46–13:53):** 12:42–12:51 một khách sửa tồn hàng loạt trên 2 gian Shopee → 659 việc; từ 12:50 mỗi 10 phút xong đúng 20 việc, mỗi việc chạy 0,16 giây; chờ lâu nhất 3.601 giây; 13:53 còn 540 việc, 0 hỏng → tự rút hết khoảng 18:25.
 - **Gốc (kiểm mã pg-boss 12.35.1):** xong một lô, vòng lấy việc ngủ hết nhịp hỏi; từ khi bật NOTIFY 08/10 nhịp đó là lưới đỡ 30 giây. Hàng đợi lô > 1 thoát nhờ `burstWhenBatchFull`, hàng đợi lô = 1 (`stock.verify`, `evt.auth`, `evt.dead`, `invoice.issue`) thì không → 1 việc / 30 giây.
 - **Sửa:** `workerLoopOptions` (`backend/src/lib/queue-config.ts`) — lô = 1 thêm `burstWhenReadyExceeds: 1`, `registerWorker` dùng chung; `stock.verify` mỗi việc nghỉ `STOCK_VERIFY_PACE_MS` 400 ms (bằng nhịp đẩy tồn) để rút liên tục không bắn ~6 lệnh đọc / giây vào một gian. Không migration, không đổi biến môi trường.
 - **Kiểm:** `backend/scripts/pgboss-drain-probe.ts` trên database local, 40 việc: giây 10 / 40 / 70 / 100 mỗi mốc 1 việc (đúng lỗi), giây 130 số đếm cập nhật → 36 việc còn lại xong ngay. 4 tệp test hàng đợi 49 ca xanh (5 ca mới); `npm run build` backend sạch.
-- **Chưa làm:** commit + push (chờ anh); đo lại trên prod sau khi lên; chưa đụng ngưỡng thẻ HQ (thẻ cộng việc chờ mọi hàng đợi rồi so ngưỡng 200 của webhook — chờ anh chốt có tách không). Thẻ đỏ "Dung lượng DB 83 %" là dấu hiệu đã đo 20/11 + 26/11, không đo lại.
+- **Lên prod + đo lại (SQL chỉ đọc):** `/health` trả `234c7495` lúc 13:57:52. `stock.verify` từ 2 việc / phút lên 106–113 việc / phút (chạy TB 0,52–0,56 giây gồm 0,4 giây nghỉ); 13:55:54 còn 534 việc → 14:02 còn 0; 0 hỏng, 0 `stock.dead`; việc dài nhất 1,5 giây → không có lượt Shopee chặn nhịp. Chưa đọc log worker Render.
+- **Thấy thêm lúc đổi bản (chỉ ghi, không sửa):** 2 việc `evt.order` Shopee bị worker bản cũ nhận lúc 13:59:28 rồi không báo xong → nằm `active` đủ 300 giây, pg-boss ghi "job timed out", hẹn thử lại 30 giây, 14:06:32 xong cả 4 việc của 2 đơn đó (trễ ~7 phút). Đây nhiều khả năng là gốc của "14 việc thử lại một lần rồi xong" còn treo ở phép đo 08/12 — chưa đối chiếu giờ deploy của 14 việc đó.
+- **Chưa làm:** đo lần việc dồn kế tiếp khi worker đang chạy sẵn (độ trễ ~2 phút vào nhịp rút mới chỉ thấy trên máy local); chưa đụng ngưỡng thẻ HQ (thẻ cộng việc chờ mọi hàng đợi rồi so ngưỡng 200 của webhook — chờ anh chốt có tách không). Thẻ đỏ "Dung lượng DB 83 %" là dấu hiệu đã đo 20/11 + 26/11, không đo lại.
 - **Ghi ở:** `docs/HANG-DOI-BEN.md` mục 3.5.2; `docs/HQ-SUC-KHOE.md` mục 09/12; memory `ha-tang-index.md` + `gotcha-index.md`.
 
 ## Phiên 08/12 (tối) — Anh gửi ảnh Sổ hành động của một khách: "Sàn từ chối — Lỗi sàn: error_server: Something wrong" → "Sửa nhưng vẫn phải đảm bảo làm kỹ… tên lỗi kia cũng việt hóa luôn… Làm như một senior" — COMMIT `4301b6ce` + PUSH 22:02 08/12 (anh: "Dọn dẹp, commit và push em nhé"), máy chủ ĐÃ LÊN PROD 22:04

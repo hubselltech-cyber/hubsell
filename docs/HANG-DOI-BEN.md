@@ -196,7 +196,19 @@ Hệ quả bị sót của việc bật NOTIFY ngày 08/10. Kiểm mã pg-boss 1
 
 **Đo bằng thư viện thật** — `backend/scripts/pgboss-drain-probe.ts` (database local, 40 việc giả xếp trước khi đăng ký worker): giây 10 / 40 / 70 / 100 mỗi mốc xong 1 việc (đúng nhịp 30 giây của lỗi), giây 130 số đếm cập nhật → 36 việc còn lại xong ngay. Test `queue-config.test.ts` khóa cấu hình; 4 tệp test hàng đợi 49 ca xanh; `npm run build` sạch.
 
-**Chưa làm:** chưa lên prod (chờ anh bảo push); sau khi lên phải đo lại `stock.verify` trên prod (số việc xong / 10 phút khi có việc dồn, và có dòng `error_rate_limit` nào của lệnh đọc tồn không).
+**Lên prod 09/12 (`234c7495`, anh: "Push lên prod"; `/health` trả bản mới 13:57:52) — đo lại bằng SQL chỉ đọc:**
+
+| Phút (VN) | Việc `stock.verify` xong | Chạy TB (gồm 0,4 giây nghỉ) |
+|---|---|---|
+| 13:54–13:56 (bản cũ) | 1–2 mỗi phút | 0,13–0,18 s |
+| 13:57 (worker mới nhận việc) | 54 | 0,52 s |
+| 13:58–14:01 | 106–113 mỗi phút | 0,52–0,56 s |
+| 14:02 | 38 (hết việc) | 0,58 s |
+
+- 13:55:54 còn 534 việc tới hạn → 14:02 còn 0: rút hết trong ~5 phút thay vì tới ~18:25. 0 việc hỏng, 0 việc vào `stock.dead`.
+- Việc dài nhất 1,5 giây (gồm 0,4 giây nghỉ) → không có lượt chờ thử lại vì Shopee chặn nhịp (lượt đó thêm ít nhất 1,5 giây). 1 việc lệch tồn được hẹn lượt 2 (đường bình thường của đối soát).
+- Worker mới vào nhịp rút ngay lúc khởi động (số đếm được nạp lúc khởi động), không phải chờ ~2 phút như lúc việc dồn giữa chừng.
+- **Chưa đo:** log worker Render (em không đọc dòng `error_rate_limit` trực tiếp, chỉ suy từ thời gian việc); lần việc dồn kế tiếp khi worker đang chạy sẵn (độ trễ ~2 phút vào nhịp rút mới chỉ thấy trên máy local).
 
 ### 3.6. Các con số
 
