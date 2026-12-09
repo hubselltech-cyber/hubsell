@@ -847,7 +847,7 @@ TikTok đi bộ chèn cũ, mà bộ chèn cũ chỉ đặt được bảng khi s
 **Em tự chọn, anh chưa nhận xét:** giữ tên "Tùy chỉnh phiếu in" trên app (web gọi "Chú thích trên vận đơn"); mẫu
 riêng cho gian chỉ tạo trên web; ghi chú chỉ hiện ở Chi tiết đơn; sửa cờ `legacy` như trên.
 
-### 10.16 Bước 7 XONG trên local (09/12, 23:15) — script đo phiếu mở rộng (đã commit ở máy cùng mục này, chưa push), CHƯA chạy trên phiếu thật
+### 10.16 Bước 7 XONG trên local (09/12, 23:15) — script đo phiếu mở rộng (commit `7fb9490c`, push 23:21 09/12), CHƯA chạy trên phiếu thật
 
 Anh: "Commit, làm bước 7". Bước 6 đã commit `244cb26a` (ở máy, chưa push).
 
@@ -911,6 +911,32 @@ số tệp (1 tệp 348 MB, 20 tệp 340 MB, 25 tệp 365 MB) — phần lớn l
 **Thứ tự cho bước 8 (mỗi việc cần anh đồng ý riêng):** push 7 commit → Render dựng xong → áp 2 migration
 (`order_notes`, `label_templates`) → chạy script trên Render shell worker, mỗi sàn một gian → điền khuôn thật vào
 `config/label-molds.ts` → đọc một đơn thật có ghi chú mỗi sàn (G8) rồi mới bật `SHOPEE_ORDER_NOTE_FIELD` → OTA app.
+
+### 10.17 Bước 8 BẮT ĐẦU (09/12, 23:21) — đã push + lên prod; ĐO PHIẾU THẬT CHƯA CÓ SỐ (chưa có gian để đo)
+
+Anh: "Push đi em rồi làm bước 8."
+
+**Đã làm**
+- **Push 23:21** `b8b73f73..7fb9490c` (7 commit của việc này + `2a9d36fc` là commit tài liệu của việc video đóng hàng).
+- **Web `hubsell-backend-sg`:** `/health` báo `7fb9490c` lúc 23:23:00. **Worker `hubsell-worker-sg`:** trang Events ghi
+  "Deploy live for 7fb9490" 23:22–23:23. Máy chủ chạy `prisma migrate deploy` lúc khởi động → hai migration
+  `20261209220000_order_notes` + `20261209230000_label_templates` đã áp (suy từ việc máy chủ sống; **chưa** đọc bảng
+  `_prisma_migrations`, chưa gọi `/v2` bằng tài khoản thật).
+- **Vercel:** `https://app.hubsell.vn/orders/print-template` trả 200 từ 23:23:37 (trước đó 404). Tức từ giờ **khách
+  đã thấy dòng "Chú thích trên vận đơn … Thiết lập"** ở hộp In và mở được trang; vì sổ khuôn chưa có khuôn thật nên
+  trang nói "vẫn in nguyên phiếu của sàn" (Shopee, Lazada, TikTok chưa đặt chiều cao) — bật lên chưa in ra gì mới.
+- **Bộ nhớ worker:** trang Metrics ghi trần **2 GB**, đang dùng ~20–25 % → script ~350 MB chạy được, không phải
+  canh 512 MB như ghi chú cũ (02/10).
+- **Chạy script trên Render shell worker** (23:27–23:30), gian Shopee của anh: `"DarkMan Store" SHOPEE 5 2` và
+  `"ANO Official Store" SHOPEE 5 2` → cả hai **"0 don Da xu ly"**. Script chạy được trên prod (tìm ra gian, đọc đơn),
+  nhưng **chưa lấy tệp vận đơn thật nào, chưa gọi sàn lần nào**. Đã xóa `/tmp/p.log`.
+
+**Vướng:** cần gian đang có đơn Đã xử lý (chưa bàn giao) cho từng sàn. Hai gian của anh không có; gian TikTok /
+Lazada em không biết tên gian nào của anh. Dùng gian của khách = dùng token của khách để lấy vận đơn của họ (chỉ
+đọc, không in tên / địa chỉ) → **chờ anh chọn gian**, em không tự chọn.
+
+**Chưa làm của bước 8:** đo 3 sàn → điền `config/label-molds.ts` → đọc một đơn thật có ghi chú mỗi sàn (G8) → bật
+`SHOPEE_ORDER_NOTE_FIELD` → OTA app.
 
 ### 10.7 Việc chưa chắc — nói trước
 

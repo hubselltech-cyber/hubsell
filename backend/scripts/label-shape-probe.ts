@@ -6,6 +6,11 @@
 //   npx tsx scripts/label-shape-probe.ts "<shopName>" [SHOPEE|TIKTOK|LAZADA] [so don, mac dinh 5] [so don do them, mac dinh 2]
 //   vd: npx tsx scripts/label-shape-probe.ts "ANO Official" TIKTOK 8 2
 //
+//   npx tsx scripts/label-shape-probe.ts --auto <SHOPEE|TIKTOK|LAZADA> [so don] [so don do them] [thu hang, mac dinh 1]
+//   TU CHON GIAN: lay gian dang co NHIEU don Da xu ly nhat cua san do (thu hang 2 = gian nhieu thu
+//   hai... dung khi gian dau het han uy quyen / tem la anh). Che do nay KHONG in ten gian, chi in
+//   6 ky tu cuoi cua ma gian — ket qua do hinh dang tem khong can biet la gian nao.
+//
 // Lam gi: lay N don DA XU LY gan nhat cua gian (don con in duoc phieu), uu tien don NHIEU
 // DONG HANG, goi dung ham dang dung de in (adapter.fetchLabels, tung don) roi do tung tep:
 //   dong 1  so trang, kho trang (pt), co lop chu khong, bao nhieu net ve / anh;
@@ -33,6 +38,10 @@
 //   Duong dan + tham so cua lenh Shopee G12 lay theo tri nho va SDK cong dong, CHUA doi chieu
 //   duoc tai lieu chinh thuc (open.shopee.com chan doc tu dong): san bao loi tham so thi day
 //   la cau tra loi can ghi lai, khong phai loi script.
+//
+// PROBE_DUMP=1 (bien moi truong): in them BO CUC trang dau cua don dau tien — moi net ke ngang va
+// moi dong chu kem vi tri, de viet luat do khi tem khong co dong moc quen thuoc. Chu duoc CHE
+// (chu cai → x, chu so → 9); rieng tu khoa hang hoa / tien thu / chu ky / nguoi nhan thi giu nguyen de nhan ra dong.
 //
 // KHONG ghi bang nghiep vu, KHONG luu tep, KHONG in ten / SDT / dia chi nguoi mua: chi in dong
 // chu nam trong vung hang hoa va cac dong co chu "hang / san pham"; G12 chi in TEN truong + kieu
@@ -63,6 +72,7 @@ import {
   diffGeometry,
   emptyBands,
   gapBetween,
+  horizontalRules,
   lowestInk,
   measureGoodsZone,
   readLabelGeometry,
@@ -196,6 +206,23 @@ function reportZone(platform: Platform, page: PageGeometry): ZoneSample | null {
   return { left: zone.left, right: zone.right, top: zone.top, bottom: zone.bottom, width: page.width, height: page.height };
 }
 
+/** Bo cuc trang (PROBE_DUMP=1): net ke ngang + dong chu da che noi dung. */
+function dumpLayout(page: PageGeometry) {
+  for (const r of horizontalRules(page, 0.25).slice(0, 30)) {
+    console.log(`   R y=${pt(r.y)}pt(${mm(r.y)}mm) x=${pt(r.left)}..${pt(r.right)}pt`);
+  }
+  for (const c of codeBoxes(page).slice(0, 6)) {
+    console.log(`   C ma/anh L${pt(c.left)} B${pt(c.bottom)} R${pt(c.right)} T${pt(c.top)}pt`);
+  }
+  for (const l of page.lines.slice(0, 70)) {
+    // Chi giu nguyen dung TU KHOA khop; moi chu con lai (ten shop, ten nguoi, ma don) deu che.
+    const mask = (t: string) => ascii(t, 40).replace(/[A-Za-z]/g, "x").replace(/[0-9]/g, "9");
+    const m = GOODS_HINT.exec(l.text) ?? ODD.exec(l.text);
+    const shown = m ? `${mask(l.text.slice(0, m.index))}${ascii(m[0], 20)}${mask(l.text.slice(m.index + m[0].length))}` : mask(l.text);
+    console.log(`   T y=${pt(l.y)}pt x=${pt(l.x)}..${pt(l.right)} h=${pt(l.height)} "${shown}"`);
+  }
+}
+
 function yRange(lines: { page: number; line: GeoLine }[]): string {
   const byPage = new Map<number, number[]>();
   for (const l of lines) byPage.set(l.page, [...(byPage.get(l.page) ?? []), l.line.y]);
@@ -315,21 +342,61 @@ async function probeShopeeDataInfo(channel: Channel, o: ProbeOrder, tag: string)
 
 // ── Chinh ───────────────────────────────────────────────────────────────────
 
+/**
+ * Gian dang co nhieu don Da xu ly nhat cua mot san. Dieu kien IN ('PENDING','PROCESSED') de cau
+ * lenh di chi muc mot phan Order_stock_awaiting_ship_idx (chi cac don chua giao), khong quet bang don.
+ */
+async function pickBusiestChannel(platform: string, rank: number): Promise<{ channel: Channel; orders: number; of: number } | null> {
+  const rows = await prisma.$queryRaw<{ channelId: string; n: bigint }[]>`
+    SELECT o."channelId", count(*) AS n
+    FROM "Order" o
+    JOIN "Channel" c ON c."id" = o."channelId"
+    WHERE o."shippingStatus" IN ('PENDING', 'PROCESSED')
+      AND o."shippingStatus" = 'PROCESSED'
+      AND c."channelName"::text = ${platform}
+    GROUP BY o."channelId"
+    ORDER BY n DESC
+    LIMIT 10`;
+  const row = rows[rank - 1];
+  if (!row) return null;
+  const channel = await prisma.channel.findUnique({ where: { id: row.channelId } });
+  return channel ? { channel, orders: Number(row.n), of: rows.length } : null;
+}
+
 async function main() {
+  const auto = process.argv[2] === "--auto";
   const shopName = process.argv[2];
   const platformArg = (process.argv[3] ?? "").toUpperCase();
   const take = Math.min(20, Math.max(1, Number(process.argv[4]) || 5));
   const extra = process.argv[5] === undefined ? 2 : Math.min(5, Math.max(0, Number(process.argv[5]) || 0));
   if (!shopName) {
-    console.error('Cach dung: npx tsx scripts/label-shape-probe.ts "<shopName>" [SHOPEE|TIKTOK|LAZADA] [so don] [so don do them]');
+    console.error('Cach dung: npx tsx scripts/label-shape-probe.ts "<shopName>"|--auto [SHOPEE|TIKTOK|LAZADA] [so don] [so don do them] [thu hang]');
     process.exit(1);
   }
-  const channel = await prisma.channel.findFirst({
-    where: { shopName, ...(platformArg in ChannelName ? { channelName: platformArg as ChannelName } : {}) },
-  });
-  if (!channel) {
-    console.error(`Khong tim thay gian "${ascii(shopName)}"${platformArg ? ` (${platformArg})` : ""}`);
-    process.exit(1);
+  let channel: Channel | null;
+  let shopLabel: string;
+  if (auto) {
+    if (!(platformArg in GOODS_ANCHORS)) {
+      console.error("Che do --auto can ten san: SHOPEE | TIKTOK | LAZADA");
+      process.exit(1);
+    }
+    const rank = Math.min(10, Math.max(1, Number(process.argv[6]) || 1));
+    const picked = await pickBusiestChannel(platformArg, rank);
+    if (!picked) {
+      console.error(`Khong co gian ${platformArg} nao dang co don Da xu ly (thu hang ${rank})`);
+      process.exit(1);
+    }
+    channel = picked.channel;
+    shopLabel = `..${channel.id.slice(-6)} (tu chon, thu hang ${rank}/${picked.of}, ${picked.orders} don Da xu ly)`;
+  } else {
+    channel = await prisma.channel.findFirst({
+      where: { shopName, ...(platformArg in ChannelName ? { channelName: platformArg as ChannelName } : {}) },
+    });
+    if (!channel) {
+      console.error(`Khong tim thay gian "${ascii(shopName)}"${platformArg ? ` (${platformArg})` : ""}`);
+      process.exit(1);
+    }
+    shopLabel = `"${ascii(channel.shopName)}"`;
   }
   const adapter = getFulfillmentAdapter(channel.channelName);
   if (!adapter?.supported || !(channel.channelName in GOODS_ANCHORS)) {
@@ -347,7 +414,7 @@ async function main() {
     select: { id: true, orderCode: true, trackingCode: true, platformPackageId: true, itemCount: true, shippingCarrierName: true },
   });
   console.log(
-    `GIAN ${platform} "${ascii(channel.shopName)}" - ${orders.length} don Da xu ly${FAKE ? " | SAN GIA LAP (khong goi san that)" : ""}`
+    `GIAN ${platform} ${shopLabel} - do ${orders.length} don Da xu ly${FAKE ? " | SAN GIA LAP (khong goi san that)" : ""}`
   );
   if (orders.length === 0) return;
 
@@ -390,6 +457,7 @@ async function main() {
     if (geo.pageCount > 1) multiPage += 1;
     console.log(`${tag} | ${shapeText(pdf, geo)}`);
     const sample = reportZone(platform, p1);
+    if (process.env.PROBE_DUMP === "1" && n === 1) dumpLayout(p1);
     if (sample) {
       located += 1;
       const key = `${carrier} ${pt(p1.width)}x${pt(p1.height)}`;
