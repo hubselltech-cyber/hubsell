@@ -1,0 +1,213 @@
+import { describe, expect, it } from "vitest";
+import type { BlockContent, TableRow } from "../layout/content";
+import { composeSheets, composeZone } from "../layout/compose";
+import { fitTable, SIZES_TWO_COL } from "../layout/fit";
+import { printable, truncateEnd, truncateStart, wrapText } from "../layout/measure";
+import { expectInside, fakeMeasurer } from "./helpers";
+import type { Composed, DrawOp, Frame } from "../layout/ops";
+
+const ZONE: Frame = { width: 280, height: 124 };
+const row = (i: number, over: Partial<TableRow> = {}): TableRow => ({
+  quantity: (i % 3) + 1,
+  parts: [
+    { text: `SKU-${i}`, bold: true },
+    { text: "Đen, L", bold: false },
+  ],
+  location: null,
+  ...over,
+});
+const tableOf = (n: number, over: Partial<TableRow> = {}): BlockContent => {
+  const rows = Array.from({ length: n }, (_, i) => row(i, over));
+  return { type: "table", rows, totalQuantity: rows.reduce((s, r) => s + r.quantity, 0) };
+};
+
+const texts = (ops: DrawOp[]) => ops.filter((o): o is Extract<DrawOp, { op: "text" }> => o.op === "text");
+const skuCount = (c: Composed) => texts(c.ops).filter((t) => t.bold && t.text.startsWith("SKU-")).length;
+
+describe("fitTable", () => {
+  it("ít dòng: một cột cỡ lớn nhất; nhiều hơn: co chữ rồi mới chia cột; quá nữa: null", () => {
+    expect(fitTable(3, 100)).toEqual({ columns: 1, size: 9, rowHeight: 11.6 });
+    expect(fitTable(10, 100)?.columns).toBe(1);
+    expect(fitTable(10, 100)!.size).toBeLessThan(9);
+    expect(fitTable(20, 100)?.columns).toBe(2);
+    expect(fitTable(200, 100)).toBeNull();
+    expect(fitTable(1, 2)).toBeNull();
+  });
+  it("biên: đúng số dòng tối đa của hai cột cỡ nhỏ nhất thì vừa, thêm một dòng thì tràn", () => {
+    const min = SIZES_TWO_COL[SIZES_TWO_COL.length - 1];
+    const max = Math.floor(100 / (min + 2.6)) * 2;
+    expect(fitTable(max, 100)).not.toBeNull();
+    expect(fitTable(max + 1, 100)).toBeNull();
+  });
+});
+
+describe("đo + cắt chữ", () => {
+  const m = fakeMeasurer;
+  it("printable: bỏ ký tự phông không có, không để khoảng trắng mồ côi trước dấu câu", () => {
+    expect(printable(m, "🔥 Áo  thun 新款 cotton", false)).toBe("Áo thun cotton");
+    expect(printable(m, "Đen 黑色, L", false)).toBe("Đen, L");
+  });
+  it("truncateEnd / truncateStart: vừa bề rộng, giữ đúng đầu / đuôi", () => {
+    const end = truncateEnd(m, "Áo thun nam cổ tròn", 10, false, 50);
+    expect(end.endsWith("…")).toBe(true);
+    expect(m.width(end, 10, false)).toBeLessThanOrEqual(50);
+    const start = truncateStart(m, "Kho Bình Tân › Kệ A1 › T2", 10, false, 50);
+    expect(start.startsWith("…")).toBe(true);
+    expect(start.endsWith("T2")).toBe(true);
+    expect(truncateEnd(m, "abc", 10, false, 0)).toBe("");
+    expect(truncateEnd(m, "abc", 10, false, 100)).toBe("abc");
+  });
+  it("wrapText: đủ chữ khi không giới hạn; quá số dòng thì dòng cuối có … và báo truncated", () => {
+    const text = "một hai ba bốn năm sáu bảy tám chín mười";
+    const all = wrapText(m, text, 10, false, () => 60, 99);
+    expect(all.truncated).toBe(false);
+    expect(all.lines.join(" ")).toBe(text);
+    for (const l of all.lines) expect(m.width(l, 10, false)).toBeLessThanOrEqual(60);
+    const cut = wrapText(m, text, 10, false, () => 60, 2);
+    expect(cut.lines).toHaveLength(2);
+    expect(cut.truncated).toBe(true);
+    expect(cut.lines[1].endsWith("…")).toBe(true);
+    expect(m.width(cut.lines[1], 10, false)).toBeLessThanOrEqual(60);
+  });
+  it("wrapText: từ dài hơn cả dòng bị cắt theo ký tự, không mất chữ", () => {
+    const r = wrapText(m, "A".repeat(50), 10, false, () => 60, 99);
+    expect(r.lines.join("")).toBe("A".repeat(50));
+  });
+});
+
+describe("composeZone", () => {
+  const m = fakeMeasurer;
+  it("khung luôn được phủ trắng + viền trước tiên", () => {
+    const c = composeZone([tableOf(1)], ZONE, m);
+    expect(c.ops[0]).toEqual({ op: "rect", x: 0, y: 0, w: 280, h: 124, fill: "white", stroke: 0.8 });
+  });
+
+  it.each([1, 3, 8, 9, 10, 15, 20, 26])("%i dòng: in ĐỦ mọi dòng, không lọt khung", (n) => {
+    const c = composeZone([tableOf(n)], ZONE, m);
+    expect(c.overflow).toBe(false);
+    expect(skuCount(c)).toBe(n);
+    expect(c.table?.rows).toBe(n);
+    expectInside(c, m);
+  });
+
+  it("quá sức chứa: báo tràn, KHÔNG in dở bảng, ghi rõ số dòng + số sản phẩm", () => {
+    const c = composeZone([{ type: "badge", text: "70 MÓN", style: "solid" }, tableOf(45)], ZONE, m);
+    expect(c.overflow).toBe(true);
+    expect(c.table).toBeNull();
+    expect(skuCount(c)).toBe(0);
+    expect(texts(c.ops).some((t) => t.text.startsWith("45 dòng hàng") && t.text.includes("xem tờ kèm"))).toBe(true);
+    expectInside(c, m);
+  });
+
+  it("số lượng từ 2: ô đảo màu (nền đen, chữ trắng); số lượng 1: chữ đen", () => {
+    const c = composeZone([tableOf(1, { quantity: 2 })], ZONE, m);
+    expect(c.ops.some((o) => o.op === "rect" && o.fill === "black")).toBe(true);
+    expect(texts(c.ops).find((t) => t.text === "2")?.ink).toBe("white");
+    const one = composeZone([tableOf(1, { quantity: 1 })], ZONE, m);
+    expect(one.ops.filter((o) => o.op === "rect" && o.fill === "black")).toHaveLength(0);
+  });
+
+  it("tên rất dài + mã rất dài: cắt …, phân loại vẫn có chỗ, không lọt khung", () => {
+    const long: BlockContent = {
+      type: "table",
+      totalQuantity: 1,
+      rows: [
+        {
+          quantity: 1,
+          parts: [
+            { text: "MA-RAT-DAI-".repeat(8), bold: true },
+            { text: "Xanh navy, XL", bold: false },
+            { text: "tên ".repeat(60), bold: false },
+          ],
+          location: "Kho Bình Tân › Kệ A1 › T2 ×1; Kệ B3 › T4 ×2",
+        },
+      ],
+    };
+    const c = composeZone([long], ZONE, m);
+    expectInside(c, m);
+    const t = texts(c.ops).map((x) => x.text);
+    expect(t.some((x) => x.startsWith("MA-RAT") && x.endsWith("…"))).toBe(true);
+    expect(t.some((x) => x.startsWith("Xanh"))).toBe(true);
+    expect(t.some((x) => x.endsWith("T4 ×2"))).toBe(true);
+  });
+
+  it("ba dấu + giờ in chật chỗ: dùng chữ rút gọn, vẫn chật thì bỏ giờ in và ghi vào dropped", () => {
+    const badges: BlockContent[] = [
+      { type: "badge", text: "12 MÓN", style: "solid" },
+      { type: "badge", text: "HỎA TỐC", style: "solid" },
+      { type: "badge", text: "IN LẠI · lần đầu 08/12 14:20", short: "IN LẠI 08/12 14:20", style: "outline" },
+      { type: "aside", text: "In 09/12 21:05" },
+    ];
+    const wide = composeZone(badges, { width: 400, height: 60 }, m);
+    expect(texts(wide.ops).some((t) => t.text === "IN LẠI · lần đầu 08/12 14:20")).toBe(true);
+    expect(wide.dropped).toEqual([]);
+    const mid = composeZone(badges, { width: 240, height: 60 }, m);
+    expect(texts(mid.ops).some((t) => t.text === "IN LẠI 08/12 14:20")).toBe(true);
+    expect(texts(mid.ops).some((t) => t.text === "In 09/12 21:05")).toBe(true);
+    const narrow = composeZone(badges, { width: 200, height: 60 }, m);
+    expect(narrow.dropped).toEqual(["aside"]);
+    expect(texts(narrow.ops).some((t) => t.text === "In 09/12 21:05")).toBe(false);
+    for (const c of [wide, mid, narrow]) expectInside(c, m);
+  });
+
+  it("ghi chú: còn chỗ thì in đủ; chật thì co chữ; hết cỡ mới cắt và báo truncatedNotes", () => {
+    const note = (text: string): BlockContent => ({ type: "note", label: "Khách nhắn:", text });
+    const short = composeZone([tableOf(2), note("Gọi trước khi giao")], ZONE, m);
+    expect(short.truncatedNotes).toBe(false);
+    const medium = composeZone([tableOf(2), note("giao giờ hành chính ".repeat(45))], ZONE, m);
+    expect(medium.truncatedNotes).toBe(false);
+    expect(Math.max(...texts(medium.ops).filter((t) => t.text.startsWith("Khách")).map((t) => t.size))).toBeLessThan(7);
+    const long = composeZone([tableOf(2), note("giao giờ hành chính ".repeat(80))], ZONE, m);
+    expect(long.truncatedNotes).toBe(true);
+    expect(long.overflow).toBe(false);
+    for (const c of [short, medium, long]) expectInside(c, m);
+  });
+
+  it("bảng được ưu tiên chỗ hơn ghi chú: bảng vẫn in đủ khi ghi chú rất dài", () => {
+    const c = composeZone(
+      [tableOf(14), { type: "note", label: "Khách nhắn:", text: "dặn dò ".repeat(100) }, { type: "note", label: "Shop ghi:", text: "x" }],
+      ZONE,
+      m
+    );
+    expect(c.overflow).toBe(false);
+    expect(skuCount(c)).toBe(14);
+    expect(texts(c.ops).some((t) => t.text.startsWith("Shop ghi:"))).toBe(true);
+    expectInside(c, m);
+  });
+
+  it("không có nội dung: chỉ còn khung trắng", () => {
+    expect(composeZone([], ZONE, m).ops).toHaveLength(1);
+  });
+});
+
+describe("composeSheets — tờ kèm", () => {
+  const m = fakeMeasurer;
+  const SHEET: Frame = { width: 273, height: 395 };
+  const head = { orderCode: "DON123", trackingCode: "SPX999" };
+
+  it("không có bảng: không có tờ kèm", () => {
+    expect(composeSheets([{ type: "badge", text: "x", style: "solid" }], head, SHEET, m)).toEqual([]);
+  });
+
+  it.each([45, 90, 250])("%i dòng: chia đủ tờ, tổng số dòng in ra đúng bằng số dòng của đơn", (n) => {
+    const sheets = composeSheets([tableOf(n)], head, SHEET, m);
+    expect(sheets.length).toBeGreaterThanOrEqual(1);
+    expect(sheets.reduce((s, c) => s + skuCount(c), 0)).toBe(n);
+    sheets.forEach((c, i) => {
+      expectInside(c, m);
+      const t = texts(c.ops).map((x) => x.text);
+      expect(t[0]).toBe("TỜ KÈM · Đơn DON123");
+      expect(t[1]).toContain("Vận đơn SPX999");
+      expect(t[1]).toContain(`Tờ ${i + 1}/${sheets.length}`);
+    });
+    if (n === 250) expect(sheets.length).toBeGreaterThan(1);
+  });
+
+  it("ghi chú in đủ ở tờ đầu", () => {
+    const text = "giao giờ hành chính ".repeat(15).trim();
+    const sheets = composeSheets([tableOf(60), { type: "note", label: "Khách nhắn:", text }], head, SHEET, m);
+    expect(sheets[0].truncatedNotes).toBe(false);
+    const drawn = texts(sheets[0].ops).filter((t) => t.size === 7 && !t.bold).map((t) => t.text).join(" ");
+    expect(drawn).toContain(text);
+  });
+});

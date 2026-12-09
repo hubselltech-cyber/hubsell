@@ -1,0 +1,80 @@
+// ============================================================
+// MẪU CHÚ THÍCH TRÊN VẬN ĐƠN — "in những gì" (docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10).
+// MỘT bộ cho mọi sàn; chỗ in do sổ khuôn tem quyết (config/label-molds.ts), khách không chọn.
+// Thuần hàm: kiểu + mặc định + làm sạch dữ liệu lạ.
+// ============================================================
+
+import { cleanShopMessage } from "./content-rules";
+
+export interface PickTableOptions {
+  on: boolean;
+  sku: boolean;
+  variant: boolean;
+  name: boolean;
+  /** Cột vị trí kệ — chỉ có chữ khi shop dùng Vị trí chứa hàng. */
+  location: boolean;
+}
+
+export interface PrintTemplate {
+  /** Công tắc tổng. Tắt = in nguyên phiếu sàn. */
+  enabled: boolean;
+  pickTable: PickTableOptions;
+  /** Dấu "N MÓN" — chỉ in khi đơn từ 2 món. */
+  itemCount: boolean;
+  /** Dấu "HỎA TỐC" — chỉ in khi đơn hỏa tốc. */
+  express: boolean;
+  /** Dấu "IN LẠI · lần đầu …" — chỉ in từ lần in thứ hai. */
+  reprint: boolean;
+  /** Ghi chú của người mua — chỉ in khi đơn có. */
+  buyerNote: boolean;
+  /** Ghi chú của shop — chỉ in khi đơn có. */
+  sellerNote: boolean;
+  /** Giờ in, chữ nhỏ canh phải. */
+  printedAt: boolean;
+  /** Dòng nhắn in trên mọi đơn; rỗng = không in. */
+  shopMessage: string;
+}
+
+/**
+ * Mặc định khi khách bật công tắc tổng (em tự chọn, anh chưa nhận xét): những thứ CHỈ hiện
+ * khi có chuyện (N MÓN, hỏa tốc, in lại, ghi chú) bật sẵn; thứ luôn chiếm chỗ (tên dài, giờ
+ * in, dòng nhắn) tắt sẵn.
+ */
+export const DEFAULT_PRINT_TEMPLATE: PrintTemplate = {
+  enabled: false,
+  pickTable: { on: true, sku: true, variant: true, name: false, location: false },
+  itemCount: true,
+  express: true,
+  reprint: true,
+  buyerNote: true,
+  sellerNote: true,
+  printedAt: false,
+  shopMessage: "",
+};
+
+const bool = (v: unknown, fallback: boolean): boolean => (typeof v === "boolean" ? v : fallback);
+
+/** Đọc mẫu từ dữ liệu lạ (database, body request) — thiếu / sai kiểu thì lấy mặc định. */
+export function parsePrintTemplate(raw: unknown): PrintTemplate {
+  const d = DEFAULT_PRINT_TEMPLATE;
+  if (!raw || typeof raw !== "object") return { ...d, pickTable: { ...d.pickTable } };
+  const r = raw as Record<string, unknown>;
+  const t = (r.pickTable && typeof r.pickTable === "object" ? r.pickTable : {}) as Record<string, unknown>;
+  return {
+    enabled: bool(r.enabled, d.enabled),
+    pickTable: {
+      on: bool(t.on, d.pickTable.on),
+      sku: bool(t.sku, d.pickTable.sku),
+      variant: bool(t.variant, d.pickTable.variant),
+      name: bool(t.name, d.pickTable.name),
+      location: bool(t.location, d.pickTable.location),
+    },
+    itemCount: bool(r.itemCount, d.itemCount),
+    express: bool(r.express, d.express),
+    reprint: bool(r.reprint, d.reprint),
+    buyerNote: bool(r.buyerNote, d.buyerNote),
+    sellerNote: bool(r.sellerNote, d.sellerNote),
+    printedAt: bool(r.printedAt, d.printedAt),
+    shopMessage: typeof r.shopMessage === "string" ? cleanShopMessage(r.shopMessage) : d.shopMessage,
+  };
+}

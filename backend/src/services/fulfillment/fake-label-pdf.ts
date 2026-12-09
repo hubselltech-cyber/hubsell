@@ -38,6 +38,9 @@ function fit(text: string, font: PDFFont, size: number, maxWidth: number): strin
 export const FAKE_TIKTOK_ROWS_PAGE1 = 4;
 /** Mép trên của bảng sản phẩm trên tem TikTok mẫu (pt, tính từ đáy trang). */
 export const FAKE_TIKTOK_TABLE_TOP = 132;
+/** Ô "Nội dung hàng" trên tem Shopee / Lazada mẫu: mép trên (pt, tính từ đáy trang) và chiều cao. */
+export const FAKE_CONTENT_BOX_TOP = A6_HEIGHT - 8 - 20 - 44 - 20 - 118;
+export const FAKE_CONTENT_BOX_HEIGHT = 96;
 
 export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -115,7 +118,7 @@ export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Arr
   } else {
     // Shopee / Lazada: ô "Nội dung hàng" ở giữa, dòng tiền thu + chữ ký ở đáy.
     const total = input.items.reduce((s, i) => s + i.quantity, 0);
-    const contentH = 96;
+    const contentH = FAKE_CONTENT_BOX_HEIGHT;
     box(page, M, y - contentH, W, contentH);
     page.drawText(`Nội dung hàng (Tổng SL sản phẩm: ${total})`, { x: M + 4, y: y - 10, size: 7, font: bold });
     let yy = y - 21;

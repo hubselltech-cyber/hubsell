@@ -1,0 +1,49 @@
+// ============================================================
+// NỘI DUNG của một khối chú thích — thứ các khối (blocks/) trả về và bộ dàn trang
+// (compose.ts) xếp vào khung. Thuần dữ liệu: chưa có tọa độ, chưa có phông.
+// ============================================================
+
+/** Dấu nổi ở hàng đầu khung: "5 MÓN", "HỎA TỐC", "IN LẠI · lần đầu …". */
+export interface BadgeContent {
+  type: "badge";
+  text: string;
+  /** Chữ rút gọn, dùng khi hàng dấu không đủ chỗ. */
+  short?: string;
+  /** solid = đảo màu (nền đen chữ trắng); outline = viền. */
+  style: "solid" | "outline";
+}
+
+/** Chữ nhỏ canh phải cùng hàng với dấu (giờ in). Hết chỗ thì bỏ, không đẩy dòng. */
+export interface AsideContent {
+  type: "aside";
+  text: string;
+}
+
+/** Một dòng đóng khung, đậm (dòng nhắn của shop). */
+export interface LineContent {
+  type: "line";
+  text: string;
+}
+
+export interface TableRow {
+  quantity: number;
+  /** Các mẩu chữ của dòng, nối bằng " · " (mã người bán in đậm). */
+  parts: { text: string; bold: boolean }[];
+  /** Vị trí kệ — canh phải, cắt từ ĐẦU (giữ đoạn cuối là ngăn cụ thể nhất). */
+  location: string | null;
+}
+
+export interface TableContent {
+  type: "table";
+  rows: TableRow[];
+  totalQuantity: number;
+}
+
+/** Ghi chú có nhãn ("Khách nhắn:"), xuống dòng được. */
+export interface NoteContent {
+  type: "note";
+  label: string;
+  text: string;
+}
+
+export type BlockContent = BadgeContent | AsideContent | LineContent | TableContent | NoteContent;

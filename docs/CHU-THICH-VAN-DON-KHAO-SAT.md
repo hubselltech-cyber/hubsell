@@ -558,6 +558,46 @@ là shipxanh và autoshopee được sao mình không được. Anh nghĩ họ k
   `npm run build` (làm trước khi push).
 - `services/label-overlay/` CHƯA dời vào `label-print/` — để bước 2, khi nó được thay bằng khối + dàn trang, khỏi dời hai lần.
 
+### 10.11 Bước 2 XONG trên local (09/12, 21:25) — khối + dàn trang + vẽ, CHƯA COMMIT, CHƯA NỐI VÀO ĐƯỜNG IN
+
+Bước 1 đã commit ở máy `59f163ec` (chưa push). Bước 2 thêm vào `backend/src/services/label-print/`:
+
+| Tệp | Việc |
+|---|---|
+| `template/schema.ts`, `template/content-rules.ts` | Mẫu "in những gì" (MỘT bộ cho mọi sàn) + mặc định + làm sạch; dòng nhắn ≤ 120 ký tự, tự bỏ đường liên kết |
+| `order-facts.ts` | Dữ liệu một đơn cho các khối (dòng hàng qua `lineDisplay`, vị trí kệ gọn chữ, ghi chú, hỏa tốc, mốc in đầu) |
+| `blocks/` (8 khối + `index.ts`) | Bảng nhặt hàng · N MÓN · HỎA TỐC · IN LẠI · giờ in · dòng nhắn · ghi chú người mua · ghi chú shop — mỗi khối một tệp, "chỉ in khi có" |
+| `layout/` (`content`, `ops`, `measure`, `fit`, `compose`) | Dàn trang THUẦN → danh sách lệnh vẽ; co chữ → hai cột → báo tràn; tờ kèm chia nhiều tờ |
+| `paint-pdf.ts`, `surfaces/`, `molds/resolve.ts`, `render.ts` | Lệnh vẽ → PDF; vẽ vào vùng hàng hóa; tờ kèm; tìm khuôn; vẽ cho một đơn |
+| `config/label-molds.ts` | Sổ khuôn tem + công tắc theo sàn `PLATFORM_ANNOTATE`. **Hiện chỉ có 3 khuôn của TEM MẪU (`sampleOnly`)** |
+| `samples.ts`, `scripts/label-print-samples.ts` | Bộ 13 đơn mẫu + script dựng tệp soi (chạy lại được, không đụng database) |
+
+Số đo trên TEM MẪU (không phải tem thật): vùng TikTok cao 124 pt chứa 8 dòng một cột cỡ 9, tới 24 dòng hai cột;
+ô "Nội dung hàng" Shopee / Lazada cao 96 pt chứa 6 dòng cỡ 9, tới 18 dòng hai cột (mẫu mặc định, đơn có dấu N MÓN, không ghi chú — em tính từ chiều cao khung, khớp với ca D / E chạy thật). Quá số đó → tờ kèm.
+
+Bốn điểm soi ảnh ra và đã sửa: khoảng trắng mồ côi trước dấu phẩy sau khi bỏ chữ Hán ("Đen , L"); mã người bán
+quá dài ăn hết dòng (nay tối đa 55 % khi còn phân loại đứng sau); đơn lấy ở hai kệ bị cắt mất kệ đầu (nay bỏ đoạn
+đầu trùng + cho vị trí tới 60 % dòng); ghi chú dài bị cắt sớm (nay co chữ 7 → 5,5 pt trước, hết cỡ mới cắt "…").
+
+Kiểm: tsc sạch; `label-print` 5 tệp test 68 ca xanh (khối, dàn trang, vẽ PDF thật 13 ca × 3 sàn × 2 mẫu in — không
+lệnh vẽ nào lọt khung, số tờ đúng, mẫu tắt / không khuôn / lệch cỡ trang → nguyên phiếu sàn; test phân tầng chặn
+`layout/`, `blocks/`, `template/` import pdf-lib / prisma / fs); cùng lượt chạy lại label-overlay, fulfillment-pdf,
+no-module-state: tổng 142 ca xanh. Em đã mở ảnh từng ca của TikTok + Shopee (hai mẫu in) và gửi anh 4 ảnh.
+
+**Luật em tự chọn ở bước này — anh chưa nhận xét:**
+- Mặc định khi bật: bảng (mã + phân loại), N MÓN, HỎA TỐC, IN LẠI, hai loại ghi chú. Tắt sẵn: tên, vị trí kệ, giờ in, dòng nhắn.
+- Ghi chú dài: co chữ tới 5,5 pt rồi **cắt "…"**, KHÔNG sinh tờ kèm (tờ kèm chỉ khi bảng hàng tràn). Ca bị cắt được đếm (`truncatedNotes`) để màn kết quả báo.
+- Hàng dấu chật: chữ tem in lại rút gọn ("IN LẠI 08/12 14:20"), vẫn chật thì bỏ giờ in.
+- Dòng không có mã người bán → in phân loại; không có cả hai → in tên dù cột tên tắt.
+- Chữ Hán, emoji bị BỎ (phông Roboto không có) — phân loại toàn chữ Hán sẽ lùi về tên; tên cũng toàn chữ Hán thì dòng chỉ còn số lượng. Chưa xử lý.
+
+**Chưa làm / chưa kiểm:**
+- **Chưa nối vào đường in thật**: `buildPrintFile` vẫn dùng lớp chèn cũ (`label-overlay`). Nối ở bước 4, cùng lúc có chỗ lưu mẫu mới.
+- Khuôn tem thật: chưa có dòng nào. Production không vẽ gì cho tới khi đo phiếu thật (bước 8).
+- Tem Lazada mẫu dùng chung bố cục tem Shopee mẫu; tem TikTok trần (G11) chưa dựng.
+- Chưa in ra máy nhiệt thật — cỡ 5,5 pt đọc được trên màn, chưa biết trên giấy 203 dpi.
+- Ghi chú người mua / người bán chưa có trong database (bước 3) — ảnh ca K dùng dữ liệu mẫu.
+
 ### 10.7 Việc chưa chắc — nói trước
 
 - Khung vùng hàng hóa trên tem thật **chưa có số đo**; cả bước 1–7 chạy trên tem giả. Không bật cho khách trước bước 8.

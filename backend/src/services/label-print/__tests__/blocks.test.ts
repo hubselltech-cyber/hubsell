@@ -1,0 +1,166 @@
+import { describe, expect, it } from "vitest";
+import { buildBlocks, PRINT_BLOCKS } from "../blocks";
+import { rowParts } from "../blocks/pick-table";
+import { vnDayTime } from "../blocks/types";
+import type { BlockContent, TableContent } from "../layout/content";
+import { buildOrderFacts, compactLocation, type OrderFacts } from "../order-facts";
+import { cleanShopMessage, hasLink, SHOP_MESSAGE_MAX } from "../template/content-rules";
+import { DEFAULT_PRINT_TEMPLATE, parsePrintTemplate, type PrintTemplate } from "../template/schema";
+
+const ON: PrintTemplate = { ...DEFAULT_PRINT_TEMPLATE, enabled: true };
+
+function facts(over: Partial<OrderFacts> = {}): OrderFacts {
+  return {
+    orderCode: "DON1",
+    trackingCode: "VD1",
+    lines: [{ sku: "AT01", variant: "Đen, L", name: "Áo thun", quantity: 1, location: "Kệ A1" }],
+    totalQuantity: 1,
+    buyerNote: null,
+    sellerNote: null,
+    isExpress: false,
+    firstPrintedAt: null,
+    printedAt: new Date("2026-12-09T14:05:00Z"),
+    ...over,
+  };
+}
+const types = (c: BlockContent[]) => c.map((x) => x.type);
+const table = (c: BlockContent[]) => c.find((x): x is TableContent => x.type === "table")!;
+
+describe("khối chú thích — chỉ in khi có", () => {
+  it("mẫu tắt: không khối nào", () => {
+    expect(buildBlocks(facts({ totalQuantity: 5, isExpress: true }), { ...ON, enabled: false })).toEqual([]);
+  });
+
+  it("đơn 1 món, không ghi chú, in lần đầu: chỉ có bảng", () => {
+    expect(types(buildBlocks(facts(), ON))).toEqual(["table"]);
+  });
+
+  it("dấu N MÓN: từ 2 món, đếm theo tổng SỐ LƯỢNG chứ không theo số dòng", () => {
+    expect(buildBlocks(facts({ totalQuantity: 1 }), ON).some((c) => c.type === "badge")).toBe(false);
+    const c = buildBlocks(facts({ totalQuantity: 5 }), ON);
+    expect(c[0]).toEqual({ type: "badge", text: "5 MÓN", style: "solid" });
+  });
+
+  it("hỏa tốc + in lại: đủ ba dấu, đúng thứ tự, tem in lại có chữ rút gọn và giờ Việt Nam", () => {
+    const c = buildBlocks(
+      facts({ totalQuantity: 3, isExpress: true, firstPrintedAt: new Date("2026-12-08T07:20:00Z") }),
+      ON
+    );
+    expect(c.filter((x) => x.type === "badge")).toEqual([
+      { type: "badge", text: "3 MÓN", style: "solid" },
+      { type: "badge", text: "HỎA TỐC", style: "solid" },
+      { type: "badge", text: "IN LẠI · lần đầu 08/12 14:20", short: "IN LẠI 08/12 14:20", style: "outline" },
+    ]);
+  });
+
+  it("ghi chú: có mới in; tắt trong mẫu thì không in dù đơn có", () => {
+    const f = facts({ buyerNote: "Gọi trước khi giao", sellerNote: "Tặng móc khóa" });
+    expect(buildBlocks(f, ON).filter((c) => c.type === "note")).toEqual([
+      { type: "note", label: "Khách nhắn:", text: "Gọi trước khi giao" },
+      { type: "note", label: "Shop ghi:", text: "Tặng móc khóa" },
+    ]);
+    expect(buildBlocks(f, { ...ON, buyerNote: false, sellerNote: false }).some((c) => c.type === "note")).toBe(false);
+  });
+
+  it("giờ in và dòng nhắn: tắt sẵn; bật thì in trên mọi đơn; dòng nhắn bị bỏ đường liên kết", () => {
+    expect(types(buildBlocks(facts(), ON))).not.toContain("aside");
+    const c = buildBlocks(facts(), { ...ON, printedAt: true, shopMessage: "Hàng dễ vỡ  xem shop.vn/abc nhé" });
+    expect(c).toContainEqual({ type: "aside", text: "In 09/12 21:05" });
+    expect(c).toContainEqual({ type: "line", text: "Hàng dễ vỡ xem nhé" });
+  });
+
+  it("bảng: cột theo mẫu; vị trí kệ chỉ khi bật; tắt bảng thì không có", () => {
+    expect(table(buildBlocks(facts(), ON)).rows[0]).toEqual({
+      quantity: 1,
+      parts: [
+        { text: "AT01", bold: true },
+        { text: "Đen, L", bold: false },
+      ],
+      location: null,
+    });
+    const full = { ...ON, pickTable: { on: true, sku: true, variant: true, name: true, location: true } };
+    expect(table(buildBlocks(facts(), full)).rows[0].location).toBe("Kệ A1");
+    expect(table(buildBlocks(facts(), full)).rows[0].parts).toHaveLength(3);
+    expect(types(buildBlocks(facts(), { ...ON, pickTable: { ...ON.pickTable, on: false } }))).toEqual([]);
+  });
+
+  it("mỗi khối có khóa riêng", () => {
+    const keys = PRINT_BLOCKS.map((b) => b.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe("rowParts — không bao giờ in dòng trống", () => {
+  const opts = DEFAULT_PRINT_TEMPLATE.pickTable; // mã + phân loại
+  const base = { quantity: 1, location: null };
+  it("thiếu mã người bán → phân loại", () => {
+    expect(rowParts({ ...base, sku: null, variant: "Đen", name: "Áo" }, opts)).toEqual([{ text: "Đen", bold: false }]);
+  });
+  it("thiếu cả mã lẫn phân loại → tên, dù cột tên đang tắt", () => {
+    expect(rowParts({ ...base, sku: null, variant: null, name: "Áo" }, opts)).toEqual([{ text: "Áo", bold: false }]);
+  });
+  it("tắt hết cột mà dòng có đủ → lùi về phân loại", () => {
+    const off = { on: true, sku: false, variant: false, name: false, location: false };
+    expect(rowParts({ ...base, sku: "A", variant: "Đen", name: "Áo" }, off)).toEqual([{ text: "Đen", bold: false }]);
+  });
+});
+
+describe("dữ liệu đơn", () => {
+  it("compactLocation: bỏ nhãn, bỏ đoạn đầu trùng từ chỗ thứ hai", () => {
+    expect(compactLocation(null)).toBeNull();
+    expect(compactLocation("Vị trí: Kho 2 › Kệ A1")).toBe("Kho 2 › Kệ A1");
+    expect(compactLocation("Vị trí: Kho 2 › Kệ A1 › T1 ×1\nVị trí: Kho 2 › Kệ B3 › T4 ×2")).toBe(
+      "Kho 2 › Kệ A1 › T1 ×1; Kệ B3 › T4 ×2"
+    );
+    expect(compactLocation("Vị trí: Kho 1 ×1\nVị trí: Kho 2 ×2")).toBe("Kho 1 ×1; Kho 2 ×2");
+    expect(compactLocation("Vị trí: Kho chính (còn 40)")).toBe("Kho chính (còn 40)");
+  });
+
+  it("buildOrderFacts: mã máy của sàn không thành mã người bán; ghi chú toàn khoảng trắng = không có", () => {
+    const f = buildOrderFacts({
+      orderCode: "D1",
+      trackingCode: null,
+      items: [
+        { productName: "Áo thun", channelSku: "1733668291614220001", variantName: "Đen, L", quantity: 2 },
+        { productName: "Quần", channelSku: "QS07", quantity: 3, locationText: "Vị trí: Kệ B" },
+      ],
+      buyerNote: "  \n ",
+      sellerNote: " gói kỹ ",
+      isExpress: false,
+      firstPrintedAt: null,
+      printedAt: new Date(),
+    });
+    expect(f.totalQuantity).toBe(5);
+    expect(f.lines[0]).toMatchObject({ sku: null, variant: "Đen, L", quantity: 2, location: null });
+    expect(f.lines[1]).toMatchObject({ sku: "QS07", location: "Kệ B" });
+    expect(f.buyerNote).toBeNull();
+    expect(f.sellerNote).toBe("gói kỹ");
+  });
+
+  it("vnDayTime: qua nửa đêm theo giờ Việt Nam", () => {
+    expect(vnDayTime(new Date("2026-12-08T17:30:00Z"))).toBe("09/12 00:30");
+  });
+});
+
+describe("mẫu + luật nội dung", () => {
+  it("parsePrintTemplate: dữ liệu lạ → mặc định; giữ đúng ô hợp lệ", () => {
+    expect(parsePrintTemplate(null)).toEqual(DEFAULT_PRINT_TEMPLATE);
+    expect(parsePrintTemplate("x")).toEqual(DEFAULT_PRINT_TEMPLATE);
+    const t = parsePrintTemplate({ enabled: true, itemCount: "có", pickTable: { name: true, sku: 1 }, shopMessage: 5 });
+    expect(t.enabled).toBe(true);
+    expect(t.itemCount).toBe(true);
+    expect(t.pickTable).toEqual({ ...DEFAULT_PRINT_TEMPLATE.pickTable, name: true });
+    expect(t.shopMessage).toBe("");
+    expect(parsePrintTemplate(null).pickTable).not.toBe(DEFAULT_PRINT_TEMPLATE.pickTable);
+  });
+
+  it("dòng nhắn: bỏ liên kết, gộp khoảng trắng, cắt đúng trần", () => {
+    expect(hasLink("ghé https://tiktok.com/@shop")).toBe(true);
+    expect(hasLink("ghé WWW.shop.vn")).toBe(true);
+    expect(hasLink("zalo shopabc.vn/sale nha")).toBe(true);
+    expect(hasLink("Hàng dễ vỡ. Xin nhẹ tay")).toBe(false);
+    expect(hasLink("Size 1.5 kg, cao 3.2m")).toBe(false);
+    expect(cleanShopMessage("  Cảm ơn\n bạn   https://x.com/abc  nhiều ")).toBe("Cảm ơn bạn nhiều");
+    expect([...cleanShopMessage("á".repeat(300))]).toHaveLength(SHOP_MESSAGE_MAX);
+  });
+});
