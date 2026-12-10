@@ -8,7 +8,7 @@
 > các bên như shipxanh hay sapo đều làm được. Phần này mình đã từng cấu hình trên phiên bản app mobile cho
 > tiktok rồi. Anh muốn phải tốt hơn, tiện hơn cho người bán. Phải có một phương án tốt. Cứ khảo sát trước."
 >
-> **Trạng thái lúc viết mục 0–9: chỉ khảo sát.** Từ mục 10.10 đã code và lên production (mục cuối: 10.46).
+> **Trạng thái lúc viết mục 0–9: chỉ khảo sát.** Từ mục 10.10 đã code và lên production (mục cuối: 10.47).
 >
 > Mức chắc: **[NV]** đọc nguyên văn trang chính thức · **[NV-ảnh]** tự nhìn ảnh / khung hình video trên trang
 > chính thức · **[NV*]** trang chính thức đọc qua công cụ tóm tắt, chưa đối chiếu từng chữ · **[SR]** suy ra /
@@ -2114,3 +2114,53 @@ khuôn SPX, hãng hiện trên màn đúng hai tên, cờ thử theo kiểu vẫ
 chân tem); màn local: hai thẻ chọn được, tờ xem trước Shopee vẽ đúng hai kiểu, 1280 không tràn ngang.
 **Chưa:** SPX Express - Trong Ngày chưa vẽ thử riêng hai kiểu này (tem trùng tem SPX Express tới từng số — 10.37; anh: không
 đo lại); in ra giấy; gian thật; app chưa có hai thẻ này.
+
+### 10.47 App: nút "Phiếu in" trên màn Đơn hàng + màn Thiết lập phiếu in theo kịp web (10/12 tối) — ĐÃ PUSH `58e79d3d` + OTA runtime 1.6.1 nhóm `48b82a56` (kênh production, ≈ 21:00 10/12) — APP KHÁCH ĐỔI
+
+**Anh Trung 10/12 tối:** "Anh cần em update phần app · Update chú thích lên "Đơn hàng" · Và phần in đơn hàng trên app cũng
+phải nhận tờ phiếu có chú thích. · OTA thì chưa cần phải đẩy ngay. Mình sẽ còn build app tiếp rồi sẽ đẩy vào lần nộp sắp tới".
+
+**Lệnh in của app — KHÔNG phải sửa mã.** App in vận đơn qua đúng MỘT đường: `fetchLabelsPdf` (`src/api/fulfill.ts`) →
+`POST /api/orders/bulk/labels` với body `{ orderIds, labels, pickList }` — cùng đường, cùng body với web. Mẫu được áp ở máy
+chủ (`buildPrintFile`), nên tờ in từ app nhận chú thích theo mẫu shop đã lưu, kể cả bản app đang phát hành (1.6.1). Kiểm ở
+máy với sàn giả (`FULFILLMENT_FAKE=1`): chuẩn bị 26 đơn thử ngay trên app, rồi gửi đúng lệnh app gửi cho 27 đơn "Chưa in
+phiếu" → tệp 27 trang, `annotate.applied` 27 / `missed` 0, không trang nào trống; mở trang 1 và 14 thấy dòng SKU + số lượng
+trong ô hàng hóa. Mức chắc: tem của sàn giả (một dáng "MẪU THỬ"), chưa phải tem thật; nút in trên app bản web không bấm tới
+cùng (trình duyệt mở cửa sổ in / tải tệp) — phần giao tệp ra máy in không đổi trong lượt này.
+
+**Màn app đổi gì (mã nguồn, chưa tới tay khách):**
+- Màn Đơn hàng: hàng nút Bộ lọc / Thống kê thêm nút thứ ba **Phiếu in** (mở `/label-template`; nhãn trợ năng "Thiết lập
+  phiếu in"). Chữ rút còn "Phiếu in" vì ba ô chia đều ở màn 320 chỉ rộng khoảng 90 px — tên em tự chọn, anh đổi được.
+  Chỉ là lối vào, không gọi API lúc tải màn. Lối vào cũ trong hộp Xử lý đơn + hộp In phiếu đổi tên "Thiết lập phiếu in".
+- Màn **Thiết lập phiếu in** theo kịp web: hai công tắc ("In ghi chú của đơn lên vận đơn" bật sẵn + "In thêm thông tin
+  đóng hàng lên vận đơn"), mục **Mẫu phiếu** năm thẻ (Chuẩn, Chèn đuôi phiếu, Rút gọn, Thêm ô ghi chú, Ô ghi chú lớn) kèm
+  câu phạm vi theo sàn · hãng, tờ xem trước vẽ tem mô phỏng (SPX Express, J&T của TikTok có hai QR, Lazada) + chân tem +
+  mẫu khuyết + rút gọn + chèn đuôi, đơn mẫu "Ghi chú ngắn", dòng nhắn nhiều dòng (tối đa 3), bỏ ô "Dấu IN LẠI" và hai ô ghi
+  chú khỏi "In những gì". Câu chữ chép theo web.
+- Tệp: `src/lib/label-template.ts` (kiểu + luật thuần + test), `src/components/LabelArt.tsx` (MỚI — hình tem mô phỏng bằng
+  react-native-svg, bản app của `label-art.tsx` trên web), `src/components/LabelPreview.tsx`, `src/screens/LabelTemplateScreen.tsx`,
+  `src/app/(admin)/orders.tsx`, `ProcessSheet.tsx`, `PrintSheet.tsx`.
+
+**Kiểm:** app `tsc` sạch; `label-template.test.ts` 13 ca xanh (9 cũ + 4 mới); eslint các tệp em sửa sạch (6 lỗi
+`react-hooks/*` có sẵn ở `orders.tsx`, không thuộc dòng em sửa). Soi app bản web ở máy: màn Đơn hàng 390 + 320 nền sáng,
+màn thiết lập 390 nền sáng + 320 nền tối — không tràn ngang; chọn Rút gọn / Ô ghi chú lớn / Ghi chú ngắn / tab TikTok tờ
+xem trước đổi đúng; lưu mẫu chạy được (cơ sở dữ liệu thử ở máy).
+**Chưa:** máy thật (iOS / Android), cỡ chữ lớn 1,2×, màn 430, nền tối của màn Đơn hàng, tab Lazada + kiểu Chèn đuôi phiếu
+trên tờ xem trước chưa bấm tới (hai điểm sau đã soi ở lượt đẩy, xem dưới). Cơ sở dữ liệu thử ở máy còn giữ: mẫu đã bật
+"In thêm", 26 đơn thử đã sang Đã xử lý.
+
+**Đẩy cho khách (anh Trung 10/12 tối, sau khi em báo OTA không tính theo lượt: "Vậy commit, push và OTA luôn"):**
+- Soi thêm trước khi đẩy: màn Đơn hàng 430 nền tối, màn thiết lập 430 nền tối, kiểu Chèn đuôi phiếu (bảng vẽ ở đuôi tờ, dưới ô
+  chữ ký), tab Lazada (câu "Vận đơn Lazada chưa in được mẫu Chèn đuôi phiếu — đơn Lazada in theo mẫu Chuẩn như hình") — không
+  tràn ngang.
+- Commit `58e79d3d` chỉ gồm mười tệp app của lượt này (việc chưa commit khác của anh ở `hubsell-mobile` — apple-iap, PlanStoreScreen,
+  PageGuard, crash-guard… — KHÔNG kéo theo). Kiểm trên bản sao sạch của đúng commit: `tsc` sạch.
+- OTA: `node scripts/ota-update.mjs` từ worktree thưa `hubsell-mobile` tại `58e79d3d` (đã gỡ sau khi đẩy). Nhóm
+  `48b82a56-43ae-4fe2-bcbd-c760f3a5ace2`, runtime 1.6.1, iOS + Android. Gói đã kiểm: có tên màn mới + thẻ "Chèn đuôi phiếu",
+  trỏ máy chủ production, không dính địa chỉ máy dev, kèm hai phông Roboto.
+- **Bản OTA này mang cả ba commit app chưa từng tới khách:** `244cb26a` (màn phiếu in viết lại + ghi chú của đơn ở Chi tiết đơn
+  hàng), phần app của `b652aa29` và `b258a842`. Bản OTA liền trước là `5bd93617` (04/12).
+- **Khách thấy gì:** máy đang chạy app 1.6.1 mở lại app (có thể cần hai lần) là có nút "Phiếu in" + màn Thiết lập phiếu in mới +
+  ghi chú của đơn ở Chi tiết đơn hàng. Máy còn 1.6.0 trở xuống không nhận. Cách in không đổi.
+- **Rút lại:** `npx eas-cli update:republish --channel production` chọn nhóm `5bd93617`; khách mở lại app hai lần là về bản cũ.
+- **Chưa:** máy thật iOS / Android, cỡ chữ lớn 1,2× — bản đẩy đi mới soi trên bản web của app ở máy.

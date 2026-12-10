@@ -9,6 +9,11 @@
 Trang **Thiết lập phiếu in** (`/orders/print-template`). Lối vào: nút trên thanh công cụ của bảng đơn (cạnh "Lưu vận
 đơn", chỉ chủ shop) và nút cạnh tiêu đề hộp In. Chỉ chủ shop sửa được; nhân viên chỉ xem.
 
+**App** (10/12 tối, `58e79d3d` + OTA runtime 1.6.1 nhóm `48b82a56` — nhật ký 10.47; chưa thử máy thật): nút **Phiếu in** trên màn Đơn hàng (cạnh Bộ lọc /
+Thống kê) + lối vào trong hộp Xử lý đơn và hộp In phiếu mở màn **Thiết lập phiếu in** cùng hai công tắc, năm thẻ mẫu, tờ
+xem trước như web. Lệnh in của app dùng chung `POST /api/orders/bulk/labels` với web → tờ in từ app nhận chú thích theo mẫu
+đã lưu, kể cả bản app đang phát hành. Mẫu riêng theo gian chỉ tạo trên web.
+
 | Công tắc | Mặc định | Tác dụng |
 |---|---|---|
 | In ghi chú của đơn lên vận đơn (`orderNotes`) | BẬT cho mọi shop | Lời nhắn người mua + ghi chú của shop in ở đuôi vận đơn, chỉ khi đơn có. Không cần bật công tắc dưới. Hiện chỉ Shopee. |
@@ -71,12 +76,15 @@ backend/scripts/label-print-samples.ts   dựng tệp soi bằng mắt trên má
 frontend/src/app/orders/print-template/            trang (chỉ gọi component)
 frontend/src/components/orders/print-template/     màn chỉnh, khung xem trước, hình tem mô phỏng
 frontend/src/lib/print-template.ts                 phần thuần + test
-hubsell-mobile/src/screens/LabelTemplateScreen.tsx màn app (đã viết lại, CHƯA đẩy OTA)
+hubsell-mobile/src/screens/LabelTemplateScreen.tsx màn app (theo kịp web 10/12, đã OTA `48b82a56`)
+hubsell-mobile/src/components/LabelArt.tsx         hình tem mô phỏng của app (bản react-native-svg của label-art)
+hubsell-mobile/src/components/LabelPreview.tsx     tờ xem trước của app
+hubsell-mobile/src/lib/label-template.ts           phần thuần của app + test
 ```
 
 ## 5. Còn giữ có chủ đích
 
-- **Bộ chèn cũ `label-overlay`** (chỉ TikTok, bảng gọn + một dòng nhắn): app đang phát hành (1.6.1) vẫn dùng ba đường
+- **Bộ chèn cũ `label-overlay`** (chỉ TikTok, bảng gọn + một dòng nhắn): app bản chưa nhận OTA `48b82a56` (và máy còn 1.6.0 trở xuống) vẫn dùng ba đường
   API cũ, và shop chưa lưu mẫu mới lần nào vẫn in theo mẫu cũ. Chỉ gỡ được sau khi màn app mới lên OTA và không còn
   shop nào in bằng mẫu cũ (cần đếm trên production trước).
 - **`molds/measure.ts`, `planFooter`, ba khuôn Shopee không chân tem**: xem nhật ký 10.45.
@@ -94,5 +102,5 @@ hubsell-mobile/src/screens/LabelTemplateScreen.tsx màn app (đã viết lại, 
   mẫu Chuẩn chỉ chèn chân tem (10.43) chưa vẽ thử.
 - Ghi chú người bán Shopee gõ SAU khi chuẩn bị hàng không tự về (10.40) — chưa làm việc lấy lại trước khi in.
 - Shop có đặt dòng nhắn → mọi đơn SPX tải tem riêng khi in gộp; chưa đo tệp gộp Shopee để khỏi tải riêng (10.42).
-- App: màn mới + các điểm của web chưa đẩy OTA.
+- App: đã theo kịp web và đã OTA cho máy 1.6.1 (10.47); chưa thử máy thật, chưa soi cỡ chữ lớn 1,2×.
 - Hãng Shopee còn lại, hãng TikTok ngoài J&T (mẫu khuyết), Lazada: chưa có khuôn.
