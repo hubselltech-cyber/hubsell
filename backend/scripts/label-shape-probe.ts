@@ -373,7 +373,17 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
     });
     const runs = sort(page0.runs ?? []);
     const codes = sort(codeBoxes(page0));
-    const blocks = sort(inkBlocks(page0));
+    // Khoi muc RONG HON phan xoa = khung / luoi ke cua ca tem (ve thu 10/12: tem TikTok ke o bang mieng to, gom thanh
+    // mot khoi L14,8..R280,6 x B140..T339) - khong phai ma, khong tinh la bi cat. Ma QR / ma vach that thi dem bang
+    // CAC O MUC NHO (moi chieu <= 8 pt, khong phai net ke manh) nam trong phan xoa.
+    const coverW = Math.max(...trim.cover.map((c) => c.right - c.left));
+    const coverH = Math.max(...trim.cover.map((c) => c.top - c.bottom));
+    const blocks = sort(inkBlocks(page0).filter((b) => b.right - b.left <= coverW + 2 && b.top - b.bottom <= coverH + 2));
+    const dots = page0.marks.filter((mk) => {
+      const w = mk.right - mk.left;
+      const h = mk.top - mk.bottom;
+      return mk.kind === "fill" && !mk.white && w <= 8 && h <= 8 && Math.min(w, h) >= 0.8 && share(mk) > 0.5;
+    }).length;
     const keep = pieceReport(page0, trim.keep);
     const keepCuts = keep.pieces.reduce((n, k) => n + k.cut.length, 0);
     const n = trim.notes;
@@ -381,11 +391,11 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
       Math.max(Math.abs(m.left - n.left), Math.abs(m.right - n.right), Math.abs(m.top - n.top), Math.abs(m.bottom - n.bottom));
     const wn = [...p.marks].sort((m1, m2) => offN(m1) - offN(m2))[0];
     const frameOk = wn !== undefined && offN(wn) < 1.5;
-    const clean = frameOk && runs.cut.length === 0 && codes.cut.length === 0 && blocks.cut.length === 0 && keepCuts === 0;
+    const clean = frameOk && runs.cut.length === 0 && codes.cut.length === 0 && blocks.cut.length === 0 && keepCuts === 0 && dots < 20;
     console.log(
       `   mau khuyet [${res.layout}] khung ghi chu L${pt(n.left)} B${pt(n.bottom)} R${pt(n.right)} T${pt(n.top)}: vien ${frameOk ? "DUNG KHUNG" : "!! LECH KHUNG"} | ` +
         `phan xoa che tron ${runs.hidden.length} mau chu, CAT NGANG ${runs.cut.length} | anh bi che ${codes.hidden.length} cat ${codes.cut.length} | ` +
-        `khoi muc (QR / ma vach) bi che ${blocks.hidden.length} cat ${blocks.cut.length} | ` +
+        `khoi muc (QR / ma vach) bi che ${blocks.hidden.length} cat ${blocks.cut.length}, o muc nho trong phan xoa ${dots} | ` +
         `manh dat lai: ${keep.pieces.map((k, i) => `[${i + 1}] tron ${k.whole} cat ${k.cut.length}`).join(" ") || "khong co"}` +
         `${trim.keep.length === 0 ? ` | them trong khung ghi chu ${added.filter((a) => inside(a, n)).length} dong` : ""} ${clean ? "= SACH" : "!! XEM LAI"}`
     );

@@ -175,12 +175,13 @@ const SPX_TRIM1: MoldTrim = {
 };
 /**
  * Khuyết 2 — bỏ thêm dòng lưu ý của sàn (102,2…128,8) và khối "Ngày đặt hàng" ở cột phải (107,5…146,5).
- * Hàng tiền thu dời lên 108…130; khung ghi chú 277,6 × 101,2 pt.
+ * Hàng tiền thu dời lên 108…130; khung ghi chú 277,6 × 101,2 pt. Phần xóa lên tới ĐÚNG đáy ô hàng hóa (131):
+ * vẽ thử 10/12 với đỉnh 130,3 để hở 0,7 pt → đơn nhiều món có dòng hàng thấp nhất của sàn (125,8…131,4) ló ra một vệt.
  */
 const SPX_TRIM2: MoldTrim = {
   cover: [
-    { left: 9.3, bottom: 5.6, right: 288.4, top: 130.3 },
-    { left: 211.3, bottom: 130.3, right: 288.4, top: 148.6 },
+    { left: 9.3, bottom: 5.6, right: 288.4, top: 131 },
+    { left: 211.3, bottom: 131, right: 288.4, top: 148.6 },
   ],
   keep: [
     { from: SPX_COD_LABEL, to: { left: 10.5, bottom: 113.5 } },
