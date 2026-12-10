@@ -347,12 +347,12 @@ export const LABEL_MOLDS: LabelMold[] = [
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
     zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
-    // "Chèn đuôi phiếu" / "Rút gọn": đã điền số đo thật, vẽ thử đạt (docs mục 10.22) nhưng CHƯA bật → `trialLayouts`.
+    // "Chèn đuôi phiếu" / "Rút gọn": số đo thật, vẽ thử 24 tem thật đạt (docs mục 10.22). BẬT 10/12/2026
+    // (anh Trung: "bật lên đi… Không cần phải đo lại"). Tắt lại: thêm `trialLayouts: ["tail", "compact"]`.
     tail: SPX_TAIL,
     compact: SPX_COMPACT,
     // Mẫu khuyết (ô ghi chú riêng, giữ tiền thu) — vẽ thử 32 tem thật: docs mục 10.28–10.29.
     trims: { trim1: SPX_TRIM1, trim2: SPX_TRIM2 },
-    trialLayouts: ["tail", "compact"],
     // Chân tem cho ghi chú của đơn + dòng nhắn — vẽ thử: docs mục 10.24, 10.36.
     footer: SPX_FOOTER,
     dropExtraPages: false,

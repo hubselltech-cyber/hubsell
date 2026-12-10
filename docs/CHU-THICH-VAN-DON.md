@@ -14,19 +14,19 @@ Trang **Thiết lập phiếu in** (`/orders/print-template`). Lối vào: nút 
 | In ghi chú của đơn lên vận đơn (`orderNotes`) | BẬT cho mọi shop | Lời nhắn người mua + ghi chú của shop in ở đuôi vận đơn, chỉ khi đơn có. Không cần bật công tắc dưới. Hiện chỉ Shopee. |
 | In thêm thông tin đóng hàng lên vận đơn (`enabled`) | tắt | Bảng sản phẩm, dấu số món, dấu hỏa tốc, giờ in, dòng nhắn của shop — theo kiểu mẫu đã chọn. |
 
-Kiểu mẫu khách chọn được: **Chuẩn** (`inside`), **Thêm ô ghi chú** (`trim1`), **Ô ghi chú lớn** (`trim2`). Một mẫu Mặc
-định cho cả shop + mẫu riêng gán cho vài gian.
+Kiểu mẫu khách chọn được: **Chuẩn** (`inside`), **Chèn đuôi phiếu** (`tail`), **Rút gọn** (`compact`), **Thêm ô ghi chú**
+(`trim1`), **Ô ghi chú lớn** (`trim2`). Một mẫu Mặc định cho cả shop + mẫu riêng gán cho vài gian.
 
 ## 2. Đơn nào in được gì
 
-| Sàn · hãng | Chuẩn | Thêm ô ghi chú / Ô ghi chú lớn |
-|---|---|---|
-| Shopee · SPX Express, SPX Express - Trong Ngày | Ô hàng hóa của sàn GIỮ NGUYÊN; chỉ ghi chú của đơn + dòng nhắn ở chân tem | Bảng sản phẩm trong ô hàng hóa + ô ghi chú riêng (giữ tiền thu) |
-| Shopee · Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh, Viettel Post | In nguyên phiếu sàn (tem không có chỗ ở đuôi) | Như Chuẩn |
-| Shopee · hãng khác | In nguyên phiếu sàn (chưa có khuôn) | Như Chuẩn |
-| TikTok · J&T Express | Bảng, dấu, ghi chú, dòng nhắn trong phần phiếu đóng gói | Có, ô ghi chú lấy từ dải đáy tem |
-| TikTok · hãng khác | Như trên (khuôn chung) | Như Chuẩn |
-| Lazada | In nguyên phiếu sàn (tem là ảnh, chưa có khuôn) | — |
+| Sàn · hãng | Chuẩn | Chèn đuôi phiếu / Rút gọn | Thêm ô ghi chú / Ô ghi chú lớn |
+|---|---|---|---|
+| Shopee · SPX Express, SPX Express - Trong Ngày | Ô hàng hóa của sàn GIỮ NGUYÊN; chỉ ghi chú của đơn + dòng nhắn ở chân tem | Đuôi phiếu: mọi chú thích ở đuôi tờ, ô hàng hóa + tiền thu giữ nguyên. Rút gọn: tem sắp lại, phần còn lại cho sản phẩm | Bảng sản phẩm trong ô hàng hóa + ô ghi chú riêng (giữ tiền thu) |
+| Shopee · Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh, Viettel Post | In nguyên phiếu sàn (tem không có chỗ ở đuôi) | Như Chuẩn | Như Chuẩn |
+| Shopee · hãng khác | In nguyên phiếu sàn (chưa có khuôn) | Như Chuẩn | Như Chuẩn |
+| TikTok · J&T Express | Bảng, dấu, ghi chú, dòng nhắn trong phần phiếu đóng gói | Như Chuẩn | Có, ô ghi chú lấy từ dải đáy tem |
+| TikTok · hãng khác | Như trên (khuôn chung) | Như Chuẩn | Như Chuẩn |
+| Lazada | In nguyên phiếu sàn (tem là ảnh, chưa có khuôn) | — | — |
 
 - Chân tem SPX cao 24,6 pt: một ghi chú ngắn + dòng nhắn ngắn in chung; không cùng vừa ở cỡ chữ từ 7 pt thì đơn đó bỏ
   dòng nhắn; ghi chú dài cắt "…".
@@ -74,13 +74,12 @@ frontend/src/lib/print-template.ts                 phần thuần + test
 hubsell-mobile/src/screens/LabelTemplateScreen.tsx màn app (đã viết lại, CHƯA đẩy OTA)
 ```
 
-## 5. Hai thứ còn giữ có chủ đích
+## 5. Còn giữ có chủ đích
 
 - **Bộ chèn cũ `label-overlay`** (chỉ TikTok, bảng gọn + một dòng nhắn): app đang phát hành (1.6.1) vẫn dùng ba đường
   API cũ, và shop chưa lưu mẫu mới lần nào vẫn in theo mẫu cũ. Chỉ gỡ được sau khi màn app mới lên OTA và không còn
   shop nào in bằng mẫu cũ (cần đếm trên production trước).
-- **Hai kiểu "Chèn đuôi phiếu" (`tail`) / "Rút gọn" (`compact`)**: đã dựng, đã vẽ thử trên tem SPX thật đạt (nhật ký
-  10.22) nhưng CHƯA bật trên khuôn thật nào — khách không thấy hai thẻ này. Chờ anh quyết bật hay bỏ.
+- **`molds/measure.ts`, `planFooter`, ba khuôn Shopee không chân tem**: xem nhật ký 10.45.
 
 ## 6. Thêm khuôn cho một hãng / một kiểu mới — trình tự bắt buộc
 
@@ -91,7 +90,8 @@ hubsell-mobile/src/screens/LabelTemplateScreen.tsx màn app (đã viết lại, 
 
 ## 7. Chưa làm / chờ anh
 
-- In thử ra giấy các mẫu đang bật; tem thật theo luật Shopee mẫu Chuẩn chỉ chèn chân tem (10.43) chưa vẽ thử.
+- In thử ra giấy các mẫu đang bật (kể cả Chèn đuôi phiếu / Rút gọn bật 10/12 — nhật ký 10.46); tem thật theo luật Shopee
+  mẫu Chuẩn chỉ chèn chân tem (10.43) chưa vẽ thử.
 - Ghi chú người bán Shopee gõ SAU khi chuẩn bị hàng không tự về (10.40) — chưa làm việc lấy lại trước khi in.
 - Shop có đặt dòng nhắn → mọi đơn SPX tải tem riêng khi in gộp; chưa đo tệp gộp Shopee để khỏi tải riêng (10.42).
 - App: màn mới + các điểm của web chưa đẩy OTA.

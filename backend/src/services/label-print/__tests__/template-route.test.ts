@@ -302,8 +302,10 @@ describe("mẫu chỉ in ghi chú", () => {
     // Mẫu khuyết đã bật trên khuôn SPX → không thuộc luật; khuôn chưa có mẫu khuyết (GHN) thì về Chuẩn → thuộc luật.
     expect(tailOnlyFor("SHOPEE", "trim1", "SPX Express", { allowSample: false })).toBeNull();
     expect(tailOnlyFor("SHOPEE", "trim1", "Giao Hàng Nhanh", { allowSample: false })).toEqual({ hasFooter: false });
-    // Kiểu còn ở cờ thử trên khuôn SPX (Chèn đuôi phiếu) → in theo Chuẩn → thuộc luật.
-    expect(tailOnlyFor("SHOPEE", "tail", "SPX Express", { allowSample: false })).toEqual({ hasFooter: true });
+    // Chèn đuôi phiếu / Rút gọn đã bật trên khuôn SPX → không thuộc luật; hãng không có hai kiểu đó (GHN) về Chuẩn → thuộc luật.
+    expect(tailOnlyFor("SHOPEE", "tail", "SPX Express", { allowSample: false })).toBeNull();
+    expect(tailOnlyFor("SHOPEE", "compact", "SPX Express - Trong Ngày", { allowSample: false })).toBeNull();
+    expect(tailOnlyFor("SHOPEE", "tail", "Giao Hàng Nhanh", { allowSample: false })).toEqual({ hasFooter: false });
     expect(tailOnlyFor("TIKTOK", "inside", "J&T Express", { allowSample: false })).toBeNull();
   });
 

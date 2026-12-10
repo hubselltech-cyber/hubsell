@@ -8,7 +8,7 @@
 > các bên như shipxanh hay sapo đều làm được. Phần này mình đã từng cấu hình trên phiên bản app mobile cho
 > tiktok rồi. Anh muốn phải tốt hơn, tiện hơn cho người bán. Phải có một phương án tốt. Cứ khảo sát trước."
 >
-> **Trạng thái lúc viết mục 0–9: chỉ khảo sát.** Từ mục 10.10 đã code và lên production (mục cuối: 10.45).
+> **Trạng thái lúc viết mục 0–9: chỉ khảo sát.** Từ mục 10.10 đã code và lên production (mục cuối: 10.46).
 >
 > Mức chắc: **[NV]** đọc nguyên văn trang chính thức · **[NV-ảnh]** tự nhìn ảnh / khung hình video trên trang
 > chính thức · **[NV*]** trang chính thức đọc qua công cụ tóm tắt, chưa đối chiếu từng chữ · **[SR]** suy ra /
@@ -2089,3 +2089,28 @@ và các ca test đi kèm; giữ thì cần anh cho bật thử.
 
 **Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route + lớp lấy tem Shopee 262 ca xanh; web `tsc` + eslint sạch,
 16 ca xanh; app `tsc` sạch, 9 ca `label-template` xanh. **Chưa:** mở màn production xem nút; app chưa thử máy thật, chưa OTA.
+
+### 10.46 BẬT hai kiểu "Chèn đuôi phiếu" + "Rút gọn" cho Shopee · SPX (10/12 tối) — PRODUCTION ĐỔI HÀNH VI
+
+**Anh Trung 10/12 tối** (em hỏi bỏ hẳn hai kiểu chưa bật cho gọn mã): "Có, bật lên đi. Mình chỉ dọn dẹp cho sạch sẽ code rác
+thôi. Còn những gì đã mất công làm thì bật lên. Không cần phải đo lại". → ⛔ đừng đề xuất bỏ hai kiểu này nữa; không đo /
+vẽ thử lại (số vẽ thử 24 tem SPX Express thật ở 10.22).
+
+**Mã:** gỡ `trialLayouts: ["tail", "compact"]` khỏi khuôn `shopee-spx-express` (`config/label-molds.ts`). Không sửa chỗ khác.
+
+**Production đổi gì:** shop có gian Shopee thấy thêm hai thẻ **Chèn đuôi phiếu** và **Rút gọn** ở "Mẫu phiếu", kèm câu "hiện
+áp dụng cho đơn Shopee giao qua SPX Express, SPX Express - Trong Ngày". Shop chọn một trong hai thì đơn SPX in theo kiểu đó:
+- Chèn đuôi phiếu: ô hàng hóa + tiền thu của sàn giữ nguyên; bảng, dấu, ghi chú, dòng nhắn in ở đuôi tờ (dưới ô chữ ký) —
+  che dòng "Chỉ dẫn giao hàng" và chân tem của hãng.
+- Rút gọn: tem sắp lại trên trang mới (giữ mã vạch, người nhận, tiền thu, mã phân tuyến, QR), phần còn lại dành cho sản phẩm.
+- Đơn Shopee hãng khác (GHN, GHN Cồng Kềnh, Viettel Post…), TikTok, Lazada: không có hai kiểu này → in như mẫu Chuẩn.
+Shop không đổi mẫu thì không gì đổi. Hai kiểu này KHÔNG thuộc luật "mẫu Chuẩn giữ nguyên ô hàng hóa" (10.43 — anh chọn "Chỉ
+mẫu Chuẩn"). In nhiều đơn một lượt: đơn SPX của shop chọn hai kiểu này tải tem riêng (1 lệnh / đơn), như mẫu khuyết.
+
+**Tắt lại:** thêm lại `trialLayouts: ["tail", "compact"]` vào khuôn rồi push — shop đã chọn hai kiểu này tự về in theo Chuẩn.
+
+**Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route 262 ca xanh (ca khuôn thật viết lại: hai kiểu chạy thật trên
+khuôn SPX, hãng hiện trên màn đúng hai tên, cờ thử theo kiểu vẫn tắt được; `tailOnlyFor` không còn kéo hai kiểu này về luật
+chân tem); màn local: hai thẻ chọn được, tờ xem trước Shopee vẽ đúng hai kiểu, 1280 không tràn ngang.
+**Chưa:** SPX Express - Trong Ngày chưa vẽ thử riêng hai kiểu này (tem trùng tem SPX Express tới từng số — 10.37; anh: không
+đo lại); in ra giấy; gian thật; app chưa có hai thẻ này.

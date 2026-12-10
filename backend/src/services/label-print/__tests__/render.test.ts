@@ -94,13 +94,18 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(moldPlacement(spx, "inside")).toEqual({ layout: "inside", zone: spx.zone, wipe: [], compact: null, footer: spx.footer, trim: null });
     expect(moldPlacement(spx, "tail")).toEqual({ layout: "tail", zone: spx.tail, wipe: [], compact: null, footer: null, trim: null });
     expect(moldPlacement(spx, "compact").compact!.keep.length).toBeGreaterThanOrEqual(5);
-    // Khuôn thật SPX đã điền số đo cho hai kiểu mới nhưng còn THỬ: đường in bỏ qua, chỉ script đo dùng.
+    // Khuôn thật SPX: Chèn đuôi phiếu + Rút gọn ĐÃ BẬT (10/12) → đường in dùng thật.
     const real = LABEL_MOLDS.find((m) => m.key === "shopee-spx-express")!;
-    expect(real.trialLayouts).toEqual(["tail", "compact"]);
-    expect(moldPlacement(real, "tail")).toEqual({ layout: "inside", zone: real.zone, wipe: [], compact: null, footer: real.footer, trim: null });
-    expect(moldPlacement(real, "compact").layout).toBe("inside");
-    expect(moldPlacement(real, "tail", { allowTrial: true }).layout).toBe("tail");
-    expect(moldPlacement(real, "compact", { allowTrial: true }).layout).toBe("compact");
+    expect(real.trialLayouts).toBeUndefined();
+    expect(moldPlacement(real, "tail")).toEqual({ layout: "tail", zone: real.tail, wipe: [], compact: null, footer: null, trim: null });
+    expect(moldPlacement(real, "compact")).toEqual({ layout: "compact", zone: real.compact!.zone, wipe: [], compact: real.compact, footer: null, trim: null });
+    // Cờ thử theo từng kiểu vẫn tắt được: kiểu còn thử thì đường in về Chuẩn, chỉ script đo dùng.
+    const onTrial: LabelMold = { ...real, trialLayouts: ["tail", "compact"] };
+    expect(moldPlacement(onTrial, "tail")).toEqual({ layout: "inside", zone: real.zone, wipe: [], compact: null, footer: real.footer, trim: null });
+    expect(moldPlacement(onTrial, "compact").layout).toBe("inside");
+    expect(moldPlacement(onTrial, "tail", { allowTrial: true }).layout).toBe("tail");
+    expect(moldPlacement(onTrial, "compact", { allowTrial: true }).layout).toBe("compact");
+    expect(platformLayouts(ChannelName.SHOPEE, { allowSample: false, molds: [onTrial] })).toEqual(["inside", "trim1", "trim2"]);
     const ghn = LABEL_MOLDS.find((m) => m.key === "shopee-ghn")!;
     expect(moldPlacement(ghn, "compact", { allowTrial: true }).layout).toBe("inside");
     // Mẫu khuyết SPX ĐÃ BẬT (10/12): đường in dùng thật. TikTok một mẫu còn THỬ: đường in về Chuẩn, chỉ script đo dùng.
@@ -109,7 +114,8 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     // Giao Hàng Nhanh chưa có mẫu khuyết → shop chọn mẫu khuyết thì đơn GHN in theo Chuẩn.
     expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
     expect(layoutCarriers(ChannelName.SHOPEE, "trim2", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
-    expect(layoutCarriers(ChannelName.SHOPEE, "tail", { allowSample: false })).toBeNull();
+    expect(layoutCarriers(ChannelName.SHOPEE, "tail", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
+    expect(layoutCarriers(ChannelName.SHOPEE, "compact", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
     expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: true })).toBeNull();
     // TikTok: mẫu khuyết chỉ có trên khuôn J&T Express (ĐÃ BẬT 10/12); khuôn chung cho hãng khác không có.
     const tiktokReal = LABEL_MOLDS.find((m) => m.key === "tiktok-jt")!;
@@ -138,8 +144,8 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(trimZone(moldPlacement(tiktokReal, "trim1", { allowTrial: true }), tiktokReal.trims!.trim1!)).toEqual(tiktokReal.zone);
     expect(moldPlacement(ghn, "trim1", { allowTrial: true }).layout).toBe("inside");
     expect(moldPlacement(spx, "trim2")).toEqual({ layout: "trim2", zone: spx.zone, wipe: [], compact: null, footer: spx.footer, trim: spx.trims!.trim2 });
-    // Production: Shopee và TikTok có Chuẩn + hai mẫu khuyết; sàn chưa có khuôn → rỗng. Máy dev: tem mẫu có thêm các kiểu đang vẽ thử.
-    expect(platformLayouts(ChannelName.SHOPEE, { allowSample: false })).toEqual(["inside", "trim1", "trim2"]);
+    // Production: Shopee đủ năm kiểu (đuôi phiếu / rút gọn chỉ trên khuôn SPX), TikTok Chuẩn + hai mẫu khuyết; sàn chưa có khuôn → rỗng.
+    expect(platformLayouts(ChannelName.SHOPEE, { allowSample: false })).toEqual(["inside", "tail", "compact", "trim1", "trim2"]);
     expect(platformLayouts(ChannelName.TIKTOK, { allowSample: false })).toEqual(["inside", "trim1", "trim2"]);
     expect(platformLayouts(ChannelName.LAZADA, { allowSample: false })).toEqual([]);
     expect(platformLayouts(ChannelName.SHOPEE, { allowSample: true })).toEqual(["inside", "tail", "compact", "trim1", "trim2"]);
@@ -439,8 +445,8 @@ describe("dòng nhắn của shop ở chân tem (footer)", () => {
     expect(real.footer).toEqual(spx.footer);
     expect(real.footerTrial).toBeUndefined();
     expect(moldPlacement(real, "inside").footer).toEqual(real.footer);
-    // Kiểu mẫu chưa bật trên khuôn thật vẫn về inside → dòng nhắn vẫn ra chân tem.
-    expect(moldPlacement(real, "tail").footer).toEqual(real.footer);
+    // Kiểu mẫu còn cờ thử trên khuôn vẫn về inside → dòng nhắn vẫn ra chân tem.
+    expect(moldPlacement({ ...real, trialLayouts: ["tail"] }, "tail").footer).toEqual(real.footer);
     // Khuôn còn cờ thử: đường in không dùng chân tem, chỉ script đo dùng.
     const trial: LabelMold = { ...real, footerTrial: true };
     expect(moldPlacement(trial, "inside").footer).toBeNull();
