@@ -423,6 +423,38 @@ describe("dòng nhắn của shop ở chân tem (footer)", () => {
     expect(r.result.footer).not.toBeNull();
   });
 
+  it("GHI CHÚ của đơn mặc định in ở chân tem SPX (kiểu Chuẩn); dài quá thì ở lại ô hàng hóa; tem không có chân (TikTok) không đổi", async () => {
+    const textsOf = (c: { ops: { op: string }[] } | null) => (c?.ops ?? []).filter((o) => o.op === "text").map((o) => (o as unknown as { text: string }).text).join(" ");
+    const short = { ...sample("C"), buyerNote: "2 đen, 2 trắng, 1 đỏ", sellerNote: "Tặng kèm 1 móc khóa" };
+    const r = await render(ChannelName.SHOPEE, short, ON);
+    expect(r.result).toMatchObject({ applied: true, layout: "inside", extraSheets: 0 });
+    expect(textsOf(r.result.footer)).toContain("2 đen, 2 trắng, 1 đỏ");
+    expect(textsOf(r.result.footer)).toContain("Tặng kèm 1 móc khóa");
+    expect(textsOf(r.result.composed)).not.toContain("Khách nhắn:");
+    expect(textsOf(r.result.composed)).not.toContain("Shop ghi:");
+    expect(r.result.footer!.frame.height).toBeCloseTo(spx.footer!.top - spx.footer!.bottom, 3);
+    expect(r.result.footer!.truncatedNotes).toBe(false);
+    // Shop tắt hai ô ghi chú → không in, chân tem để nguyên.
+    const off = await render(ChannelName.SHOPEE, short, { ...ON, buyerNote: false, sellerNote: false });
+    expect(off.result.footer).toBeNull();
+    // Ghi chú dài (đơn mẫu K): chân tem in không đủ → ghi chú ở ô hàng hóa như trước, chân tem chỉ có dòng nhắn.
+    const long = await render(ChannelName.SHOPEE, sample("K"), MSG);
+    expect(textsOf(long.result.composed)).toContain("Khách nhắn:");
+    expect(textsOf(long.result.footer)).toBe(MSG.shopMessage);
+    // TikTok không có chân tem: ghi chú vẫn trong khung chính.
+    const tiktok = await render(ChannelName.TIKTOK, short, ON);
+    expect(tiktok.result.footer).toBeNull();
+    expect(textsOf(tiktok.result.composed)).toContain("2 đen, 2 trắng, 1 đỏ");
+  });
+
+  it("xem trước dùng CÙNG luật chia với đường in: ghi chú ngắn ra chân tem", async () => {
+    const view = await previewOps(ChannelName.SHOPEE, ON, "O");
+    const foot = view!.footer!.label.ops.filter((o) => o.op === "text").map((o) => (o as { text: string }).text).join(" ");
+    expect(foot).toContain("Giao giờ hành chính, gọi trước khi giao giúp em");
+    expect(foot).toContain("Tặng kèm 1 móc khóa");
+    expect(view!.label.ops.filter((o) => o.op === "text").some((o) => (o as { text: string }).text.startsWith("Khách nhắn"))).toBe(false);
+  });
+
   it("tem không có chỗ ở chân (TikTok): dòng nhắn nằm trong khung chính, footer = null", async () => {
     const r = await render(ChannelName.TIKTOK, sample("C"), MSG);
     expect(r.result.footer).toBeNull();

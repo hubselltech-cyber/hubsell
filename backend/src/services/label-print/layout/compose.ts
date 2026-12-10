@@ -58,6 +58,17 @@ const NOTE_SIZES_ROOMY = [8, 7.5, ...NOTE_SIZES];
  * bước co là số tự chọn; sàn 5,5 pt bằng cỡ ghi chú nhỏ nhất của khung thường.
  */
 const NOTE_SIZES_ZONE = [13, 12, 11, 10, 9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5];
+/**
+ * Chân tem (dải thấp ~25 pt ở đuôi tờ phiếu) khi in GHI CHÚ của đơn: ghi chú ngắn thì chữ to cho người gói nhìn
+ * thấy ngay (trần 15 pt — số tự chọn theo ảnh anh Trung gửi 10/12: ghi chú in chữ lớn ở đuôi tem), dài thì co dần.
+ * Lề trên / dưới 1,2 pt, không nét ngăn, khối chữ canh giữa chiều cao: dải thấp phải dành hết chỗ cho chữ.
+ */
+const FOOTER_NOTES: NotesOpts = { sizes: [15, 14, ...NOTE_SIZES_ZONE], padY: 1.2, rule: false, center: true, strict: true };
+/**
+ * Ghi chú và dòng nhắn của shop chỉ in CHUNG ở chân tem khi chữ còn từ 7 pt (= cỡ ghi chú gốc của khung chính,
+ * NOTE_SIZES[0]); phải co nhỏ hơn thì dòng nhắn nhường chỗ, về đáy khung chính, để ghi chú được chữ to hơn.
+ */
+const FOOTER_BOTH: NotesOpts = { ...FOOTER_NOTES, sizes: FOOTER_NOTES.sizes!.filter((size) => size >= NOTE_SIZES[0]) };
 
 class Pen {
   readonly ops: DrawOp[] = [];
@@ -275,6 +286,19 @@ function drawTable(
 
 // ---------- ghi chú ----------
 
+interface NotesOpts {
+  /** Các cỡ chữ thử lần lượt, lớn trước (mặc định NOTE_SIZES_ZONE). */
+  sizes?: number[];
+  /** Lề trên / dưới của chữ (mặc định PAD). Đặt số này = khung thấp: chỗ đo tới CHÂN CHỮ thật, không tính khoảng cách dòng. */
+  padY?: number;
+  /** Nét kẻ ngăn ghi chú với dòng nhắn (mặc định có). */
+  rule?: boolean;
+  /** Canh khối chữ giữa chiều cao khung (mặc định xếp từ đỉnh). */
+  center?: boolean;
+  /** Không cỡ nào in ĐỦ mọi thứ → trả null (người gọi tìm chỗ khác) thay vì cắt chữ. */
+  strict?: boolean;
+}
+
 interface NotePrep {
   label: string;
   text: string;
@@ -333,6 +357,10 @@ function drawNote(
  * dòng (cắt "…") để nhường ghi chú, ghi chú còn thừa thì cắt "…".
  */
 function composeNotes(contents: BlockContent[], frame: Frame, m: TextMeasurer): Composed {
+  return layoutNotes(contents, frame, m, {})!;
+}
+
+function layoutNotes(contents: BlockContent[], frame: Frame, m: TextMeasurer, opts: NotesOpts): Composed | null {
   const pen = new Pen();
   const notch = frame.notch ?? null;
   if (notch) {
@@ -347,9 +375,12 @@ function composeNotes(contents: BlockContent[], frame: Frame, m: TextMeasurer): 
     edge(0, notch.height, notch.width, notch.height);
     edge(notch.width, 0, notch.width, notch.height);
   } else pen.rect(0, 0, frame.width, frame.height, { fill: "white", stroke: 0.8 });
-  const top = PAD;
-  const bottom = frame.height - PAD;
+  const padY = opts.padY ?? PAD;
+  const sizes = opts.sizes ?? NOTE_SIZES_ZONE;
+  const top = padY;
+  const bottom = frame.height - padY;
   const right = frame.width - PAD;
+  const framed = pen.ops.length;
   /** Lề trái của một dòng có đỉnh ở `y`: dòng nằm ngang góc khuyết thì né sang phải. */
   const leftAt = (y: number) => (notch && y < notch.height ? notch.width + PAD : PAD);
   /**
@@ -373,7 +404,7 @@ function composeNotes(contents: BlockContent[], frame: Frame, m: TextMeasurer): 
     .map((l) => l.text.split("\n").map((p) => printable(m, p, true)).join("\n"))
     .join("\n");
   const hasMsg = message.trim().length > 0;
-  const RULE = 4;
+  const RULE = opts.rule === false ? 0 : 4;
   const ANY = 60;
 
   /** Xếp thử ở một cỡ chữ. `tight` = hết cỡ để co: dòng nhắn lùi còn một dòng, ghi chú thừa thì cắt. */
@@ -413,7 +444,7 @@ function composeNotes(contents: BlockContent[], frame: Frame, m: TextMeasurer): 
       truncatedNotes = truncatedNotes || wrapped.truncated;
     });
     if (hasMsg) {
-      if (rawNotes.length > 0) {
+      if (rawNotes.length > 0 && RULE > 0) {
         const ruleY = y + RULE / 2 - 0.5;
         const ruleX = leftAt(ruleY);
         draws.push(() => pen.line(ruleX, ruleY, right, ruleY, 0.6));
@@ -429,13 +460,28 @@ function composeNotes(contents: BlockContent[], frame: Frame, m: TextMeasurer): 
     return { size, draws, end: y, truncatedNotes, msgTruncated };
   };
 
-  let pick = run(NOTE_SIZES_ZONE[0], false);
-  for (const size of NOTE_SIZES_ZONE) {
+  /** Chỗ chữ chiếm thật. Khung có `padY` riêng (dải thấp): tính tới chân chữ của dòng cuối, không tính khoảng cách dòng. */
+  const inkEnd = (p: { end: number; size: number }) =>
+    opts.padY === undefined ? p.end : p.end - noteLineHeight(p.size) + p.size * 1.25;
+  let pick = run(sizes[0], false);
+  for (const size of sizes) {
     pick = run(size, false);
-    if (pick.end <= bottom + 1e-6) break;
+    if (inkEnd(pick) <= bottom + 1e-6) break;
   }
-  if (pick.end > bottom + 1e-6) pick = run(NOTE_SIZES_ZONE[NOTE_SIZES_ZONE.length - 1], true);
+  if (inkEnd(pick) > bottom + 1e-6) {
+    if (opts.strict) return null;
+    pick = run(sizes[sizes.length - 1], true);
+  }
   for (const draw of pick.draws) draw();
+  if (opts.center) {
+    const dy = Math.max(0, (bottom - inkEnd(pick)) / 2);
+    for (const op of pen.ops.slice(framed)) {
+      if (op.op === "line") {
+        op.y1 += dy;
+        op.y2 += dy;
+      } else op.y += dy;
+    }
+  }
   return {
     frame,
     ops: pen.ops,
@@ -566,7 +612,27 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
   return { frame, ops: pen.ops, overflow, table: tableInfo, truncatedNotes, dropped };
 }
 
-/** Nội dung nào thuộc ĐUÔI tờ phiếu khi khuôn có chỗ riêng ở đuôi (hiện chỉ dòng nhắn của shop). */
+/**
+ * Khuôn có chỗ riêng ở ĐUÔI tờ phiếu (chân tem): chia nội dung của MỘT đơn thành phần in ở chân tem và phần ở lại
+ * khung chính. Anh Trung 10/12: ghi chú của đơn (lời nhắn người mua, ghi chú shop) MẶC ĐỊNH xuống đuôi.
+ *   1. Ghi chú + dòng nhắn của shop cùng in ĐỦ ở chân tem với chữ từ 7 pt → cả hai ở chân tem.
+ *   2. Không đủ chỗ cho cả hai → GHI CHÚ ở chân tem (mỗi đơn một khác, người gói cần thấy), dòng nhắn về đáy khung chính.
+ *   3. Ghi chú quá dài, chân tem in không đủ → như trước: ghi chú ở khung chính, chân tem chỉ có dòng nhắn.
+ * Không trường hợp nào cắt bớt chữ để nhét vào chân tem.
+ */
+export function planFooter(contents: BlockContent[], frame: Frame, m: TextMeasurer): { footer: Composed | null; main: BlockContent[] } {
+  const notes = contents.filter(isNote);
+  const lines = contents.filter(isLine);
+  if (notes.length > 0) {
+    const both = lines.length > 0 ? layoutNotes([...notes, ...lines], frame, m, FOOTER_BOTH) : null;
+    if (both) return { footer: both, main: contents.filter((c) => !isNote(c) && !isLine(c)) };
+    const only = layoutNotes(notes, frame, m, FOOTER_NOTES);
+    if (only) return { footer: only, main: contents.filter((c) => !isNote(c)) };
+  }
+  return { footer: composeFooter(contents, frame, m), main: contents.filter((c) => !isFooterContent(c)) };
+}
+
+/** Nội dung nào thuộc ĐUÔI tờ phiếu khi chân tem chỉ in dòng nhắn của shop (ghi chú không vào được). */
 export function isFooterContent(c: BlockContent): boolean {
   return c.type === "line";
 }

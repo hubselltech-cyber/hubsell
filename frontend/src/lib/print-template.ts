@@ -51,7 +51,7 @@ export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
 
 /** Các kiểu mẫu — thứ tự hiện trên màn. Chữ viết cho người bán, không nhắc tới "khung" hay "khuôn". */
 export const LAYOUT_OPTIONS: { key: PrintLayout; title: string; hint: string }[] = [
-  { key: "inside", title: "Chuẩn", hint: "In vào ô hàng hóa của vận đơn. Phần còn lại của tem giữ nguyên." },
+  { key: "inside", title: "Chuẩn", hint: "In vào ô hàng hóa của vận đơn. Ghi chú của đơn in ở đuôi tem khi tem có chỗ." },
   { key: "tail", title: "Chèn đuôi phiếu", hint: "In vào đuôi tờ vận đơn, dưới ô chữ ký. Danh sách hàng của sàn giữ nguyên; dòng chỉ dẫn giao hàng và chân tem của hãng bị che." },
   { key: "compact", title: "Rút gọn", hint: "Sắp lại tem cho gọn: mã vạch, người nhận, tiền thu, mã phân tuyến, mã QR dồn lên trên; phần còn lại dành cho sản phẩm. Bỏ ô người gửi và ô chữ ký." },
   { key: "trim1", title: "Thêm ô ghi chú", hint: "Bỏ bớt phần cuối tem của sàn để có ô riêng in lời nhắn của người mua và ghi chú của shop. Tiền thu vẫn giữ. Đơn không có ghi chú thì tem in như mẫu Chuẩn." },
@@ -119,7 +119,8 @@ const FEATURED_SAMPLES: { key: string; label: string }[] = [
   { key: "C", label: "3 món" },
   { key: "E", label: "20 món" },
   { key: "F", label: "45 món" },
-  { key: "K", label: "Có ghi chú" },
+  { key: "O", label: "Ghi chú ngắn" },
+  { key: "K", label: "Ghi chú dài" },
   { key: "L", label: "Hỏa tốc, in lại" },
   { key: "M", label: "Có vị trí kệ" },
 ];

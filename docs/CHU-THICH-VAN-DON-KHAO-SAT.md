@@ -1609,3 +1609,45 @@ Gỡ `trial` và `trialLayouts` khỏi khuôn `tiktok-jt` (`config/label-molds.t
 
 **Chưa:** in ra giấy / nhìn tem thật bằng mắt; "Thêm ô ghi chú" khung mới mới vẽ thử loại Standard; script đo còn cảnh báo sai (10.32); hãng "GHN" / "Vi…" / "BE…" chưa có khung mới + mẫu khuyết; app chưa có thẻ chọn mẫu (chờ OTA); chưa biết các ô bị bỏ của tem J&T ghi gì và mã QR nhỏ là mã gì (đang GIỮ mã QR).
 
+### 10.34 Shopee: GHI CHÚ của đơn mặc định in ở ĐUÔI tem (chân tem SPX) + script đọc ghi chú thật (10/12 tối)
+
+**Anh Trung** (kèm ảnh tem SPX in qua một phần mềm khác: ghi chú "2 đen, 2 trắng, 1 đỏ" chữ to ở đuôi tem): "Vấn đề chính
+bây giờ là shopee không hiện ghi chú của khách hàng và của seller… Khách hàng đã test và đúng là chưa được note… Đối với
+mẫu tờ đơn chuẩn của shopee anh muốn phần note này được chèn mặc định xuống đuôi" → "Em cứ làm, test, dọn dẹp, và push nhé".
+
+**Hai việc tách bạch**
+
+A. **Dữ liệu — vì sao ghi chú Shopee chưa lên tem** (đọc mã):
+- Ghi chú người bán: trường `note` của Shopee phải XIN thêm, và phần xin đó nằm sau biến `SHOPEE_ORDER_NOTE_FIELD` **chưa
+  bao giờ bật** (mục 10.12) → Hubsell chưa từng nhận ghi chú người bán của đơn Shopee nào. Đây là gốc chắc chắn của ý 2.
+- Lời nhắn người mua: mã đọc `message_to_seller` từ lệnh lấy đơn đang gọi (không cần xin). Chưa từng soi dữ liệu thật nên
+  chưa biết sàn có trả không → script mới `backend/scripts/order-note-probe.ts` (chỉ đọc): đếm trong database số đơn đã có
+  ghi chú theo sàn; thêm `--call` thì gọi ĐÚNG MỘT lệnh `get_order_detail` (≤ 50 đơn của một gian) có xin `note`, in số
+  đơn có khóa / có chữ + độ dài — không in tên gian, mã đơn, nội dung. Kết quả ở mục 10.35.
+
+B. **Chỗ in — ghi chú xuống đuôi tem** (kiểu Chuẩn, khuôn có chân tem = Shopee · SPX Express, khung `SPX_FOOTER`
+L9,7 B5,8 R287,3 T30,4 đã vẽ thử 18 tem thật và đang chạy từ mục 10.25 — KHÔNG thêm toạ độ mới):
+
+| Đơn có | In ở đâu |
+|---|---|
+| Ghi chú ngắn (lời nhắn người mua và / hoặc ghi chú shop) | **Chân tem**, chữ lấy cỡ lớn nhất còn in đủ (15 → 5,5 pt), canh giữa chiều cao; nhãn "Khách nhắn:" / "Shop ghi:" đậm. Ô hàng hóa chỉ còn bảng nhặt hàng |
+| Ghi chú + dòng nhắn của shop, in chung vẫn được chữ ≥ 7 pt | Cả hai ở chân tem (ghi chú trước, dòng nhắn đậm sau) |
+| Ghi chú + dòng nhắn, in chung phải nhỏ hơn 7 pt | Ghi chú giữ chân tem; **dòng nhắn về đáy ô hàng hóa** (như tem không có chân) |
+| Ghi chú quá dài, chân tem in không đủ dù cỡ 5,5 | Như trước: ghi chú ở ô hàng hóa, chân tem chỉ có dòng nhắn. **Không cắt chữ để nhét vào chân tem** |
+| Không có ghi chú | Không đổi (dòng nhắn ở chân tem; không có gì thì chân tem của hãng giữ nguyên) |
+
+- Sức chứa chân tem (277,6 × 24,6 pt): một dòng cỡ 15 (≈ 35 ký tự kể cả nhãn), hai dòng cỡ 9, ba dòng cỡ 5,5.
+- Mã: `layout/compose.ts` — `planFooter` (luật chia, dùng CHUNG cho đường in `render.ts` và tờ xem trước `preview.ts`),
+  `layoutNotes` (tách từ `composeNotes`, thêm tùy chọn lề / canh giữa / không cắt chữ). Mẫu khuyết, TikTok, GHN không đổi.
+- Đơn mẫu mới **"O" — Có ghi chú ngắn**; web thêm nút "Ghi chú ngắn", nút cũ đổi tên "Ghi chú dài"; câu mô tả mẫu Chuẩn:
+  "In vào ô hàng hóa của vận đơn. Ghi chú của đơn in ở đuôi tem khi tem có chỗ."
+- Số tự chọn: trần 15 pt (theo ảnh anh gửi — chữ to ở đuôi), lề 1,2 pt, ngưỡng 7 pt (= cỡ ghi chú gốc của ô hàng hóa).
+
+**Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route **242 ca xanh** (8 ca mới: 6 ca luật chia, 1 ca đường in SPX /
+TikTok, 1 ca xem trước); web `tsc` + eslint + `npm run build` sạch, test thư viện trang 12/12; soi ảnh PDF 8 tờ tem SPX mẫu
+(ghi chú ngắn / hai ghi chú / kèm dòng nhắn / dài / chỉ shop ghi / không ghi chú); màn local nút "Ghi chú ngắn": nền sáng
+1440, nền tối 1280 / 1700 không tràn ngang.
+
+**Chưa / phải biết:** GHN (Shopee) và mọi tem không có chân tem — ghi chú vẫn ở ô hàng hóa; hãng Shopee chưa có khuôn vẫn in
+nguyên phiếu sàn (không có ghi chú); app chưa có nút "Ghi chú ngắn" (chờ OTA, in thật không phụ thuộc app); chưa in ra giấy.
+

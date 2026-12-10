@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BlockContent, TableRow } from "../layout/content";
-import { composeFooter, composeSheets, composeZone } from "../layout/compose";
+import { composeFooter, composeSheets, composeZone, planFooter } from "../layout/compose";
 import { fitTable, SIZES_TWO_COL } from "../layout/fit";
 import { printable, truncateEnd, truncateStart, wrapText } from "../layout/measure";
 import { expectInside, fakeMeasurer } from "./helpers";
@@ -471,5 +471,80 @@ describe("dòng nhắn của shop — xuống dòng, ghim đáy khung, chân tem
     expectInside(three, fakeMeasurer);
     expect(msgTexts(three, "")).toHaveLength(3);
     expect(three.dropped).toEqual([]);
+  });
+
+  describe("planFooter: ghi chú của đơn mặc định xuống chân tem", () => {
+    const FOOT: Frame = { width: 277.6, height: 24.6 };
+    const buyer = (text: string): BlockContent => ({ type: "note", label: "Khách nhắn:", text });
+    const seller = (text: string): BlockContent => ({ type: "note", label: "Shop ghi:", text });
+    const all = (c: Composed | null) => texts(c?.ops ?? []).map((t) => t.text).join(" ");
+    const types = (cs: BlockContent[]) => cs.map((c) => c.type);
+
+    it("ghi chú ngắn: in ở chân tem, chữ to nhất còn vừa, canh giữa chiều cao; khung chính chỉ còn bảng", () => {
+      const plan = planFooter([tableOf(3), buyer("2 đen, 2 trắng, 1 đỏ")], FOOT, fakeMeasurer);
+      expect(types(plan.main)).toEqual(["table"]);
+      const f = plan.footer!;
+      expectInside(f, fakeMeasurer);
+      expect(f.ops[0]).toMatchObject({ op: "rect", x: 0, y: 0, w: FOOT.width, h: FOOT.height, fill: "white" });
+      expect(all(f)).toBe("Khách nhắn:  2 đen, 2 trắng, 1 đỏ");
+      expect(f.textSize).toBe(15);
+      expect(f.truncatedNotes).toBe(false);
+      // Một dòng chữ 15 pt nằm giữa dải 24,6 pt: khoảng trống trên và dưới thân chữ gần bằng nhau.
+      const t = texts(f.ops)[0];
+      expect(Math.abs(t.y - 15 - (FOOT.height - (t.y + 15 * 0.25)))).toBeLessThan(0.5);
+    });
+
+    it("lời nhắn người mua + ghi chú shop: cả hai ở chân tem, mỗi thứ một dòng, không nét ngăn", () => {
+      const plan = planFooter([tableOf(3), buyer("2 đen, 2 trắng, 1 đỏ"), seller("Tặng kèm 1 móc khóa")], FOOT, fakeMeasurer);
+      const f = plan.footer!;
+      expectInside(f, fakeMeasurer);
+      expect(all(f)).toContain("2 đen, 2 trắng, 1 đỏ");
+      expect(all(f)).toContain("Tặng kèm 1 móc khóa");
+      expect(f.ops.filter((o) => o.op === "line")).toHaveLength(0);
+      expect(f.textSize).toBeGreaterThanOrEqual(8);
+      expect(types(plan.main)).toEqual(["table"]);
+    });
+
+    it("ghi chú + dòng nhắn của shop vừa chân tem với chữ từ 7 pt: in chung; khung chính không còn cả hai", () => {
+      const plan = planFooter([line("Quay video khi mở hàng"), tableOf(3), buyer("Giao giờ hành chính giúp em")], FOOT, fakeMeasurer);
+      expect(all(plan.footer)).toContain("Giao giờ hành chính giúp em");
+      expect(all(plan.footer)).toContain("Quay video khi mở hàng");
+      expect(plan.footer!.textSize).toBeGreaterThanOrEqual(7);
+      expect(types(plan.main)).toEqual(["table"]);
+      expectInside(plan.footer!, fakeMeasurer);
+    });
+
+    it("chung thì chữ phải nhỏ hơn 7 pt: GHI CHÚ giữ chân tem, dòng nhắn về khung chính", () => {
+      const plan = planFooter(
+        [line("Quay video khi mở hàng"), tableOf(3), buyer("2 đen, 2 trắng, 1 đỏ"), seller("Tặng kèm 1 móc khóa")],
+        FOOT,
+        fakeMeasurer
+      );
+      expect(all(plan.footer)).toContain("2 đen, 2 trắng, 1 đỏ");
+      expect(all(plan.footer)).toContain("Tặng kèm 1 móc khóa");
+      expect(all(plan.footer)).not.toContain("Quay video");
+      expect(types(plan.main)).toEqual(["line", "table"]);
+      expect(plan.footer!.textSize).toBeGreaterThanOrEqual(8);
+    });
+
+    it("ghi chú quá dài, chân tem in không đủ: KHÔNG cắt chữ — ghi chú ở lại khung chính, chân tem chỉ có dòng nhắn (như trước)", () => {
+      const long = "Shop ơi giao giờ hành chính giúp em, gọi trước khi giao khoảng 15 phút vì nhà trong ngõ sâu khó tìm. ".repeat(4);
+      const contents = [line("Quay video khi mở hàng"), tableOf(3), buyer(long)];
+      const plan = planFooter(contents, FOOT, fakeMeasurer);
+      expect(types(plan.main)).toEqual(["table", "note"]);
+      expect(plan.footer).toEqual(composeFooter(contents, FOOT, fakeMeasurer));
+      // Không có dòng nhắn: chân tem để nguyên (null), ghi chú vẫn ở khung chính.
+      const noMsg = planFooter([tableOf(3), buyer(long)], FOOT, fakeMeasurer);
+      expect(noMsg.footer).toBeNull();
+      expect(types(noMsg.main)).toEqual(["table", "note"]);
+    });
+
+    it("đơn không có ghi chú: y như trước — dòng nhắn ở chân tem, không có gì thì null", () => {
+      const contents = [line("Quay video khi mở hàng"), tableOf(3)];
+      const plan = planFooter(contents, FOOT, fakeMeasurer);
+      expect(plan.footer).toEqual(composeFooter(contents, FOOT, fakeMeasurer));
+      expect(types(plan.main)).toEqual(["table"]);
+      expect(planFooter([tableOf(3)], FOOT, fakeMeasurer)).toEqual({ footer: null, main: [tableOf(3)] });
+    });
   });
 });

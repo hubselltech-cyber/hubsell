@@ -133,4 +133,11 @@ export const PRINT_SAMPLES: PrintSample[] = [
     hint: "Dòng quà vẫn nằm trong bảng",
     facts: facts("N", [line(0), line(1), line(8, { sku: "QUA-MOC-KHOA", variant: null, name: "[Quà tặng] Móc khóa da", quantity: 1 })]),
   },
+  {
+    // Ghi chú ngắn (ca thường gặp): tem có chỗ ở chân thì ghi chú in ở đó, chữ to — docs mục 10.34.
+    key: "O",
+    title: "Có ghi chú ngắn",
+    hint: "Tem có chân tem: ghi chú in ở đuôi, chữ to",
+    facts: facts("O", lines(3), { buyerNote: "Giao giờ hành chính, gọi trước khi giao giúp em", sellerNote: "Tặng kèm 1 móc khóa" }),
+  },
 ];

@@ -12,7 +12,7 @@ import type { ChannelName } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { buildFakeLabelPdf } from "../fulfillment/fake-label-pdf";
 import { buildBlocks } from "./blocks";
-import { composeFooter, composeSheets, composeZone, isFooterContent } from "./layout/compose";
+import { composeSheets, composeZone, planFooter } from "./layout/compose";
 import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
 import { moldPlacement, notesFrame, resolveMold, splitForTrim, trimZone } from "./molds/resolve";
@@ -95,16 +95,13 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
   const trim = split ? place.trim : null;
   const side = trim ? trim.notes : place.footer;
   const zone = trimZone(place, trim);
-  const footer =
-    split && trim
-      ? composeZone(split.side, notesFrame(trim), measurer, "notes")
-      : place.footer
-        ? composeFooter(contents, zoneFrame(place.footer), measurer)
-        : null;
-  const main = split ? split.main : place.footer ? contents.filter((c) => !isFooterContent(c)) : contents;
+  // Chân tem: ghi chú của đơn + dòng nhắn của shop — cùng một luật chia với đường in (planFooter).
+  const foot = !split && place.footer ? planFooter(contents, zoneFrame(place.footer), measurer) : null;
+  const footer = split && trim ? composeZone(split.side, notesFrame(trim), measurer, "notes") : (foot?.footer ?? null);
+  const main = split ? split.main : foot ? foot.main : contents;
   const pieces = place.compact?.keep ?? trim?.keep ?? null;
   const lines = place.compact?.lines ?? trim?.lines ?? [];
-  // Đơn chỉ có dòng nhắn (in ở đuôi): khung chính KHÔNG vẽ gì — giống đường in.
+  // Đơn chỉ có ghi chú / dòng nhắn (in ở đuôi): khung chính KHÔNG vẽ gì — giống đường in.
   const composed: Composed =
     main.length > 0 || !footer || trim?.zone
       ? composeZone(main, zoneFrame(zone), measurer, zoneStyle(place.layout))

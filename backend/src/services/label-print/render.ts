@@ -9,7 +9,7 @@
 import type { ChannelName } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { buildBlocks } from "./blocks";
-import { composeFooter, composeSheets, composeZone, isFooterContent } from "./layout/compose";
+import { composeSheets, composeZone, planFooter } from "./layout/compose";
 import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
 import type { MoldTrim } from "../../config/label-molds";
@@ -85,15 +85,16 @@ export async function renderOrderLabel(
     const contents = buildBlocks(input.facts, input.template);
     if (contents.length === 0) return copyAll("empty");
     const measurer = pdfMeasurer(fonts);
-    // Khuôn có chỗ riêng ở đuôi tờ phiếu: dòng nhắn của shop in ở đó, phần còn lại vào khung chính.
-    // Đơn chỉ có dòng nhắn thì KHÔNG phủ khung chính (ô hàng hóa của sàn còn nguyên).
+    // Khuôn có chỗ riêng ở đuôi tờ phiếu (chân tem): ghi chú của đơn + dòng nhắn của shop in ở đó (planFooter),
+    // phần còn lại vào khung chính. Đơn chỉ có ghi chú / dòng nhắn thì KHÔNG phủ khung chính (ô hàng hóa của sàn còn nguyên).
     // Mẫu khuyết: đơn CÓ ghi chú / dòng nhắn → những thứ đó vào khung ghi chú riêng; đơn không có thì
     // phần tem ấy giữ nguyên, in như kiểu Chuẩn.
     const split = splitForTrim(place.trim, contents);
     trim = split ? place.trim : null;
-    const main = split ? split.main : place.footer ? contents.filter((c) => !isFooterContent(c)) : contents;
+    const foot = !split && place.footer ? planFooter(contents, zoneFrame(place.footer), measurer) : null;
+    const main = split ? split.main : foot ? foot.main : contents;
     if (split && trim) footer = composeZone(split.side, notesFrame(trim), measurer, "notes");
-    else if (place.footer) footer = composeFooter(contents, zoneFrame(place.footer), measurer);
+    else if (foot) footer = foot.footer;
     // Mẫu khuyết thu khung chính lại (`trim.zone`): khung chính luôn vẽ (kể cả rỗng) để phủ phần phiếu của sàn.
     if (main.length > 0 || trim?.zone) composed = composeZone(main, zoneFrame(trimZone(place, trim)), measurer, zoneStyle(place.layout));
     if (composed?.overflow) {
