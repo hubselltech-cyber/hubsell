@@ -1,16 +1,21 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useRouter, type Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { lookupOrder } from "@/api/orders";
 import type { OrderDto, OrderPaymentDto } from "@/types/api";
 import { OrderDetailPanel } from "@/components/OrderDetailPanel";
+import { OrderDetailTabBar, OrderDetailTabPanes, useOrderDetailTab } from "@/components/OrderDetailTabs";
 import { hapticTap } from "@/lib/haptics";
 
 /**
  * Hộp trượt CHI TIẾT ĐƠN HÀNG khi bấm một đơn trong danh sách — cùng nội dung
  * với màn quét QR (OrderDetailPanel). Thông tin đơn hiện ngay từ dòng đã có,
  * khối phí / doanh thu tải sau qua lượt tra theo mã đơn.
+ *
+ * Người có quyền "Lãi/Lỗ thực hiện" thấy HAI TAB ở đầu hộp thay cho dòng tiêu đề: Chi tiết đơn hàng ·
+ * Lãi lỗ đơn hàng (10/12/2026, components/OrderDetailTabs.tsx). Người không có quyền: hộp y như cũ.
  */
 export function OrderDetailSheet({
   order,
@@ -48,6 +53,9 @@ export function OrderDetailSheet({
 
   const orderId = order?.id;
   const orderCode = order?.orderCode;
+  const router = useRouter();
+  const tabs = useOrderDetailTab(orderId);
+  const scrollRef = useRef<ScrollView>(null);
   useEffect(() => {
     if (!orderId || !orderCode || basicOnly) return;
     let cancelled = false;
@@ -98,33 +106,77 @@ export function OrderDetailSheet({
           className="max-h-[85%] rounded-t-3xl bg-white px-4 pt-3 dark:bg-slate-900"
           style={{ paddingBottom: 20 + insets.bottom }}
         >
-          <View className="mb-1 items-center">
-            <View className="h-1 w-10 rounded-full bg-slate-200 dark:bg-slate-700" />
-          </View>
-          <View className="mb-2 flex-row items-center justify-between">
-            <Text className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Chi tiết đơn hàng
-            </Text>
-            <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Đóng">
-              <Ionicons name="close" size={20} color="#64748b" />
-            </Pressable>
-          </View>
-          {order ? (
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <OrderDetailPanel
-                order={detail?.order ?? order}
-                payment={detail?.payment}
-                onCancelDecided={onChanged}
-                showTracking={!basicOnly}
+          {tabs.canPnl ? (
+            <>
+              {/* Hai tab chiếm trọn bề ngang cho dễ bấm → nút Đóng lên hàng vạch kéo. */}
+              <View className="mb-2 h-6 items-center justify-center">
+                <View className="h-1 w-10 rounded-full bg-slate-200 dark:bg-slate-700" />
+                <Pressable
+                  className="absolute right-0 h-6 w-6 items-center justify-center"
+                  onPress={onClose}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Đóng"
+                >
+                  <Ionicons name="close" size={20} color="#64748b" />
+                </Pressable>
+              </View>
+              <OrderDetailTabBar
+                className="mb-3"
+                tab={tabs.tab}
+                onChange={(tab) => {
+                  tabs.setTab(tab);
+                  // Hai tab chung một khung cuộn: đổi tab thì về đầu, khỏi rơi giữa chừng tab kia.
+                  scrollRef.current?.scrollTo({ y: 0, animated: false });
+                }}
               />
-              {loading ? (
-                <View className="mt-2 flex-row items-center gap-2">
-                  <ActivityIndicator size="small" color="#64748b" />
-                  <Text className="text-[11px] text-slate-400 dark:text-slate-500">
-                    Đang tải phí và doanh thu của đơn…
-                  </Text>
-                </View>
-              ) : null}
+            </>
+          ) : (
+            <>
+              <View className="mb-1 items-center">
+                <View className="h-1 w-10 rounded-full bg-slate-200 dark:bg-slate-700" />
+              </View>
+              <View className="mb-2 flex-row items-center justify-between">
+                <Text className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  Chi tiết đơn hàng
+                </Text>
+                <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Đóng">
+                  <Ionicons name="close" size={20} color="#64748b" />
+                </Pressable>
+              </View>
+            </>
+          )}
+          {order ? (
+            <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false}>
+              <OrderDetailTabPanes
+                orderId={order.id}
+                tab={tabs.tab}
+                pnlOpened={tabs.pnlOpened}
+                onEnterCost={
+                  tabs.canEnterCost
+                    ? () => {
+                        // Hộp là Modal nằm trên mọi màn → đóng trước rồi mới sang màn Giá vốn.
+                        onClose();
+                        router.push("/cost-prices" as Href);
+                      }
+                    : undefined
+                }
+              >
+                <OrderDetailPanel
+                  order={detail?.order ?? order}
+                  payment={detail?.payment}
+                  onCancelDecided={onChanged}
+                  showTracking={!basicOnly}
+                />
+                {loading ? (
+                  <View className="mt-2 flex-row items-center gap-2">
+                    <ActivityIndicator size="small" color="#64748b" />
+                    <Text className="text-[11px] text-slate-400 dark:text-slate-500">
+                      Đang tải phí và doanh thu của đơn…
+                    </Text>
+                  </View>
+                ) : null}
+              </OrderDetailTabPanes>
             </ScrollView>
           ) : null}
           {next ? (

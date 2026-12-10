@@ -37,6 +37,7 @@ nhánh thử video trỏ vào).
 | Tab **Đơn hàng** + nút **[QR]** + Đóng gói + Xử lý đơn | Đơn hàng (`orders`) |
 | Tab **Kho** → Tồn kho | Tổng kho (`warehouse.products`) hoặc Đơn hàng |
 | Tab **Kho** → Đơn hoàn + quét nhận hoàn | Đối soát đơn hoàn (`warehouse.returns`) |
+| Tab **Lãi lỗ đơn hàng** trong chi tiết đơn (hộp trượt + màn quét, 10/12/2026 — [MOBILE-LAI-LO-DON-HANG.md](MOBILE-LAI-LO-DON-HANG.md)) | Lãi/Lỗ thực hiện (`finance.realized-pnl`) |
 | Ô Giá vốn ở Tổng quan + màn Giá vốn | Cấu hình Giá vốn (`finance.cost-prices`) |
 | Ô Chi phí vận hành + màn Chi phí vận hành | Thu chi vận hành (`finance.expenses`) |
 | Tab **Cấu hình** | ai cũng có |

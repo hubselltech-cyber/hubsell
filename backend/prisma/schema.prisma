@@ -1915,6 +1915,16 @@ model Order {
   shipSubsidyShop       Decimal               @default(0) @db.Decimal(12, 2) // trợ giá VC do SHOP chịu
   adWalletTopup         Decimal               @default(0) @db.Decimal(12, 2) // sàn trừ nạp ví quảng cáo khi giải ngân
   taxWithheld           Decimal               @default(0) @db.Decimal(12, 2) // thuế sàn thu hộ (VD 1.5%)
+  /// TÊN các khoản Shopee trừ trong tiền đơn mà trước 11/12/2026 không có cột (nằm lẫn trong
+  /// "Lệch quyết toán khác"). CHỈ ĐỂ HIỂN THỊ ở bảng Lãi lỗ của một đơn (lib/order-pnl-statement.ts):
+  /// tiền của chúng đã nằm trong actualPayout nên KHÔNG vào công thức, KHÔNG vào sổ cái đơn
+  /// (trigger order_ledger không nghe các cột này). Lưu DƯƠNG. docs/MOBILE-LAI-LO-DON-HANG.md mục 8.
+  campaignFee           Decimal               @default(0) @db.Decimal(12, 2) // Shopee campaign_fee
+  deliveryProtectionFee Decimal               @default(0) @db.Decimal(12, 2) // Shopee delivery_seller_protection_fee_premium_amount
+  payPerSaleFee         Decimal               @default(0) @db.Decimal(12, 2) // Shopee pay_per_sale (trị tuyệt đối)
+  /// Hai vế của taxWithheld ở đơn Shopee Việt Nam (taxWithheld vẫn là TỔNG dùng cho công thức).
+  taxVatWithheld        Decimal               @default(0) @db.Decimal(12, 2) // Shopee withholding_vat_tax
+  taxPitWithheld        Decimal               @default(0) @db.Decimal(12, 2) // Shopee withholding_pit_tax
   /// TIỀN ĐÃ HOÀN CHO KHÁCH (magnitude dương) — nguồn: Shopee escrow
   /// seller_return_refund; TikTok/Lazada reverse API đổ vào sau. 0 = chưa có
   /// số hoàn thật (đơn hoàn chưa chốt → engine tạm tính thận trọng).

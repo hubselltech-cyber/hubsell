@@ -208,6 +208,49 @@ export interface LookupResponse {
   payment?: OrderPaymentDto;
 }
 
+/**
+ * BẢNG LÃI / LỖ CỦA MỘT ĐƠN — tab "Lãi lỗ đơn hàng" (10/12/2026). Máy chủ dựng sẵn từ đúng dòng
+ * của đơn trên trang Lãi/Lỗ thực hiện (backend lib/order-pnl-statement.ts), app chỉ vẽ:
+ *   orderValue + Σ sections.total = payout;  payout + cost.total = profit.
+ * Số CÓ DẤU: âm = trừ vào tiền của shop, dương = shop được cộng.
+ */
+export type OrderPnlSectionKey = "discount" | "subsidy" | "fee" | "shipping" | "tax" | "refund" | "other";
+
+export interface OrderPnlSection {
+  key: OrderPnlSectionKey;
+  label: string;
+  total: number;
+  /** Rỗng = sàn chỉ cho tổng của nhóm. Có dòng thì Σ dòng = total. */
+  lines: { label: string; amount: number }[];
+  note?: string;
+}
+
+export interface OrderPnlCostLine {
+  name: string;
+  variation: string;
+  sku: string;
+  quantity: number;
+  unitCost: number;
+  amount: number;
+  /** Có giá bán mà chưa có giá vốn — đang tính 0 đ. */
+  missing: boolean;
+}
+
+export interface OrderPnlDto {
+  orderId: string;
+  orderCode: string;
+  channelName: ChannelName;
+  /** settled = đã đối soát; estimated = sàn ước tính; provisional = sàn chưa báo phí. */
+  status: "settled" | "estimated" | "provisional";
+  cancelled: boolean;
+  returnType: "REFUND_ONLY" | "PARTIAL_REFUND" | "PARTIAL_RETURN" | "FULL_RETURN" | null;
+  orderValue: number;
+  sections: OrderPnlSection[];
+  payout: number;
+  cost: { total: number; recovered: number; lines: OrderPnlCostLine[]; missing: boolean };
+  profit: number;
+}
+
 /** Body lỗi 409 của GET /api/orders/lookup khi mã khớp nhiều đơn. */
 export interface LookupAmbiguousBody {
   error: string;

@@ -26,6 +26,8 @@ import type { AuthUser } from "../types/api";
  *   returns    Kho → Đơn hoàn            /api/warehouse            → "warehouse.returns"
  *   pos        Kho → Bán tại quầy        /api/pos                  → "warehouse.pos" (LÁ: so đúng chữ)
  *   productCreate màn Thêm sản phẩm      /api/sao-chep-san-pham    → "operations.copy-listing"
+ *   orderPnl   tab Lãi lỗ đơn hàng       /api/finance/realized-pnl → "finance.realized-pnl"
+ *              (tab thứ hai trong hộp chi tiết đơn — tiền lãi là số TÀI CHÍNH, không đi theo quyền "orders")
  *   costPrices màn Giá vốn               /api/finance/sku-products → "finance.cost-prices"
  *   expenses   màn Chi phí vận hành      /api/expenses             → "finance.expenses"
  *
@@ -62,6 +64,11 @@ export interface AppAccess {
    * POST /api/sao-chep-san-pham/warehouse-only: lá "operations.copy-listing" (như nút "Tạo sản phẩm" của web).
    */
   productCreate: boolean;
+  /**
+   * Tab "Lãi lỗ đơn hàng" trong hộp chi tiết đơn (10/12/2026): giá vốn + lợi nhuận của từng đơn. Cùng lá với trang
+   * Lãi/Lỗ thực hiện của web — nhân viên kho / vận hành không có lá này thì hộp chi tiết đơn y như trước.
+   */
+  orderPnl: boolean;
   costPrices: boolean;
   expenses: boolean;
   notifications: boolean;
@@ -106,6 +113,7 @@ export function accessOf(user: Pick<AuthUser, "role" | "permissions"> | null | u
     returns,
     pos,
     warehouse: stock || returns || pos,
+    orderPnl: can("finance.realized-pnl"),
     productCreate: can("operations.copy-listing"),
     costPrices: can("finance.cost-prices"),
     expenses: can("finance.expenses"),

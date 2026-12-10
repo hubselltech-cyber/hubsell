@@ -11,7 +11,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { GlassView } from "expo-glass-effect";
 import * as Haptics from "expo-haptics";
@@ -25,6 +25,7 @@ import { playScanSound } from "@/lib/scan-sounds";
 import { Badge } from "@/components/Badge";
 import { ActionButton } from "@/components/ActionButton";
 import { OrderDetailPanel } from "@/components/OrderDetailPanel";
+import { OrderDetailTabBar, OrderDetailTabPanes, useOrderDetailTab } from "@/components/OrderDetailTabs";
 import { OrderLines } from "@/components/OrderLines";
 import { CameraPermissionPrompt, CircleControl, GLASS, SCANNABLE } from "@/components/ScanChrome";
 import { useKeyboardLift } from "@/lib/useKeyboardLift";
@@ -96,6 +97,10 @@ export function ScanScreen({
   const [panel, setPanel] = useState<Panel | null>(null);
   /** id đơn đã vuốt xuống trong hộp chi tiết → mới tải Hành trình vận chuyển (1 call sàn). */
   const [trackingFor, setTrackingFor] = useState<string | null>(null);
+  // Hai tab Chi tiết đơn hàng · Lãi lỗ đơn hàng của đơn vừa quét (chỉ chế độ xem đơn, và chỉ người có
+  // quyền Lãi/Lỗ thực hiện — components/OrderDetailTabs.tsx). Quét đơn khác là về tab Chi tiết.
+  const tabs = useOrderDetailTab(detail && panel?.type === "order" ? panel.order.id : undefined);
+  const detailScrollRef = useRef<ScrollView>(null);
   const [manual, setManual] = useState("");
   const [damageNote, setDamageNote] = useState("");
   const scanLock = useRef(false);
@@ -302,28 +307,55 @@ export function ScanScreen({
 
         {panel?.type === "order" ? (
           detail ? (
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              // Vuốt xuống quá một đoạn = muốn đọc tiếp → mới hỏi sàn hành trình của đơn này.
-              scrollEventThrottle={100}
-              onScroll={(e) => {
-                if (e.nativeEvent.contentOffset.y > 24 && trackingFor !== panel.order.id) {
-                  setTrackingFor(panel.order.id);
-                }
-              }}
-            >
-              <OrderDetailPanel
-                order={panel.order}
-                payment={panel.payment}
-                loadTracking={trackingFor === panel.order.id}
-              />
-              <ActionButton
-                label="Quét đơn khác"
-                icon="scan-outline"
-                className="mt-4"
-                onPress={reset}
-              />
-            </ScrollView>
+            // flexShrink: thanh tab đứng yên trên đầu, chỉ phần thân cuộn trong chiều cao còn lại của panel.
+            <View style={{ flexShrink: 1 }}>
+              {tabs.canPnl ? (
+                <OrderDetailTabBar
+                  className="mb-3"
+                  tab={tabs.tab}
+                  onChange={(tab) => {
+                    tabs.setTab(tab);
+                    detailScrollRef.current?.scrollTo({ y: 0, animated: false });
+                  }}
+                />
+              ) : null}
+              <ScrollView
+                ref={detailScrollRef}
+                style={{ flexShrink: 1 }}
+                showsVerticalScrollIndicator={false}
+                // Vuốt xuống quá một đoạn = muốn đọc tiếp → mới hỏi sàn hành trình của đơn này.
+                // Chỉ tính khi đang ở tab Chi tiết: cuộn bảng lãi lỗ không phải là muốn xem hành trình.
+                scrollEventThrottle={100}
+                onScroll={(e) => {
+                  if (
+                    tabs.tab === "detail" &&
+                    e.nativeEvent.contentOffset.y > 24 &&
+                    trackingFor !== panel.order.id
+                  ) {
+                    setTrackingFor(panel.order.id);
+                  }
+                }}
+              >
+                <OrderDetailTabPanes
+                  orderId={panel.order.id}
+                  tab={tabs.tab}
+                  pnlOpened={tabs.pnlOpened}
+                  onEnterCost={tabs.canEnterCost ? () => router.push("/cost-prices" as Href) : undefined}
+                >
+                  <OrderDetailPanel
+                    order={panel.order}
+                    payment={panel.payment}
+                    loadTracking={trackingFor === panel.order.id}
+                  />
+                </OrderDetailTabPanes>
+                <ActionButton
+                  label="Quét đơn khác"
+                  icon="scan-outline"
+                  className="mt-4"
+                  onPress={reset}
+                />
+              </ScrollView>
+            </View>
           ) : (
             <OrderPanel order={panel.order} />
           )

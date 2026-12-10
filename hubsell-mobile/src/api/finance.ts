@@ -2,6 +2,7 @@ import { api } from "./client";
 import type {
   AnalyticsResponse,
   CashFlowResponse,
+  OrderPnlDto,
   OverviewAnalytics,
 } from "../types/api";
 
@@ -42,6 +43,14 @@ export function fetchAnalytics(from: string, to: string, scope?: string | Report
   return api<AnalyticsResponse>(
     `/api/finance/analytics?${reportQuery(from, to, scope)}`
   );
+}
+
+/**
+ * Bảng lãi / lỗ của MỘT đơn — tab "Lãi lỗ đơn hàng" trong hộp chi tiết đơn. Cùng cửa quyền với trang
+ * Lãi/Lỗ thực hiện ("finance.realized-pnl"); chỉ đọc database, không hỏi sàn.
+ */
+export function fetchOrderPnl(orderId: string) {
+  return api<OrderPnlDto>(`/api/finance/realized-pnl/order/${encodeURIComponent(orderId)}`);
 }
 
 /** Vị trí thực của dòng tiền theo gian hàng (lũy kế, không lọc ngày). */

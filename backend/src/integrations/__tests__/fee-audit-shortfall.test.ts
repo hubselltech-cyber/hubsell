@@ -164,6 +164,29 @@ describe("computePayoutShortfall", () => {
     expect(mapShopeeEscrowFields(EST_26082480).adWalletTopup).toBe(0);
   });
 
+  it("tên phí lưu thêm 11/12: ba khoản sàn trừ + hai vế thuế vào cột riêng, tổng thuế và tiền về không đổi", () => {
+    const row = mapShopeeEscrowFields({
+      ...EST_NAP_VI,
+      campaign_fee: 3_000,
+      delivery_seller_protection_fee_premium_amount: 1_000,
+      pay_per_sale: -6_000, // thư Shopee ghi số âm, dấu chưa kiểm trên đơn thật → lưu trị tuyệt đối
+      escrow_amount: 114_281,
+    });
+    expect(row).toMatchObject({
+      campaignFee: 3_000,
+      deliveryProtectionFee: 1_000,
+      payPerSaleFee: 6_000,
+      taxVatWithheld: 1_850,
+      taxPitWithheld: 925,
+      taxWithheld: 2_775,
+      actualPayout: 114_281,
+    });
+    // Không ép vào cột phí của công thức.
+    expect(row.fixedFee + row.serviceFee + row.paymentFee + row.sellerProtectionFee).toBe(24_975 + 13_175 + 11_100 + 2_700);
+    // Trường vắng → 0, không NaN.
+    expect(mapShopeeEscrowFields(EST_26082480)).toMatchObject({ campaignFee: 0, deliveryProtectionFee: 0, payPerSaleFee: 0 });
+  });
+
   it("mức trích nạp ví tăng lúc quyết toán → có dòng tên riêng, không buộc tội, hết \"chưa bóc tách được\"", () => {
     const r = computePayoutShortfall(
       snapshotIncome(EST_NAP_VI),

@@ -154,6 +154,7 @@ import {
   ledgerSummary,
 } from "../services/order-ledger";
 import { LEDGER_FORMULA_VERSION } from "../lib/order-ledger";
+import { buildOrderPnlStatement } from "../lib/order-pnl-statement";
 
 const router = Router();
 
@@ -616,6 +617,35 @@ router.get("/realized-pnl", async (req: AuthRequest, res, next) => {
         byPlatform: Object.fromEntries(t.byPlatform),
       },
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/finance/realized-pnl/order/:orderId — BẢNG LÃI / LỖ CỦA MỘT ĐƠN cho tab
+// "Lãi lỗ đơn hàng" trong hộp chi tiết đơn của app (10/12/2026,
+// docs/MOBILE-LAI-LO-DON-HANG.md). Nằm dưới nhánh /realized-pnl nên cùng cửa quyền
+// "finance.realized-pnl" với trang Lãi/Lỗ thực hiện; chỉ đọc database (1 đơn + tên
+// phân loại), không hỏi sàn. Số = computePnlRow của chính đơn đó.
+router.get("/realized-pnl/order/:orderId", async (req: AuthRequest, res, next) => {
+  try {
+    const order = await prisma.order.findFirst({
+      where: { id: String(req.params.orderId), channel: channelScope(req) },
+      include: PNL_INCLUDE,
+    });
+    if (!order) {
+      res.status(404).json({ error: "Không tìm thấy đơn hàng" });
+      return;
+    }
+    const lineRef = (it: (typeof order.items)[number]): OrderLineRef => ({
+      channelId: order.channelId,
+      externalId: it.externalId,
+      channelSku: it.channelSku,
+      productVariantName: it.product?.variantName,
+      variantName: it.variantName,
+    });
+    const variantOf = await loadVariantNames(order.items.map(lineRef));
+    res.json(buildOrderPnlStatement(order, { variationOf: (i) => variantOf(lineRef(order.items[i])) }));
   } catch (err) {
     next(err);
   }

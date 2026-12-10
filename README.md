@@ -179,7 +179,7 @@ Ký hiệu cột **Gác** (middleware trong `backend/src/middleware/auth.ts`):
 | `/api/public` | `public` | rate-limit + honeypot | lead "Đăng ký tư vấn" + đếm sự kiện từ landing |
 | `/api/dashboard` · `/api/analytics` | `dashboard`, `analytics` | JWT · quyền `dashboard` · có gian | Tổng quan + biểu đồ |
 | `/api/expenses` | `expenses` (+ `recurring-expenses` gắn ở `/api/expenses/recurring`) | JWT · quyền `finance.expenses` · gói mở · có gian | thu chi vận hành + luật chi phí định kỳ |
-| `/api/finance` | `finance` | JWT · quyền `finance` \| `warehouse.shipping-alerts` \| `operations.loss-orders` · gói mở · có gian | dòng tiền, lãi/lỗ, giá vốn, đối soát phí ship, đơn lỗ (đọc sổ cái đơn) |
+| `/api/finance` | `finance` | JWT · quyền `finance` \| `warehouse.shipping-alerts` \| `operations.loss-orders` · gói mở · có gian | dòng tiền, lãi/lỗ, giá vốn, đối soát phí ship, đơn lỗ (đọc sổ cái đơn); `GET /realized-pnl/order/:orderId` = bảng lãi lỗ của một đơn cho tab "Lãi lỗ đơn hàng" của app (quyền lá `finance.realized-pnl`, docs `MOBILE-LAI-LO-DON-HANG.md`) |
 | `/api/products` · `/api/inventory` · `/api/stock-locations` | `products`, `inventory`, `stock-locations` | JWT · quyền `warehouse.products` \| `orders` · có gian | hàng hóa, nhập/xuất kho, vị trí chứa hàng |
 | `/api/orders/label-template` | `label-template` (mount TRƯỚC `/api/orders`) | JWT · quyền `orders` · ghi: chỉ chủ shop | mẫu phiếu in — ba đường cũ của app + `/v2/*` của trang Thiết lập phiếu in (docs/CHU-THICH-VAN-DON.md) |
 | `/api/orders` | `orders` | JWT · quyền `orders` · có gian | đơn hàng, chuẩn bị hàng theo mẻ, in vận đơn |

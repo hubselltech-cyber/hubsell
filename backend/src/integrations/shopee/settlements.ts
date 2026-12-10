@@ -54,9 +54,12 @@ const n = (v: number | undefined | null): number => Number(v ?? 0) || 0;
  *   ("Trợ giá người bán"), voucher sàn + xu sàn → platformSubsidy ("Trợ giá
  *   Shopee"), shopee_shipping_rebate → shipSubsidyPlatform ("Trợ giá VC
  *   Shopee"), estimated/actual → shippingFeeQuoted/Actual.
- * Các phí lẻ KHÔNG có cột riêng (campaign, bảo hiểm, ship hoàn...) KHÔNG ép
- * vào cột nào — số tiền của chúng vẫn nằm trong escrow_amount (actualPayout),
- * nguồn sự thật mọi phép tính lợi nhuận, nên dòng tiền không sót một đồng.
+ * Các phí lẻ KHÔNG có cột trong bảng 24 cột (campaign, bảo hiểm, ship hoàn...)
+ * KHÔNG ép vào cột phí nào — số tiền của chúng vẫn nằm trong escrow_amount
+ * (actualPayout), nguồn sự thật mọi phép tính lợi nhuận, nên dòng tiền không
+ * sót một đồng. Từ 11/12/2026 ba khoản có TÊN riêng (campaignFee,
+ * deliveryProtectionFee, payPerSaleFee) + hai vế thuế — chỉ để bảng Lãi lỗ của
+ * một đơn gọi đúng tên, công thức không đọc.
  * Export riêng để test nghiệm thu bằng payload chuẩn không cần gọi sàn.
  */
 export function mapShopeeEscrowToOrder(
@@ -145,6 +148,16 @@ export function mapShopeeEscrowFields(income: ShopeeOrderIncome) {
     // "Chi phí quảng cáo sàn" chỉ cộng phần AdSpend VƯỢT khoản này — không trừ
     // hai lần (10/11/2026, lib/finance-definitions.ts adsChargedInOrder).
     adWalletTopup: n(income.ads_escrow_top_up_fee_or_technical_support_fee),
+    // TÊN các khoản sàn trừ mà trước 11/12/2026 không có cột (docs/MOBILE-LAI-LO-DON-HANG.md
+    // mục 8). CHỈ ĐỂ HIỂN THỊ ở bảng Lãi lỗ của một đơn: tiền đã nằm trong escrow_amount, công
+    // thức và sổ cái đơn không đọc. Cùng trường + cùng cách đọc với INCOME_COMPONENTS bên dưới
+    // (pay_per_sale: dấu chưa kiểm trên đơn thật → trị tuyệt đối).
+    campaignFee: n(income.campaign_fee),
+    deliveryProtectionFee: n(income.delivery_seller_protection_fee_premium_amount),
+    payPerSaleFee: Math.abs(n(income.pay_per_sale)),
+    // Hai vế của taxWithheld ở đơn Việt Nam; taxWithheld vẫn là tổng dùng cho công thức.
+    taxVatWithheld: n(income.withholding_vat_tax),
+    taxPitWithheld: n(income.withholding_pit_tax),
     // shipSubsidyShop: escrow không có nguồn — giữ nguyên 0.
     // Ba số "trên giỏ" CHỈ để hiển thị ở bảng Lãi/Lỗ Shopee (lát 4, 29/10/2026 — docs
     // DONG-TIEN-TONG-GIA-TRI-SAN-PHAM-KHAO-SAT-29-10.md mục 13), không vào công thức:
@@ -640,6 +653,13 @@ const ESCROW_ESTIMATE_SELECT = {
   shopeeOriginalPrice: true,
   shopeeSellerDiscount: true,
   shopeeBundleDiscount: true,
+  // Năm cột tên phí 11/12 — thiếu ở đây thì rowDiffers thấy thiếu khóa và lần hỏi nào cũng ghi lại
+  // (đúng bẫy của ba cột "trên giỏ" phía trên).
+  campaignFee: true,
+  deliveryProtectionFee: true,
+  payPerSaleFee: true,
+  taxVatWithheld: true,
+  taxPitWithheld: true,
   expectedPayout: true,
   expectedIncome: true,
 } satisfies Prisma.OrderSelect;
