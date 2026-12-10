@@ -107,8 +107,8 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(moldPlacement(real, "trim1")).toEqual({ layout: "trim1", zone: real.zone, wipe: [], compact: null, footer: real.footer, trim: real.trims!.trim1 });
     expect(moldPlacement(real, "trim2").trim).toEqual(real.trims!.trim2);
     // Giao Hàng Nhanh chưa có mẫu khuyết → shop chọn mẫu khuyết thì đơn GHN in theo Chuẩn.
-    expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: false })).toEqual(["SPX Express"]);
-    expect(layoutCarriers(ChannelName.SHOPEE, "trim2", { allowSample: false })).toEqual(["SPX Express"]);
+    expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
+    expect(layoutCarriers(ChannelName.SHOPEE, "trim2", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
     expect(layoutCarriers(ChannelName.SHOPEE, "tail", { allowSample: false })).toBeNull();
     expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: true })).toBeNull();
     // TikTok: mẫu khuyết chỉ có trên khuôn J&T Express (ĐÃ BẬT 10/12); khuôn chung cho hãng khác không có.
@@ -174,50 +174,50 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(resolveMold(ChannelName.TIKTOK, TIKTOK_PAGE, { ...real, carrier: null })?.key).toBe("tiktok-packing-slip");
     expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Express" })?.key).toBe("shopee-spx-express");
     expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "Giao Hàng Nhanh" })?.key).toBe("shopee-ghn");
-    for (const carrier of ["SPX Express - Trong Ngày", "SPX Instant", "GHN - Hàng Cồng Kềnh", "Viettel Post", "VTP - Hàng Cồng Kềnh", null]) {
+    for (const carrier of ["SPX Instant", "VTP - Hàng Cồng Kềnh", "Green SM", "VNPost Nhanh", null]) {
       expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier })).toBeNull();
     }
     expect(resolveMold(ChannelName.LAZADA, A6, { ...real, carrier: "J&T VN" })).toBeNull();
     // Khổ trang lạ (A5, tem 100 × 150 xoay ngang…) → không vẽ.
     expect(resolveMold(ChannelName.TIKTOK, { width: 420, height: 595 }, real)).toBeNull();
-    expect(realMoldCarriers(ChannelName.SHOPEE)).toEqual(["SPX Express", "Giao Hàng Nhanh"]);
+    expect(realMoldCarriers(ChannelName.SHOPEE)).toEqual(["SPX Express", "SPX Express - Trong Ngày", "Giao Hàng Nhanh", "GHN - Hàng Cồng Kềnh", "Viettel Post"]);
     expect(realMoldCarriers(ChannelName.TIKTOK)).toBeNull();
     expect(realMoldCarriers(ChannelName.LAZADA)).toBeNull();
     // Máy dev / xem trước (cho dùng khuôn mẫu) vẫn gặp khuôn mẫu trước.
     for (const p of PLATFORMS) expect(resolveMold(p, A6, { allowSample: true })?.sampleOnly).toBe(true);
   });
 
-  it("ba khuôn Shopee đang THỬ (SPX Trong Ngày, GHN Hàng Cồng Kềnh, Viettel Post): đường in không thấy, script đo thấy đúng khuôn", () => {
+  it("ĐƯỜNG IN THẬT — ba hãng Shopee bật 10/12: SPX Trong Ngày dùng CHUNG khuôn SPX Express, GHN Hàng Cồng Kềnh và Viettel Post có khuôn riêng", () => {
     const real = { allowSample: false };
     const SHOPEE_PAGE = { width: 297.1, height: 419 };
-    const trial: [string, string][] = [
-      ["SPX Express - Trong Ngày", "shopee-spx-same-day"],
+    // SPX Trong Ngày: tem trùng SPX Express → một khuôn, kể cả chân tem và hai mẫu khuyết.
+    const sameDay = resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Express - Trong Ngày" })!;
+    expect(sameDay.key).toBe("shopee-spx-express");
+    expect(moldPlacement(sameDay, "inside").footer).not.toBeNull();
+    expect(moldPlacement(sameDay, "trim2").trim).not.toBeNull();
+    expect(LABEL_MOLDS.some((m) => m.key === "shopee-spx-same-day")).toBe(false);
+    // Hai khuôn riêng: không còn cờ thử, không có chân tem / mẫu khuyết (tem không có chỗ trống ở chân).
+    for (const [carrier, key] of [
       ["GHN - Hàng Cồng Kềnh", "shopee-ghn-bulky"],
       ["Viettel Post", "shopee-viettel-post"],
-    ];
-    for (const [carrier, key] of trial) {
-      const mold = LABEL_MOLDS.find((m) => m.key === key)!;
-      expect(mold.trial, key).toBe(true);
-      expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier }), carrier).toBeNull();
-      expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier, allowTrial: true })?.key).toBe(key);
-      // Khung nằm trong trang, có bề rộng / chiều cao dương.
+    ] as const) {
+      const mold = resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier })!;
+      expect(mold.key).toBe(key);
+      expect(mold.trial).toBeUndefined();
+      expect(moldPlacement(mold, "trim1")).toMatchObject({ layout: "inside", footer: null, trim: null });
       expect(mold.zone.left).toBeGreaterThan(0);
       expect(mold.zone.right).toBeLessThan(mold.page.width);
       expect(mold.zone.top - mold.zone.bottom).toBeGreaterThan(100);
       expect(mold.zone.right - mold.zone.left).toBeGreaterThan(190);
     }
-    // Khuôn thử không làm đổi hãng nào khác: SPX Express / Giao Hàng Nhanh vẫn ra khuôn cũ kể cả khi cho dùng khuôn thử.
-    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Express", allowTrial: true })?.key).toBe("shopee-spx-express");
-    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "Giao Hàng Nhanh", allowTrial: true })?.key).toBe("shopee-ghn");
-    // Màn của khách chưa kể ba hãng này; mẫu khuyết vẫn chỉ ghi SPX Express.
-    expect(realMoldCarriers(ChannelName.SHOPEE)).toEqual(["SPX Express", "Giao Hàng Nhanh"]);
-    expect(layoutCarriers(ChannelName.SHOPEE, "trim1", real)).toEqual(["SPX Express"]);
-    // SPX Trong Ngày dùng lại nguyên số của khuôn SPX Express (tem trùng bố cục).
-    const spx = LABEL_MOLDS.find((m) => m.key === "shopee-spx-express")!;
-    const sameDay = LABEL_MOLDS.find((m) => m.key === "shopee-spx-same-day")!;
-    expect(sameDay.zone).toEqual(spx.zone);
-    expect(sameDay.footer).toEqual(spx.footer);
-    expect(sameDay.trims).toEqual(spx.trims);
+    // Tên gần giống KHÔNG được kéo theo: so đúng tên hãng.
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "VTP - Hàng Cồng Kềnh" })).toBeNull();
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Instant" })).toBeNull();
+    // Hai hãng đã chạy từ trước không đổi khuôn.
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Express" })?.key).toBe("shopee-spx-express");
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "Giao Hàng Nhanh" })?.key).toBe("shopee-ghn");
+    // Không còn khuôn thật nào ở chế độ thử cả khuôn.
+    expect(LABEL_MOLDS.filter((m) => m.trial).map((m) => m.key)).toEqual([]);
   });
 
   it("khuôn ghi hãng vận chuyển chỉ khớp ĐÚNG TÊN hãng; khuôn đang thử thì đường in bỏ qua", () => {

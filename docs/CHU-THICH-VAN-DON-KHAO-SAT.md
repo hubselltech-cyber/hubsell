@@ -1719,12 +1719,12 @@ báo riêng khi ghi chú đổi không; không thêm lệnh gọi lúc in (luậ
 **Chưa:** in ra giấy; một đơn Shopee thật có ghi chú người bán đi trọn tới tờ in; đo việc sàn có báo đơn khi ghi chú đổi
 không; chân tem cho GHN và hãng Shopee khác; app (nút "Ghi chú ngắn", hình xem trước) chờ OTA.
 
-### 10.37 Ba hãng Shopee chưa có khuôn — ĐO tem thật + dựng BA KHUÔN THỬ (10/12 khuya; mã ở máy, CHƯA commit / push)
+### 10.37 Ba hãng Shopee chưa có khuôn — ĐO tem thật + dựng BA KHUÔN THỬ (10/12 khuya; push `ae637e4d`)
 
 Anh Trung: "Làm tiếp đi em". Em chọn phần còn hở lớn nhất của việc này: đơn Shopee của hãng CHƯA có khuôn vẫn in nguyên
 phiếu sàn (không chú thích, không ghi chú).
 
-**Phân bố đơn Shopee Đã xử lý 3 ngày (đơn / số gian còn token, đọc 10/12 khuya trên prod bản `1dbba5ca`)**
+**Phân bố đơn Shopee Đã xử lý 3 ngày (đơn / số gian còn token, đọc 10/12 khuya trên worker prod — lúc đo worker còn chạy bản `76575e32`, bản chỉ-tài-liệu `1dbba5ca` chưa dựng; mã giống nhau)**
 SPX Express 842 / 65 · Giao Hàng Nhanh 131 / 39 · **GHN - Hàng Cồng Kềnh 69 / 11** · SPX Express - Trong Ngày 11 / 3 ·
 Viettel Post 9 / 6 · điểm nhận hàng 6 / 5 · SPX Instant 5 / 3 · Green SM 3 / 1 · VNPost Nhanh 2 / 1. Tổng 1.078: hai khuôn
 đang chạy phủ 973 đơn = **90,3 %**; thêm ba hãng dưới (89 đơn) → 98,5 %.
@@ -1766,3 +1766,70 @@ thấy, script đo thấy đúng khuôn, hai khuôn đang chạy không đổi, 
 `PROBE_CARRIER='<hãng>' PROBE_RENDER=1` (GHN Cồng Kềnh ≥ 2 gian, có đơn nhiều món; SPX Trong Ngày cả mẫu khuyết + chân tem;
 Viettel Post được bao nhiêu tem thì soi bấy nhiêu) → đạt thì anh quyết bật từng khuôn. Hãng còn lại (điểm nhận hàng, SPX
 Instant, Green SM, VNPost Nhanh — cộng 16 đơn / 3 ngày) chưa đo.
+
+### 10.38 VẼ THỬ ba khuôn thử trên tem thật — ĐẠT 26 / 26 tem (10/12 khuya, bản `ae637e4d`; ba khuôn VẪN `trial`, chưa bật)
+
+Anh Trung: "Push và vẽ thử". Push `ae637e4d`; web `/health` + worker (`RENDER_GIT_COMMIT`) đều lên `ae637e4d`. Chạy trên worker
+`PROBE_DAYS=5 PROBE_RENDER=1 PROBE_CARRIER=…` (chỉ đọc, không lưu tệp tem; 26 tem ≈ dưới 80 lệnh đọc sàn; tám tệp kết quả tạm
+`/tmp/v_*.log` đã xóa, `/tmp` còn `node-compile-cache rendertraces tsx-1000`).
+
+Anh hỏi giữa lượt: **"Xong 3 đơn vị rồi em có thấy nó khác gì nhau không? Nếu không khác thì dùng 1 khuôn thôi"** → trả lời theo
+số đo: chỉ **SPX Express - Trong Ngày trùng tem SPX Express** → khi bật thì GỘP vào khuôn `shopee-spx-express` (thêm tên hãng vào
+`carriers`, bỏ mục `shopee-spx-same-day`); mục riêng chỉ tồn tại để vẽ thử mà không bật. GHN - Hàng Cồng Kềnh khác GHN ở đáy ô
+(98,5 so với 79,0) + dòng lưu ý ba dòng; Viettel Post lệch SPX ở nét kẻ trên (249,6 so với 251,8) và mép trái (6,7 so với 9,7)
+→ hai hãng này phải có khuôn riêng.
+
+| Khuôn thử | Lượt | Tem / gian | Khung chính | Soi khuôn trên tem gốc | Phần phụ |
+|---|---|---|---|---|---|
+| `shopee-ghn-bulky` | đơn mẫu C (3 món) | 6 / gian 1 (1–2 món) | 6/6 viền L9,0 B132,8 R206,5 T267,5 = đúng khung, thêm 4 dòng, ngoài khung 0, tờ kèm 0 | che 3–6 dòng, cắt ngang 0, mã / ảnh 0, nét kẻ bị cắt 0, mã gần nhất 5,2 pt | — |
+| `shopee-ghn-bulky` | đơn mẫu K (ghi chú dài) + dòng nhắn | 6 / gian 2 (1 món) | 6/6 đúng khung, thêm 12 dòng, tờ kèm 0; script báo `NGOAI KHUNG 2` — báo sai, xem dưới | che 4 dòng, cắt ngang 0, mã 0, nét kẻ 0 | khuôn không có chân tem → dòng nhắn trong khung chính |
+| `shopee-spx-same-day` | đơn mẫu O, kiểu Chuẩn | 6 / gian 1 | 6/6 viền L10,5 B131,0 R210,5 T251,0 = đúng khung, thêm 6 dòng, ngoài khung 0, tờ kèm 0 | che 3–7 dòng, mã 0, nét kẻ 0, mã gần nhất 4,2 pt; `cat ngang y=122.8..134.8` 6/6 = điểm ĐÃ BIẾT của khuôn SPX (đáy 131, mục 10.20 / 10.22) | **chân tem** L9,7 B5,8 R287,3 T30,4: 6/6 viền đúng khung, thêm 2 dòng, che trọn 36 mẫu chữ, cắt ngang 0, mã 0, nét kẻ 0 = SẠCH |
+| `shopee-spx-same-day` | đơn mẫu K, **khuyết 2** | 2 / gian 2 | 2/2 đúng khung, tờ kèm 0 | như trên | khung ghi chú L9,7 B5,8 R287,3 T107,0 đúng khung; phần xóa che trọn 143 mẫu chữ, cắt ngang 0, ảnh / mã / ô mực 0; mảnh đặt lại [1] trọn 7 cắt 0, [2] trọn 1 cắt 0 = SẠCH |
+| `shopee-spx-same-day` | đơn mẫu K, **khuyết 1** | 1 / gian 3 | 1/1 đúng khung, tờ kèm 0 | như trên | khung ghi chú L9,7 B5,8 R287,3 T78,6 đúng khung; phần xóa che trọn 87 mẫu chữ, cắt ngang 0; mảnh đặt lại trọn, cắt 0 = SẠCH |
+| `shopee-viettel-post` | đơn mẫu C | 3 / gian 1 (2 món) | 3/3 viền L7,5 B125,5 R211,7 T248,8 = đúng khung, thêm 4 dòng, ngoài khung 0, tờ kèm 0 | che 7–8 dòng, cắt ngang 0, mã 0, nét kẻ bị cắt 0, **mã gần nhất 3,0 pt** | — |
+| `shopee-viettel-post` | đơn mẫu K | 2 / gian 2 (1 món) | 2/2 đúng khung, thêm 10 dòng, ngoài khung 0, tờ kèm 0 | che 3 dòng, cắt ngang 0, mã 0, nét kẻ 0 | — |
+
+- Mọi tem: 1 trang, không xoay (`xoay=0`), không tem nào "KHONG ve".
+- `NGOAI KHUNG 2` ở lượt GHN Cồng Kềnh có ghi chú: hai dòng báo `y=192.4 x=13.0..256.7` và `y=149.4 x=14.5..262.2`. Mép phải
+  256,7 và 262,2 **trùng đúng** mép phải hai dòng chữ CỘT PHẢI của tem gốc đã đo ở 10.37 ("Ngày đặt hàng:" chân chữ 192,4,
+  x 210,6…256,7; giờ đặt 148,2, x 229,7…262,2) → script gộp dòng chữ Hubsell với chữ tem gốc cùng độ cao = **báo sai**, cùng
+  loại với cảnh báo ở 10.36 (lần này có số của tem gốc để đối chiếu, vẫn là đọc toạ độ chứ chưa nhìn giấy).
+- Ở hai lượt mẫu khuyết, các dòng `chu ve them ngoai khung` (y 368…411) không dùng được — tệp có mảnh đặt lại thì lớp chữ gốc
+  bị tính là "thêm" (giới hạn đã ghi trong script).
+
+**Chưa / phải biết trước khi bật**
+- Chưa gặp đơn NHIỀU MÓN thật ở cả ba hãng (nhiều nhất 2 món) → chưa biết danh sách hàng của sàn dài tối đa xuống tới đâu trên
+  tem GHN Cồng Kềnh / Viettel Post (có ló dưới đáy khung như SPX không).
+- Viettel Post: mới 5 tem / 2 gian; mép trái / phải script chỉ soi nét kẻ NGANG nên chưa khẳng định khung không đè nét kẻ dọc;
+  viền phải cách mã QR 3,0 pt (SPX 4,2, GHN 5,2) — sát nhất trong các khuôn.
+- SPX Trong Ngày: mẫu khuyết mới vẽ thử 3 tem (khuyết 2: 2, khuyết 1: 1) — ít, nhưng tem trùng SPX Express (đã vẽ thử 32 tem).
+- Chưa in ra giấy tem nào của ba hãng.
+- Khi bật: SPX Trong Ngày = thêm tên vào `carriers` của `shopee-spx-express` + xóa mục thử; hai khuôn kia = gỡ `trial`; test
+  `realMoldCarriers(SHOPEE)` + câu phạm vi mẫu khuyết trên web ("…Shopee giao qua SPX Express…") đổi theo.
+
+### 10.39 BẬT ba hãng Shopee (10/12 khuya) — SPX Trong Ngày GỘP vào khuôn SPX Express, hai khuôn riêng gỡ cờ thử
+
+Anh Trung: **"Bật cả ba"** (sau khi em nêu Viettel Post ít số nhất và nghiêng về để sau — anh chốt bật cả).
+
+**Hành vi đổi trên production** (shop đang bật "In chú thích lên vận đơn"; shop tắt: không đổi):
+- Đơn Shopee giao qua **SPX Express - Trong Ngày**: in chú thích theo ĐÚNG khuôn `shopee-spx-express` (thêm tên hãng vào
+  `carriers`, mục thử `shopee-spx-same-day` đã xóa) — có chân tem cho ghi chú / dòng nhắn, và hai mẫu khuyết nếu shop đã chọn.
+- Đơn Shopee giao qua **GHN - Hàng Cồng Kềnh** (`shopee-ghn-bulky`) và **Viettel Post** (`shopee-viettel-post`): in chú thích
+  trong ô hàng hóa; không có chân tem / mẫu khuyết (shop chọn mẫu khuyết thì hai hãng này in theo Chuẩn).
+- Trước bản này cả ba hãng in nguyên phiếu sàn. Phủ: ≈ 98,5 % đơn Shopee Đã xử lý (số 3 ngày ở 10.37), trước là 90,3 %.
+- Web (không sửa mã web — câu chữ lấy từ máy chủ): dưới tờ xem trước ghi "Vận đơn Shopee hiện in được chú thích với đơn giao
+  qua SPX Express, SPX Express - Trong Ngày, Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh, Viettel Post…"; câu phạm vi mẫu khuyết
+  thành "…Shopee giao qua SPX Express, SPX Express - Trong Ngày; TikTok giao qua J&T Express…".
+- Hãng Shopee còn in nguyên phiếu sàn: điểm nhận hàng, SPX Instant, Green SM, VNPost Nhanh, VTP - Hàng Cồng Kềnh (chưa đo).
+- Không còn khuôn thật nào mang `trial` cả khuôn (còn `trialLayouts` "tail" / "compact" của khuôn SPX).
+
+**Tắt lại nếu cần:** đặt lại `trial: true` cho `shopee-ghn-bulky` / `shopee-viettel-post`, hoặc bỏ tên "SPX Express - Trong
+Ngày" khỏi `carriers` của khuôn SPX rồi push (≈ 2–3 phút dựng). Tắt cả sàn: `PLATFORM_ANNOTATE.SHOPEE`.
+
+**Kiểm:** backend `tsc` + `npm run build` sạch; phần in + route 243 ca xanh (ca khuôn thử viết lại thành ca ĐƯỜNG IN THẬT: SPX
+Trong Ngày ra khuôn SPX có chân tem + mẫu khuyết; hai khuôn riêng không cờ thử; tên gần giống "VTP - Hàng Cồng Kềnh" / "SPX
+Instant" không bị kéo theo; danh sách hãng trả cho màn đủ năm tên). Soi màn local (máy chủ chạy không khuôn mẫu, giống
+production): hai câu hiện đúng năm hãng; nền sáng 1280 / 1440, nền tối 1280 / 1700 — không tràn ngang, câu không tràn khung.
+
+**Chưa (như 10.38):** in ra giấy; đơn nhiều món thật của ba hãng; Viettel Post mới 5 tem / 2 gian, chưa soi nét kẻ dọc, viền
+phải cách mã QR 3,0 pt; app chưa nêu tên hãng (chờ đợt update app).

@@ -342,7 +342,10 @@ export const LABEL_MOLDS: LabelMold[] = [
     // 10/12/2026: "Bật đi em" → BẬT (không còn cờ `footerTrial`).
     footer: SPX_FOOTER,
     dropExtraPages: false,
-    carriers: ["SPX Express"],
+    // "SPX Express - Trong Ngày": tem TRÙNG tem SPX Express tới từng số (đo 6 tem 10/12, docs mục 10.37) → dùng chung
+    // khuôn này (anh Trung 10/12: "không khác thì dùng 1 khuôn thôi"). Vẽ thử 9 tem thật / 3 gian đạt — khung chính,
+    // chân tem, hai mẫu khuyết (docs mục 10.38). BẬT 10/12 (anh: "Bật cả ba").
+    carriers: ["SPX Express", "SPX Express - Trong Ngày"],
     sampleOnly: false,
   },
   {
@@ -358,26 +361,9 @@ export const LABEL_MOLDS: LabelMold[] = [
     carriers: ["Giao Hàng Nhanh"],
     sampleOnly: false,
   },
-  // ── Ba hãng Shopee đo 10/12 tối (docs mục 10.37) — ĐANG THỬ: đường in bỏ qua, đơn của ba hãng này vẫn in
-  //    nguyên phiếu sàn cho tới khi vẽ thử trên tem thật đạt và anh Trung đồng ý bật. Mỗi hãng mới đo trên MỘT gian.
-  {
-    // Shopee — SPX Express - Trong Ngày. Đo 6 tem / 1 gian (1–2 món): bố cục TRÙNG tem SPX Express tới từng số
-    // (ô hàng hóa 102,2…251,8 · QR L214,7 B182,6 R285,8 T250,7 · nét kẻ 89,5 / 50,6 / 31,1 · số tiền thu chân chữ
-    // 58,5 · ba dòng chân tem 24,0 / 15,8 / 6,8) → dùng lại nguyên số của khuôn `shopee-spx-express`.
-    key: "shopee-spx-same-day",
-    platform: ChannelName.SHOPEE,
-    page: { width: 297.1, height: 419 },
-    zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
-    tail: SPX_TAIL,
-    compact: SPX_COMPACT,
-    trims: { trim1: SPX_TRIM1, trim2: SPX_TRIM2 },
-    trialLayouts: ["tail", "compact"],
-    footer: SPX_FOOTER,
-    dropExtraPages: false,
-    carriers: ["SPX Express - Trong Ngày"],
-    trial: true,
-    sampleOnly: false,
-  },
+  // ── Hai hãng Shopee đo 10/12 tối (docs mục 10.37), vẽ thử trên tem thật đạt (docs mục 10.38: GHN - Hàng Cồng Kềnh
+  //    12 tem / 2 gian, Viettel Post 5 tem / 2 gian — khung đúng tọa độ, không cắt chữ / mã / nét kẻ ngang, 0 tờ kèm),
+  //    BẬT 10/12 (anh Trung: "Bật cả ba"). Chưa gặp đơn nhiều món thật; chưa in ra giấy.
   {
     // Shopee — GHN - Hàng Cồng Kềnh (hãng Shopee chưa có khuôn đông đơn nhất: 69 đơn / 11 gian trong 3 ngày).
     // Đo 6 tem / 1 gian (1–2 món): nửa trên giống tem Giao Hàng Nhanh (nét kẻ đỉnh ô 268,3, QR L211,7 B205,8 R282,8
@@ -390,22 +376,21 @@ export const LABEL_MOLDS: LabelMold[] = [
     zone: { left: 9, bottom: 132.8, right: 206.5, top: 267.5 },
     dropExtraPages: false,
     carriers: ["GHN - Hàng Cồng Kềnh"],
-    trial: true,
     sampleOnly: false,
   },
   {
-    // Shopee — Viettel Post. Mới đo 3 tem / 1 gian (đều 2 món) — ÍT SỐ NHẤT trong ba khuôn: ô hàng hóa giữa hai nét
+    // Shopee — Viettel Post. Đo 3 tem / 1 gian (đều 2 món) — ÍT SỐ NHẤT trong các khuôn: ô hàng hóa giữa hai nét
     // kẻ 94,7 và 249,6 (x = 6,7 … 289,5), QR L214,7 B190,1 R287,3 T246,2, nét kẻ cột phải bắt đầu ở x = 213,2,
     // dòng lưu ý của sàn ba dòng (chân chữ 116,1 / 109,3 / 102,6, cỡ 6,9 → đỉnh chữ ~123,0). Khung: cách nét kẻ
     // trên / mép trái 0,8 pt, cách mốc cột phải 1,5 pt, cách đỉnh dòng lưu ý 2,5 pt (cùng các khoảng hở của hai
-    // khuôn SPX / GHN). Mép TRÁI và PHẢI suy từ đầu mút nét kẻ ngang (script chưa in nét kẻ dọc) → phải soi khi vẽ thử.
+    // khuôn SPX / GHN). Mép TRÁI và PHẢI suy từ đầu mút nét kẻ ngang (script chưa in nét kẻ dọc, vẽ thử cũng chỉ
+    // soi nét kẻ ngang); viền phải cách mã QR 3,0 pt — sát nhất trong các khuôn.
     key: "shopee-viettel-post",
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
     zone: { left: 7.5, bottom: 125.5, right: 211.7, top: 248.8 },
     dropExtraPages: false,
     carriers: ["Viettel Post"],
-    trial: true,
     sampleOnly: false,
   },
 ];
