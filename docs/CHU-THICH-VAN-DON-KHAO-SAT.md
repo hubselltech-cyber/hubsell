@@ -1686,3 +1686,36 @@ ghi chú ở Seller Centre rồi in NGAY, giữa chừng đơn không đổi tr�
 báo riêng khi ghi chú đổi không; không thêm lệnh gọi lúc in (luật "không gọi thêm sàn khi đã có dữ liệu"). TikTok cũng
 0 ghi chú người bán trên 5.816 đơn — chưa biết do shop không ghi hay tên trường `seller_note` sai; chưa soi.
 
+### 10.36 VẼ THỬ ghi chú ở chân tem trên tem SPX thật + kiểm sau khi bật `note` (10/12 tối)
+
+**Vẽ thử** (worker bản `723f3738`, chỉ đọc, không lưu tệp tem, ba tệp kết quả tạm đã xóa, `/tmp` về như cũ) — đơn mẫu "O"
+(lời nhắn người mua 47 ký tự + ghi chú shop 19 ký tự), `PROBE_CARRIER='SPX Express' PROBE_RENDER=1 PROBE_SAMPLE=O`:
+
+| Lượt | Tem | Chân tem L9,7 B5,8 R287,3 T30,4 | Ô hàng hóa |
+|---|---|---|---|
+| Chỉ ghi chú (gian hạng 1) | 6 | 6/6 viền đúng khung, thêm 2 dòng (hai ghi chú), cắt ngang 0, mã / ảnh 0, nét kẻ 0 | 6/6 đúng khung, 0 dòng ngoài khung, 0 tờ kèm |
+| Ghi chú + dòng nhắn 82 ký tự (gian hạng 2) | 6 | 6/6 như trên — in chung phải nhỏ hơn 7 pt nên chân tem chỉ nhận hai ghi chú | dòng nhắn về đáy ô hàng hóa; 6/6 đúng khung, 0 tờ kèm; script báo `NGOAI KHUNG 1` — xem dưới |
+
+- Cảnh báo `!! chu ve them ngoai khung y=137.8 x=16.0..265.9` ở lượt hai: em đọc là **báo sai do gộp dòng** — mép trái 16,0
+  đúng là lề dòng nhắn trong ô hàng hóa; mép phải 265,9 nằm ở CỘT PHẢI của tem (ô ngày giờ đặt hàng, tâm cột ≈ 249), tức
+  script gộp dòng nhắn với một mẩu chữ của tem có cùng độ cao chân chữ. Dòng nhắn tự nó bị phép dàn chặn trong bề rộng
+  khung (có test `expectInside`). **Mức chắc: suy từ toạ độ, chưa nhìn tem in ra** — in thử một đơn SPX có cả ghi chú lẫn
+  dòng nhắn dài là thấy ngay.
+- Hai cảnh báo `cat ngang y=122.8..134.8` vẫn là điểm ĐÃ BIẾT từ mục 10.22 (đáy khung 131), không do việc này.
+
+**Sau khi bật `note`** (push `76575e32`, web + worker lên bản, biến `SHOPEE_ORDER_NOTE_FIELD` không đặt = bật):
+
+| Lúc đo | Đơn Shopee 2 ngày | Đơn mới nhất tạo cách | Ghi chú người bán |
+|---|---|---|---|
+| Trước khi bật (bản `723f3738`) | 1.413 | — | 0 |
+| Worker vừa lên `76575e32` | 1.415 | 1 phút | 0 |
+| ~4 phút sau | 1.419 | 2 phút | 0 |
+
+- Đơn Shopee vẫn về đều sau khi lệnh gọi có thêm `note`; một lệnh `get_order_detail` thử trên bản mới: sàn nhận, trả 50 đơn,
+  khóa `note` 50/50. Chưa có đơn nào mang ghi chú người bán có chữ trong 4 phút đó (shop phải gõ ghi chú VÀ đơn phải
+  đồng bộ lại) → **đường "ghi chú người bán có chữ → lưu → in" chưa thấy chạy trên đơn thật**, mới chắc từng khúc.
+- TikTok: lần đo sau có **1** đơn mang ghi chú người bán (5.685 đơn) → tên trường `seller_note` đúng, đường lưu chạy.
+
+**Chưa:** in ra giấy; một đơn Shopee thật có ghi chú người bán đi trọn tới tờ in; đo việc sàn có báo đơn khi ghi chú đổi
+không; chân tem cho GHN và hãng Shopee khác; app (nút "Ghi chú ngắn", hình xem trước) chờ OTA.
+
