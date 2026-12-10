@@ -1719,12 +1719,12 @@ báo riêng khi ghi chú đổi không; không thêm lệnh gọi lúc in (luậ
 **Chưa:** in ra giấy; một đơn Shopee thật có ghi chú người bán đi trọn tới tờ in; đo việc sàn có báo đơn khi ghi chú đổi
 không; chân tem cho GHN và hãng Shopee khác; app (nút "Ghi chú ngắn", hình xem trước) chờ OTA.
 
-### 10.37 Ba hãng Shopee chưa có khuôn — ĐO tem thật + dựng BA KHUÔN THỬ (10/12 khuya; push `ae637e4d`)
+### 10.37 Ba hãng Shopee chưa có khuôn — ĐO tem thật + dựng BA KHUÔN THỬ (10/12 chiều; push `ae637e4d`)
 
 Anh Trung: "Làm tiếp đi em". Em chọn phần còn hở lớn nhất của việc này: đơn Shopee của hãng CHƯA có khuôn vẫn in nguyên
 phiếu sàn (không chú thích, không ghi chú).
 
-**Phân bố đơn Shopee Đã xử lý 3 ngày (đơn / số gian còn token, đọc 10/12 khuya trên worker prod — lúc đo worker còn chạy bản `76575e32`, bản chỉ-tài-liệu `1dbba5ca` chưa dựng; mã giống nhau)**
+**Phân bố đơn Shopee Đã xử lý 3 ngày (đơn / số gian còn token, đọc 10/12 chiều trên worker prod — lúc đo worker còn chạy bản `76575e32`, bản chỉ-tài-liệu `1dbba5ca` chưa dựng; mã giống nhau)**
 SPX Express 842 / 65 · Giao Hàng Nhanh 131 / 39 · **GHN - Hàng Cồng Kềnh 69 / 11** · SPX Express - Trong Ngày 11 / 3 ·
 Viettel Post 9 / 6 · điểm nhận hàng 6 / 5 · SPX Instant 5 / 3 · Green SM 3 / 1 · VNPost Nhanh 2 / 1. Tổng 1.078: hai khuôn
 đang chạy phủ 973 đơn = **90,3 %**; thêm ba hãng dưới (89 đơn) → 98,5 %.
@@ -1767,7 +1767,7 @@ thấy, script đo thấy đúng khuôn, hai khuôn đang chạy không đổi, 
 Viettel Post được bao nhiêu tem thì soi bấy nhiêu) → đạt thì anh quyết bật từng khuôn. Hãng còn lại (điểm nhận hàng, SPX
 Instant, Green SM, VNPost Nhanh — cộng 16 đơn / 3 ngày) chưa đo.
 
-### 10.38 VẼ THỬ ba khuôn thử trên tem thật — ĐẠT 26 / 26 tem (10/12 khuya, bản `ae637e4d`; ba khuôn VẪN `trial`, chưa bật)
+### 10.38 VẼ THỬ ba khuôn thử trên tem thật — ĐẠT 26 / 26 tem (10/12 chiều, bản `ae637e4d`; ba khuôn VẪN `trial`, chưa bật)
 
 Anh Trung: "Push và vẽ thử". Push `ae637e4d`; web `/health` + worker (`RENDER_GIT_COMMIT`) đều lên `ae637e4d`. Chạy trên worker
 `PROBE_DAYS=5 PROBE_RENDER=1 PROBE_CARRIER=…` (chỉ đọc, không lưu tệp tem; 26 tem ≈ dưới 80 lệnh đọc sàn; tám tệp kết quả tạm
@@ -1807,7 +1807,7 @@ số đo: chỉ **SPX Express - Trong Ngày trùng tem SPX Express** → khi b�
 - Khi bật: SPX Trong Ngày = thêm tên vào `carriers` của `shopee-spx-express` + xóa mục thử; hai khuôn kia = gỡ `trial`; test
   `realMoldCarriers(SHOPEE)` + câu phạm vi mẫu khuyết trên web ("…Shopee giao qua SPX Express…") đổi theo.
 
-### 10.39 BẬT ba hãng Shopee (10/12 khuya) — SPX Trong Ngày GỘP vào khuôn SPX Express, hai khuôn riêng gỡ cờ thử
+### 10.39 BẬT ba hãng Shopee (10/12 chiều) — SPX Trong Ngày GỘP vào khuôn SPX Express, hai khuôn riêng gỡ cờ thử
 
 Anh Trung: **"Bật cả ba"** (sau khi em nêu Viettel Post ít số nhất và nghiêng về để sau — anh chốt bật cả).
 

@@ -7,13 +7,17 @@
 //   npx tsx scripts/order-note-probe.ts --call [thu hang gian, mac dinh 1]
 //       -> them DUNG MOT lenh get_order_detail cua Shopee (toi da 50 don cua mot gian) co xin
 //          them truong `note`, de biet san co nhan ten truong va co tra ghi chu khong.
+//   npx tsx scripts/order-note-probe.ts --order <ma don Shopee>
+//       -> MOT don: database dang luu gi (co / khong co ghi chu) va DUNG MOT lenh get_order_detail cho
+//          rieng don do — san dang tra ghi chu khong, `update_time` cua don co nhay khi nguoi ban sua
+//          ghi chu khong (de biet dong bo nen co bat duoc viec sua ghi chu khong). Khong dem database.
 //
 // KHONG in ten gian, ma don, noi dung ghi chu — chi in so dem va do dai chu. Khong ghi gi vao
 // database (tru viec lam moi token cua gian neu sap het han — giong moi lenh goi san khac).
 import "dotenv/config";
 import { ChannelName } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
-import { getOrderDetail } from "../src/integrations/shopee/client";
+import { getOrderDetail, orderDetailFields } from "../src/integrations/shopee/client";
 import { getValidShopeeAccessToken } from "../src/integrations/shopee/service";
 
 const DAYS = Math.min(30, Math.max(1, Number(process.env.PROBE_DAYS) || 2));
@@ -112,7 +116,59 @@ async function callShopee(rank: number): Promise<void> {
   console.log(`  cac khoa san tra: ${keys.join(", ")}`);
 }
 
+/** MOT don Shopee: database dang luu gi, san dang tra gi (mot lenh get_order_detail). Chi in do dai + tuoi cac moc gio. */
+async function oneOrder(orderSn: string): Promise<void> {
+  const row = await prisma.order.findFirst({
+    where: { orderCode: orderSn, channel: { channelName: ChannelName.SHOPEE } },
+    select: { buyerNote: true, sellerNote: true, shippingStatus: true, createdAt: true, channel: true },
+  });
+  if (!row) {
+    console.log("Khong thay don Shopee co ma nay trong database");
+    return;
+  }
+  const len = (v: unknown) => (typeof v === "string" ? [...v.trim()].length : 0);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const age = (sec: unknown) => (typeof sec === "number" && sec > 0 ? `${Math.round((nowSec - sec) / 60)} phut truoc` : "khong co");
+  console.log(
+    `DATABASE: trang thai ${row.shippingStatus} | loi nhan nguoi mua ${len(row.buyerNote)} ky tu | ghi chu nguoi ban ${len(row.sellerNote)} ky tu | ` +
+      `gian ..${row.channel.id.slice(-6)}`
+  );
+  const { accessToken, shopId } = await getValidShopeeAccessToken(row.channel);
+  let list: Awaited<ReturnType<typeof getOrderDetail>>;
+  try {
+    list = await getOrderDetail(accessToken, shopId, [orderSn]);
+  } catch (err) {
+    console.log(`SAN TU CHOI / LOI: ${ascii((err as Error).message).slice(0, 300)}`);
+    return;
+  }
+  const o = list[0] as unknown as (Record<string, unknown> & { order_status?: string }) | undefined;
+  if (!o) {
+    console.log("SAN khong tra don nay");
+    return;
+  }
+  console.log(
+    `SAN (mot lenh get_order_detail, xin truong: ...${orderDetailFields().slice(-24)}): trang thai ${o.order_status} | ` +
+      `message_to_seller ${len(o.message_to_seller)} ky tu | note ${Object.prototype.hasOwnProperty.call(o, "note") ? `${len(o.note)} ky tu` : "KHONG co khoa"}`
+  );
+  console.log(`  moc gio: create_time ${age(o.create_time)} | update_time ${age(o.update_time)} | note_update_time ${age(o.note_update_time)}`);
+  console.log(`  cac khoa co chu "note" san tra: ${Object.keys(o).filter((k) => k.includes("note")).join(", ") || "-"}`);
+  const sanHas = len(o.note) > 0;
+  const dbHas = len(row.sellerNote) > 0;
+  console.log(
+    `  => ${sanHas && !dbHas ? "SAN CO ghi chu, DATABASE CHUA co: don chua duoc dong bo lai tu luc nguoi ban ghi" : sanHas && dbHas ? "ca hai deu co ghi chu" : !sanHas && !dbHas ? "ca hai deu KHONG co ghi chu nguoi ban" : "database co, san khong tra"}`
+  );
+}
+
 async function main() {
+  if (process.argv[2] === "--order") {
+    const sn = (process.argv[3] ?? "").trim();
+    if (!/^[A-Za-z0-9]{8,32}$/.test(sn)) {
+      console.log("Thieu / sai ma don: --order <ma don Shopee>");
+      return;
+    }
+    await oneOrder(sn);
+    return;
+  }
   await countDb();
   if (process.argv[2] === "--call") await callShopee(Math.min(10, Math.max(1, Number(process.argv[3]) || 1)));
 }
