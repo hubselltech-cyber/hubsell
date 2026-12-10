@@ -6,12 +6,12 @@
 
 ---
 
-## Phiên 10/12 (đêm) — Hộp Nối kho: gợi ý SKU theo mã → gần giống mã → tên + sửa lỗi "lần sau không tự chọn" (khách chê "giống 80% mà không gợi ý", "không bằng ShipXanh"; anh: "Đầu tiên là ưu tiên SKU, gần giống SKU, rồi mới tới tên" / "Cần kết hợp với tư duy của em nữa") — LOCAL, CHƯA commit / push
+## Phiên 10/12 (đêm) — Hộp Nối kho: gợi ý SKU theo mã → gần giống mã → tên + sửa lỗi "lần sau không tự chọn" (khách chê "giống 80% mà không gợi ý", "không bằng ShipXanh"; anh: "Đầu tiên là ưu tiên SKU, gần giống SKU, rồi mới tới tên" / "Cần kết hợp với tư duy của em nữa") — ĐÃ PUSH `a580463b`
 - Tài liệu: [docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md](docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md) mục 16 + 16.1.
 - Lỗi thật: hộp Nối kho nhớ sản phẩm kho của lượt mở trước nên từ lượt thứ hai không tự chọn sản phẩm kho nữa (có từ 05/11, cả khi trùng mã hệt) — sửa ở `link-drawer.tsx`.
 - Luật ghép mới ở `frontend/src/components/products/channel-products/shared.ts` (so phần riêng của mã / tên, số phải khớp, hòa thì bỏ trống, học từ phân loại gian khác đã nối); dòng gần đúng mang chữ "Gần đúng: … — kiểm lại", khách vẫn phải bấm Nối. "Tự khớp mã trùng" hàng loạt KHÔNG đổi.
 - Backend một dòng: `channelLinks` của `GET /api/products` trả thêm `variantName`.
-- Kiểm: 19 ca test, tsc + eslint sạch, soi local 1440 sáng / 1280 tối / 390 sáng + tối, bấm nối thật ở local. Chưa: số thật của khách, production, `npm run build`.
+- Kiểm: 19 ca test, tsc + eslint sạch, backend `npm run build` sạch, soi local 1440 sáng / 1280 tối / 390 sáng + tối, bấm nối thật ở local. Production: Render `/health` = `a580463b`, web đã phục vụ mã mới. Chưa: số thật của khách, nhìn màn production.
 
 ## Phiên 09/12 (tối) — Khảo sát chú thích trên vận đơn sàn (anh: "Cần em khảo sát phần quan trọng việc tùy chỉnh để thêm chú thích vào tờ mã vận đơn, các bên như shipxanh hay sapo đều làm được… Anh muốn phải tốt hơn, tiện hơn cho người bán… Cứ khảo sát trước") — CHỈ KHẢO SÁT, CHƯA CODE
 - Tài liệu: [docs/CHU-THICH-VAN-DON-KHAO-SAT.md](docs/CHU-THICH-VAN-DON-KHAO-SAT.md) (hiện trạng, đối thủ, luật sàn, phương án, lộ trình, việc chờ anh ở mục 9).

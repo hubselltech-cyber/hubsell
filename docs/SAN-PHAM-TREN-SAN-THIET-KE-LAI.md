@@ -346,7 +346,7 @@ chưa đo.
   cuộn ngang ở 1280 / 1440 / 1536 / 1700.
 - **Kiểm:** xem PROGRESS phiên 28/11 (5). Prod lên `88eebb06`, tài khoản không gian thấy đủ 5 nhóm; chưa kiểm trên shop có dữ liệu thật, chưa nhìn ảnh giao diện tối.
 
-## 16. Khách chê hộp "Nối kho" không gợi ý SKU (10/12/2026) — ĐÃ LÀM trên local (mục 16.1), CHƯA commit / push
+## 16. Khách chê hộp "Nối kho" không gợi ý SKU (10/12/2026) — ĐÃ LÀM (mục 16.1), ĐÃ PUSH `a580463b` 10/12 đêm
 
 **Khách kêu (anh chuyển, hai ảnh 21:21 + 21:29):** "Lần đầu thì gợi ý điền SKU luôn, lần sau cho shop khác thì không", "giống tới 80% mà
 còn không gợi ý", "không bằng ShipXanh gợi ý chuẩn".
@@ -378,7 +378,7 @@ dãy số id phân loại. Với tệp khách này luật "trùng mã" KHÔNG BA
 → Em bổ sung A2: mỗi SKU kho lấy thêm làm "tên phụ" các tên phân loại sàn ĐÃ NỐI vào nó ở gian trước (học từ lần nối gian đầu), so gần
 khớp với cả tên kho lẫn tên phụ. Cần máy chủ trả kèm tên phân loại đã nối khi tìm sản phẩm kho cho hộp này.
 
-### 16.1 ĐÃ LÀM 10/12 đêm (anh: "Đầu tiên là ưu tiên SKU, gần giống SKU, rồi mới tới tên" / "Đấy là gợi ý của anh. Cần kết hợp với tư duy của em nữa") — local, CHƯA commit / push
+### 16.1 ĐÃ LÀM 10/12 đêm (anh: "Đầu tiên là ưu tiên SKU, gần giống SKU, rồi mới tới tên" / "Đấy là gợi ý của anh. Cần kết hợp với tư duy của em nữa") — ĐÃ PUSH `a580463b` (anh: "Dọn dẹp, commit và push đi")
 
 **Tìm thêm được một LỖI THẬT khi soi màn — đúng câu "lần đầu gợi ý luôn, lần sau thì không":** hộp Nối kho luôn nằm sẵn trên trang
 (`channel-products-page.tsx` không gỡ nó khi đóng). Lượt mở thứ hai, đoạn "có đúng một sản phẩm kho trùng mã thì chọn sẵn" đọc biến
@@ -420,7 +420,10 @@ cắt "…" trong ảnh là SUY RA, không phải số đọc từ production); 
 Jumbo Shopee 4/5 (dòng "sữa + socola" để trống đúng); Jumbo TikTok không đặt mã 4/4 theo tên; kem chống nắng 2 dòng chắc (học từ gian đã
 nối) + 1 gần đúng; bấm Nối thật 4 phân loại → bảng ngoài "Nối 4/5". Cỡ màn: 1440 sáng, 1280 tối, 390 sáng + tối — không tràn ngang.
 
+**Production 10/12 đêm:** Render `/health` trả `a580463b`; web app.hubsell.vn đã phục vụ mã mới (tệp JS của trang Sản phẩm trên sàn có chữ
+"gần giống mã"). Chưa đăng nhập production để nhìn hộp Nối kho trên shop thật.
+
 **Chưa:** số thật của hai ca khách (SQL chỉ đọc bị công cụ chặn — tên phân loại kho của Dnee chưa thấy, nếu kho đặt mã kiểu `-01 … -14` và
-tên khác hẳn tên sàn thì vẫn không gợi ý được); production; `npm run build`; app mobile không có hộp này (khách dùng web trên điện thoại).
+tên khác hẳn tên sàn thì vẫn không gợi ý được); nhìn màn production; app mobile không có hộp này (khách dùng web trên điện thoại).
 **Biết mà để nguyên:** chữ "· mã máy" cạnh mã sàn có dấu cách ("JUMBO-1 bịt VỊ SỮA") là luật `isStandardSku` cũ, dễ gây hiểu nhầm; ô chọn
 trên điện thoại chỉ đủ chỗ cho phần đầu mã.
