@@ -295,16 +295,14 @@ export const LABEL_MOLDS: LabelMold[] = [
   {
     // TikTok · J&T Express (≈ 90 % đơn TikTok, đo 10/12: Standard shipping, Next-day delivery, Bulky cùng một bố
     // cục dải đáy tem). ĐỨNG TRƯỚC khuôn TikTok chung. Khung kẻ thẳng mép với khung tem (TIKTOK_JT_ZONE) + hai mẫu
-    // khuyết. CẢ KHUÔN CÒN THỬ (`trial`): khung mới chưa vẽ thử trên tem thật → đường in bỏ qua, đơn J&T vẫn in
-    // theo khuôn chung bên dưới. Bật = vẽ thử đạt rồi gỡ `trial` (Chuẩn), sau đó gỡ `trialLayouts` (mẫu khuyết).
+    // khuyết. ĐÃ BẬT 10/12 (anh Trung: "Bật đi") sau khi vẽ thử 30 tem thật đạt (docs mục 10.32): Chuẩn 6, khuyết 1
+    // 6, khuyết 2 18 tem đủ ba loại giao — khớp khuôn, đúng khung, phủ trắng không cắt chữ / mã, mã QR nhỏ còn nguyên.
     key: "tiktok-jt",
     platform: ChannelName.TIKTOK,
     page: { width: 298, height: 420 },
     zone: TIKTOK_JT_ZONE,
     wipe: TIKTOK_JT_WIPE,
     trims: { trim1: TIKTOK_TRIM1, trim2: TIKTOK_TRIM2 },
-    trialLayouts: ["trim1", "trim2"],
-    trial: true,
     dropExtraPages: true,
     carriers: ["J&T Express"],
     carrierMatch: "contains",

@@ -1538,7 +1538,7 @@ Dòng nhắn ngắn ở cỡ trần vẫn để trống phần dưới ô.
 **Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route 230 ca xanh (2 ca mới, 2 ca viết lại); soi ảnh PDF năm tờ tem
 mẫu + tờ mô phỏng trên trang ở máy. **Chưa:** in ra giấy; TikTok khuyết 1 (cùng mã, khung 217,7 × 51,6) chưa soi ảnh.
 
-### 10.31 TikTok: tem khác theo HÃNG + sắp lại bố cục cho gọn (10/12 chiều) — Ở MÁY, CHƯA PUSH
+### 10.31 TikTok: tem khác theo HÃNG + sắp lại bố cục cho gọn (10/12 chiều) — ĐÃ PUSH `8e55aaf7` (còn cờ thử)
 
 Anh Trung: "Em làm tiếp các mẫu cho tiktok", rồi khi xem tờ mẫu: "Anh thấy mẫu sắp xếp hơi xấu… bố cục trên tờ mẫu em sắp xếp hơi không gọn gàng… Mẫu anh chê xấu là mẫu tiktok".
 
@@ -1575,4 +1575,37 @@ Phân bố 3 ngày (đơn Đã xử lý): J&T ≈ 2.670 đơn (Standard 2.234 / 
 **Chưa:** vẽ thử khung mới trên tem thật (bước kế, sau khi push); phần script đo mới chưa chạy được ở máy (DB ở máy không có đơn TikTok Đã xử lý) — mới qua biên dịch; in ra giấy; soi nền tối / cỡ màn khác (web chỉ đổi nét đứt trong tờ mô phỏng); hãng "GH…" / "Vi…" / "BE…" chưa có mẫu khuyết và chưa có khung thẳng mép; chưa biết các ô bị bỏ ghi gì và mã QR nhỏ là mã gì; app.
 
 **Số tự chọn:** đáy khung 8 pt, đáy khung ghi chú khuyết 2 = 100 pt, ngưỡng "0,6 thân chữ" để dời dòng xuống dưới ô QR, đỉnh phần phủ trắng 134,9 (suy từ nét đáy tem 135,7 dày ~0,8).
+
+### 10.32 VẼ THỬ khung mới của TikTok · J&T trên tem thật (10/12, bản `8e55aaf7`) — ĐẠT 30/30 (bật ở 10.33)
+
+Anh Trung: "Push và vẽ thử". Web + worker lên `8e55aaf7`; chạy script đã commit trên worker (chỉ đọc, không lưu tệp tem, sáu tệp kết quả tạm đã xóa, `/tmp` về như cũ). Mỗi lượt 6 đơn, đơn mẫu có ghi chú + dòng nhắn.
+
+| Kiểu | Loại giao | Số tem | Khung chính | Phủ trắng ngoài khung | Khung ghi chú |
+|---|---|---|---|---|---|
+| Chuẩn | Standard shipping | 6 | L14,5 B8 R280,5 T135,7 đúng khung 6/6 | che trọn 19–24 mẩu chữ, cắt ngang 0, mã / ảnh che 1 cắt 0 | — |
+| Thêm ô ghi chú | Standard shipping | 6 | đúng khung 6/6 | sạch 6/6 | L61,9 B135,7 R280,5 T188,2 đúng khung; cắt ngang 0; ô mực nhỏ trong phần xóa 0 (mã QR nhỏ còn nguyên); thêm 7 dòng |
+| Ô ghi chú lớn | Standard shipping | 6 | L14,5 B8 R280,5 T100 đúng khung 6/6 | sạch 6/6 | chữ L, L14,5 B100 R280,5 T188,2 đúng khung; cắt ngang 0; ô mực nhỏ 0; thêm 7 dòng |
+| Ô ghi chú lớn | Next-day delivery | 6 | đúng khung 6/6 | sạch 6/6 | sạch 6/6 |
+| Ô ghi chú lớn | Bulky shipping | 6 | đúng khung 6/6 | sạch 6/6 | sạch 6/6 |
+
+- Cả 30 tem ra `ve thu tiktok-jt` → cách so tên hãng kiểu "chứa" khớp đúng chuỗi thật ("Standard shipping · J&T Express", "Next-day delivery · J&T Express", "Bulky shipping · J&T Express").
+- Nét kẻ ngang của tem quanh mép trên phần phủ trắng: chỉ có 135,7 trên cả 30 tem → đỉnh khung 135,7 trùng nét đáy tem, phần phủ trắng (đỉnh 134,9) không đụng tem. Trang không xoay, 1 trang (tem gốc 2 trang thì bỏ trang tràn như cũ), 0 tờ kèm.
+- **Cảnh báo sai của script, đã đọc toạ độ để loại:** dòng `NGOAI KHUNG n` + các dòng `!! cat ngang` / `!! net ke bi cat` / `!! ma/anh trong khung` ở phần soi khuôn. Đó là chữ / nét / mã của PHIẾU ĐÓNG GÓI SÀN (x bắt đầu 5,8 hoặc kéo tới 292,3, y ≤ 127,9) — nằm trọn trong phần phủ trắng L5…R293 × B5…T134,9, bị che hẳn; script gộp chúng với chữ Hubsell cùng độ cao rồi so với khung hẹp mới. Cần dạy script trừ phần phủ trắng trước khi báo (chưa sửa).
+- Phân bố 3 ngày lúc chạy: J&T 2.970 đơn (Standard 2.553 / 71 gian, Next-day 356 / 32, Bulky 61 / 3), "Standard shipping · GHN" 222 / 11.
+
+**Chưa:** bật (gỡ `trial` của `tiktok-jt` = Chuẩn của J&T đổi sang khung thẳng mép; gỡ `trialLayouts` = hiện hai thẻ mẫu khuyết TikTok) — chờ anh; in ra giấy; "Thêm ô ghi chú" mới thử Standard với khung mới (phần xóa của nó đã thử cả ba loại giao ở 10.31a); web cần câu "áp dụng cho đơn TikTok giao qua J&T Express" khi bật (đã có sẵn cơ chế `layoutCarriers`); hãng khác chưa làm.
+
+### 10.33 BẬT khuôn TikTok · J&T Express: khung thẳng mép + hai mẫu khuyết (10/12) — anh Trung: "Bật đi"
+
+Gỡ `trial` và `trialLayouts` khỏi khuôn `tiktok-jt` (`config/label-molds.ts`). Không đổi số đo nào so với bản đã vẽ thử ở 10.32.
+
+**Production đổi gì**
+- Shop đang bật "In chú thích lên vận đơn", đơn TikTok giao qua **J&T Express** (mọi loại giao): kiểu Chuẩn in theo khung mới L14,5 B8 R280,5 T135,7 — thẳng mép khung tem, liền nét đáy tem (hẹp hơn khung cũ 22 pt, cao hơn 4,7 pt). Bảng nhặt hàng vì thế hẹp hơn một chút; đơn rất nhiều dòng có thể sang tờ kèm sớm hơn trước (chưa đo ngưỡng).
+- Shop có gian TikTok thấy thêm hai thẻ "Thêm ô ghi chú" / "Ô ghi chú lớn" ở "Mẫu phiếu". Mặc định vẫn Chuẩn — shop không chọn thì chỉ đổi khung như gạch trên. Shop ĐÃ chọn mẫu khuyết từ trước (cho Shopee · SPX): từ bản này đơn TikTok · J&T có ghi chú / dòng nhắn cũng in theo mẫu khuyết đó.
+- Câu dưới lưới thẻ: "Mẫu Thêm ô ghi chú, Ô ghi chú lớn hiện áp dụng cho đơn Shopee giao qua SPX Express; TikTok giao qua J&T Express. Đơn khác in theo mẫu Chuẩn."
+- Đơn TikTok hãng khác / chưa rõ hãng: khuôn chung, khung cũ, không mẫu khuyết — không đổi.
+
+**Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route **234 ca xanh** (1 ca mới: đường in thật không khuôn mẫu, không cờ thử — đơn J&T ra `tiktok-jt` đúng kiểu shop chọn, hãng khác ra khuôn chung in Chuẩn); soi màn ở máy chạy KHÔNG khuôn mẫu (giống production): thẻ TikTok hiện đủ ba mẫu + câu phạm vi, nền sáng 1440, nền tối 1280 / 1440 / 1700 không tràn ngang.
+
+**Chưa:** in ra giấy / nhìn tem thật bằng mắt; "Thêm ô ghi chú" khung mới mới vẽ thử loại Standard; script đo còn cảnh báo sai (10.32); hãng "GHN" / "Vi…" / "BE…" chưa có khung mới + mẫu khuyết; app chưa có thẻ chọn mẫu (chờ OTA); chưa biết các ô bị bỏ của tem J&T ghi gì và mã QR nhỏ là mã gì (đang GIỮ mã QR).
 
