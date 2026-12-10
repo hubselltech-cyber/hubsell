@@ -1651,3 +1651,38 @@ TikTok, 1 ca xem trước); web `tsc` + eslint + `npm run build` sạch, test th
 **Chưa / phải biết:** GHN (Shopee) và mọi tem không có chân tem — ghi chú vẫn ở ô hàng hóa; hãng Shopee chưa có khuôn vẫn in
 nguyên phiếu sàn (không có ghi chú); app chưa có nút "Ghi chú ngắn" (chờ OTA, in thật không phụ thuộc app); chưa in ra giấy.
 
+### 10.35 ĐỌC ghi chú thật trên Shopee + BẬT mặc định trường `note` (ghi chú người bán) (10/12 tối)
+
+Push `723f3738`, web + worker lên bản. Chạy `scripts/order-note-probe.ts` trên worker (chỉ đọc, không tạo tệp tạm).
+
+**Trong database** (đơn chờ xử lý / đã xử lý, tạo trong 2 ngày):
+
+| Sàn | Đơn / gian | Có lời nhắn người mua | Có ghi chú người bán |
+|---|---|---|---|
+| TikTok | 5.816 / 110 | 15 | 0 |
+| Shopee | 1.404 / 91 | 8 | 0 |
+| Lazada | 18 / 1 | 0 | 0 |
+
+**Gọi sàn** — 4 lệnh `get_order_detail` (4 gian Shopee nhiều đơn nhất, mỗi gian một lệnh 50 đơn) có xin thêm `note`:
+- Sàn NHẬN lệnh gọi ở cả 4 gian, trả đủ 50 đơn mỗi lệnh; khóa `note` có ở **200/200** đơn, `message_to_seller` 200/200.
+- `message_to_seller` có chữ ở 1/200 đơn (48 ký tự) và đơn đó ĐÃ lưu trong database (1/1) → đường lời nhắn người mua
+  chạy đúng từ đầu đến cuối. Tên trường `message_to_seller` nay đã thấy trên dữ liệu thật (mục 10.12 mới là "theo tài liệu").
+- `note` có chữ ở 0/200 đơn (bốn gian này không ghi chú đơn nào) → **chưa thấy một ghi chú người bán có chữ**; mới chắc
+  sàn nhận tham số và trả khóa.
+
+**Kết luận về "khách test chưa được note":**
+1. Ghi chú NGƯỜI BÁN: đúng là chưa bao giờ lấy — gốc ở cờ tắt. **Đã bật mặc định** (dưới).
+2. Lời nhắn NGƯỜI MUA: máy đang lấy và lưu được. Đơn khách thử không ra thì còn các khả năng CHƯA kiểm được (không biết
+   khách nào, đơn nào): shop dùng mẫu chuyển từ bản cũ nên hai ô "Lời nhắn của người mua" / "Ghi chú của shop" đang TẮT
+   (`template/legacy.ts` cố ý không tự bật); đơn giao qua hãng Shopee chưa có khuôn (in nguyên phiếu sàn); đơn đồng bộ
+   trước 09/12 (cột ghi chú có từ 09/12, không điền bù).
+
+**Bật:** `orderDetailFields` xin `note` MẶC ĐỊNH; công tắc tắt gấp `SHOPEE_ORDER_NOTE_FIELD=0` (web + worker, không cần
+deploy) đưa lệnh gọi về như cũ. Không thêm lệnh gọi sàn nào. Ghi chú trống của sàn không sinh lệnh ghi database
+(`sellerNoteChange`: rỗng so với rỗng = không ghi).
+
+**Phải biết:** ghi chú người bán chỉ vào Hubsell khi đơn được đồng bộ lại (sàn báo đơn đổi trạng thái / lượt quét). Shop gõ
+ghi chú ở Seller Centre rồi in NGAY, giữa chừng đơn không đổi trạng thái, thì tờ in chưa có ghi chú đó — em chưa đo sàn có
+báo riêng khi ghi chú đổi không; không thêm lệnh gọi lúc in (luật "không gọi thêm sàn khi đã có dữ liệu"). TikTok cũng
+0 ghi chú người bán trên 5.816 đơn — chưa biết do shop không ghi hay tên trường `seller_note` sai; chưa soi.
+

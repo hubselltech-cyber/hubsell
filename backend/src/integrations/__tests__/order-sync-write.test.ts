@@ -186,10 +186,12 @@ describe("ghi chú của đơn — lời nhắn người mua + ghi chú người
     expect(planLazadaOrderUpdate(lazadaExisting(), lazadaOrder({ remarks: "abc" }), lazadaItems, NOW)).toEqual({});
   });
 
-  it("Shopee: trường `note` chỉ được xin khi bật SHOPEE_ORDER_NOTE_FIELD=1 — mặc định lệnh gọi sàn KHÔNG đổi", () => {
-    const base = orderDetailFields({});
+  it("Shopee: trường `note` (ghi chú người bán) được xin MẶC ĐỊNH từ 10/12; SHOPEE_ORDER_NOTE_FIELD=0 tắt gấp, lệnh gọi về như cũ", () => {
+    const base = orderDetailFields({ SHOPEE_ORDER_NOTE_FIELD: "0" });
     expect(base.split(",")).not.toContain("note");
-    expect(orderDetailFields({ SHOPEE_ORDER_NOTE_FIELD: "0" })).toBe(base);
+    expect(base.split(",")).toContain("item_list");
+    expect(orderDetailFields({})).toBe(`${base},note`);
+    expect(orderDetailFields({ SHOPEE_ORDER_NOTE_FIELD: "" })).toBe(`${base},note`);
     expect(orderDetailFields({ SHOPEE_ORDER_NOTE_FIELD: "1" })).toBe(`${base},note`);
   });
 });

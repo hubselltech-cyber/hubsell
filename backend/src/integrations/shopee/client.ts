@@ -512,7 +512,7 @@ export interface ShopeeOrderDetail {
   cancel_by?: string;
   /** Lý do hủy cuối cùng (buyer, seller hay system). */
   cancel_reason?: string;
-  /** Lời nhắn người mua lúc đặt. Theo tài liệu, sàn trả kèm sẵn (không phải xin). */
+  /** Lời nhắn người mua lúc đặt. Sàn trả kèm sẵn, không phải xin (đã thấy trên đơn thật 10/12). */
   message_to_seller?: string;
   /** Ghi chú người bán gõ ở Seller Centre — CHỈ có khi xin trường `note` (orderDetailFields). */
   note?: string;
@@ -529,14 +529,15 @@ const ORDER_DETAIL_FIELDS =
   "order_status,create_time,update_time,pay_time,total_amount,currency,buyer_username,recipient_address,item_list,shipping_carrier,buyer_cancel_reason,cancel_by,cancel_reason";
 
 /**
- * Trường xin của lệnh đồng bộ đơn. SHOPEE_ORDER_NOTE_FIELD=1 → xin thêm `note` (ghi chú người
- * bán, cùng lệnh gọi, không tốn call). MẶC ĐỊNH TẮT (09/12/2026): tên trường mới đọc ở bản chép
- * tài liệu của bên thứ ba, CHƯA soi payload thật — sàn mà từ chối tham số thì MỌI lượt đồng bộ
- * đơn Shopee hỏng, nên bật bằng biến môi trường sau khi đã thử một đơn thật, tắt lại không cần
- * deploy (docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.12). Lời nhắn người mua không cần cờ này.
+ * Trường xin của lệnh đồng bộ đơn: kèm `note` (ghi chú người bán gõ ở Seller Centre — cùng lệnh gọi,
+ * không tốn call). MẶC ĐỊNH BẬT từ 10/12/2026 (anh Trung: ghi chú của shop trên Shopee chưa lên vận
+ * đơn): đã thử trên prod 4 gian × 50 đơn — sàn nhận tham số, trả khóa `note` ở 200/200 đơn
+ * (docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.35). Công tắc tắt gấp không cần deploy:
+ * SHOPEE_ORDER_NOTE_FIELD=0 (đặt ở cả web lẫn worker) → lệnh gọi về như trước 10/12. Lời nhắn người
+ * mua (`message_to_seller`) sàn trả kèm sẵn, không phụ thuộc công tắc này.
  */
 export function orderDetailFields(env: NodeJS.ProcessEnv = process.env): string {
-  return env.SHOPEE_ORDER_NOTE_FIELD === "1" ? `${ORDER_DETAIL_FIELDS},note` : ORDER_DETAIL_FIELDS;
+  return env.SHOPEE_ORDER_NOTE_FIELD === "0" ? ORDER_DETAIL_FIELDS : `${ORDER_DETAIL_FIELDS},note`;
 }
 
 /** Lấy chi tiết nhiều đơn theo order_sn (tối đa 50 sn/lần). */

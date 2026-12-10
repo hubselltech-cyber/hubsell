@@ -20,12 +20,13 @@ const DAYS = Math.min(30, Math.max(1, Number(process.env.PROBE_DAYS) || 2));
 const ascii = (s: string) => s.normalize("NFD").replace(/[^\x20-\x7e]/g, "");
 
 async function countDb(): Promise<void> {
-  const rows = await prisma.$queryRaw<{ platform: string; n: bigint; buyer: bigint; seller: bigint; shops: bigint; noteShops: bigint }[]>`
+  const rows = await prisma.$queryRaw<{ platform: string; n: bigint; buyer: bigint; seller: bigint; shops: bigint; noteShops: bigint; idleMin: unknown }[]>`
     SELECT c."channelName"::text AS platform,
            count(*) AS n,
            count(o."buyerNote") AS buyer,
            count(o."sellerNote") AS seller,
            count(DISTINCT o."channelId") AS shops,
+           round(extract(epoch FROM ((now() AT TIME ZONE 'utc') - max(o."createdAt"))) / 60) AS "idleMin",
            count(DISTINCT o."channelId") FILTER (WHERE o."buyerNote" IS NOT NULL OR o."sellerNote" IS NOT NULL) AS "noteShops"
     FROM "Order" o
     JOIN "Channel" c ON c."id" = o."channelId"
@@ -36,7 +37,7 @@ async function countDb(): Promise<void> {
   console.log(`DATABASE (don cho xu ly / da xu ly, tao trong ${DAYS} ngay):`);
   for (const r of rows) {
     console.log(
-      `  ${r.platform}: ${r.n} don / ${r.shops} gian | co loi nhan nguoi mua ${r.buyer} | co ghi chu nguoi ban ${r.seller} | gian co it nhat mot ghi chu ${r.noteShops}`
+      `  ${r.platform}: ${r.n} don / ${r.shops} gian | co loi nhan nguoi mua ${r.buyer} | co ghi chu nguoi ban ${r.seller} | gian co it nhat mot ghi chu ${r.noteShops} | don moi nhat tao cach day ${String(r.idleMin)} phut`
     );
   }
 }
