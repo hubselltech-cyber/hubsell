@@ -250,7 +250,7 @@ export interface LabelSummary {
   /** id các đơn KHÔNG có vận đơn sàn trong tệp — không được đánh dấu đã in. */
   failedIds: string[];
   /**
-   * Mẫu "bảng sản phẩm gọn" (Tùy chỉnh phiếu in): số vận đơn đã chèn / số vận đơn bật mẫu
+   * Mẫu "bảng sản phẩm gọn" (bộ chèn cũ của Thiết lập phiếu in): số vận đơn đã chèn / số vận đơn bật mẫu
    * mà máy không dò được chỗ bảng sản phẩm nên in nguyên phiếu sàn. Máy chủ cũ không trả.
    */
   overlay?: { applied: number; missed: number };

@@ -1,6 +1,6 @@
 // ============================================================
-// CHÚ THÍCH TRÊN VẬN ĐƠN — phần thuần của màn "Tùy chỉnh phiếu in" (viết lại 09/12/2026,
-// docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.15). Gọi API nằm ở api/label-template.ts.
+// CHÚ THÍCH TRÊN VẬN ĐƠN — phần thuần của màn "Thiết lập phiếu in" (viết lại 09/12/2026, theo kịp web
+// 10/12/2026; hiện trạng ở docs/CHU-THICH-VAN-DON.md). Gọi API nằm ở api/label-template.ts.
 //
 // Bản 19/11 chép tay luật ghép chữ của máy chủ để tự vẽ khung xem trước → hai nguồn. Bản này
 // KHÔNG còn luật vẽ nào: khung xem trước vẽ từ danh sách lệnh vẽ máy chủ trả về, tệp này chỉ
@@ -10,17 +10,45 @@
 
 export type TemplatePlatform = "TIKTOK" | "SHOPEE" | "LAZADA";
 
+/** Kiểu mẫu: chú thích nằm ở đâu trên tờ vận đơn. */
+export type PrintLayout = "inside" | "tail" | "compact" | "trim1" | "trim2";
+
 export interface PrintTemplate {
-  /** Công tắc tổng. Tắt = in nguyên phiếu sàn. */
+  /** Công tắc "In thêm thông tin đóng hàng". Tắt = không in bảng, dấu, dòng nhắn. */
   enabled: boolean;
+  layout: PrintLayout;
   pickTable: { on: boolean; sku: boolean; variant: boolean; name: boolean; location: boolean };
   itemCount: boolean;
   express: boolean;
+  /**
+   * Công tắc "In ghi chú của đơn" — độc lập với `enabled`, mặc định bật. Tắt tùy chỉnh mà công tắc này bật thì
+   * đơn có ghi chú vẫn được in ghi chú ở đuôi vận đơn (sàn có `notes` ở PrintTemplatePlatform).
+   */
+  orderNotes: boolean;
+  /** Hai loại ghi chú — màn không còn ô riêng, đi theo `orderNotes`. */
   buyerNote: boolean;
   sellerNote: boolean;
   printedAt: boolean;
   /** Dòng nhắn in trên mọi đơn; rỗng = không in. */
   shopMessage: string;
+}
+
+export interface PrintTemplatePlatform {
+  platform: TemplatePlatform;
+  /** Sàn đã có khuôn tem → in được đủ các ô. */
+  ready: boolean;
+  /** Chưa có khuôn nhưng bộ chèn cũ làm được: chỉ bảng sản phẩm + dòng nhắn. */
+  legacy: boolean;
+  /** Chỉ đơn của các hãng vận chuyển này in được chú thích; null / thiếu = mọi hãng. */
+  carriers?: string[] | null;
+  /** Kiểu mẫu in ra được thật với sàn này; kiểu không có ở đây thì in theo "inside". */
+  layouts?: PrintLayout[];
+  /** Kiểu mẫu chỉ in được với đơn của các hãng này trên sàn (null / thiếu = mọi hãng sàn in được chú thích). */
+  layoutCarriers?: Partial<Record<PrintLayout, string[] | null>>;
+  /** Mẫu "chỉ in ghi chú" (không cần bật tùy chỉnh): null / thiếu = chưa có; `carriers` = chỉ đơn của các hãng này. */
+  notes?: { carriers: string[] | null } | null;
+  /** Mẫu Chuẩn của sàn này GIỮ NGUYÊN ô hàng hóa của sàn: chỉ in ghi chú + dòng nhắn ở đuôi vận đơn. */
+  tailOnlyInside?: boolean;
 }
 
 export interface PrintTemplateOverride {
@@ -39,8 +67,7 @@ export interface PrintTemplateState {
   /** Chưa lưu, đang hiện đúng mẫu shop dùng ở bản app cũ. */
   fromLegacy: boolean;
   template: PrintTemplate;
-  /** `ready`: sàn in được đủ các ô · `legacy`: mới in được bảng sản phẩm + dòng nhắn. */
-  platforms: { platform: TemplatePlatform; ready: boolean; legacy: boolean }[];
+  platforms: PrintTemplatePlatform[];
   /** Mẫu riêng cho từng gian (tạo trên web). */
   overrides: PrintTemplateOverride[];
   channels: { id: string; shopName: string; platform: TemplatePlatform; templateId: string | null }[];
@@ -56,31 +83,57 @@ export type PrintDrawOp =
   | { op: "line"; x1: number; y1: number; x2: number; y2: number; width: number; ink: PrintInk };
 
 export interface PrintComposed {
-  frame: { width: number; height: number };
+  /** `notch`: khung ghi chú khuyết góc trên-trái (ôm một ô của tem, vd mã QR nhỏ trên tem TikTok). */
+  frame: { width: number; height: number; notch?: { width: number; height: number } };
   ops: PrintDrawOp[];
   overflow: boolean;
   truncatedNotes: boolean;
   dropped: string[];
 }
 
-export interface PrintTemplatePreview {
-  page: { width: number; height: number };
-  /** Vùng trên vận đơn mà Hubsell in thêm. */
-  zone: { left: number; top: number; width: number; height: number };
-  label: PrintComposed;
-  /** Tờ kèm cho đơn bảng hàng không vừa (rỗng khi gọn trong một tờ). */
-  sheets: PrintComposed[];
+export interface PrintBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
 }
 
-export type BlockKey = "buyerNote" | "sellerNote" | "itemCount" | "express" | "printedAt";
+/** Trả lời của POST /v2/preview — mọi tọa độ pt, gốc TRÊN-TRÁI của trang. */
+export interface PrintTemplatePreview {
+  /** Tờ vẽ theo mẫu chỉ-in-ghi-chú (tùy chỉnh đang tắt): `label` rỗng, ghi chú của đơn mẫu (nếu có) ở `footer`. */
+  notesOnly?: boolean;
+  /** Tờ này chỉ được in thêm ở đuôi vận đơn, ô hàng hóa của sàn giữ nguyên — `label` rỗng. */
+  tailOnly?: boolean;
+  page: { width: number; height: number };
+  /** Vùng trên vận đơn mà Hubsell in thêm. */
+  zone: PrintBox;
+  label: PrintComposed;
+  /** Phần in ở ĐUÔI tờ phiếu (ghi chú của đơn, dòng nhắn; ô ghi chú riêng của mẫu khuyết). */
+  footer?: { zone: PrintBox; label: PrintComposed } | null;
+  /** Tờ kèm cho đơn bảng hàng không vừa (rỗng khi gọn trong một tờ). */
+  sheets: PrintComposed[];
+  /** Kiểu mẫu máy chủ thực sự vẽ (sàn chưa in được kiểu đã chọn thì là "inside"). */
+  layout?: PrintLayout;
+  /** Kiểu "Rút gọn" / mẫu khuyết: mảnh tem sàn được giữ (`from`) và chỗ mới của nó (`to`). null = giữ cả tờ. */
+  keep?: { from: PrintBox; to: { left: number; top: number }; scale: number }[] | null;
+  /** Mẫu khuyết: các ô của tem sàn bị xóa trắng. null / thiếu = không khuyết. */
+  cover?: PrintBox[] | null;
+  /** Nét kẻ Hubsell vẽ thêm trên trang rút gọn / mẫu khuyết. */
+  rules?: { x1: number; y1: number; x2: number; y2: number }[];
+  /** Hàng của đơn mẫu như sàn in trên tem. */
+  lines?: { name: string; variant: string | null; quantity: number }[];
+  trackingCode?: string;
+  orderCode?: string;
+}
+
+export type BlockKey = "itemCount" | "express" | "printedAt";
 
 /**
  * Thứ tự = thứ tự hiện trên màn (thứ người gói cần nhất đứng trước). Dòng phụ nói LUÔN "khi
- * nào in" — khách không phải đoán vì sao có đơn có dấu, có đơn không.
+ * nào in" — khách không phải đoán vì sao có đơn có dấu, có đơn không. Lời nhắn của người mua + ghi chú của shop
+ * KHÔNG còn ở đây: từ 10/12/2026 là công tắc riêng "In ghi chú của đơn" (anh Trung: mẫu riêng, chỉ một nút bật).
  */
 export const BLOCK_OPTIONS: { key: BlockKey; title: string; hint: string }[] = [
-  { key: "buyerNote", title: "Lời nhắn của người mua", hint: "Chỉ in khi đơn có lời nhắn" },
-  { key: "sellerNote", title: "Ghi chú của shop", hint: "Chỉ in khi shop có ghi chú trên đơn" },
   { key: "itemCount", title: "Dấu số món", hint: "Chỉ in khi đơn từ 2 món, để người gói đếm đủ" },
   { key: "express", title: "Dấu HỎA TỐC", hint: "Chỉ in với đơn giao hỏa tốc" },
   { key: "printedAt", title: "Giờ in", hint: "In trên mọi đơn" },
@@ -99,6 +152,7 @@ export const TABLE_COLUMNS: { key: TableColumnKey; title: string }[] = [
 export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
   return (
     a.enabled === b.enabled &&
+    a.layout === b.layout &&
     a.pickTable.on === b.pickTable.on &&
     a.pickTable.sku === b.pickTable.sku &&
     a.pickTable.variant === b.pickTable.variant &&
@@ -106,11 +160,118 @@ export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
     a.pickTable.location === b.pickTable.location &&
     a.itemCount === b.itemCount &&
     a.express === b.express &&
+    a.orderNotes === b.orderNotes &&
     a.buyerNote === b.buyerNote &&
     a.sellerNote === b.sellerNote &&
     a.printedAt === b.printedAt &&
     a.shopMessage.trim() === b.shopMessage.trim()
   );
+}
+
+/** Các kiểu mẫu — thứ tự hiện trên màn. Chữ viết cho người bán, không nhắc tới "khung" hay "khuôn". */
+export const LAYOUT_OPTIONS: { key: PrintLayout; title: string; hint: string }[] = [
+  { key: "inside", title: "Chuẩn", hint: "In vào ô hàng hóa của vận đơn. Ghi chú của đơn in ở đuôi tem khi tem có chỗ." },
+  { key: "tail", title: "Chèn đuôi phiếu", hint: "In vào đuôi tờ vận đơn, dưới ô chữ ký. Danh sách hàng của sàn giữ nguyên; dòng chỉ dẫn giao hàng và chân tem của hãng bị che." },
+  { key: "compact", title: "Rút gọn", hint: "Sắp lại tem cho gọn: mã vạch, người nhận, tiền thu, mã phân tuyến, mã QR dồn lên trên; phần còn lại dành cho sản phẩm. Bỏ ô người gửi và ô chữ ký." },
+  { key: "trim1", title: "Thêm ô ghi chú", hint: "Bỏ bớt phần cuối tem của sàn để có ô riêng in lời nhắn của người mua và ghi chú của shop. Tiền thu vẫn giữ. Đơn không có ghi chú thì tem in như mẫu Chuẩn." },
+  { key: "trim2", title: "Ô ghi chú lớn", hint: "Như mẫu Thêm ô ghi chú nhưng bỏ nhiều hơn để ô ghi chú rộng hơn, chữ to hơn." },
+];
+
+/** Kiểu mẫu mà ÍT NHẤT một sàn đang xem in ra được thật — kiểu khác không cho chọn. */
+export function availableLayouts(state: PrintTemplateState, channelIds?: string[]): PrintLayout[] {
+  const platforms = previewPlatforms(state, channelIds);
+  const found = new Set<PrintLayout>(["inside"]);
+  for (const p of state.platforms) if (platforms.includes(p.platform)) for (const l of p.layouts ?? []) found.add(l);
+  return LAYOUT_OPTIONS.map((o) => o.key).filter((k) => found.has(k));
+}
+
+/** Kiểu mẫu mà ÍT NHẤT một sàn (bất kỳ) in ra được thật — kiểu chưa sàn nào in được thì KHÔNG hiện thẻ. */
+export function knownLayouts(state: PrintTemplateState): PrintLayout[] {
+  const found = new Set<PrintLayout>(["inside"]);
+  for (const p of state.platforms) for (const l of p.layouts ?? []) found.add(l);
+  return LAYOUT_OPTIONS.map((o) => o.key).filter((k) => found.has(k));
+}
+
+const SCOPE_LABEL: Record<TemplatePlatform, string> = { SHOPEE: "Shopee", TIKTOK: "TikTok", LAZADA: "Lazada" };
+
+/**
+ * Kiểu mẫu chỉ in được với MỘT PHẦN đơn của shop (vài sàn / vài hãng vận chuyển) → câu nói rõ phần nào, vd
+ * "Shopee giao qua SPX Express". null = mọi đơn in được chú thích đều theo kiểu này (không cần nói thêm).
+ */
+export function layoutScope(state: PrintTemplateState, layout: PrintLayout, channelIds?: string[]): string | null {
+  if (layout === "inside") return null;
+  const platforms = previewPlatforms(state, channelIds)
+    .map((p) => state.platforms.find((x) => x.platform === p))
+    .filter((p): p is PrintTemplatePlatform => Boolean(p && (p.ready || p.legacy)));
+  const able = platforms.filter((p) => (p.layouts ?? []).includes(layout));
+  if (able.length === 0) return null;
+  const limited = able.some((p) => (p.layoutCarriers?.[layout] ?? null) !== null);
+  if (able.length === platforms.length && !limited) return null;
+  return able
+    .map((p) => {
+      const carriers = p.layoutCarriers?.[layout] ?? null;
+      return carriers ? `${SCOPE_LABEL[p.platform]} giao qua ${carriers.join(", ")}` : SCOPE_LABEL[p.platform];
+    })
+    .join("; ");
+}
+
+/**
+ * Câu phạm vi dưới dãy thẻ mẫu: gom các kiểu cùng phạm vi vào MỘT câu, vd "Mẫu Chèn đuôi phiếu, Rút gọn hiện áp
+ * dụng cho đơn Shopee giao qua SPX Express. Đơn khác in theo mẫu Chuẩn."
+ */
+export function layoutScopeNotes(state: PrintTemplateState, layouts: PrintLayout[], channelIds?: string[]): string[] {
+  const scopes = new Map<string, string[]>();
+  for (const o of LAYOUT_OPTIONS) {
+    if (!layouts.includes(o.key)) continue;
+    const only = layoutScope(state, o.key, channelIds);
+    if (only) scopes.set(only, [...(scopes.get(only) ?? []), o.title]);
+  }
+  return [...scopes].map(([only, titles]) => `Mẫu ${titles.join(", ")} hiện áp dụng cho đơn ${only}. Đơn khác in theo mẫu Chuẩn.`);
+}
+
+/** Công tắc "In ghi chú của đơn" đang bật không (bản lưu từ app cũ có thể đã bỏ cả hai loại ghi chú → coi là tắt). */
+export function notesSwitchOn(t: PrintTemplate): boolean {
+  return t.orderNotes && (t.buyerNote || t.sellerNote);
+}
+
+/** Gạt công tắc "In ghi chú của đơn": bật là bật CẢ hai loại ghi chú (màn không có ô riêng từng loại). */
+export function setNotesSwitch(t: PrintTemplate, on: boolean): PrintTemplate {
+  return on ? { ...t, orderNotes: true, buyerNote: true, sellerNote: true } : { ...t, orderNotes: false };
+}
+
+/** Sàn này có mẫu "chỉ in ghi chú" (in ghi chú ở đuôi vận đơn mà không cần bật tùy chỉnh) không. */
+export function platformNotes(state: PrintTemplateState, platform: TemplatePlatform): { carriers: string[] | null } | null {
+  return state.platforms.find((x) => x.platform === platform)?.notes ?? null;
+}
+
+/**
+ * Mẫu "chỉ in ghi chú" áp cho đơn nào của shop, vd "Shopee giao qua SPX Express, SPX Express - Trong Ngày".
+ * null = chưa sàn nào của shop có mẫu này.
+ */
+export function notesScope(state: PrintTemplateState, channelIds?: string[]): string | null {
+  const parts = previewPlatforms(state, channelIds)
+    .map((p) => ({ p, notes: platformNotes(state, p) }))
+    .filter((x) => x.notes !== null)
+    .map((x) => (x.notes!.carriers ? `${SCOPE_LABEL[x.p]} giao qua ${x.notes!.carriers.join(", ")}` : SCOPE_LABEL[x.p]));
+  return parts.length > 0 ? parts.join("; ") : null;
+}
+
+/**
+ * Các sàn của shop mà mẫu Chuẩn GIỮ NGUYÊN ô hàng hóa của sàn (chỉ in ghi chú + dòng nhắn ở đuôi vận đơn), vd
+ * "Shopee". null = không sàn nào như vậy.
+ */
+export function tailOnlyScope(state: PrintTemplateState, channelIds?: string[]): string | null {
+  const parts = previewPlatforms(state, channelIds)
+    .filter((p) => state.platforms.find((x) => x.platform === p)?.tailOnlyInside)
+    .map((p) => SCOPE_LABEL[p]);
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+/** Bản nháp này in trên sàn `platform` theo mẫu Chuẩn-giữ-nguyên-ô-hàng-hóa không (kiểu mẫu sàn chưa in được thì về Chuẩn). */
+export function tailOnlyOn(state: PrintTemplateState, platform: TemplatePlatform, t: PrintTemplate): boolean {
+  const p = state.platforms.find((x) => x.platform === platform);
+  if (!p?.tailOnlyInside) return false;
+  return t.layout === "inside" || !(p.layouts ?? []).includes(t.layout);
 }
 
 /** Bật mẫu mà không bật ô nào và không có dòng nhắn → tờ in ra y như phiếu sàn. */
@@ -119,8 +280,7 @@ export function printsNothing(t: PrintTemplate): boolean {
     !t.pickTable.on &&
     !t.itemCount &&
     !t.express &&
-    !t.buyerNote &&
-    !t.sellerNote &&
+    !notesSwitchOn(t) &&
     !t.printedAt &&
     t.shopMessage.trim() === ""
   );
@@ -135,12 +295,15 @@ const FEATURED_SAMPLES: { key: string; label: string }[] = [
   { key: "C", label: "3 món" },
   { key: "E", label: "20 món" },
   { key: "F", label: "45 món" },
-  { key: "K", label: "Có ghi chú" },
+  { key: "O", label: "Ghi chú ngắn" },
+  { key: "K", label: "Ghi chú dài" },
   { key: "L", label: "Hỏa tốc" },
   { key: "M", label: "Có vị trí kệ" },
 ];
 
 export const DEFAULT_SAMPLE = "C";
+/** Đơn mẫu mở sẵn khi tờ chỉ in thêm ở đuôi vận đơn: đơn có ghi chú, để thấy ngay ghi chú nằm ở đâu. */
+export const NOTES_SAMPLE = "O";
 
 export function featuredSamples(samples: PrintTemplateState["samples"]): { key: string; label: string }[] {
   const known = new Set(samples.map((s) => s.key));

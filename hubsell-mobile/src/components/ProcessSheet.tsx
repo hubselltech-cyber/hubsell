@@ -219,7 +219,7 @@ export function ProcessSheet({
           }
           onPress={onReprint}
         />
-        <FootLink icon="options-outline" label="Tùy chỉnh phiếu in" onPress={onLabelTemplate} />
+        <FootLink icon="options-outline" label="Thiết lập phiếu in" onPress={onLabelTemplate} />
       </View>
     </Sheet>
   );

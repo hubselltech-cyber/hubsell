@@ -5,8 +5,8 @@ import { hasPermission } from "@/lib/permissions";
 import { LabelTemplateScreen } from "@/screens/LabelTemplateScreen";
 
 /**
- * Màn TÙY CHỈNH PHIẾU IN (19/11/2026) — Stack gốc, mở từ hộp Xử lý đơn / hộp In phiếu ở
- * Đơn hàng. Cùng cửa quyền với backend (/api/orders/label-template gác bằng quyền Đơn
+ * Màn THIẾT LẬP PHIẾU IN (19/11/2026; tên cũ "Tùy chỉnh phiếu in") — Stack gốc, mở từ nút "Phiếu in" trên màn
+ * Đơn hàng, hộp Xử lý đơn và hộp In phiếu. Cùng cửa quyền với backend (/api/orders/label-template gác bằng quyền Đơn
  * hàng): nhân viên có quyền Đơn hàng vào XEM được, chỉ chủ shop lưu được (máy chủ chặn).
  */
 export default function LabelTemplateRoute() {

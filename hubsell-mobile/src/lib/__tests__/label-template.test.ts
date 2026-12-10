@@ -3,12 +3,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   annotateNotices,
+  availableLayouts,
   featuredSamples,
+  knownLayouts,
+  layoutScope,
+  layoutScopeNotes,
+  notesScope,
+  notesSwitchOn,
   platformSupport,
   previewPlatforms,
   printsNothing,
   sameTemplate,
+  setNotesSwitch,
   tableOnlyTemplate,
+  tailOnlyOn,
+  tailOnlyScope,
   targetOptions,
   templateOf,
   type PrintTemplate,
@@ -19,6 +28,8 @@ import {
 
 const tpl: PrintTemplate = {
   enabled: true,
+  layout: "inside",
+  orderNotes: true,
   pickTable: { on: true, sku: true, variant: true, name: false, location: false },
   itemCount: true,
   express: true,
@@ -60,6 +71,94 @@ test("so bản nháp để bật nút Lưu: khoảng trắng đầu cuối của
   assert.equal(sameTemplate(tpl, { ...tpl, shopMessage: "Hàng dễ vỡ" }), false);
   assert.equal(sameTemplate(tpl, { ...tpl, pickTable: { ...tpl.pickTable, location: true } }), false);
   assert.equal(sameTemplate(tpl, { ...tpl, buyerNote: false }), false);
+  assert.equal(sameTemplate(tpl, { ...tpl, layout: "tail" }), false);
+  assert.equal(sameTemplate(tpl, { ...tpl, orderNotes: false }), false);
+});
+
+/** Ba sàn như máy chủ production trả 10/12/2026: Shopee đủ năm kiểu (bốn kiểu sau chỉ đơn SPX), TikTok hai mẫu khuyết (J&T). */
+const SPX = ["SPX Express", "SPX Express - Trong Ngày"];
+const real = (over: Partial<PrintTemplateState> = {}) =>
+  state({
+    platforms: [
+      {
+        platform: "SHOPEE",
+        ready: true,
+        legacy: false,
+        carriers: SPX,
+        layouts: ["inside", "tail", "compact", "trim1", "trim2"],
+        layoutCarriers: { tail: SPX, compact: SPX, trim1: SPX, trim2: SPX },
+        notes: { carriers: SPX },
+        tailOnlyInside: true,
+      },
+      {
+        platform: "TIKTOK",
+        ready: true,
+        legacy: false,
+        carriers: null,
+        layouts: ["inside", "trim1", "trim2"],
+        layoutCarriers: { trim1: ["J&T Express"], trim2: ["J&T Express"] },
+        notes: null,
+      },
+      { platform: "LAZADA", ready: false, legacy: false, layouts: [] },
+    ],
+    ...over,
+  });
+
+test("công tắc In ghi chú của đơn: bật là bật cả hai loại; bản lưu cũ đã bỏ cả hai loại thì coi là tắt", () => {
+  assert.equal(notesSwitchOn(tpl), true);
+  assert.equal(notesSwitchOn({ ...tpl, buyerNote: false, sellerNote: false }), false);
+  assert.equal(notesSwitchOn({ ...tpl, orderNotes: false }), false);
+  const on = setNotesSwitch({ ...tpl, orderNotes: false, buyerNote: false, sellerNote: false }, true);
+  assert.deepEqual([on.orderNotes, on.buyerNote, on.sellerNote], [true, true, true]);
+  const off = setNotesSwitch(tpl, false);
+  // Tắt chỉ hạ công tắc, không đụng hai ô cũ (app bản cũ còn đọc).
+  assert.deepEqual([off.orderNotes, off.buyerNote, off.sellerNote], [false, true, true]);
+  // Chỉ còn ghi chú của đơn cũng là "có in gì đó".
+  const onlyNotes = { ...tpl, pickTable: { ...tpl.pickTable, on: false }, itemCount: false, express: false };
+  assert.equal(printsNothing(onlyNotes), false);
+  assert.equal(printsNothing(setNotesSwitch(onlyNotes, false)), true);
+});
+
+test("thẻ mẫu phiếu: chỉ hiện kiểu có sàn in được, chỉ cho chọn kiểu sàn của shop in được", () => {
+  // Máy chủ cũ không trả `layouts` → chỉ còn Chuẩn (màn ẩn cả mục Mẫu phiếu).
+  assert.deepEqual(availableLayouts(state()), ["inside"]);
+  assert.deepEqual(knownLayouts(state()), ["inside"]);
+  assert.deepEqual(availableLayouts(real()), ["inside", "tail", "compact", "trim1", "trim2"]);
+  // Mẫu riêng chỉ gán gian TikTok: đuôi phiếu / rút gọn vẫn HIỆN thẻ (Shopee in được) nhưng không chọn được.
+  assert.deepEqual(availableLayouts(real(), ["c1"]), ["inside", "trim1", "trim2"]);
+  assert.deepEqual(knownLayouts(real()), ["inside", "tail", "compact", "trim1", "trim2"]);
+});
+
+test("câu phạm vi của kiểu mẫu: nói rõ sàn + hãng, gom các kiểu cùng phạm vi vào một câu", () => {
+  const s = real();
+  assert.equal(layoutScope(s, "inside"), null);
+  assert.equal(layoutScope(s, "tail"), "Shopee giao qua SPX Express, SPX Express - Trong Ngày");
+  assert.equal(
+    layoutScope(s, "trim1"),
+    "Shopee giao qua SPX Express, SPX Express - Trong Ngày; TikTok giao qua J&T Express"
+  );
+  assert.deepEqual(layoutScopeNotes(s, availableLayouts(s)), [
+    "Mẫu Chèn đuôi phiếu, Rút gọn hiện áp dụng cho đơn Shopee giao qua SPX Express, SPX Express - Trong Ngày. Đơn khác in theo mẫu Chuẩn.",
+    "Mẫu Thêm ô ghi chú, Ô ghi chú lớn hiện áp dụng cho đơn Shopee giao qua SPX Express, SPX Express - Trong Ngày; TikTok giao qua J&T Express. Đơn khác in theo mẫu Chuẩn.",
+  ]);
+  assert.deepEqual(layoutScopeNotes(state(), ["inside"]), []);
+});
+
+test("mẫu chỉ in ghi chú + mẫu Chuẩn giữ nguyên ô hàng hóa: chỉ sàn máy chủ báo", () => {
+  const s = real();
+  assert.equal(notesScope(s), "Shopee giao qua SPX Express, SPX Express - Trong Ngày");
+  assert.equal(notesScope(s, ["c1"]), null);
+  assert.equal(notesScope(state()), null);
+  assert.equal(tailOnlyScope(s), "Shopee");
+  assert.equal(tailOnlyScope(s, ["c1"]), null);
+  assert.equal(tailOnlyOn(s, "SHOPEE", tpl), true);
+  // Kiểu khác đã bật trên sàn thì không thuộc luật; TikTok không có luật này.
+  assert.equal(tailOnlyOn(s, "SHOPEE", { ...tpl, layout: "tail" }), false);
+  assert.equal(tailOnlyOn(s, "TIKTOK", tpl), false);
+  // Kiểu sàn chưa in được → in theo Chuẩn → thuộc luật.
+  const noTail = real();
+  noTail.platforms[0] = { ...noTail.platforms[0], layouts: ["inside", "trim1", "trim2"] };
+  assert.equal(tailOnlyOn(noTail, "SHOPEE", { ...tpl, layout: "tail" }), true);
 });
 
 test("bật mẫu mà không chọn in gì → tờ ra y như phiếu sàn (màn phải nhắc)", () => {
@@ -68,8 +167,7 @@ test("bật mẫu mà không chọn in gì → tờ ra y như phiếu sàn (màn
     pickTable: { ...tpl.pickTable, on: false },
     itemCount: false,
     express: false,
-    buyerNote: false,
-    sellerNote: false,
+    orderNotes: false,
   };
   assert.equal(printsNothing(empty), true);
   assert.equal(printsNothing({ ...empty, shopMessage: "Cảm ơn" }), false);

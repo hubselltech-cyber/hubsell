@@ -434,7 +434,7 @@ export function PrintSheet({
                   onPress={() => saveChoice({ ...choice, pickList: !choice.pickList })}
                 />
                 <View className="mt-1 flex-row gap-2">
-                  <LinkRow icon="options-outline" label="Tùy chỉnh phiếu in" onPress={onLabelTemplate} />
+                  <LinkRow icon="options-outline" label="Thiết lập phiếu in" onPress={onLabelTemplate} />
                   <LinkRow
                     icon="help-circle-outline"
                     label="Nối máy in thế nào?"

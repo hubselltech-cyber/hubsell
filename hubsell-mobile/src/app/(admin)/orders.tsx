@@ -517,7 +517,7 @@ function OrdersScreen() {
   // chỉ tải lại khi đổi bộ lọc / vuốt xuống / đi quét bằng nút Đóng gói của chính màn này → quét ở tab
   // QR giữa, để app dưới nền tới chiều, hay làm trên web / máy khác thì danh sách buổi sáng nằm nguyên.
   // Nay tải lại nền khi: (1) màn được nhìn lại — đổi tab rồi về, hoặc đóng một màn phủ lên trên (Quét
-  // đóng gói, Quay video, Tùy chỉnh phiếu in); (2) app từ nền quay lên TRONG LÚC đang đứng ở màn này
+  // đóng gói, Quay video, Thiết lập phiếu in); (2) app từ nền quay lên TRONG LÚC đang đứng ở màn này
   // (đang ở tab khác thì thôi — lúc về tab này đã có (1)). Lần focus đầu trùng lượt tải lúc mount nên bỏ qua.
   const focusedOnce = useRef(false);
   const inView = useRef(false);
@@ -915,16 +915,20 @@ function OrdersScreen() {
         })}
       </View>
 
-      {/* Hai nút thay dãy tab trạng thái cũ: Bộ lọc (gom trạng thái + hãng VC + shop,
-          học Salework) và Thống kê = mở PHIẾU NHẶT HÀNG của nhóm Đang đóng gói. Chữ trên
-          nút GIỮ "Thống kê" như web (anh chốt 05/11: khách đã quen). */}
+      {/* Ba nút: Bộ lọc (gom trạng thái + hãng VC + shop, học Salework), Thống kê = mở PHIẾU
+          NHẶT HÀNG của nhóm Đang đóng gói (chữ GIỮ "Thống kê" như web — anh chốt 05/11: khách đã
+          quen) và Phiếu in = mở màn THIẾT LẬP PHIẾU IN (10/12/2026, cùng chỗ với nút "Thiết lập
+          phiếu in" trên trang Đơn hàng của web; chữ rút còn "Phiếu in" vì ba ô chia đều ở màn 320 px
+          chỉ rộng 90 px). Chỉ là lối vào — không gọi API lúc tải màn. */}
       <View className="mb-2 flex-row gap-2 px-4">
         <Pressable
           className="flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-2 active:bg-slate-50 dark:active:bg-slate-800"
           onPress={() => setFilterOpen(true)}
         >
           <Ionicons name="funnel-outline" size={14} color="#64748b" />
-          <Text className="text-xs font-semibold text-slate-800 dark:text-slate-200">Bộ lọc</Text>
+          <Text className="shrink text-xs font-semibold text-slate-800 dark:text-slate-200" numberOfLines={1}>
+            Bộ lọc
+          </Text>
           {activeFilterCount > 0 ? (
             <View className="min-w-[16px] items-center rounded-full bg-slate-900 px-1 dark:bg-slate-600">
               <Text className="text-[10px] font-bold text-white">
@@ -941,7 +945,23 @@ function OrdersScreen() {
           }}
         >
           <Ionicons name="bar-chart-outline" size={14} color="#64748b" />
-          <Text className="text-xs font-semibold text-slate-800 dark:text-slate-200">Thống kê</Text>
+          <Text className="text-xs font-semibold text-slate-800 dark:text-slate-200" numberOfLines={1}>
+            Thống kê
+          </Text>
+        </Pressable>
+        <Pressable
+          className="flex-1 flex-row items-center justify-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 py-2 active:bg-slate-50 dark:active:bg-slate-800"
+          onPress={() => {
+            hapticTap();
+            router.push("/label-template");
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Thiết lập phiếu in"
+        >
+          <Ionicons name="options-outline" size={14} color="#64748b" />
+          <Text className="text-xs font-semibold text-slate-800 dark:text-slate-200" numberOfLines={1}>
+            Phiếu in
+          </Text>
         </Pressable>
       </View>
 

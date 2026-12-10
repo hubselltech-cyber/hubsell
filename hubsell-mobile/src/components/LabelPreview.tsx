@@ -1,14 +1,23 @@
-import React from "react";
+import React, { useId } from "react";
 import { View } from "react-native";
-import Svg, { G, Line, Rect, Text as SvgText } from "react-native-svg";
-import type { PrintComposed, PrintDrawOp, PrintInk, PrintTemplatePreview } from "@/lib/label-template";
+import Svg, { ClipPath, Defs, G, Line, Path, Rect, Text as SvgText } from "react-native-svg";
+import type {
+  PrintBox,
+  PrintComposed,
+  PrintDrawOp,
+  PrintInk,
+  PrintTemplatePreview,
+  TemplatePlatform,
+} from "@/lib/label-template";
+import { LabelArt } from "@/components/LabelArt";
 
 /**
- * TỜ IN XEM TRƯỚC của màn Tùy chỉnh phiếu in (viết lại 09/12/2026).
+ * TỜ IN XEM TRƯỚC của màn Thiết lập phiếu in (viết lại 09/12/2026, theo kịp web 10/12/2026).
  *
  * Phần chú thích vẽ từ ĐÚNG danh sách lệnh vẽ mà máy chủ dùng để in (cùng bộ dàn trang, cùng
- * khuôn tem) → thấy gì in ra nấy; app không tự dàn chữ (bản 19/11 chép tay luật ghép chữ nên
- * lệch dần với máy chủ). Phần của sàn (mã vạch, địa chỉ) chỉ là khung xám minh họa. Giấy in
+ * khuôn tem) → thấy gì in ra nấy; app không tự dàn chữ. Phần của sàn là HÌNH TEM MẪU vẽ giống tem
+ * thật của từng sàn (LabelArt.tsx); kiểu "Rút gọn" cắt hình tem theo đúng các mảnh máy chủ giữ lại;
+ * mẫu khuyết phủ trắng các ô bị bỏ. Cùng cách vẽ với sheet-preview.tsx của web. Giấy in
  * nhiệt luôn trắng nên tờ giấy giữ màu trắng cả ở giao diện tối.
  *
  * Chữ dùng Roboto — phông máy chủ nhúng vào tệp in — để bề rộng chữ trên màn khớp tờ giấy. Hai
@@ -21,8 +30,6 @@ export const LABEL_FONTS = {
 };
 
 const INK: Record<PrintInk, string> = { black: "#000000", white: "#ffffff", gray: "#8c8c8c" };
-const SKELETON = "#e2e8f0";
-const SKELETON_TEXT = "#94a3b8";
 const ZONE_MARK = "#10b981";
 
 /**
@@ -62,71 +69,6 @@ function Op({ op }: { op: PrintDrawOp }) {
   );
 }
 
-/** Vạch mã vạch minh họa — dãy bề rộng cố định, không mang dữ liệu. */
-const BARS = [2, 1, 3, 1, 1, 2, 1, 3, 2, 1, 1, 3, 1, 2, 2, 1, 3, 1, 1, 2, 3, 1, 2, 1, 1, 3, 2, 1, 2, 1, 3, 1, 1, 2, 1, 3];
-/** Vị trí bắt đầu của từng vạch (đơn vị mô-đun, mỗi vạch cách nhau một mô-đun trắng). */
-const BAR_STARTS = BARS.map((_, i) => BARS.slice(0, i).reduce((a, b) => a + b + 1, 0));
-const BAR_TOTAL = BARS.reduce((a, b) => a + b + 1, 0);
-
-function Barcode({ x, y, width, height }: { x: number; y: number; width: number; height: number }) {
-  const unit = width / BAR_TOTAL;
-  return (
-    <G>
-      {BARS.map((w, i) => (
-        <Rect key={i} x={x + BAR_STARTS[i] * unit} y={y} width={w * unit} height={height} fill={SKELETON_TEXT} />
-      ))}
-    </G>
-  );
-}
-
-/** Khung xám cho phần tem của sàn ở trên và dưới vùng chú thích. */
-function CarrierSkeleton({ preview }: { preview: PrintTemplatePreview }) {
-  const { page, zone } = preview;
-  const left = zone.left;
-  const width = zone.width;
-  const above = zone.top;
-  const belowTop = zone.top + zone.height;
-  const below = page.height - belowTop;
-  const boxTop = 96;
-  return (
-    <G>
-      {above > 150 ? (
-        <>
-          <Rect x={left} y={12} width={width * 0.28} height={9} rx={2} fill={SKELETON} />
-          <Rect x={left + width * 0.72} y={12} width={width * 0.28} height={9} rx={2} fill={SKELETON} />
-          <Barcode x={left + width * 0.16} y={30} width={width * 0.68} height={36} />
-          <Rect x={left + width * 0.3} y={73} width={width * 0.4} height={9} rx={2} fill={SKELETON} />
-          <Rect x={left} y={boxTop} width={width} height={above - boxTop} fill="none" stroke={SKELETON} strokeWidth={1} />
-          {[0, 1, 2, 3].map((i) => (
-            <Rect
-              key={i}
-              x={left + 8}
-              y={boxTop + 12 + i * 15}
-              width={width * (i === 0 ? 0.34 : i === 3 ? 0.42 : 0.52)}
-              height={6}
-              rx={2}
-              fill={SKELETON}
-            />
-          ))}
-          <Rect x={left + width * 0.66} y={boxTop + 12} width={width * 0.24} height={14} rx={2} fill={SKELETON} />
-          <Rect x={left + width * 0.66} y={boxTop + 32} width={width * 0.3} height={14} rx={2} fill={SKELETON} />
-          <SvgText x={left + width / 2} y={above - 12} textAnchor="middle" fontSize={7} fill={SKELETON_TEXT}>
-            Phần của sàn: mã vạch, địa chỉ — giữ nguyên
-          </SvgText>
-        </>
-      ) : null}
-      {below > 40 ? (
-        <>
-          <Rect x={left} y={belowTop} width={width} height={below - 8} fill="none" stroke={SKELETON} strokeWidth={1} />
-          <Rect x={left + 8} y={belowTop + 12} width={width * 0.3} height={6} rx={2} fill={SKELETON} />
-          <Rect x={left + 8} y={belowTop + 26} width={width * 0.2} height={12} rx={2} fill={SKELETON} />
-          <Rect x={left + width * 0.6} y={belowTop + 12} width={width * 0.3} height={6} rx={2} fill={SKELETON} />
-        </>
-      ) : null}
-    </G>
-  );
-}
-
 function Paper({ width, height, children }: { width: number; height: number; children: React.ReactNode }) {
   return (
     <View
@@ -145,24 +87,69 @@ function Paper({ width, height, children }: { width: number; height: number; chi
   );
 }
 
+/** Viền nét đứt quanh một khung Hubsell in thêm (nới ra 1,5 pt); khung khuyết góc trên-trái thì viền đi hình chữ L. */
+function ZoneMark({ zone, notch }: { zone: PrintBox; notch?: { width: number; height: number } }) {
+  const g = 1.5;
+  if (!notch) {
+    return (
+      <Rect
+        x={zone.left - g}
+        y={zone.top - g}
+        width={zone.width + g * 2}
+        height={zone.height + g * 2}
+        rx={2}
+        fill="none"
+        stroke={ZONE_MARK}
+        strokeWidth={1}
+        strokeDasharray="4 3"
+      />
+    );
+  }
+  const l = zone.left - g;
+  const t = zone.top - g;
+  const r = zone.left + zone.width + g;
+  const b = zone.top + zone.height + g;
+  const nx = zone.left + notch.width - g;
+  const ny = zone.top + notch.height - g;
+  return (
+    <Path
+      d={`M${nx} ${t} H${r} V${b} H${l} V${ny} H${nx} Z`}
+      fill="none"
+      stroke={ZONE_MARK}
+      strokeWidth={1}
+      strokeDasharray="4 3"
+      strokeLinejoin="round"
+    />
+  );
+}
+
 /**
- * Tờ vận đơn: khung xám của sàn + phần Hubsell in thêm trong khung nét đứt.
- * `showOps` = false khi sàn chưa in được chú thích; `dimmed` khi mẫu đang tắt (vẽ mờ để thấy
- * bật lên thì ra gì).
+ * Tờ vận đơn: hình tem mẫu của sàn + phần Hubsell in thêm trong khung nét đứt.
+ * `showOps` = false khi sàn chưa in được chú thích; `off` khi tờ in ra là nguyên tem sàn (mẫu đang tắt và
+ * không ở chế độ chỉ-in-ghi-chú) — khi đó chỉ còn khung nét đứt cho thấy bật lên thì in vào đâu.
  */
 export function LabelSheet({
+  platform,
   preview,
   width,
   showOps,
-  dimmed,
+  off,
 }: {
+  platform: TemplatePlatform;
   preview: PrintTemplatePreview;
   width: number;
   showOps: boolean;
-  dimmed: boolean;
+  off: boolean;
 }) {
+  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const { page, zone, label } = preview;
   const height = Math.round((width * page.height) / page.width);
+  const draw = showOps && !off;
+  const keep = draw ? (preview.keep ?? null) : null;
+  // Mẫu khuyết: tem sàn vẫn vẽ đủ, chỉ phủ trắng các ô bị bỏ rồi đặt lại mảnh cần giữ.
+  const cover = draw ? (preview.cover ?? null) : null;
+  const footer = draw ? (preview.footer ?? null) : null;
+  const zoneMarked = draw ? label.ops.length > 0 : preview.layout !== "compact" && !preview.tailOnly;
   return (
     <Paper width={width} height={height}>
       <Svg
@@ -171,25 +158,49 @@ export function LabelSheet({
         viewBox={`0 0 ${page.width} ${page.height}`}
         accessibilityLabel="Tờ vận đơn xem trước"
       >
-        <CarrierSkeleton preview={preview} />
-        {showOps ? (
-          <G x={zone.left} y={zone.top} opacity={dimmed ? 0.3 : 1}>
+        {cover || !keep ? <LabelArt platform={platform} preview={preview} id={`${id}a`} /> : null}
+        {cover?.map((c, i) => <Rect key={i} x={c.left} y={c.top} width={c.width} height={c.height} fill="#ffffff" />)}
+        {keep || cover ? (
+          <>
+            {(keep ?? []).map((k, i) => (
+              <G key={i}>
+                <Defs>
+                  <ClipPath id={`${id}k${i}`}>
+                    <Rect x={k.to.left} y={k.to.top} width={k.from.width * k.scale} height={k.from.height * k.scale} />
+                  </ClipPath>
+                </Defs>
+                <G clipPath={`url(#${id}k${i})`}>
+                  <G
+                    transform={`translate(${k.to.left - k.from.left * k.scale} ${k.to.top - k.from.top * k.scale}) scale(${k.scale})`}
+                  >
+                    <LabelArt platform={platform} preview={preview} id={`${id}a${i}`} />
+                  </G>
+                </G>
+              </G>
+            ))}
+            {(preview.rules ?? []).map((l, i) => (
+              <Line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="#111111" strokeWidth={0.9} />
+            ))}
+          </>
+        ) : null}
+        {draw ? (
+          <G transform={`translate(${zone.left} ${zone.top})`}>
             {label.ops.map((op, i) => (
               <Op key={i} op={op} />
             ))}
           </G>
         ) : null}
-        <Rect
-          x={zone.left - 1.5}
-          y={zone.top - 1.5}
-          width={zone.width + 3}
-          height={zone.height + 3}
-          rx={2}
-          fill="none"
-          stroke={ZONE_MARK}
-          strokeWidth={1}
-          strokeDasharray="4 3"
-        />
+        {footer ? (
+          <>
+            <G transform={`translate(${footer.zone.left} ${footer.zone.top})`}>
+              {footer.label.ops.map((op, i) => (
+                <Op key={i} op={op} />
+              ))}
+            </G>
+            <ZoneMark zone={footer.zone} notch={footer.label.frame.notch} />
+          </>
+        ) : null}
+        {zoneMarked ? <ZoneMark zone={zone} /> : null}
       </Svg>
     </Paper>
   );
@@ -204,7 +215,7 @@ export function ExtraSheet({ sheet, width }: { sheet: PrintComposed; width: numb
   return (
     <Paper width={width} height={height}>
       <Svg width={width - 2} height={height - 2} viewBox={`0 0 ${boxW} ${boxH}`} accessibilityLabel="Tờ kèm xem trước">
-        <G x={margin} y={margin}>
+        <G transform={`translate(${margin} ${margin})`}>
           {sheet.ops.map((op, i) => (
             <Op key={i} op={op} />
           ))}

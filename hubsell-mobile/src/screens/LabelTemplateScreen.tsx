@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useFonts } from "expo-font";
+import Svg, { Line as SvgLine, Rect as SvgRect } from "react-native-svg";
 import { useRouter } from "expo-router";
 import { ApiError } from "@/api/client";
 import {
@@ -24,15 +25,27 @@ import {
 import {
   BLOCK_OPTIONS,
   DEFAULT_SAMPLE,
+  LAYOUT_OPTIONS,
+  NOTES_SAMPLE,
   TABLE_COLUMNS,
+  availableLayouts,
   featuredSamples,
+  knownLayouts,
+  layoutScopeNotes,
+  notesScope,
+  notesSwitchOn,
+  platformNotes,
   platformSupport,
   previewPlatforms,
   printsNothing,
   sameTemplate,
+  setNotesSwitch,
   tableOnlyTemplate,
+  tailOnlyOn,
+  tailOnlyScope,
   targetOptions,
   templateOf,
+  type PrintLayout,
   type PrintTemplate,
   type PrintTemplatePreview,
   type PrintTemplateState,
@@ -49,15 +62,17 @@ import { ExtraSheet, LABEL_FONTS, LabelSheet } from "@/components/LabelPreview";
 import { SegmentedTabs } from "@/components/SegmentedTabs";
 
 // ============================================================
-// MÀN "TÙY CHỈNH PHIẾU IN" — chú thích trên vận đơn (viết lại 09/12/2026,
-// docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.15; bản đầu 19/11 chỉ thay bảng sản phẩm TikTok).
+// MÀN "THIẾT LẬP PHIẾU IN" — chú thích trên vận đơn (viết lại 09/12/2026, theo kịp trang web
+// /orders/print-template 10/12/2026; hiện trạng ở docs/CHU-THICH-VAN-DON.md).
 //
 // Một việc: chọn thông tin đóng hàng in thêm lên vận đơn của sàn — vẫn MỘT tờ. Mẫu lưu theo
 // shop, áp ở máy chủ lúc dựng tệp in → web và app in ra cùng một tờ.
 //
-// Bố cục: MỘT công tắc → tờ xem trước (vẽ từ lệnh vẽ của máy chủ, đổi theo từng công tắc) →
-// "In những gì" → Lưu. Không có "in ở đâu", không có ô nhập mm: chỗ in do Hubsell đo sẵn theo
-// từng sàn. Mẫu riêng cho từng gian tạo / gán trên web; ở đây chỉ chỉnh nội dung của nó.
+// Bố cục: HAI công tắc tách nhau ("In ghi chú của đơn" — mẫu cố định, bật sẵn; "In thêm thông tin
+// đóng hàng" — mở ra phần tùy chỉnh) → tờ xem trước (vẽ từ lệnh vẽ của máy chủ) → "Mẫu phiếu" →
+// "In những gì" → dòng nhắn → Lưu. Không có "in ở đâu", không có ô nhập mm: chỗ in do Hubsell đo
+// sẵn theo từng sàn. Mẫu riêng cho từng gian tạo / gán trên web; ở đây chỉ chỉnh nội dung của nó.
+// Cùng câu chữ với web — sửa một bên thì sửa bên kia.
 // ============================================================
 
 /** Chờ ngần này sau lần bấm cuối mới xin tờ xem trước — gõ dòng nhắn không gọi máy chủ từng ký tự. */
@@ -107,7 +122,7 @@ export function LabelTemplateScreen() {
         >
           <Ionicons name="chevron-back" size={24} color="#64748b" />
         </Pressable>
-        <Text className="flex-1 text-lg font-bold text-slate-900 dark:text-slate-100">Tùy chỉnh phiếu in</Text>
+        <Text className="flex-1 text-lg font-bold text-slate-900 dark:text-slate-100">Thiết lập phiếu in</Text>
       </View>
 
       {!state ? (
@@ -143,7 +158,8 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
   /** Bản đang chỉnh (chưa lưu) của mẫu đang chọn; null = chưa đổi gì. */
   const [edits, setEdits] = useState<PrintTemplate | null>(null);
   const [pickedPlatform, setPickedPlatform] = useState<TemplatePlatform | null>(null);
-  const [pickedSample, setPickedSample] = useState(DEFAULT_SAMPLE);
+  /** Đơn mẫu khách tự chọn; null = để màn tự chọn theo tờ đang xem (đơn có ghi chú khi tờ chỉ in ở đuôi). */
+  const [pickedSample, setPickedSample] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "print" | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
@@ -159,9 +175,26 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
   const platform: TemplatePlatform =
     pickedPlatform && platforms.includes(pickedPlatform) ? pickedPlatform : (platforms[0] ?? "TIKTOK");
   const samples = useMemo(() => featuredSamples(state.samples), [state.samples]);
-  const sample = samples.some((s) => s.key === pickedSample) ? pickedSample : (samples[0]?.key ?? DEFAULT_SAMPLE);
   const sup = platformSupport(state, platform);
   const platformLabel = CHANNEL_LABEL[platform];
+  // Tùy chỉnh tắt nhưng còn in ghi chú của đơn, và sàn này có mẫu chỉ-in-ghi-chú → tờ xem trước là mẫu đó.
+  const notes = platformNotes(state, platform);
+  const notesOn = notesSwitchOn(draft);
+  const notesMode = !draft.enabled && notesOn && notes !== null && sup !== "none";
+  // Mẫu Chuẩn của sàn giữ nguyên ô hàng hóa (Shopee): Hubsell chỉ in ở đuôi vận đơn.
+  const tailMode = draft.enabled && sup === "full" && tailOnlyOn(state, platform, draft);
+  // Chưa chọn đơn mẫu: tờ chỉ in ở đuôi thì mở sẵn đơn CÓ ghi chú, để thấy ngay ghi chú nằm ở đâu.
+  const wantedSample = pickedSample ?? (notesMode || tailMode ? NOTES_SAMPLE : DEFAULT_SAMPLE);
+  const sample = samples.some((s) => s.key === wantedSample) ? wantedSample : (samples[0]?.key ?? DEFAULT_SAMPLE);
+  const carriers = state.platforms.find((p) => p.platform === platform)?.carriers ?? null;
+  const layouts = useMemo(() => availableLayouts(state, override?.channelIds), [state, override]);
+  const layoutCards = useMemo(() => {
+    const known = knownLayouts(state);
+    return LAYOUT_OPTIONS.filter((o) => known.includes(o.key) || draft.layout === o.key);
+  }, [state, draft.layout]);
+  const layoutNotes = useMemo(() => layoutScopeNotes(state, layouts, override?.channelIds), [state, layouts, override]);
+  const notesWhere = notesScope(state, override?.channelIds);
+  const tailWhere = tailOnlyScope(state, override?.channelIds);
 
   // Sàn mới in được bảng + dòng nhắn → xem trước đúng phần đó, không vẽ thứ chưa in được.
   const shown = useMemo(() => (sup === "table-only" ? tableOnlyTemplate(draft) : draft), [draft, sup]);
@@ -227,7 +260,9 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
         tone: "ok",
         text: clean.enabled
           ? "Đã lưu. Áp dụng từ lượt in kế tiếp — trên app lẫn web."
-          : "Đã lưu. Vận đơn in nguyên phiếu của sàn.",
+          : notesSwitchOn(clean)
+            ? "Đã lưu. Vận đơn chỉ in thêm ghi chú của đơn, ở nơi tem có chỗ."
+            : "Đã lưu. Vận đơn in nguyên phiếu của sàn.",
       });
     } catch (err) {
       setMessage({ tone: "error", text: err instanceof ApiError ? err.message : "Chưa lưu được — thử lại" });
@@ -259,7 +294,10 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
   const sheetWidth = Math.max(200, Math.min(SHEET_MAX_WIDTH, Math.floor(windowWidth) - 56));
   const table = draft.pickTable;
   const messageMax = state.limits.shopMessageMax;
-  const extraSheets = sup !== "none" && preview ? preview.sheets : [];
+  const extraSheets = sup !== "none" && draft.enabled && preview ? preview.sheets : [];
+  /** Phần tùy chỉnh (mẫu phiếu, in những gì, dòng nhắn) chỉ chỉnh được khi công tắc "In thêm" đang bật. */
+  const locked = !canEdit || !draft.enabled;
+  const messageLines = draft.shopMessage.split("\n").length;
 
   return (
     <>
@@ -315,20 +353,54 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
         ) : null}
 
         <Card className="p-4">
-          <View className="flex-row items-center gap-3">
+          <View className="flex-row items-start gap-3">
             <View className="min-w-0 flex-1">
-              <Text className="text-sm font-bold text-slate-900 dark:text-slate-100">In chú thích lên vận đơn</Text>
+              <Text className="text-sm font-bold text-slate-900 dark:text-slate-100">In ghi chú của đơn lên vận đơn</Text>
               <Text className="mt-0.5 text-xs leading-[17px] text-slate-500 dark:text-slate-400">
-                Hubsell in thêm thông tin đóng hàng vào đúng ô hàng hóa trên vận đơn của sàn — vẫn một tờ, không che
-                mã vạch. Tắt thì in nguyên phiếu của sàn.
+                Lời nhắn của người mua và ghi chú của shop in ở đuôi vận đơn, chỉ khi đơn có ghi chú. Tem của sàn giữ
+                nguyên. Mẫu cố định, không cần chỉnh gì thêm.
               </Text>
+              <Text className="mt-1 text-xs leading-[17px] text-slate-500 dark:text-slate-400">
+                {notesWhere
+                  ? `Áp dụng cho đơn ${notesWhere}. Đơn khác in ghi chú khi bật phần in thêm thông tin đóng hàng bên dưới.`
+                  : "Vận đơn của các gian này in ghi chú khi bật phần in thêm thông tin đóng hàng bên dưới."}
+              </Text>
+            </View>
+            <Switch
+              value={notesOn}
+              disabled={!canEdit}
+              onValueChange={(on) => patch(setNotesSwitch(draft, on))}
+              trackColor={{ true: "#10b981" }}
+              accessibilityLabel="In ghi chú của đơn lên vận đơn"
+            />
+          </View>
+        </Card>
+
+        <Card className="mt-3 p-4">
+          <View className="flex-row items-start gap-3">
+            <View className="min-w-0 flex-1">
+              <Text className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                {override
+                  ? `In thêm thông tin đóng hàng cho các gian dùng mẫu “${override.name}”`
+                  : "In thêm thông tin đóng hàng lên vận đơn"}
+              </Text>
+              <Text className="mt-0.5 text-xs leading-[17px] text-slate-500 dark:text-slate-400">
+                Sản phẩm cần nhặt, dấu số món, dấu hỏa tốc, dòng nhắn của shop… in vào đúng ô hàng hóa trên vận đơn
+                của sàn — vẫn một tờ, không che mã vạch. Chọn nội dung ở bên dưới.
+              </Text>
+              {tailWhere ? (
+                <Text className="mt-1 text-xs leading-[17px] text-slate-500 dark:text-slate-400">
+                  Riêng vận đơn {tailWhere}, mẫu Chuẩn giữ nguyên ô hàng hóa của sàn: chỉ in ghi chú của đơn và dòng
+                  nhắn của shop ở đuôi vận đơn.
+                </Text>
+              ) : null}
             </View>
             <Switch
               value={draft.enabled}
               disabled={!canEdit}
               onValueChange={(on) => patch({ ...draft, enabled: on })}
               trackColor={{ true: "#10b981" }}
-              accessibilityLabel="In chú thích lên vận đơn"
+              accessibilityLabel="In thêm thông tin đóng hàng lên vận đơn"
             />
           </View>
         </Card>
@@ -366,7 +438,13 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
           <View className="mt-3 items-center rounded-xl bg-slate-100 p-3 dark:bg-slate-800">
             {preview && fontsReady ? (
               <View style={{ opacity: previewStatus === "loading" ? 0.7 : 1, gap: 10 }}>
-                <LabelSheet preview={preview} width={sheetWidth} showOps={sup !== "none"} dimmed={!draft.enabled} />
+                <LabelSheet
+                  platform={platform}
+                  preview={preview}
+                  width={sheetWidth}
+                  showOps={sup !== "none"}
+                  off={!draft.enabled && !notesMode}
+                />
                 {extraSheets.map((sheet, i) => (
                   <View key={i} style={{ gap: 6 }}>
                     <Text className="text-center text-[11px] leading-4 text-slate-500 dark:text-slate-400" style={TABULAR}>
@@ -392,14 +470,36 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
 
           <View className="mt-2.5 gap-1.5 px-1">
             {sup === "none" ? (
-              <Text className="text-xs leading-[17px] text-slate-700 dark:text-slate-200">
+              <Note>
                 Hubsell chưa in được chú thích lên vận đơn {platformLabel}. Đơn {platformLabel} vẫn in nguyên phiếu
                 của sàn.
-              </Text>
+              </Note>
+            ) : notesMode ? (
+              <>
+                <Note>
+                  {preview?.footer
+                    ? "Đang in ghi chú của đơn ở đuôi vận đơn (khung nét đứt). Phần còn lại là nguyên phiếu của sàn."
+                    : "Đơn mẫu này không có ghi chú nên in nguyên phiếu của sàn. Chọn đơn mẫu “Ghi chú ngắn” để xem ghi chú nằm ở đâu."}
+                </Note>
+                {notes?.carriers && notes.carriers.length > 0 ? (
+                  <Note>
+                    Áp dụng cho đơn {platformLabel} giao qua {notes.carriers.join(", ")}. Đơn của hãng vận chuyển khác
+                    in nguyên phiếu của sàn.
+                  </Note>
+                ) : null}
+                {preview?.footer?.label.truncatedNotes ? (
+                  <Note>Ghi chú dài quá khung nên được cắt bớt ở cuối bằng dấu “…”.</Note>
+                ) : null}
+              </>
             ) : !draft.enabled ? (
-              <Text className="text-xs leading-[17px] text-slate-700 dark:text-slate-200">
-                Đang tắt — vận đơn in nguyên phiếu của sàn. Bật công tắc để in phần mờ ở trên.
-              </Text>
+              <Note>
+                Đang tắt — vận đơn {platformLabel} in nguyên phiếu của sàn như hình.
+                {preview?.tailOnly
+                  ? ""
+                  : notesOn
+                    ? " Bật “In thêm thông tin đóng hàng” để in ghi chú và nội dung khác vào khung nét đứt."
+                    : " Bật một trong hai công tắc để in thêm lên vận đơn."}
+              </Note>
             ) : (
               <>
                 {printsNothing(draft) ? (
@@ -407,10 +507,30 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
                     Chưa chọn in gì — vận đơn vẫn in như phiếu của sàn.
                   </Text>
                 ) : null}
+                {preview?.tailOnly ? (
+                  <Note>
+                    Mẫu Chuẩn giữ nguyên ô hàng hóa trên vận đơn {platformLabel}: tên, phân loại, số lượng in như tem
+                    của sàn. Hubsell chỉ in ghi chú của đơn và dòng nhắn của shop ở đuôi vận đơn
+                    {preview.footer
+                      ? " (khung nét đứt)."
+                      : ". Đơn mẫu này không có ghi chú và shop chưa đặt dòng nhắn nên in nguyên phiếu của sàn."}{" "}
+                    Bảng sản phẩm, các dấu và giờ in không in trên vận đơn {platformLabel} ở mẫu này.
+                  </Note>
+                ) : null}
                 {sup === "table-only" ? (
-                  <Text className="text-xs leading-[17px] text-slate-700 dark:text-slate-200">
-                    Trên vận đơn {platformLabel} hiện mới in được bảng sản phẩm và dòng nhắn.
-                  </Text>
+                  <Note>Trên vận đơn {platformLabel} hiện mới in được bảng sản phẩm và dòng nhắn.</Note>
+                ) : null}
+                {preview?.layout && preview.layout !== draft.layout ? (
+                  <Note>
+                    Vận đơn {platformLabel} chưa in được mẫu {LAYOUT_OPTIONS.find((o) => o.key === draft.layout)?.title}{" "}
+                    — đơn {platformLabel} in theo mẫu Chuẩn như hình.
+                  </Note>
+                ) : null}
+                {sup === "full" && carriers && carriers.length > 0 ? (
+                  <Note>
+                    Vận đơn {platformLabel} hiện in được chú thích với đơn giao qua {carriers.join(", ")}. Đơn của hãng
+                    vận chuyển khác vẫn in nguyên phiếu của sàn.
+                  </Note>
                 ) : null}
                 {extraSheets.length > 0 ? (
                   <Text className="text-xs leading-[17px] text-slate-700 dark:text-slate-200" style={TABULAR}>
@@ -418,27 +538,55 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
                     dòng hàng nào bị cắt.
                   </Text>
                 ) : null}
-                {preview?.label.truncatedNotes ? (
-                  <Text className="text-xs leading-[17px] text-slate-700 dark:text-slate-200">
-                    Ghi chú dài quá khung nên được cắt bớt ở cuối bằng dấu “…”.
-                  </Text>
+                {preview?.label.truncatedNotes || preview?.footer?.label.truncatedNotes ? (
+                  <Note>Ghi chú dài quá khung nên được cắt bớt ở cuối bằng dấu “…”.</Note>
                 ) : null}
               </>
             )}
             <Text className="text-[11px] leading-4 text-slate-400 dark:text-slate-500">
-              Khung nét đứt là phần Hubsell in thêm. Đơn và tem ở đây là mẫu minh họa; phần của sàn giữ nguyên như
-              sàn cấp.
+              Khung nét đứt là phần Hubsell in thêm. Đơn và tem ở đây là mẫu minh họa
+              {platform === "SHOPEE"
+                ? " (tem SPX Express)"
+                : platform === "TIKTOK"
+                  ? " (tem J&T Express, giao tiêu chuẩn — tem của hãng khác có nửa trên khác)"
+                  : ""}
+              ; người mua, địa chỉ, mã đều là dữ liệu giả.
             </Text>
           </View>
         </Card>
 
+        {layouts.length > 1 ? (
+          <>
+            <SectionTitle text="Mẫu phiếu" />
+            <View style={{ gap: 8, opacity: draft.enabled ? 1 : 0.6 }} accessibilityRole="radiogroup">
+              {layoutCards.map((o) => (
+                <LayoutCard
+                  key={o.key}
+                  layout={o.key}
+                  title={o.title}
+                  hint={layouts.includes(o.key) ? o.hint : "Chưa in được với vận đơn của sàn shop đang dùng."}
+                  picked={draft.layout === o.key}
+                  disabled={locked || !layouts.includes(o.key)}
+                  unavailable={!layouts.includes(o.key)}
+                  onPress={() => patch({ ...draft, layout: o.key })}
+                />
+              ))}
+              {layoutNotes.map((text) => (
+                <Text key={text} className="px-1 text-[11px] leading-4 text-slate-500 dark:text-slate-400">
+                  {text}
+                </Text>
+              ))}
+            </View>
+          </>
+        ) : null}
+
         <SectionTitle text="In những gì" />
-        <Card className="px-4">
+        <Card className="px-4" style={{ opacity: draft.enabled ? 1 : 0.6 }}>
           <ToggleRow
             title="Bảng sản phẩm cần nhặt"
             hint="Số lượng đứng cuối dòng. Đơn nhiều sản phẩm tự co chữ, chia hai cột; vẫn không vừa thì in thêm tờ kèm"
             value={table.on}
-            disabled={!canEdit}
+            disabled={locked}
             onToggle={() => patch({ ...draft, pickTable: { ...table, on: !table.on } })}
           />
           {table.on ? (
@@ -449,7 +597,7 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
                     key={col.key}
                     label={col.title}
                     checked={table[col.key]}
-                    disabled={!canEdit}
+                    disabled={locked}
                     onPress={() => patch({ ...draft, pickTable: { ...table, [col.key]: !table[col.key] } })}
                   />
                 ))}
@@ -465,7 +613,7 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
               title={opt.title}
               hint={opt.hint}
               value={draft[opt.key]}
-              disabled={!canEdit}
+              disabled={locked}
               onToggle={() => patch({ ...draft, [opt.key]: !draft[opt.key] })}
               border
             />
@@ -473,24 +621,27 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
         </Card>
 
         <SectionTitle text="Dòng nhắn in trên mọi đơn" />
-        <Card className="p-3">
+        <Card className="p-3" style={{ opacity: draft.enabled ? 1 : 0.6 }}>
           <TextInput
             className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-            placeholder="VD: Hàng dễ vỡ, quay video khi mở hàng"
+            placeholder="Ví dụ: Quay video khi mở hàng để được hỗ trợ đổi trả"
             placeholderTextColor="#94a3b8"
             value={draft.shopMessage}
-            editable={canEdit}
+            editable={!locked}
             multiline
             // Đủ chỗ cho 120 ký tự ở màn 320 px (4 dòng) — ô trên web không tự cao lên như máy thật.
             style={{ minHeight: 92, textAlignVertical: "top" }}
             maxLength={messageMax}
             onFocus={onInputFocus}
-            onChangeText={(text) => patch({ ...draft, shopMessage: text.replace(/\n/g, " ") })}
+            // Enter để tự ngắt dòng; quá 3 dòng thì máy chủ dồn phần thừa vào dòng cuối khi lưu.
+            onChangeText={(text) => patch({ ...draft, shopMessage: text })}
             accessibilityLabel="Dòng nhắn in trên mọi đơn"
           />
           <View className="mt-1.5 flex-row justify-between gap-2">
             <Text className="min-w-0 flex-1 text-[11px] leading-4 text-slate-400 dark:text-slate-500">
-              In đậm trong khung, trên đầu phần chú thích. Để trống nếu không cần.
+              In ở đuôi tờ phiếu, dài thì tự xuống dòng; bấm Enter để tự ngắt dòng (tối đa 3 dòng). Để trống thì
+              không in. Đường liên kết sẽ bị bỏ khi lưu.
+              {messageLines > 3 ? " Đang quá 3 dòng — phần thừa sẽ dồn vào dòng thứ ba." : ""}
             </Text>
             <Text className="text-[11px] text-slate-400 dark:text-slate-500" style={TABULAR}>
               {[...draft.shopMessage].length}/{messageMax}
@@ -500,9 +651,9 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
 
         <Text className="mt-4 px-1 text-[11px] leading-4 text-slate-400 dark:text-slate-500">
           {targets.length > 0
-            ? "Tạo, đổi tên hoặc gán gian cho mẫu riêng: làm trên web, ở Đơn hàng › In phiếu › Thiết lập."
+            ? "Tạo, đổi tên hoặc gán gian cho mẫu riêng: làm trên web, ở Đơn hàng › Thiết lập phiếu in."
             : state.channels.length > 1
-              ? "Mẫu này dùng cho mọi gian, in trên app lẫn trên web. Cần gian in khác nhau thì tạo mẫu riêng trên web, ở Đơn hàng › In phiếu › Thiết lập."
+              ? "Mẫu này dùng cho mọi gian, in trên app lẫn trên web. Cần gian in khác nhau thì tạo mẫu riêng trên web, ở Đơn hàng › Thiết lập phiếu in."
               : "Mẫu áp khi in trên app lẫn trên web. Mã vạch, mã phân tuyến và địa chỉ trên vận đơn luôn là của sàn."}
         </Text>
       </ScrollView>
@@ -571,6 +722,119 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
         </View>
       </View>
     </>
+  );
+}
+
+/** Một câu giải thích dưới tờ xem trước. */
+function Note({ children }: { children: React.ReactNode }) {
+  return <Text className="text-xs leading-[17px] text-slate-700 dark:text-slate-200">{children}</Text>;
+}
+
+const THUMB_INK = "#64748b";
+const THUMB_MARK = "#10b981";
+const THUMB_BARS = [0, 3, 5, 9, 11, 14, 18, 20, 23, 27, 29, 32];
+
+/** Hình nhỏ cho thấy chú thích nằm đâu trên tờ vận đơn (ô xanh = phần Hubsell in) — cùng hình với thẻ trên web. */
+function LayoutThumb({ layout }: { layout: PrintLayout }) {
+  const box = (x: number, y: number, w: number, h: number) => (
+    <SvgRect x={x} y={y} width={w} height={h} fill="none" stroke={THUMB_INK} strokeWidth={0.8} />
+  );
+  const mark = (x: number, y: number, w: number, h: number) => (
+    <SvgRect x={x} y={y} width={w} height={h} rx={1} fill={THUMB_MARK} fillOpacity={0.3} stroke={THUMB_MARK} strokeWidth={1} />
+  );
+  const big = layout === "trim2";
+  return (
+    <View style={{ width: 44, height: 62, borderRadius: 3, borderWidth: 1, borderColor: "#cbd5e1", overflow: "hidden" }}>
+      <Svg width={42} height={60} viewBox="0 0 44 62">
+        <SvgRect width={44} height={62} fill="#ffffff" />
+        {THUMB_BARS.map((x, i) => (
+          <SvgRect key={i} x={5 + x} y={4} width={i % 3 === 0 ? 2 : 1} height={7} fill={THUMB_INK} />
+        ))}
+        {layout === "compact" ? (
+          <>
+            {box(4, 14, 36, 13)}
+            <SvgLine x1={22} x2={22} y1={14} y2={27} stroke={THUMB_INK} strokeWidth={0.8} />
+            <SvgRect x={30.5} y={15.5} width={8} height={8} fill={THUMB_INK} />
+            <SvgRect x={6} y={16.5} width={12} height={1.4} fill={THUMB_INK} />
+            <SvgRect x={6} y={19.5} width={9} height={1.4} fill={THUMB_INK} />
+            {box(4, 27, 36, 5)}
+            {mark(4, 32, 36, 26)}
+          </>
+        ) : (
+          <>
+            {box(4, 14, 36, 10)}
+            {box(4, 24, 36, 5)}
+            {box(4, 29, 36, 16)}
+            <SvgRect x={30} y={30.5} width={8.5} height={8.5} fill={THUMB_INK} />
+            {box(4, 45, 36, 13)}
+            {layout === "inside" ? (
+              mark(5.5, 30.5, 22, 11)
+            ) : layout === "tail" ? (
+              mark(4, 52, 36, 6)
+            ) : (
+              // Mẫu khuyết: ô hàng hóa như Chuẩn + ô ghi chú riêng ở cuối tem (trim2 cao hơn).
+              <>
+                {mark(5.5, 30.5, 22, big ? 7.5 : 11)}
+                <SvgRect x={4} y={big ? 41 : 48} width={36} height={big ? 17 : 10} rx={1} fill="#ffffff" />
+                {mark(4, big ? 41 : 48, 36, big ? 17 : 10)}
+                {(big ? [0, 1, 2] : [0, 1]).map((i) => (
+                  <SvgRect key={i} x={7} y={(big ? 44.5 : 50.5) + i * 3.6} width={i === 1 ? 24 : 29} height={1.3} fill={THUMB_MARK} />
+                ))}
+              </>
+            )}
+          </>
+        )}
+      </Svg>
+    </View>
+  );
+}
+
+/** Thẻ chọn một kiểu mẫu (chỉ một thẻ sáng). Kiểu chưa in được với sàn của shop thì khóa. */
+function LayoutCard({
+  layout,
+  title,
+  hint,
+  picked,
+  disabled,
+  unavailable,
+  onPress,
+}: {
+  layout: PrintLayout;
+  title: string;
+  hint: string;
+  picked: boolean;
+  disabled: boolean;
+  /** Sàn của shop chưa in được kiểu này → thẻ mờ (khác với cả mục đang khóa vì công tắc tắt: mục tự mờ một lần). */
+  unavailable: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      className={`flex-row items-start gap-3 rounded-2xl border p-3 active:opacity-80 ${
+        picked
+          ? "border-emerald-500 bg-emerald-50 dark:border-emerald-400/60 dark:bg-emerald-500/15"
+          : "border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900"
+      } ${unavailable && !picked ? "opacity-60" : ""}`}
+      disabled={disabled}
+      onPress={() => {
+        hapticSelect();
+        onPress();
+      }}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: picked, disabled }}
+      accessibilityLabel={title}
+    >
+      <LayoutThumb layout={layout} />
+      <View className="min-w-0 flex-1">
+        <Text className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</Text>
+        <Text className="mt-0.5 text-[11px] leading-4 text-slate-500 dark:text-slate-400">{hint}</Text>
+      </View>
+      <Ionicons
+        name={picked ? "radio-button-on" : "radio-button-off"}
+        size={18}
+        color={picked ? "#10b981" : "#94a3b8"}
+      />
+    </Pressable>
   );
 }
 
