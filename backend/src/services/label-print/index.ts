@@ -29,6 +29,7 @@ import {
 } from "./annotate";
 import { collectLabels, type PrintFailure } from "./collect";
 import { loadOwnerTemplateSet } from "./template-store";
+import type { OwnerTemplateSet } from "./template/resolve";
 
 export type { PrintFailure } from "./collect";
 
@@ -111,14 +112,20 @@ export async function buildPrintFile(input: {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const orders = orderIds.map((id) => byId.get(id)).filter((r): r is PrintOrder => Boolean(r));
 
+  // Chú thích trên vận đơn chỉ vẽ được lên vận đơn tải RIÊNG từng đơn (tệp gộp của sàn không tách được trang) →
+  // chia đường TRƯỚC khi lấy tem: đơn nào sẽ được chèn (mẫu tùy chỉnh đang bật, hoặc đơn có ghi chú của mẫu
+  // chỉ-in-ghi-chú) thì báo adapter tải riêng; đơn còn lại vẫn đi tệp gộp. Trước 10/12/2026 bước này chạy SAU khi
+  // lấy tem nên lượt in nhiều đơn Shopee không kèm phiếu xuất hàng ra tệp gộp, không tờ nào được chèn.
+  const templates = wantLabels ? await loadTemplatesForPrint(ownerId) : null;
+  const planned = templates ? routeOrders(templates, orders) : EMPTY_ROUTES;
+
   // Không in kèm phiếu xuất hàng → cho sàn trả MỘT tệp cho nhiều đơn.
   const { single, combinedByFirst, inCombined, combinedParts, failed } = await collectLabels(
     wantLabels ? orders : [],
-    { combined: !wantPickList }
+    { combined: !wantPickList, singleIds: new Set(planned.blocks.map((b) => b.order.id)) }
   );
 
-  // Chú thích trên vận đơn: chỉ vận đơn tải RIÊNG từng đơn (tệp gộp của sàn không tách được trang).
-  const routes = await routeForPrint(ownerId, orders.filter((o) => single.has(o.id)));
+  const routes = templates ? routeOrders(templates, orders.filter((o) => single.has(o.id))) : EMPTY_ROUTES;
 
   // Vị trí lấy hàng: cho phiếu nhặt (mọi đơn) hoặc cho cột vị trí của bảng trên vận đơn (đơn
   // bật cột đó). Một câu cho cả lượt; shop không dùng vị trí thì ra map rỗng.
@@ -203,7 +210,7 @@ export async function buildPrintFile(input: {
 
 /**
  * Kho lưu bản GỐC của sàn → in lại cũng áp mẫu ĐANG bật của gian, để tờ in lại giống tờ in lần
- * đầu (bộ khối mới thì có thêm tem IN LẠI). Không áp được / lỗi → trả nguyên tệp đã lưu.
+ * đầu. Không áp được / lỗi → trả nguyên tệp đã lưu.
  */
 export async function applySavedLabelTemplate(input: {
   ownerId: string;
@@ -245,15 +252,21 @@ export async function applySavedLabelTemplate(input: {
 
 const EMPTY_ROUTES: AnnotateRoutes = { blocks: [], legacy: [], notReady: 0 };
 
-/** Đọc mẫu của shop (hai câu) rồi chia đường cho từng đơn. Lỗi đọc mẫu → in nguyên phiếu sàn. */
-async function routeForPrint(ownerId: string, orders: PrintOrder[]): Promise<AnnotateRoutes> {
-  if (orders.length === 0) return EMPTY_ROUTES;
+/** Đọc mẫu của shop (hai câu cho cả lượt). Lỗi đọc mẫu → null, in nguyên phiếu sàn. */
+async function loadTemplatesForPrint(ownerId: string): Promise<OwnerTemplateSet | null> {
   try {
-    return routeOrders(await loadOwnerTemplateSet(ownerId), orders);
+    return await loadOwnerTemplateSet(ownerId);
   } catch (err) {
     console.error(`[label-print] LỖI đọc mẫu chú thích của shop ${ownerId} — in nguyên phiếu sàn:`, err);
-    return EMPTY_ROUTES;
+    return null;
   }
+}
+
+/** Đọc mẫu của shop rồi chia đường cho từng đơn (in lại một tờ từ kho vận đơn đã in). */
+async function routeForPrint(ownerId: string, orders: PrintOrder[]): Promise<AnnotateRoutes> {
+  if (orders.length === 0) return EMPTY_ROUTES;
+  const templates = await loadTemplatesForPrint(ownerId);
+  return templates ? routeOrders(templates, orders) : EMPTY_ROUTES;
 }
 
 async function safePlans(

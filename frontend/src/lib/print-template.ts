@@ -8,15 +8,17 @@
 
 import type { ChannelName, LabelSummary, PrintLayout, PrintTemplate, PrintTemplateState } from "@/lib/api";
 
-export type BlockKey = "buyerNote" | "sellerNote" | "itemCount" | "express" | "reprint" | "printedAt";
+export type BlockKey = "itemCount" | "express" | "printedAt";
 
-/** Thứ tự = thứ tự hiện trên màn (thứ người gói cần nhất đứng trước). */
+/**
+ * Thứ tự = thứ tự hiện trên màn (thứ người gói cần nhất đứng trước). Lời nhắn của người mua + ghi chú của shop
+ * KHÔNG còn ở đây: từ 10/12/2026 là công tắc riêng "In ghi chú của đơn" (anh Trung: mẫu riêng, chỉ một nút bật).
+ * Dấu IN LẠI cũng đã bỏ 10/12/2026 (anh Trung: "không cần thiết") — máy chủ không còn in, trường `reprint` chỉ còn
+ * để giữ dữ liệu cũ.
+ */
 export const BLOCK_OPTIONS: { key: BlockKey; title: string; hint: string }[] = [
-  { key: "buyerNote", title: "Lời nhắn của người mua", hint: "Chỉ in khi đơn có lời nhắn" },
-  { key: "sellerNote", title: "Ghi chú của shop", hint: "Chỉ in khi shop có ghi chú trên đơn" },
   { key: "itemCount", title: "Dấu số món", hint: "Chỉ in khi đơn từ 2 món, để người gói đếm đủ" },
   { key: "express", title: "Dấu HỎA TỐC", hint: "Chỉ in với đơn giao hỏa tốc" },
-  { key: "reprint", title: "Dấu IN LẠI", hint: "Chỉ in từ lần in thứ hai, kèm giờ in lần đầu" },
   { key: "printedAt", title: "Giờ in", hint: "In trên mọi đơn" },
 ];
 
@@ -42,6 +44,7 @@ export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
     a.itemCount === b.itemCount &&
     a.express === b.express &&
     a.reprint === b.reprint &&
+    a.orderNotes === b.orderNotes &&
     a.buyerNote === b.buyerNote &&
     a.sellerNote === b.sellerNote &&
     a.printedAt === b.printedAt &&
@@ -96,15 +99,58 @@ export function layoutScope(state: PrintTemplateState, layout: PrintLayout, chan
     .join("; ");
 }
 
+/** Công tắc "In ghi chú của đơn" đang bật không (bản lưu từ app cũ có thể đã bỏ cả hai loại ghi chú → coi là tắt). */
+export function notesSwitchOn(t: PrintTemplate): boolean {
+  return t.orderNotes && (t.buyerNote || t.sellerNote);
+}
+
+/** Gạt công tắc "In ghi chú của đơn": bật là bật CẢ hai loại ghi chú (web không có ô riêng từng loại). */
+export function setNotesSwitch(t: PrintTemplate, on: boolean): PrintTemplate {
+  return on ? { ...t, orderNotes: true, buyerNote: true, sellerNote: true } : { ...t, orderNotes: false };
+}
+
+/** Sàn này có mẫu "chỉ in ghi chú" (in ghi chú ở đuôi vận đơn mà không cần bật tùy chỉnh) không. */
+export function platformNotes(state: PrintTemplateState, platform: ChannelName): { carriers: string[] | null } | null {
+  return state.platforms.find((x) => x.platform === platform)?.notes ?? null;
+}
+
+/**
+ * Mẫu "chỉ in ghi chú" áp cho đơn nào của shop, vd "Shopee giao qua SPX Express, SPX Express - Trong Ngày".
+ * null = chưa sàn nào của shop có mẫu này.
+ */
+export function notesScope(state: PrintTemplateState, channelIds?: string[]): string | null {
+  const parts = previewPlatforms(state, channelIds)
+    .map((p) => ({ p, notes: platformNotes(state, p) }))
+    .filter((x) => x.notes !== null)
+    .map((x) => (x.notes!.carriers ? `${SCOPE_LABEL[x.p]} giao qua ${x.notes!.carriers.join(", ")}` : SCOPE_LABEL[x.p]));
+  return parts.length > 0 ? parts.join("; ") : null;
+}
+
+/**
+ * Các sàn của shop mà mẫu Chuẩn GIỮ NGUYÊN ô hàng hóa của sàn (chỉ in ghi chú + dòng nhắn ở đuôi vận đơn), vd
+ * "Shopee". null = không sàn nào như vậy.
+ */
+export function tailOnlyScope(state: PrintTemplateState, channelIds?: string[]): string | null {
+  const parts = previewPlatforms(state, channelIds)
+    .filter((p) => state.platforms.find((x) => x.platform === p)?.tailOnlyInside)
+    .map((p) => SCOPE_LABEL[p]);
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+/** Bản nháp này in trên sàn `platform` theo mẫu Chuẩn-giữ-nguyên-ô-hàng-hóa không (kiểu mẫu sàn chưa in được thì về Chuẩn). */
+export function tailOnlyOn(state: PrintTemplateState, platform: ChannelName, t: PrintTemplate): boolean {
+  const p = state.platforms.find((x) => x.platform === platform);
+  if (!p?.tailOnlyInside) return false;
+  return t.layout === "inside" || !(p.layouts ?? []).includes(t.layout);
+}
+
 /** Bật mẫu mà không tích ô nào và không có dòng nhắn → tờ in ra y như phiếu sàn. */
 export function printsNothing(t: PrintTemplate): boolean {
   return (
     !t.pickTable.on &&
     !t.itemCount &&
     !t.express &&
-    !t.reprint &&
-    !t.buyerNote &&
-    !t.sellerNote &&
+    !notesSwitchOn(t) &&
     !t.printedAt &&
     t.shopMessage.trim() === ""
   );
@@ -121,11 +167,13 @@ const FEATURED_SAMPLES: { key: string; label: string }[] = [
   { key: "F", label: "45 món" },
   { key: "O", label: "Ghi chú ngắn" },
   { key: "K", label: "Ghi chú dài" },
-  { key: "L", label: "Hỏa tốc, in lại" },
+  { key: "L", label: "Hỏa tốc" },
   { key: "M", label: "Có vị trí kệ" },
 ];
 
 export const DEFAULT_SAMPLE = "C";
+/** Đơn mẫu mở sẵn khi shop chỉ in ghi chú (tùy chỉnh tắt): đơn có ghi chú, để thấy ngay ghi chú nằm ở đâu. */
+export const NOTES_SAMPLE = "O";
 
 export function featuredSamples(samples: PrintTemplateState["samples"]): { key: string; label: string }[] {
   const known = new Set(samples.map((s) => s.key));
@@ -155,6 +203,12 @@ export function platformSupport(state: PrintTemplateState, platform: ChannelName
   const p = state.platforms.find((x) => x.platform === platform);
   if (p?.ready) return "full";
   return p?.legacy ? "table-only" : "none";
+}
+
+/** Shop đang in ghi chú của đơn (mẫu Mặc định hoặc một mẫu riêng đã gán gian) — cho dòng lối vào ở hộp In. */
+export function notesPrintingOn(state: PrintTemplateState): boolean {
+  if (state.overrides.some((o) => notesSwitchOn(o.template) && o.channelIds.length > 0)) return true;
+  return notesSwitchOn(state.template);
 }
 
 /** Có gian nào đang in chú thích không — cho dòng lối vào ở hộp In. */

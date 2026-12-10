@@ -272,6 +272,18 @@ describe("renderOrderLabel — bộ đơn mẫu × 3 sàn × 2 mẫu in", () => 
       it(`${platform} · mẫu ${name}: mọi ca vẽ được, không lệnh nào lọt khung, số tờ đúng`, async () => {
         for (const s of PRINT_SAMPLES) {
           const { result, pages, sourcePages, fonts } = await render(platform, s.facts, template);
+          if (platform === ChannelName.SHOPEE) {
+            // Mẫu Chuẩn của Shopee GIỮ NGUYÊN ô hàng hóa của sàn (anh Trung 10/12): chỉ chèn ghi chú của đơn + dòng
+            // nhắn của shop ở chân tem; không bảng, không dấu, không tờ kèm, không bỏ trang nào của sàn.
+            const hasTail = Boolean(s.facts.buyerNote?.trim() || s.facts.sellerNote?.trim() || template.shopMessage.trim());
+            expect(result.applied, `ca ${s.key}`).toBe(hasTail);
+            expect(result.composed, `ca ${s.key}`).toBeNull();
+            expect(result.extraSheets, `ca ${s.key}`).toBe(0);
+            expect(pages, `ca ${s.key}`).toBe(sourcePages);
+            if (hasTail) expectInside(result.footer!, pdfMeasurer(fonts));
+            else expect(result.skipped, `ca ${s.key}`).toBe("empty");
+            continue;
+          }
           expect(result.applied, `ca ${s.key}`).toBe(true);
           const c = result.composed!;
           expectInside(c, pdfMeasurer(fonts));
@@ -286,13 +298,19 @@ describe("renderOrderLabel — bộ đơn mẫu × 3 sàn × 2 mẫu in", () => 
     }
   }
 
-  it("ca thường gặp (1, 3, 8 dòng) gọn trong MỘT tờ ở cả ba sàn; 45 dòng thì có tờ kèm", async () => {
+  it("ca thường gặp (1, 3, 8 dòng) gọn trong MỘT tờ ở cả ba sàn; 45 dòng thì có tờ kèm — trừ Shopee mẫu Chuẩn (không vẽ bảng nên không bao giờ có tờ kèm)", async () => {
     for (const platform of PLATFORMS) {
       for (const key of ["A", "B", "C", "D", "G", "H", "I", "K", "L", "M", "N"]) {
         const { result } = await render(platform, sample(key), ON);
         expect(result.extraSheets, `${platform} ca ${key}`).toBe(0);
       }
       const big = await render(platform, sample("F"), ON);
+      if (platform === ChannelName.SHOPEE) {
+        expect(big.result.composed).toBeNull();
+        expect(big.result.extraSheets).toBe(0);
+        expect(big.pages).toBe(big.sourcePages);
+        continue;
+      }
       expect(big.result.composed!.overflow).toBe(true);
       expect(big.result.extraSheets).toBeGreaterThanOrEqual(1);
     }
@@ -329,15 +347,18 @@ describe("kiểu mẫu: Chèn đuôi phiếu và Rút gọn (tem mẫu)", () => 
     expect(page.width).toBeCloseTo(A6.width, 1);
     expect(page.height).toBeCloseTo(A6.height, 1);
     expect(text).toContain("mavandon:");
-    // Trang gốc nhúng MỘT lần rồi vẽ lại qua khung cắt → tệp rút gọn không nặng hơn tệp Chuẩn là mấy.
-    const inside = await render(ChannelName.SHOPEE, sample("C"), ON);
+    // Trang gốc nhúng MỘT lần rồi vẽ lại qua khung cắt → tệp rút gọn không nặng hơn tệp Chuẩn là mấy (tệp Chuẩn có
+    // chèn chữ: đơn mẫu có ghi chú — mẫu Chuẩn của Shopee chỉ chèn ở chân tem).
+    const inside = await render(ChannelName.SHOPEE, sample("O"), ON);
+    expect(inside.result.applied).toBe(true);
     expect(bytes.length).toBeLessThan(inside.bytes.length * 1.3);
   });
 
-  it("Rút gọn nhận được nhiều dòng hơn Chuẩn: đơn 45 dòng Chuẩn phải ra tờ kèm, Rút gọn vẫn gọn một tờ", async () => {
+  it("đơn 45 dòng: Chuẩn (Shopee) không vẽ bảng — in nguyên phiếu sàn, không tờ kèm; Rút gọn vẽ bảng gọn trong một tờ", async () => {
     const inside = await render(ChannelName.SHOPEE, sample("F"), { ...ON, layout: "inside" });
     const compact = await render(ChannelName.SHOPEE, sample("F"), { ...ON, layout: "compact" });
-    expect(inside.result.composed!.overflow).toBe(true);
+    expect(inside.result).toMatchObject({ applied: false, skipped: "empty", composed: null, extraSheets: 0 });
+    expect(inside.pages).toBe(inside.sourcePages);
     expect(compact.result.layout).toBe("compact");
     expect(compact.result.composed!.overflow).toBe(false);
     expect(compact.pages).toBe(1);
@@ -427,16 +448,31 @@ describe("dòng nhắn của shop ở chân tem (footer)", () => {
     expect(moldPlacement(trial, "inside", { allowTrial: true }).footer).toEqual(real.footer);
   });
 
-  it("tem mẫu SPX: dòng nhắn in ở chân tem, khung chính không còn dòng nhắn; không có dòng nhắn thì không phủ chân tem", async () => {
+  it("tem mẫu SPX: dòng nhắn in ở chân tem, ô hàng hóa của sàn KHÔNG bị viết gì; không có dòng nhắn / ghi chú thì in nguyên phiếu sàn", async () => {
     const withMsg = await render(ChannelName.SHOPEE, sample("C"), MSG);
     expect(withMsg.result.applied).toBe(true);
     expect(withMsg.result.footer).not.toBeNull();
-    const inZone = withMsg.result.composed!.ops.filter((o) => o.op === "text").map((o) => (o as { text: string }).text);
-    expect(inZone.some((t) => t.startsWith("Quay video"))).toBe(false);
+    expect(withMsg.result.composed).toBeNull();
+    expect(withMsg.pages).toBe(withMsg.sourcePages);
     const inFoot = withMsg.result.footer!.ops.filter((o) => o.op === "text").map((o) => (o as { text: string }).text);
     expect(inFoot.join(" ")).toBe(MSG.shopMessage);
     const none = await render(ChannelName.SHOPEE, sample("C"), ON);
     expect(none.result.footer).toBeNull();
+    expect(none.result).toMatchObject({ applied: false, skipped: "empty" });
+    // Khuôn Shopee KHÔNG có chân tem (Giao Hàng Nhanh, Viettel Post…): mẫu Chuẩn không có chỗ nào để chèn → in nguyên
+    // phiếu sàn, không tính là lỗi — kể cả khi đơn có ghi chú và shop có dòng nhắn.
+    const labelPdf = await fakeLabel(ChannelName.SHOPEE, sample("O"));
+    const out = await PDFDocument.create();
+    const noFoot = await renderOrderLabel(out, await embedPrintFonts(out), {
+      labelPdf,
+      platform: ChannelName.SHOPEE,
+      facts: sample("O"),
+      template: MSG,
+      carrier: "Giao Hàng Nhanh",
+      allowSampleMolds: false,
+    });
+    expect(noFoot).toMatchObject({ applied: false, skipped: "no-footer", composed: null, footer: null, moldKey: null });
+    expect(out.getPageCount()).toBe((await PDFDocument.load(labelPdf)).getPageCount());
   });
 
   it("đơn chỉ có dòng nhắn: chỉ phủ chân tem, ô hàng hóa của sàn còn nguyên", async () => {
@@ -456,7 +492,7 @@ describe("dòng nhắn của shop ở chân tem (footer)", () => {
     expect(r.result.footer).not.toBeNull();
   });
 
-  it("GHI CHÚ của đơn mặc định in ở chân tem SPX (kiểu Chuẩn); dài quá thì ở lại ô hàng hóa; tem không có chân (TikTok) không đổi", async () => {
+  it("GHI CHÚ của đơn in ở chân tem SPX (kiểu Chuẩn), ô hàng hóa không bị viết; dài quá thì dòng nhắn nhường chỗ rồi mới cắt; tem không có chân (TikTok) không đổi", async () => {
     const textsOf = (c: { ops: { op: string }[] } | null) => (c?.ops ?? []).filter((o) => o.op === "text").map((o) => (o as unknown as { text: string }).text).join(" ");
     const short = { ...sample("C"), buyerNote: "2 đen, 2 trắng, 1 đỏ", sellerNote: "Tặng kèm 1 móc khóa" };
     const r = await render(ChannelName.SHOPEE, short, ON);
@@ -470,10 +506,22 @@ describe("dòng nhắn của shop ở chân tem (footer)", () => {
     // Shop tắt hai ô ghi chú → không in, chân tem để nguyên.
     const off = await render(ChannelName.SHOPEE, short, { ...ON, buyerNote: false, sellerNote: false });
     expect(off.result.footer).toBeNull();
-    // Ghi chú dài (đơn mẫu K): chân tem in không đủ → ghi chú ở ô hàng hóa như trước, chân tem chỉ có dòng nhắn.
+    expect(r.result.composed).toBeNull();
+    // MỘT ghi chú ngắn + dòng nhắn của shop: cả hai cùng ở chân tem (chân tem SPX cao 24,6 pt ≈ hai dòng chữ 7 pt).
+    const bothFit = await render(ChannelName.SHOPEE, { ...short, buyerNote: null }, { ...ON, shopMessage: "Cảm ơn bạn" });
+    expect(textsOf(bothFit.result.footer)).toContain("Tặng kèm 1 móc khóa");
+    expect(textsOf(bothFit.result.footer)).toContain("Cảm ơn bạn");
+    // HAI ghi chú + dòng nhắn: không đủ chỗ cho cả ba ở cỡ 7 pt → in hai ghi chú, đơn đó không in dòng nhắn.
+    const three = await render(ChannelName.SHOPEE, short, { ...ON, shopMessage: "Cảm ơn bạn" });
+    expect(textsOf(three.result.footer)).toContain("2 đen, 2 trắng, 1 đỏ");
+    expect(textsOf(three.result.footer)).toContain("Tặng kèm 1 móc khóa");
+    expect(textsOf(three.result.footer)).not.toContain("Cảm ơn bạn");
+    // Ghi chú dài (đơn mẫu K): không còn lùi về ô hàng hóa — chân tem chỉ in ghi chú (dòng nhắn nhường chỗ), thừa thì cắt "…".
     const long = await render(ChannelName.SHOPEE, sample("K"), MSG);
-    expect(textsOf(long.result.composed)).toContain("Khách nhắn:");
-    expect(textsOf(long.result.footer)).toBe(MSG.shopMessage);
+    expect(long.result.composed).toBeNull();
+    expect(long.result.extraSheets).toBe(0);
+    expect(textsOf(long.result.footer)).toContain("Khách nhắn:");
+    expect(textsOf(long.result.footer)).not.toContain("Quay video");
     // TikTok không có chân tem: ghi chú vẫn trong khung chính.
     const tiktok = await render(ChannelName.TIKTOK, short, ON);
     expect(tiktok.result.footer).toBeNull();
@@ -622,11 +670,15 @@ describe("mẫu khuyết (trim1 / trim2) — mới có trên khuôn mẫu", () =
     expect(r.result.footer!.frame).toEqual({ width: spx.trims!.trim1!.notes.right - spx.trims!.trim1!.notes.left, height: spx.trims!.trim1!.notes.top - spx.trims!.trim1!.notes.bottom });
   });
 
-  it("đơn KHÔNG có ghi chú / dòng nhắn: không khuyết — vẽ y như kiểu Chuẩn", async () => {
-    const plain = await render(ChannelName.SHOPEE, sample("C"), { ...ON, layout: "inside" });
+  it("đơn KHÔNG có ghi chú / dòng nhắn: không khuyết — bảng vẽ trong khung chính của khuôn (mẫu khuyết không thuộc luật 'Chuẩn giữ nguyên ô hàng hóa')", async () => {
     const trimmed = await render(ChannelName.SHOPEE, sample("C"), { ...ON, layout: "trim2" });
     expect(trimmed.result.footer).toBeNull();
-    expect(trimmed.result.composed).toEqual(plain.result.composed);
+    expect(trimmed.result.applied).toBe(true);
+    expect(trimmed.result.composed!.frame).toEqual({ width: spx.zone.right - spx.zone.left, height: spx.zone.top - spx.zone.bottom });
+    expect(trimmed.result.composed!.table?.rows).toBe(sample("C").lines.length);
+    // Cùng đơn, mẫu Chuẩn: không vẽ gì.
+    const plain = await render(ChannelName.SHOPEE, sample("C"), { ...ON, layout: "inside" });
+    expect(plain.result).toMatchObject({ applied: false, skipped: "empty", composed: null });
   });
 
   it("TikTok: khung ghi chú chỉ nhận ghi chú, dòng nhắn của shop vẫn ở đáy phiếu đóng gói; đơn chỉ có dòng nhắn thì không khuyết", async () => {

@@ -1833,3 +1833,208 @@ production): hai câu hiện đúng năm hãng; nền sáng 1280 / 1440, nền t
 
 **Chưa (như 10.38):** in ra giấy; đơn nhiều món thật của ba hãng; Viettel Post mới 5 tem / 2 gian, chưa soi nét kẻ dọc, viền
 phải cách mã QR 3,0 pt; app chưa nêu tên hãng (chờ đợt update app).
+
+### 10.40 Ghi chú người bán Shopee gõ SAU khi đơn về: sàn KHÔNG đổi `update_time` → Hubsell không tự lấy được (đo 10/12 chiều, một đơn)
+
+Anh Trung (kèm hình một đơn Shopee "Chờ xử lý" của gian anh): "Anh vừa thêm chú thích trên shopee sao ở Hubsell chưa có? Hay
+anh chưa bật" → "Tức là anh sẽ phải ấn chuẩn bị hàng thì mới có sao?" → "Vậy em push và đọc đi".
+
+**Không phải do chưa bật:** trường `note` xin mặc định từ bản `76575e32` cho mọi gian; bảng đơn web hiện "Shop ghi: …" dưới cụm
+sản phẩm khi cột `sellerNote` có chữ (`components/orders/order-notes.tsx`).
+
+**Theo mã, ghi chú chỉ vào khi đơn được LẤY LẠI từ sàn** (`get_order_detail`): (1) đơn mới về; (2) sàn báo đơn đổi trạng thái
+(`processShopeeOrderEvent`); (3) đồng bộ nền theo cửa sổ `update_time` thấy đơn "vừa cập nhật".
+
+**Đọc đúng đơn đó trên prod** (script `order-note-probe.ts --order <mã đơn>`, chế độ mới ở commit `06c49acb`, worker bản
+`06c49acb`, chỉ đọc, MỘT lệnh `get_order_detail`, không in nội dung ghi chú, không tạo tệp tạm):
+
+| | Trạng thái | Ghi chú người bán | Mốc giờ |
+|---|---|---|---|
+| Database Hubsell | PENDING | 0 ký tự | — |
+| Shopee trả | READY_TO_SHIP | **199 ký tự** (khóa `note` có) | `create_time` 56 phút trước · `update_time` **51 phút trước** · `note_update_time`: sàn KHÔNG trả khóa này |
+
+- Sàn ĐANG trả ghi chú người bán có chữ → tên trường `note` đúng, lần đầu thấy một ghi chú người bán Shopee có chữ.
+- `update_time` đứng ở mốc 5 phút sau khi đơn tạo (≈ 16:22), trong khi anh gõ ghi chú sau đó khá lâu (anh nhắn "vừa thêm" lúc
+  ≈ 17:00) → **sửa ghi chú không làm `update_time` của đơn nhảy** → đường (3) không bắt được; cũng không thấy sàn báo (database
+  vẫn trống sau ≥ 15 phút). **Mức chắc: MỘT đơn, suy từ mốc giờ + lời anh; chưa đọc tài liệu sàn nói gì.**
+- Hệ quả hiện tại: ghi chú gõ sau khi đơn về chỉ vào Hubsell khi đơn ĐỔI TRẠNG THÁI (thường là sau Chuẩn bị hàng → sàn báo →
+  lấy lại đơn). Ghi chú gõ SAU khi đã chuẩn bị hàng có thể không bao giờ về trước lúc in. Bảng đơn không thấy ghi chú lúc đơn
+  còn "Chờ xử lý". Chưa thấy đường "Chuẩn bị hàng → ghi chú về → in" chạy trên đơn thật.
+
+**Anh thử tiếp trên chính đơn đó (10/12, sau 17:14, anh gửi hai hình) — ĐƯỜNG "ghi chú người bán có chữ → lưu → in" ĐÃ CHẠY TRỌN:**
+- Bấm Chuẩn bị hàng xong, bảng đơn web hiện "Shop ghi: …" dưới sản phẩm → sàn báo đổi trạng thái → Hubsell lấy lại đơn kèm
+  `note` → lưu `sellerNote` (đường (2) ở trên) — đúng như đọc từ mã.
+- Tờ in (xem bản PDF, tem SPX Express, kiểu Chuẩn): ghi chú 199 ký tự in ở CHÂN TEM, ba dòng chữ nhỏ, có nhãn "Shop ghi:";
+  dòng nhắn của shop nằm ở đáy ô hàng hóa (in chung ở chân tem phải nhỏ hơn 7 pt nên tách — đúng luật `planFooter`); QR,
+  tiền thu, ô chữ ký còn nguyên. **Em đoán sai ở lượt trước** ("199 ký tự là dài, sẽ nằm trong ô hàng hóa"): chân tem in đủ
+  ở cỡ nhỏ nên ghi chú vẫn ở chân tem.
+- Dòng nhắn trên tờ đó là nguyên văn câu chỉ dẫn dưới ô nhập ("In ở đuôi tờ phiếu, dài thì tự xuống dòng…"): mã KHÔNG tự điền
+  câu này vào dòng nhắn (nó chỉ là dòng chữ phụ dưới ô, `block-list.tsx`) → là nội dung đang lưu trong mẫu của gian anh (chữ
+  thử). Đã nhắc anh xóa nếu không chủ ý.
+- Còn hở: ghi chú gõ SAU khi đã chuẩn bị hàng (đơn không đổi trạng thái nữa cho tới lúc giao) — chưa có đường lấy; bảng đơn
+  không thấy ghi chú lúc đơn còn "Chờ xử lý". Anh 10/12: "Chưa làm để anh chuẩn bị hàng thử xem có không trước" → hai hướng sửa
+  ở trên VẪN CHƯA làm. Chưa in tờ này ra giấy (hình anh gửi là bản PDF).
+
+**Hướng sửa (chưa làm, chờ anh chốt — đều thêm lệnh ĐỌC sàn):**
+1. Lấy lại ghi chú ngay TRƯỚC KHI IN: một lệnh `get_order_detail` cho mỗi 50 đơn Shopee của lượt in. Tờ in luôn có ghi chú
+   mới nhất, kể cả gõ sau khi chuẩn bị hàng.
+   - **Sửa số em nói sai lúc đầu ("lượt in ~3 lệnh / đơn → thêm dưới 1 %"):** đường in thật (`services/fulfillment/shopee.ts`)
+     gọi THEO LÔ 50 đơn — mỗi lô ≈ 4–5 lệnh (loại phiếu, tạo phiếu, hỏi kết quả ≥ 1, tải tệp ≥ 1); con số 3 lệnh / đơn là của
+     script đo (lấy từng đơn). Vậy thêm 1 lệnh / lô = **+20–25 % riêng trên đường in**, tuyệt đối là +0,02 lệnh / đơn.
+   - So với cả vòng đời đơn: mỗi lần sàn báo đổi trạng thái đã là 1 lệnh `get_order_detail` riêng cho đơn đó (ước 4–6 lần / đơn
+     — em ƯỚC từ số trạng thái, chưa đo) → thêm 0,02 lệnh / đơn là dưới 1 %. Quy mô 1 triệu đơn / ngày toàn Shopee, in đủ lô:
+     ≈ 20.000 lệnh / ngày; trần xấu nhất = 1 lệnh cho mỗi lượt in (shop in từng đơn một).
+   - Không quét, không nhân theo số gian: chỉ phát sinh khi có lượt in thật, gọi vào đúng gian đang in (hạn mức Shopee theo
+     gian, sàn không công bố số). Chỉ gọi khi shop ĐANG bật in chú thích + ô "Ghi chú của shop" (không bật → 0 lệnh thêm).
+     Lệnh hỏng / 429 → in với ghi chú đang lưu, KHÔNG làm hỏng lượt in.
+2. Bảng đơn thấy sớm: lấy lại ghi chú cho đơn Shopee "Chờ xử lý" KHI shop mở danh sách (có giãn nhịp theo gian, giữ ở
+   database / hàng đợi chứ không ở RAM) thay vì quét định kỳ mọi gian — quét định kỳ ≈ 1 lệnh / gian / nhịp cho mọi gian kể cả
+   gian không ai xem (2 ngày gần đây: ≈ 1.400 đơn Shopee / 91 gian → ≈ 100 lệnh mỗi nhịp).
+   - Mức này MỚI là phần đụng mô hình lớn: số lệnh đi theo số gian × số lần mở trang, không theo số đơn in. Ước 50.000 gian,
+     mỗi gian mở danh sách 20 lần / ngày sau khi giãn nhịp → ≈ 1 triệu lệnh / ngày (số 20 là em tự giả định). Em đề nghị CHƯA
+     làm mức 2.
+
+### 10.41 MẪU "CHỈ IN GHI CHÚ" — công tắc riêng, bật sẵn, chỉ Shopee (10/12 chiều tối) — ĐÃ PUSH 10/12 tối cùng 10.42–10.43 (xem 10.44)
+
+**Anh Trung 10/12:** "phần chú thích của shop và của khách hàng thì anh nghĩ nên là một mẫu riêng. Mẫu này không thể sửa hay
+chèn thêm mà chỉ có một nút bật." Em hỏi ba điểm; anh chọn trên thẻ: **công tắc riêng** (không phải một lựa chọn trong "Mẫu
+phiếu") và **bật sẵn cho mọi shop**; nhắn thêm: "Làm cho shopee thôi. tiktok đã có sẵn chú thích rồi không cần phải làm".
+Điểm thứ ba (tem không có chỗ ở đuôi) anh chưa trả lời → em làm theo phương án em đề nghị: chỉ hãng có chân tem.
+
+**Hành vi sau khi lên production (ĐỔI HÀNH VI với mọi shop):**
+- Trường mới `orderNotes` trong mẫu (mặc định `true`, dữ liệu cũ chưa có trường này cũng đọc ra `true`) — độc lập với công
+  tắc tùy chỉnh `enabled`.
+- Shop KHÔNG bật tùy chỉnh (mẫu tắt, chưa từng lưu mẫu, hoặc còn mẫu cũ của app chỉ cho TikTok) + `orderNotes` bật + đơn
+  **Shopee** có lời nhắn người mua / ghi chú của shop + hãng có **chân tem** (`footer` của khuôn: SPX Express, SPX Express -
+  Trong Ngày) → in ghi chú ở chân tem, **không đụng ô hàng hóa, không bỏ trang nào của sàn, không tờ kèm, không dòng nhắn**.
+  Mẫu cố định `notesOnlyTemplate()`. Ghi chú dài quá chân tem (cỡ nhỏ nhất 5,5 pt, khoảng ba dòng) thì CẮT bằng "…" — không
+  có chỗ khác để lùi (`composeFooterNotes`).
+- Đơn không có ghi chú: không vào đường nào, tệp tem không bị mở ra. Hãng Shopee khác (Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh,
+  Viettel Post — khuôn không có chân tem), TikTok, Lazada: in nguyên phiếu sàn như trước.
+- Shop ĐANG bật tùy chỉnh: ghi chú in cùng các khối khác như trước, nhưng theo công tắc mới (`orderNotes && buyerNote` /
+  `orderNotes && sellerNote`); tắt công tắc → không in ghi chú ở sàn nào.
+- Shop còn mẫu cũ của app (chưa lưu mẫu mới): màn mở ra với công tắc ghi chú BẬT (`legacyToPrintTemplate` nay bật ba cờ ghi
+  chú) → nếu shop đó lưu mẫu mới với tùy chỉnh bật thì đơn TikTok có ghi chú cũng in ghi chú (trước đây không).
+- Tắt cho cả sàn: gỡ `SHOPEE` khỏi `NOTES_ONLY_PLATFORMS` (`config/label-molds.ts`) rồi push. Từng shop: gạt công tắc.
+
+**PHÁT HIỆN khi rà đường in (lỗi có từ lúc bật khuôn Shopee 00:33 10/12, em không thấy vì chỉ thử in một đơn):** in NHIỀU
+đơn Shopee một lượt, không kèm phiếu xuất hàng (mặc định của hộp In) thì sàn trả MỘT tệp gộp; chú thích chỉ vẽ được lên tem
+tải riêng (mục 10.13 đã ghi "tệp gộp vẫn in nguyên — chưa chú thích", lúc đó Shopee chưa có khuôn) → shop bật "In chú thích
+lên vận đơn" mà in từ hai đơn Shopee cùng loại phiếu trở lên thì **không tờ nào có chú thích**, không có câu báo. Suy từ mã
+(`collectLabels(…, { combined: !wantPickList })` chạy TRƯỚC bước chia đường), **chưa xem trên lượt in thật nhiều đơn**.
+- Sửa trong cùng thay đổi này: chia đường trước khi lấy tem; đơn SẼ được chèn (`routes.blocks`) đưa vào `singleIds` → adapter
+  Shopee tải riêng các đơn đó, đơn còn lại vẫn một tệp gộp. Hệ quả thứ tự tờ in: tệp gộp nằm ở vị trí đơn đầu của nó, đơn tải
+  riêng nằm ở vị trí của mình → một lượt in lẫn hai loại thì đơn có chú thích có thể ra sau cụm gộp đứng trước nó.
+- **Số lệnh gọi sàn thêm** (lệnh `download_shipping_document`, tải riêng chạy tuần tự như đường in kèm phiếu xuất hàng):
+  - Mẫu chỉ-in-ghi-chú: +1 lệnh cho mỗi đơn Shopee CÓ ghi chú trong lượt in nhiều đơn. Đo 10/12 (mục 10.35): 1.404 đơn
+    Shopee / 2 ngày có 8 lời nhắn người mua, 0 ghi chú người bán ≈ 0,6 % → ≈ +0,006 lệnh / đơn; 1 triệu đơn Shopee / ngày
+    ≈ 6.000 lệnh / ngày nếu tỉ lệ giữ nguyên (sẽ tăng khi shop dùng ghi chú người bán — chưa có số).
+  - Shop BẬT tùy chỉnh: mọi đơn Shopee của hãng có khuôn tải riêng = 1 lệnh / đơn thay cho 1 lệnh / tối đa 50 đơn (lượt 50 đơn:
+    ≈ 4–5 lệnh → ≈ 53–54 lệnh, chậm hơn khoảng 10 lần theo chú thích trong mã). Chỉ shop tự bật tùy chỉnh mới chịu; không
+    sửa thì các shop đó không có chú thích khi in nhiều đơn. **Anh chưa duyệt phần này** — muốn giữ tải gộp cho shop bật tùy
+    chỉnh thì đổi `singleIds` chỉ lấy đơn `notesOnly` (một dòng ở `label-print/index.ts`).
+
+**Web (`/orders/print-template`):**
+- Thẻ mới đứng trên: "In ghi chú của đơn lên vận đơn" + một công tắc, không có gì để chỉnh; dòng phạm vi lấy từ máy chủ
+  (`platforms[].notes`): "Áp dụng cho đơn Shopee giao qua SPX Express, SPX Express - Trong Ngày. Đơn khác in ghi chú khi bật
+  phần in thêm thông tin đóng hàng bên dưới."
+- Công tắc cũ "In chú thích lên vận đơn" **em đổi tên** thành "In thêm thông tin đóng hàng lên vận đơn" (hai công tắc "ghi
+  chú" / "chú thích" đứng cạnh nhau dễ lẫn) — anh chưa nhận xét tên này.
+- Hai ô "Lời nhắn của người mua" / "Ghi chú của shop" rút khỏi "In những gì". Gạt công tắc bật = bật cả hai loại.
+- Khung xem trước: tùy chỉnh tắt + công tắc ghi chú bật + sàn có mẫu này → vẽ đúng tờ sẽ in (ghi chú của đơn mẫu ở chân tem,
+  mở sẵn đơn mẫu "Ghi chú ngắn"); đơn mẫu không có ghi chú → nói rõ in nguyên phiếu sàn; TikTok / Lazada → "Đang tắt…".
+- Nút lối vào ở hộp In: ba trạng thái "Đang bật" (tùy chỉnh) / "In ghi chú" / "Đang tắt".
+- App: KHÔNG sửa. App lưu mẫu không gửi `orderNotes` → máy chủ giữ giá trị đang lưu (`parsePrintTemplateForSave`); hai ô ghi
+  chú trên app vẫn có tác dụng khi công tắc bật. App chưa có công tắc mới — thêm vào danh sách chờ đợt update app.
+
+**Kiểm (ở máy):** backend `tsc` + `npm run build` sạch; phần in + route + lớp lấy tem Shopee **261 ca xanh** (18 ca mới: phạm
+vi sàn / hãng, shop chưa lưu mẫu, tắt công tắc, shop mẫu cũ, mẫu riêng của gian, vẽ thật trên tem mẫu, tờ cỡ lạ không tính
+lỗi, app không gửi trường mới, xem trước qua HTTP, danh sách tải riêng tới adapter, Shopee tải riêng + gộp đúng 2 lệnh); web
+`tsc` + eslint sạch, test thuần 15 ca xanh (3 ca mới); soi màn local nền sáng 1280 / 1440, nền tối 1280 / 1700 — không tràn
+ngang. **Chưa:** chạy trên tem thật / gian thật (đường vẽ chân tem là đường đã vẽ thử 12 tem SPX thật ở mục 10.36 và anh in
+thử ở mục 10.40, nhưng đường "tùy chỉnh tắt" + "tải riêng trong lượt gộp" chưa chạy với sàn thật); in ra giấy; app.
+
+### 10.42 BỎ dấu "IN LẠI" (10/12 tối) — ĐÃ PUSH (xem 10.44)
+
+**Anh Trung 10/12** (gửi hình tờ in lại của đơn thử, khoanh dấu "IN LẠI · lần đầu 10/12 17:21" ở đầu ô hàng hóa): "Phần này
+không cần thiết, loại bỏ. Và push đi nhé. Mình sẽ test khi có ca thật rồi push sau". Ngay sau đó, khi em đang chuẩn bị
+commit, anh nhắn **"Khoan push"** kèm luật mới ở 10.43 → **chưa commit, chưa push gì**.
+- **Dấu IN LẠI:** gỡ khối `reprintStamp` khỏi `PRINT_BLOCKS` (xóa tệp `blocks/reprint-stamp.ts`) → không tờ nào còn in dấu
+  này, kể cả shop đã lưu mẫu có `reprint: true`. Tờ in lại nay y như tờ in lần đầu. Trường `reprint` GIỮ trong mẫu (dữ liệu
+  đã lưu, app bản cũ còn gửi) nhưng không còn tác dụng. Web: bỏ ô "Dấu IN LẠI" khỏi "In những gì", nút đơn mẫu "Hỏa tốc, in
+  lại" đổi thành "Hỏa tốc". **App bản đang chạy còn ô "Dấu IN LẠI" — tích cũng không in gì** cho tới đợt update app.
+- **Vì sao phải tải tem riêng (anh hỏi "Sao phải tải riêng? anh chưa hiểu", em đã giải thích):** tệp gộp của sàn không kèm
+  thông tin trang nào của đơn nào; đoán theo thứ tự mà sai thì ghi chú của khách này nằm trên kiện của khách khác. Cách khỏi
+  tải riêng: đọc dòng "Mã đơn hàng" trên từng trang của tệp gộp — **chưa đo** tệp gộp thật có lớp chữ đọc được không, chưa
+  đo bộ nhớ / thời gian đọc chữ trên production. Anh: "Mình sẽ test khi có ca thật" → việc đo này **chưa làm, chờ ca thật**.
+
+### 10.43 SHOPEE · MẪU CHUẨN GIỮ NGUYÊN Ô HÀNG HÓA CỦA SÀN — chỉ chèn ở đuôi tem (10/12 tối) — ĐÃ PUSH (xem 10.44)
+
+**Anh Trung 10/12:** "Khoan push. Nếu đã dùng mẫu tem chuẩn của shopee thì mình không sửa phần gì cả. Chỉ chèn thêm vào đuôi
+mã vận đơn. Không sửa tên, sku, số lượng vẫn để theo phong cách tem chuẩn". Em hỏi lại phạm vi bằng thẻ ba lựa chọn, anh
+chọn **"Chỉ mẫu Chuẩn"** (không phải "Mọi mẫu Shopee", không phải "Chỉ khi tắt in thêm").
+
+**Luật mới (chỉ Shopee — sổ `TAIL_ONLY_INSIDE` trong `config/label-molds.ts`, gỡ sàn khỏi danh sách = về như cũ):**
+- Kiểu mẫu **Chuẩn** (`inside`, kể cả kiểu shop chọn mà khuôn chưa in được nên rơi về Chuẩn): Hubsell **không viết gì vào ô
+  hàng hóa** của tem Shopee — tên, phân loại, SKU, số lượng in đúng như tem của sàn. Bảng sản phẩm, dấu số món, dấu hỏa
+  tốc, giờ in **không in** trên vận đơn Shopee ở mẫu này, kể cả khi shop bật "In thêm thông tin đóng hàng" và tích các ô đó.
+- Thứ duy nhất được chèn: **ghi chú của đơn** (lời nhắn người mua, ghi chú của shop — theo công tắc "In ghi chú của đơn") và
+  **dòng nhắn của shop**, ở **chân tem** (khuôn có `footer`: SPX Express, SPX Express - Trong Ngày).
+- Hãng mà tem **không có chân tem** (Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh, Viettel Post) và hãng chưa có khuôn: mẫu Chuẩn
+  **in nguyên phiếu sàn**, không tính là "chưa in được chú thích". ⚠️ Đây là **thu hẹp so với bản đang chạy trên
+  production**: từ 00:33 10/12 shop bật chú thích được in bảng vào ô hàng hóa của tem GHN / GHN Cồng Kềnh / Viettel Post;
+  sau bản này ba hãng đó không còn được in gì ở mẫu Chuẩn.
+- Hai mẫu khuyết **"Thêm ô ghi chú" / "Ô ghi chú lớn"** (`trim1` / `trim2`, mới có trên khuôn SPX): **giữ như hiện nay** —
+  bảng sản phẩm vẫn viết vào ô hàng hóa, đơn không có ghi chú thì vẽ trong khung chính như trước.
+- TikTok, Lazada: không đổi.
+
+**Chia chỗ ở chân tem (`composeTail`, dùng chung cho mẫu chỉ-in-ghi-chú và mẫu Chuẩn Shopee):** không còn chỗ nào khác để
+lùi (trước đây ghi chú dài lùi về ô hàng hóa, dòng nhắn lùi về đáy khung chính), nên: ghi chú + dòng nhắn in chung khi chữ
+còn từ 7 pt; không đủ thì **chỉ in ghi chú, đơn đó không in dòng nhắn**; ghi chú vẫn không đủ ở cỡ nhỏ nhất thì cắt "…".
+Chân tem SPX cao 24,6 pt: test cho thấy **một** ghi chú ngắn + dòng nhắn ngắn in chung được; **hai** ghi chú (khách nhắn +
+shop ghi) + dòng nhắn thì không — dòng nhắn bị bỏ ở đơn đó. Số 7 pt = ngưỡng `FOOTER_BOTH` có sẵn của `planFooter`, không
+phải số mới.
+
+**Số lệnh gọi sàn — GIẢM so với bản 10.41:** `routeOrders` nay hỏi `tailOnlyFor` trước khi có tệp tem; đơn Shopee của shop
+bật tùy chỉnh mẫu Chuẩn chỉ vào đường vẽ (và vì thế chỉ được tải tem riêng trong lượt in gộp) khi **hãng có chân tem VÀ
+đơn có ghi chú hoặc shop có dòng nhắn**. Shop không đặt dòng nhắn: chỉ đơn có ghi chú tải riêng (đo 10/12: 8 / 1.404 đơn
+Shopee 2 ngày có lời nhắn). Shop **có** dòng nhắn: mọi đơn SPX của shop đó tải riêng (1 lệnh / đơn thay cho 1 / 50 đơn) —
+điểm này anh **chưa nói riêng một câu đồng ý**. Bản mẫu của đơn đi đường này được tắt bảng → lượt in không đọc vị trí kệ.
+
+**Mã:** `config/label-molds.ts` (`TAIL_ONLY_INSIDE`), `molds/resolve.ts` (`tailOnlyPlacement`, `tailOnlyFor`,
+`annotatableCarriers`), `layout/compose.ts` (`composeFooterNotes` → `composeTail`), `render.ts` (nhánh sớm chỉ-chèn-chân-tem
+dùng chung với `notesOnly`; `skipped: "no-footer"`), `annotate.ts` (`routeOrders`), `preview.ts` (`tailOnly` trong kết quả),
+`routes/label-template.ts` (GET `/v2`: `carriers` = hãng thực sự in thêm được — Shopee còn SPX Express, SPX Express - Trong
+Ngày; thêm `tailOnlyInside`). Web: thẻ "In thêm thông tin đóng hàng" thêm dòng "Riêng vận đơn Shopee, mẫu Chuẩn giữ nguyên ô
+hàng hóa của sàn: chỉ in ghi chú của đơn và dòng nhắn của shop ở đuôi vận đơn."; khung xem trước Shopee mở sẵn đơn mẫu "Ghi
+chú ngắn", không còn khung nét đứt quanh ô hàng hóa, câu chú "Mẫu Chuẩn giữ nguyên ô hàng hóa trên vận đơn Shopee…".
+
+**Kiểm (ở máy):** backend `tsc` + `npm run build` sạch; phần in + route + lớp lấy tem Shopee **262 ca xanh** (16 ca đỏ sau
+khi đổi luật đã viết lại theo luật mới, thêm ca: tem GHN thật không chân tem → `no-footer`, `tailOnlyFor` /
+`annotatableCarriers`, hai ghi chú + dòng nhắn); web `tsc` + eslint sạch, **16 ca xanh**; màn local nền sáng 1280 / 1440,
+nền tối 1280 / 1700 không tràn ngang, tab TikTok không đổi.
+**Chưa (lúc viết mục này):** commit / push; gian thật + tem thật (vẽ thử theo luật mới chưa chạy — các lượt vẽ thử 10.36
+chân tem SPX vẫn đúng cho phần chân tem); in ra giấy; app (xem trước trên app chưa biết `tailOnly`; app còn ô "Dấu IN LẠI").
+
+### 10.44 PUSH ba việc 10.41–10.43 (10/12 tối) — PRODUCTION ĐỔI HÀNH VI
+
+**Anh Trung 10/12 tối:** "Push đi" (sau khi xem màn local + danh sách hệ quả). Một commit gồm 10.41 (mẫu chỉ in ghi chú),
+10.42 (bỏ dấu IN LẠI), 10.43 (Shopee mẫu Chuẩn chỉ chèn đuôi tem) + sửa tệp gộp Shopee (đơn sẽ được chèn thì tải tem riêng).
+
+**Production đổi gì kể từ lúc bản này lên:**
+
+| Ai | Trước | Sau |
+|---|---|---|
+| Mọi shop, KHÔNG bật tùy chỉnh, đơn Shopee có ghi chú, giao SPX Express / SPX Express - Trong Ngày | in nguyên phiếu sàn | in thêm ghi chú của đơn ở chân tem (công tắc `orderNotes` bật sẵn) |
+| Shop bật tùy chỉnh, mẫu Chuẩn, đơn Shopee SPX | bảng sản phẩm + dấu + giờ in trong ô hàng hóa | ô hàng hóa giữ nguyên của sàn; chỉ ghi chú + dòng nhắn ở chân tem |
+| Shop bật tùy chỉnh, mẫu Chuẩn, đơn Shopee Giao Hàng Nhanh / GHN - Hàng Cồng Kềnh / Viettel Post | bảng trong ô hàng hóa (từ 00:33 và chiều 10/12) | in nguyên phiếu sàn (tem không có chỗ ở đuôi) |
+| Shop chọn mẫu khuyết (`trim1` / `trim2`), TikTok, Lazada | — | không đổi |
+| Mọi sàn, tờ in lại | dấu "IN LẠI · lần đầu …" | không còn dấu |
+| Lượt in nhiều đơn Shopee không kèm phiếu xuất hàng | tệp gộp của sàn, không tờ nào có chú thích | đơn sẽ được chèn (SPX + có ghi chú, hoặc shop có dòng nhắn) tải tem riêng: +1 lệnh tải / đơn đó |
+
+**Tắt lại:** cả mẫu chỉ-in-ghi-chú: bỏ `SHOPEE` khỏi `NOTES_ONLY_PLATFORMS` rồi push (hoặc từng shop tắt công tắc "In ghi
+chú của đơn"); luật giữ ô hàng hóa: bỏ `SHOPEE` khỏi `TAIL_ONLY_INSIDE` rồi push; cả sàn: `PLATFORM_ANNOTATE.SHOPEE`.
+
+**Kiểm ngay trước push:** backend `npm run build` sạch, phần in + route + lớp lấy tem Shopee 262 ca xanh; web `tsc` sạch,
+16 ca xanh. **Chưa:** tem thật theo luật mới (anh: "Mình sẽ test khi có ca thật"), in ra giấy, app, đo tệp gộp Shopee
+(10.42), câu đồng ý riêng của anh cho việc shop có dòng nhắn → mọi đơn SPX tải tem riêng.

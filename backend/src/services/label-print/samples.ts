@@ -110,8 +110,8 @@ export const PRINT_SAMPLES: PrintSample[] = [
   },
   {
     key: "L",
-    title: "Hỏa tốc + in lại",
-    hint: "Ba dấu cùng hàng không đè nhau",
+    title: "Hỏa tốc",
+    hint: "Hai dấu cùng hàng không đè nhau (đơn đã in một lần — dấu IN LẠI đã bỏ 10/12/2026)",
     facts: facts("L", lines(3), { isExpress: true, firstPrintedAt: FIRST_PRINTED_AT }),
   },
   {

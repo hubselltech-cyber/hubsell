@@ -21,12 +21,12 @@ const pdf = (s: string) => Buffer.from(s);
 
 /** Adapter giả: chỉ cần fetchLabels; ghi lại từng lượt gọi để kiểm nhóm theo gian. */
 function stub(fetch: (ids: string[], combined: boolean) => LabelFetchResult | Promise<LabelFetchResult>) {
-  const calls: { channelId: string; ids: string[]; combined: boolean }[] = [];
+  const calls: { channelId: string; ids: string[]; combined: boolean; singleIds?: string[] }[] = [];
   const saved: { id: string; trackingCode?: string | null; packageId?: string | null }[] = [];
   const adapter = {
-    fetchLabels: async (ch: Channel, refs: { id: string }[], opts?: { combined?: boolean }) => {
+    fetchLabels: async (ch: Channel, refs: { id: string }[], opts?: { combined?: boolean; singleIds?: ReadonlySet<string> }) => {
       const ids = refs.map((r) => r.id);
-      calls.push({ channelId: ch.id, ids, combined: Boolean(opts?.combined) });
+      calls.push({ channelId: ch.id, ids, combined: Boolean(opts?.combined), singleIds: opts?.singleIds ? [...opts.singleIds] : undefined });
       return fetch(ids, Boolean(opts?.combined));
     },
   } as unknown as FulfillmentAdapter;
@@ -96,6 +96,14 @@ describe("collectLabels", () => {
     expect([...r.inCombined].sort()).toEqual(["a", "b", "c"]);
     expect(r.combinedParts).toHaveLength(1);
     expect([...r.single.keys()]).toEqual(["d"]);
+  });
+
+  it("đơn sẽ được chèn chú thích: danh sách 'phải tải riêng' tới đúng adapter, kèm cờ xin tệp gộp", async () => {
+    const ch = channel("c1");
+    const { deps, calls } = stub(eachOwnPdf);
+    await collectLabels(["a", "b", "c"].map((id) => order(id, ch)), { combined: true, singleIds: new Set(["b"]) }, deps);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ combined: true, singleIds: ["b"] });
   });
 
   it("mã vận đơn khám phá được: ghi lại và gán thẳng lên đơn; mã kiện chỉ ghi, không gán", async () => {

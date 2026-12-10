@@ -66,7 +66,7 @@ const DEFAULT_DEPS: CollectDeps = {
  */
 export async function collectLabels<T extends CollectOrder>(
   orders: T[],
-  opts: { combined: boolean },
+  opts: { combined: boolean; /** Đơn phải tải riêng dù xin tệp gộp (sẽ chèn chú thích). */ singleIds?: ReadonlySet<string> },
   deps: CollectDeps = DEFAULT_DEPS
 ): Promise<CollectedLabels> {
   const out: CollectedLabels = {
@@ -97,7 +97,7 @@ export async function collectLabels<T extends CollectOrder>(
       const adapter = deps.adapterFor(channel);
       if (!adapter) return; // offline: không có vận đơn sàn, chỉ phiếu nhặt
       try {
-        const r = await adapter.fetchLabels(channel, list.map(toFulfillRef), { combined: opts.combined });
+        const r = await adapter.fetchLabels(channel, list.map(toFulfillRef), { combined: opts.combined, singleIds: opts.singleIds });
         for (const [id, pdf] of r.pdfs) out.single.set(id, pdf);
         for (const part of r.combined ?? []) {
           if (part.orderIds.length === 0) continue;

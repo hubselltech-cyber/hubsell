@@ -32,7 +32,8 @@ import { ChannelName, Prisma, Role } from "@prisma/client";
 import { channelScope } from "../lib/channel-filter";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
-import { layoutCarriers, platformHasMold, platformLayouts, realMoldCarriers, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
+import { annotatableCarriers, layoutCarriers, notesOnlyScope, platformHasMold, platformLayouts, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
+import { TAIL_ONLY_INSIDE } from "../config/label-molds";
 import { previewOps, previewPdf } from "../services/label-print/preview";
 import { PRINT_SAMPLES } from "../services/label-print/samples";
 import { SHOP_MESSAGE_MAX } from "../services/label-print/template/content-rules";
@@ -243,7 +244,10 @@ router.get("/v2", async (req: AuthRequest, res, next) => {
         ready: platformHasMold(platform, { allowSample }),
         // Khuôn thật của sàn chỉ áp cho vài hãng vận chuyển (Shopee: mỗi hãng một bố cục tem) →
         // màn nói rõ đơn hãng nào in được. null = mọi hãng. Máy dev dùng khuôn mẫu = mọi hãng.
-        carriers: allowSample ? null : realMoldCarriers(platform),
+        carriers: allowSample ? null : annotatableCarriers(platform),
+        // Mẫu Chuẩn của sàn này giữ nguyên ô hàng hóa: chỉ chèn ghi chú + dòng nhắn ở đuôi tem (bảng sản phẩm, các dấu
+        // không in ở mẫu Chuẩn) → màn nói rõ với khách.
+        tailOnlyInside: TAIL_ONLY_INSIDE.includes(platform) && platformHasMold(platform, { allowSample }),
         // Kiểu mẫu in ra được thật với sàn này (khuôn đã đo chỗ cho kiểu đó). Kiểu chưa có → in theo "inside".
         layouts: platformLayouts(platform, { allowSample }),
         // Kiểu mẫu chỉ in được với vài hãng của sàn (vd mẫu khuyết: mới có Shopee · SPX Express) → màn nói rõ.
@@ -253,6 +257,9 @@ router.get("/v2", async (req: AuthRequest, res, next) => {
             .map((l) => [l, layoutCarriers(platform, l, { allowSample })])
         ),
         legacy: overlaySupported(platform) && legacyCanPlace(set.legacy[platform], autoDetectEnabled()),
+        // MẪU "CHỈ IN GHI CHÚ" (công tắc riêng, không cần bật tùy chỉnh): null = sàn chưa có; `carriers` = hãng
+        // vận chuyển in được (null = mọi hãng).
+        notes: notesOnlyScope(platform, { allowSample }),
       })),
       overrides,
       channels: channels.map((c) => ({
@@ -274,7 +281,7 @@ router.put("/v2/default", async (req: AuthRequest, res, next) => {
     const template = await saveDefaultTemplate(req.ownerId!, req.userId!, req.body?.template);
     console.log(
       `[label-print] chủ shop ${req.ownerId} ${template.enabled ? "BẬT" : "TẮT"} mẫu Mặc định` +
-        ` (bang=${template.pickTable.on} mon=${template.itemCount} hoaToc=${template.express} inLai=${template.reprint}` +
+        ` (ghiChu=${template.orderNotes} bang=${template.pickTable.on} mon=${template.itemCount} hoaToc=${template.express} inLai=${template.reprint}` +
         ` khachNhan=${template.buyerNote} shopGhi=${template.sellerNote} gioIn=${template.printedAt}` +
         ` nhan=${template.shopMessage ? "có" : "không"})`
     );

@@ -22,7 +22,17 @@ import {
 } from "@/lib/api";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import { printPdfBlob } from "@/lib/print-labels";
-import { DEFAULT_SAMPLE, LAYOUT_OPTIONS, featuredSamples, platformSupport, previewPlatforms } from "@/lib/print-template";
+import {
+  DEFAULT_SAMPLE,
+  LAYOUT_OPTIONS,
+  NOTES_SAMPLE,
+  featuredSamples,
+  notesSwitchOn,
+  platformNotes,
+  platformSupport,
+  previewPlatforms,
+  tailOnlyOn,
+} from "@/lib/print-template";
 import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
@@ -35,7 +45,8 @@ import { LabelArt } from "./label-art";
  * khuôn tem) → thấy gì in ra nấy; trình duyệt không tự dàn chữ. Phần của sàn là HÌNH TEM MẪU vẽ
  * giống tem thật của từng sàn (label-art.tsx — cùng bố cục với tệp "In thử" của máy chủ); kiểu
  * "Rút gọn" cắt hình tem theo đúng các mảnh máy chủ giữ lại; mẫu khuyết phủ trắng các ô bị bỏ. Mẫu đang TẮT thì vẽ nguyên tem sàn,
- * không vẽ chú thích. Giấy in nhiệt luôn trắng nên tờ giấy giữ màu trắng cả ở nền tối.
+ * không vẽ chú thích — trừ khi shop còn bật "In ghi chú của đơn" và sàn có mẫu chỉ-in-ghi-chú: khi đó vẽ đúng
+ * tờ sẽ in lúc này (ghi chú của đơn mẫu ở đuôi tem, phần còn lại nguyên tem sàn). Giấy in nhiệt luôn trắng nên tờ giấy giữ màu trắng cả ở nền tối.
  * Phông Roboto = phông máy chủ nhúng vào tệp in, để bề rộng chữ trên màn khớp tờ giấy.
  */
 
@@ -168,7 +179,7 @@ function LabelSheet({
           )}
         </>
       )}
-      {(draw ? label.ops.length > 0 : preview.layout !== "compact") && (
+      {(draw ? label.ops.length > 0 : preview.layout !== "compact" && !preview.tailOnly) && (
         <rect
           x={zone.left - 1.5}
           y={zone.top - 1.5}
@@ -228,12 +239,19 @@ export function PreviewPane({
   const platforms = React.useMemo(() => previewPlatforms(state, channelIds), [state, channelIds]);
   const samples = React.useMemo(() => featuredSamples(state.samples), [state.samples]);
   const [pickedPlatform, setPickedPlatform] = React.useState<ChannelName | null>(null);
-  const [pickedSample, setPickedSample] = React.useState(DEFAULT_SAMPLE);
+  const [pickedSample, setPickedSample] = React.useState<string | null>(null);
   const [printing, setPrinting] = React.useState(false);
 
   const platform = pickedPlatform && platforms.includes(pickedPlatform) ? pickedPlatform : platforms[0];
-  const sample = samples.some((s) => s.key === pickedSample) ? pickedSample : (samples[0]?.key ?? DEFAULT_SAMPLE);
   const support = platformSupport(state, platform);
+  // Tùy chỉnh tắt nhưng còn in ghi chú của đơn, và sàn này có mẫu chỉ-in-ghi-chú → tờ xem trước là mẫu đó.
+  const notes = platformNotes(state, platform);
+  const notesMode = !template.enabled && notesSwitchOn(template) && notes !== null && support !== "none";
+  // Chưa chọn đơn mẫu: mẫu chỉ-in-ghi-chú mở sẵn đơn CÓ ghi chú, để thấy ngay ghi chú nằm ở đâu.
+  // Mẫu Chuẩn của sàn giữ nguyên ô hàng hóa (Shopee): Hubsell chỉ in ở đuôi vận đơn → cũng mở sẵn đơn có ghi chú.
+  const tailMode = template.enabled && support === "full" && tailOnlyOn(state, platform, template);
+  const wanted = pickedSample ?? (notesMode || tailMode ? NOTES_SAMPLE : DEFAULT_SAMPLE);
+  const sample = samples.some((s) => s.key === wanted) ? wanted : (samples[0]?.key ?? DEFAULT_SAMPLE);
   const platformLabel = CHANNEL_META[platform].label;
   const carriers = state.platforms.find((p) => p.platform === platform)?.carriers ?? null;
 
@@ -300,7 +318,7 @@ export function PreviewPane({
       <div className="relative rounded-xl bg-muted p-4">
         {preview ? (
           <div className={cn("mx-auto max-w-[340px] space-y-3 transition-opacity", query.isFetching && "opacity-70")}>
-            <LabelSheet platform={platform} preview={preview} showOps={support !== "none"} off={!template.enabled} />
+            <LabelSheet platform={platform} preview={preview} showOps={support !== "none"} off={!template.enabled && !notesMode} />
             {support !== "none" &&
               template.enabled &&
               preview.sheets.map((sheet, i) => (
@@ -327,12 +345,44 @@ export function PreviewPane({
           <p className="text-sm text-slate-700">
             Hubsell chưa in được chú thích lên vận đơn {platformLabel}. Đơn {platformLabel} vẫn in nguyên phiếu của sàn.
           </p>
+        ) : notesMode ? (
+          <>
+            <p className="text-sm text-slate-700">
+              {preview?.footer
+                ? "Đang in ghi chú của đơn ở đuôi vận đơn (khung nét đứt). Phần còn lại là nguyên phiếu của sàn."
+                : "Đơn mẫu này không có ghi chú nên in nguyên phiếu của sàn. Chọn đơn mẫu “Ghi chú ngắn” để xem ghi chú nằm ở đâu."}
+            </p>
+            {notes?.carriers && notes.carriers.length > 0 && (
+              <p className="text-sm text-slate-700">
+                Áp dụng cho đơn {platformLabel} giao qua {notes.carriers.join(", ")}. Đơn của hãng vận chuyển khác in
+                nguyên phiếu của sàn.
+              </p>
+            )}
+            {preview?.footer?.label.truncatedNotes && (
+              <p className="text-sm text-slate-700">Ghi chú dài quá khung nên được cắt bớt ở cuối bằng dấu “…”.</p>
+            )}
+          </>
         ) : !template.enabled ? (
           <p className="text-sm text-slate-700">
-            Đang tắt — vận đơn in nguyên phiếu của sàn như hình. Bật công tắc để in chú thích vào khung nét đứt.
+            Đang tắt — vận đơn {platformLabel} in nguyên phiếu của sàn như hình.
+            {preview?.tailOnly
+              ? ""
+              : notesSwitchOn(template)
+                ? " Bật “In thêm thông tin đóng hàng” để in ghi chú và nội dung khác vào khung nét đứt."
+                : " Bật một trong hai công tắc để in thêm lên vận đơn."}
           </p>
         ) : (
           <>
+            {preview?.tailOnly && (
+              <p className="text-sm text-slate-700">
+                Mẫu Chuẩn giữ nguyên ô hàng hóa trên vận đơn {platformLabel}: tên, phân loại, số lượng in như tem của
+                sàn. Hubsell chỉ in ghi chú của đơn và dòng nhắn của shop ở đuôi vận đơn
+                {preview.footer
+                  ? " (khung nét đứt)."
+                  : ". Đơn mẫu này không có ghi chú và shop chưa đặt dòng nhắn nên in nguyên phiếu của sàn."}{" "}
+                Bảng sản phẩm, các dấu và giờ in không in trên vận đơn {platformLabel} ở mẫu này.
+              </p>
+            )}
             {support === "table-only" && (
               <p className="text-sm text-slate-700">
                 Trên vận đơn {platformLabel} hiện mới in được bảng sản phẩm và dòng nhắn.

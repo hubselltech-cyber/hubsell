@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { fetchPrintTemplateState } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
-import { annotationOn } from "@/lib/print-template";
+import { annotationOn, notesPrintingOn } from "@/lib/print-template";
 import { qk } from "@/lib/query-keys";
 import { useApiQuery } from "@/lib/use-api-query";
 import { cn } from "@/lib/utils";
@@ -113,16 +113,24 @@ export function PrintOptionsFields({
 /**
  * Lối vào trang "Thiết lập phiếu in" — nút nhỏ nằm cạnh tiêu đề hộp In (anh Trung 10/12/2026: đưa
  * lên đầu hộp, đổi tên, làm rõ hơn dòng chữ nhỏ ở chân hộp). Chấm xanh + chữ "Đang bật" khi shop
- * đang in chú thích lên vận đơn. Chưa tải xong / lỗi thì không vẽ gì — hộp in vẫn dùng bình thường.
+ * đang in thêm thông tin đóng hàng lên vận đơn; "In ghi chú" khi chỉ còn công tắc in ghi chú của đơn
+ * (mặc định của mọi shop từ 10/12/2026). Chưa tải xong / lỗi thì không vẽ gì — hộp in vẫn dùng bình thường.
  */
 function PrintTemplateEntry({ enabled }: { enabled: boolean }) {
   const { data } = useApiQuery({ queryKey: qk.printTemplate(), queryFn: fetchPrintTemplateState, enabled });
   if (!data) return null;
-  const on = annotationOn(data);
+  const full = annotationOn(data);
+  const on = full || notesPrintingOn(data);
   return (
     <Link
       href="/orders/print-template"
-      title={on ? "Đang in chú thích lên vận đơn" : "Chưa bật in chú thích lên vận đơn"}
+      title={
+        full
+          ? "Đang in thêm thông tin đóng hàng lên vận đơn"
+          : on
+            ? "Đang in ghi chú của đơn lên vận đơn"
+            : "Chưa bật in thêm lên vận đơn"
+      }
       className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-primary/40 bg-primary/5 px-2.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <SlidersHorizontal className="size-3.5" />
@@ -134,7 +142,7 @@ function PrintTemplateEntry({ enabled }: { enabled: boolean }) {
         )}
       >
         <span className={cn("size-1.5 rounded-full", on ? "bg-emerald-500" : "bg-muted-foreground/50")} />
-        {on ? "Đang bật" : "Đang tắt"}
+        {full ? "Đang bật" : on ? "In ghi chú" : "Đang tắt"}
       </span>
     </Link>
   );

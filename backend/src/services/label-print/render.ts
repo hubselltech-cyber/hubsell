@@ -9,11 +9,11 @@
 import type { ChannelName } from "@prisma/client";
 import { PDFDocument } from "pdf-lib";
 import { buildBlocks } from "./blocks";
-import { composeSheets, composeZone, planFooter } from "./layout/compose";
+import { composeSheets, composeTail, composeZone, planFooter } from "./layout/compose";
 import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
 import type { MoldTrim } from "../../config/label-molds";
-import { moldPlacement, notesFrame, resolveMold, splitForTrim, trimZone } from "./molds/resolve";
+import { moldPlacement, notesFrame, resolveMold, splitForTrim, tailOnlyPlacement, trimZone } from "./molds/resolve";
 import type { OrderFacts } from "./order-facts";
 import { pdfMeasurer, type PrintFonts } from "./paint-pdf";
 import { addExtraSheets, sheetFrame } from "./surfaces/extra-sheet";
@@ -39,9 +39,11 @@ export interface RenderResult {
   /**
    * Vì sao KHÔNG vẽ (null khi đã vẽ): "off" mẫu tắt · "empty" đơn không có gì để in theo mẫu ·
    * "no-mold" chưa có khuôn cho tờ này · "layout-error" dàn trang lỗi. Chỉ hai cái sau là
-   * "bật mẫu mà không in được" — nơi gọi đếm để báo khách.
+   * "bật mẫu mà không in được" — nơi gọi đếm để báo khách. "no-footer": tem chỉ được chèn ở chân tem
+   * (mẫu chỉ-in-ghi-chú, hoặc mẫu Chuẩn của sàn giữ nguyên ô hàng hóa) mà tem này không có chân tem
+   * (hãng khác, cỡ trang lạ) — in nguyên phiếu sàn, KHÔNG tính là lỗi.
    */
-  skipped: "off" | "empty" | "no-mold" | "layout-error" | null;
+  skipped: "off" | "empty" | "no-mold" | "no-footer" | "layout-error" | null;
 }
 
 export async function renderOrderLabel(
@@ -58,6 +60,11 @@ export async function renderOrderLabel(
     allowSampleMolds: boolean;
     /** Chỉ script đo (vẽ thử lên tem thật trước khi bật): dùng cả khuôn đang `trial`. */
     allowTrialMolds?: boolean;
+    /**
+     * MẪU "CHỈ IN GHI CHÚ" (`template` = notesOnlyTemplate): chỉ vẽ ghi chú của đơn vào CHÂN TEM, không đụng ô
+     * hàng hóa, không bỏ trang nào của sàn, không tờ kèm. Tem không có chân tem → in nguyên phiếu sàn.
+     */
+    notesOnly?: boolean;
   }
 ): Promise<RenderResult> {
   const src = await PDFDocument.load(input.labelPdf, { ignoreEncryption: true });
@@ -74,8 +81,27 @@ export async function renderOrderLabel(
     { width: first.getWidth(), height: first.getHeight() },
     { allowSample: input.allowSampleMolds, carrier: input.carrier, allowTrial: input.allowTrialMolds === true }
   );
-  if (!mold) return copyAll("no-mold");
+  if (!mold) return copyAll(input.notesOnly ? "no-footer" : "no-mold");
   const place = moldPlacement(mold, input.template.layout, { allowTrial: input.allowTrialMolds === true });
+
+  // CHỈ CHÈN Ở CHÂN TEM: mẫu chỉ-in-ghi-chú, và mẫu Chuẩn của sàn giữ nguyên ô hàng hóa (anh Trung 10/12/2026:
+  // "Nếu đã dùng mẫu tem chuẩn của Shopee thì mình không sửa phần gì cả. Chỉ chèn thêm vào đuôi"). Ô hàng hóa của
+  // sàn không bị đụng, không bỏ trang nào, không tờ kèm; bảng / dấu / giờ in của mẫu bị bỏ qua.
+  if (input.notesOnly || tailOnlyPlacement(input.platform, place)) {
+    if (!place.footer) return copyAll("no-footer");
+    let tail: Composed | null;
+    try {
+      tail = composeTail(buildBlocks(input.facts, input.template), zoneFrame(place.footer), pdfMeasurer(fonts));
+    } catch (err) {
+      console.error(`[label-print] dàn chữ ở chân tem lỗi, in nguyên phiếu sàn: ${(err as Error).message}`);
+      return copyAll("layout-error");
+    }
+    if (!tail) return copyAll("empty");
+    const pages = await out.copyPages(src, all);
+    for (const page of pages) out.addPage(page);
+    paintLabelZone(pages[0], place.footer, tail, fonts);
+    return { applied: true, extraSheets: 0, composed: null, footer: tail, moldKey: mold.key, layout: "inside", skipped: null };
+  }
 
   let composed: Composed | null = null;
   let footer: Composed | null = null;

@@ -6,6 +6,9 @@
 //   · bộ CHÈN cũ (label-overlay) — shop còn dùng mẫu cũ theo sàn, hoặc có mẫu mới nhưng sàn chưa
 //     có khuôn mà bộ chèn cũ làm được (TikTok): chèn bảng gọn y như trước;
 //   · in nguyên phiếu sàn.
+// Thêm 10/12/2026 — MẪU "CHỈ IN GHI CHÚ": shop không bật tùy chỉnh (kể cả shop chưa từng lưu mẫu) mà công tắc
+// "In ghi chú của đơn" còn bật (mặc định) → đơn CÓ ghi chú của sàn ở NOTES_ONLY_PLATFORMS, hãng có chân tem, đi bộ
+// khối với mẫu cố định chỉ-ghi-chú (`notesOnly`). Đơn không có ghi chú không vào đường nào — tem không bị mở ra.
 // Ở đây chỉ LẬP KẾ HOẠCH; chữ được vẽ lúc ghép tệp (fulfillment/merge-pdf.ts) nên vận đơn vẫn là
 // tệp GỐC của sàn — kho vận đơn đã in lưu bản gốc. Lỗi ở đây không làm hỏng lượt in.
 //
@@ -18,13 +21,13 @@ import type { AnnotateFn } from "../fulfillment/merge-pdf";
 import { overlaySupported, planOverlay, type OverlayItem, type OverlayPlan } from "../label-overlay";
 import type { LabelTemplate } from "../label-overlay/template";
 import { isExpressShipping } from "../shipping";
-import { platformHasMold, sampleMoldsAllowed } from "./molds/resolve";
+import { notesOnlyFits, platformHasMold, sampleMoldsAllowed, tailOnlyFor } from "./molds/resolve";
 import { buildOrderFacts } from "./order-facts";
 import { embedPrintFonts, type PrintFonts } from "./paint-pdf";
 import { renderOrderLabel } from "./render";
 import { printToLegacyTemplate } from "./template/legacy";
 import { resolveTemplate, type OwnerTemplateSet } from "./template/resolve";
-import type { PrintTemplate } from "./template/schema";
+import { DEFAULT_PRINT_TEMPLATE, notesOn, notesOnlyTemplate, type PrintTemplate } from "./template/schema";
 
 /** Phần của một đơn mà việc chú thích cần — đường in cả lượt và in lại từ kho cùng đưa khuôn này. */
 export interface AnnotateOrder {
@@ -55,7 +58,7 @@ export interface AnnotateStats {
 
 /** Cách đi của từng đơn, quyết TRƯỚC khi đọc vị trí kệ / mở tệp. */
 export interface AnnotateRoutes {
-  blocks: { order: AnnotateOrder; template: PrintTemplate }[];
+  blocks: { order: AnnotateOrder; template: PrintTemplate; /** Mẫu cố định chỉ in ghi chú ở chân tem. */ notesOnly?: boolean }[];
   /** Đơn đi bộ chèn cũ, gom theo (sàn, mẫu) để lập kế hoạch một lượt. */
   legacy: { platform: ChannelName; template: LabelTemplate; orders: AnnotateOrder[] }[];
   notReady: number;
@@ -78,17 +81,35 @@ export function routeOrders(
   for (const order of orders) {
     const platform = order.channel.channelName;
     const resolved = resolveTemplate(set, { labelTemplateId: order.channel.labelTemplateId, platform });
-    if (resolved.engine === "legacy") {
-      if (overlaySupported(platform)) toLegacy(order, resolved.template);
+    if (resolved.engine === "legacy" && overlaySupported(platform)) {
+      toLegacy(order, resolved.template);
       continue;
     }
-    if (resolved.engine !== "blocks" || !resolved.template.enabled) continue;
+    const own = resolved.engine === "blocks" ? resolved.template : null;
+    /** Đơn có ghi chú mà mẫu `t` sẽ in không. */
+    const hasNote = (t: PrintTemplate) =>
+      notesOn(t) && Boolean((t.buyerNote && order.buyerNote?.trim()) || (t.sellerNote && order.sellerNote?.trim()));
+    if (!own?.enabled) {
+      // Không bật tùy chỉnh (mẫu tắt, chưa lưu mẫu, hoặc mẫu cũ của sàn khác): chỉ in ghi chú của đơn.
+      const base = own ?? DEFAULT_PRINT_TEMPLATE;
+      if (hasNote(base) && notesOnlyFits(platform, order.shippingCarrierName, { allowSample: opts.allowSampleMolds })) {
+        routes.blocks.push({ order, template: notesOnlyTemplate(base), notesOnly: true });
+      }
+      continue;
+    }
     if (platformHasMold(platform, { allowSample: opts.allowSampleMolds })) {
-      routes.blocks.push({ order, template: resolved.template });
+      // Mẫu Chuẩn của sàn giữ nguyên ô hàng hóa (TAIL_ONLY_INSIDE): chỉ chèn ghi chú + dòng nhắn ở chân tem → đơn
+      // không có gì để chèn, hoặc tem của hãng không có chân tem, thì KHÔNG vào đường vẽ (khỏi tải tem riêng).
+      const tail = tailOnlyFor(platform, own.layout, order.shippingCarrierName, { allowSample: opts.allowSampleMolds });
+      if (!tail) routes.blocks.push({ order, template: own });
+      // Bảng sản phẩm không in ở tem này → tắt trong bản mẫu của đơn, để lượt in khỏi đọc vị trí kệ cho nó.
+      else if (tail.hasFooter && (hasNote(own) || own.shopMessage.trim() !== "")) {
+        routes.blocks.push({ order, template: { ...own, pickTable: { ...own.pickTable, on: false } } });
+      }
       continue;
     }
     // Sàn chưa có khuôn tem. Bộ chèn cũ làm được sàn này thì vẫn chèn bảng gọn như trước.
-    const old = overlaySupported(platform) ? printToLegacyTemplate(resolved.template, set.legacy[platform]) : null;
+    const old = overlaySupported(platform) ? printToLegacyTemplate(own, set.legacy[platform]) : null;
     if (old?.enabled) toLegacy(order, old);
     else routes.notReady += 1;
   }
@@ -127,7 +148,7 @@ export async function planAnnotations(input: {
 
   // Phông nhúng MỘT lần cho mỗi tệp ghép, và chỉ khi có đơn cần vẽ.
   const fontsByDoc = new WeakMap<PDFDocument, PrintFonts>();
-  for (const { order, template } of routes.blocks) {
+  for (const { order, template, notesOnly } of routes.blocks) {
     const facts = buildOrderFacts({
       orderCode: order.orderCode,
       trackingCode: order.trackingCode,
@@ -156,6 +177,7 @@ export async function planAnnotations(input: {
           template,
           carrier: order.shippingCarrierName,
           allowSampleMolds,
+          notesOnly: notesOnly === true,
         });
         const missed = done.skipped === "no-mold" || done.skipped === "layout-error";
         if (done.applied) {

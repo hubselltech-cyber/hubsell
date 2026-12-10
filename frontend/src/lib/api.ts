@@ -11548,6 +11548,12 @@ export interface PrintTemplate {
   itemCount: boolean;
   express: boolean;
   reprint: boolean;
+  /**
+   * Công tắc "In ghi chú của đơn" — độc lập với `enabled`, mặc định bật. Tắt tùy chỉnh mà công tắc này bật thì
+   * đơn có ghi chú vẫn được in ghi chú ở đuôi vận đơn (sàn có `notes` ở PrintTemplatePlatform).
+   */
+  orderNotes: boolean;
+  /** Hai loại ghi chú — web không còn ô riêng, đi theo `orderNotes` (app bản cũ còn ô). */
   buyerNote: boolean;
   sellerNote: boolean;
   printedAt: boolean;
@@ -11573,6 +11579,16 @@ export interface PrintTemplatePlatform {
   layouts?: PrintLayout[];
   /** Kiểu mẫu chỉ in được với đơn của các hãng này trên sàn (null / thiếu = mọi hãng sàn in được chú thích). */
   layoutCarriers?: Partial<Record<PrintLayout, string[] | null>>;
+  /**
+   * Mẫu "chỉ in ghi chú" (không cần bật tùy chỉnh) in được với sàn này: null / thiếu = chưa có;
+   * `carriers` = chỉ đơn của các hãng này (null = mọi hãng).
+   */
+  notes?: { carriers: string[] | null } | null;
+  /**
+   * Mẫu Chuẩn của sàn này GIỮ NGUYÊN ô hàng hóa của sàn (Shopee, 10/12/2026): chỉ in ghi chú của đơn + dòng nhắn của
+   * shop ở đuôi vận đơn; bảng sản phẩm, các dấu, giờ in không in ở mẫu Chuẩn.
+   */
+  tailOnlyInside?: boolean;
 }
 
 export interface PrintTemplateState {
@@ -11607,6 +11623,10 @@ export interface PrintComposed {
 }
 
 export interface PrintTemplatePreview {
+  /** Tờ vẽ theo mẫu chỉ-in-ghi-chú (tùy chỉnh đang tắt): `label` rỗng, ghi chú của đơn mẫu (nếu có) ở `footer`. */
+  notesOnly?: boolean;
+  /** Tờ này chỉ được in thêm ở đuôi vận đơn, ô hàng hóa của sàn giữ nguyên — `label` rỗng. */
+  tailOnly?: boolean;
   page: { width: number; height: number };
   zone: { left: number; top: number; width: number; height: number };
   label: PrintComposed;

@@ -6,7 +6,7 @@
 import type { ZoneStyle } from "../layout/compose";
 import type { Frame } from "../layout/ops";
 import type { ChannelName } from "@prisma/client";
-import { LABEL_MOLDS, PLATFORM_ANNOTATE, type LabelMold, type MoldCompact, type MoldRect, type MoldTrim } from "../../../config/label-molds";
+import { LABEL_MOLDS, NOTES_ONLY_PLATFORMS, PLATFORM_ANNOTATE, TAIL_ONLY_INSIDE, type LabelMold, type MoldCompact, type MoldRect, type MoldTrim } from "../../../config/label-molds";
 import type { PrintLayout } from "../template/schema";
 
 /** Sai số cỡ trang chấp nhận (pt) — PDF của sàn làm tròn khác nhau vài phần mười. */
@@ -146,6 +146,75 @@ export function layoutCarriers(platform: ChannelName, layout: PrintLayout, opts:
   const has = usable.filter((m) => moldHasLayout(m, layout) && layoutLive(m, layout, false));
   if (has.length === 0 || has.length === usable.length || has.some((m) => !m.carriers?.length)) return null;
   return [...new Set(has.flatMap((m) => m.carriers ?? []))];
+}
+
+const footerLive = (m: LabelMold): boolean => Boolean(m.footer) && !m.footerTrial;
+
+/** Tem này (sàn + kiểu THỰC SỰ dùng) chỉ được chèn ở chân tem, ô hàng hóa của sàn giữ nguyên — xem TAIL_ONLY_INSIDE. */
+export function tailOnlyPlacement(platform: ChannelName, place: { layout: PrintLayout }): boolean {
+  return place.layout === "inside" && TAIL_ONLY_INSIDE.includes(platform);
+}
+
+/**
+ * Hỏi TRƯỚC khi có tệp tem: đơn của (sàn, hãng) in theo kiểu mẫu này thì rơi vào luật chỉ-chèn-chân-tem không, và
+ * nếu có thì tem của hãng có chân tem không. null = không thuộc luật (sàn khác, hoặc khuôn của hãng in được kiểu
+ * mẫu khuyết đã chọn) → đơn đi đường vẽ thường. Hãng chưa có khuôn: đằng nào cũng in nguyên phiếu sàn → coi như
+ * không có chân tem (khỏi tải tem riêng cho đơn đó). Cùng thứ tự chọn khuôn với resolveMold, chỉ thiếu bước so cỡ trang.
+ */
+export function tailOnlyFor(
+  platform: ChannelName,
+  layout: PrintLayout,
+  carrier: string | null | undefined,
+  opts: { allowSample: boolean; molds?: LabelMold[] }
+): { hasFooter: boolean } | null {
+  if (!PLATFORM_ANNOTATE[platform] || !TAIL_ONLY_INSIDE.includes(platform)) return null;
+  const mold = (opts.molds ?? LABEL_MOLDS).find(
+    (m) => m.platform === platform && !m.trial && (!m.sampleOnly || opts.allowSample) && moldFitsCarrier(m, carrier)
+  );
+  if (!mold) return { hasFooter: false };
+  if (moldPlacement(mold, layout).layout !== "inside") return null;
+  return { hasFooter: footerLive(mold) };
+}
+
+/**
+ * Các hãng vận chuyển mà sàn này THỰC SỰ in thêm được gì đó — để màn nói đúng với khách. Sàn thuộc TAIL_ONLY_INSIDE:
+ * chỉ hãng có chân tem hoặc có mẫu khuyết đã bật (hãng chỉ có khung ô hàng hóa thì mẫu Chuẩn không in gì). Sàn khác:
+ * như realMoldCarriers. null = mọi hãng (hoặc sàn chưa có khuôn thật).
+ */
+export function annotatableCarriers(platform: ChannelName, molds: LabelMold[] = LABEL_MOLDS): string[] | null {
+  if (!TAIL_ONLY_INSIDE.includes(platform)) return realMoldCarriers(platform, molds);
+  const real = molds.filter((m) => m.platform === platform && !m.sampleOnly && !m.trial);
+  if (real.length === 0) return null;
+  const able = real.filter(
+    (m) => footerLive(m) || (["trim1", "trim2"] as const).some((k) => m.trims?.[k] && layoutLive(m, k, false))
+  );
+  if (able.some((m) => !m.carriers?.length)) return null;
+  return [...new Set(able.flatMap((m) => m.carriers ?? []))];
+}
+
+/**
+ * MẪU "CHỈ IN GHI CHÚ" in được với đơn nào của sàn: null = sàn không có mẫu này (không ở NOTES_ONLY_PLATFORMS,
+ * hoặc chưa khuôn nào có chân tem); `carriers` = các hãng vận chuyển có chân tem (null = mọi hãng).
+ */
+export function notesOnlyScope(platform: ChannelName, opts: { allowSample: boolean; molds?: LabelMold[] }): { carriers: string[] | null } | null {
+  if (!PLATFORM_ANNOTATE[platform] || !NOTES_ONLY_PLATFORMS.includes(platform)) return null;
+  const usable = (opts.molds ?? LABEL_MOLDS).filter(
+    (m) => m.platform === platform && !m.trial && (opts.allowSample ? m.sampleOnly : !m.sampleOnly) && footerLive(m)
+  );
+  if (usable.length === 0) return null;
+  return { carriers: usable.some((m) => !m.carriers?.length) ? null : [...new Set(usable.flatMap((m) => m.carriers ?? []))] };
+}
+
+/**
+ * Hỏi TRƯỚC khi có tệp tem (chưa biết cỡ trang): đơn của hãng này có khuôn nào in được ghi chú ở chân tem không.
+ * Cùng thứ tự chọn với resolveMold, chỉ thiếu bước so cỡ trang — lúc vẽ vẫn so lại, không khớp thì in nguyên phiếu sàn.
+ */
+export function notesOnlyFits(platform: ChannelName, carrier: string | null | undefined, opts: { allowSample: boolean; molds?: LabelMold[] }): boolean {
+  if (!PLATFORM_ANNOTATE[platform] || !NOTES_ONLY_PLATFORMS.includes(platform)) return false;
+  const mold = (opts.molds ?? LABEL_MOLDS).find(
+    (m) => m.platform === platform && !m.trial && (!m.sampleOnly || opts.allowSample) && moldFitsCarrier(m, carrier)
+  );
+  return Boolean(mold && footerLive(mold));
 }
 
 /** Khung chính của một tem khi mẫu khuyết ĐƯỢC ÁP (`trim` khác null) — mẫu khuyết có thể thu khung chính lại. */

@@ -176,4 +176,35 @@ describe("shopeeFulfillment.fetchLabels — mã cấp trễ không làm rơi đ�
     ]);
     expect(mocked.tracking).toHaveBeenCalledTimes(3); // TRACKING_ROUNDS
   });
+
+  // 10/12/2026: lượt in nhiều đơn (không kèm phiếu xuất hàng) xin tệp gộp — đơn sẽ được chèn chú thích phải tải
+  // RIÊNG (tệp gộp không tách được trang theo đơn); đơn còn lại vẫn chung MỘT lệnh tải gộp.
+  it("xin tệp gộp + danh sách 'phải tải riêng': đơn trong danh sách tải riêng, đơn còn lại vẫn một tệp gộp", async () => {
+    happyDocumentFlow();
+    mocked.create.mockImplementation(async (_t, _s, list) => list.map((x) => ({ order_sn: x.order_sn })));
+    const refs = ["a", "b", "c", "d"].map((id) => ref(id, `SPXVN00${id}`));
+
+    const p = shopeeFulfillment.fetchLabels(channel, refs, { combined: true, singleIds: new Set(["b"]) });
+    await vi.runAllTimersAsync();
+    const r = await p;
+
+    expect(r.failed).toEqual([]);
+    expect([...r.pdfs.keys()]).toEqual(["b"]);
+    expect(r.combined?.map((c) => c.orderIds)).toEqual([["a", "c", "d"]]);
+    // 2 lệnh tải: một gộp ba đơn + một riêng — không phải bốn lệnh.
+    expect(mocked.download.mock.calls.map((c) => c[3].map((x) => x.order_sn))).toEqual([["SN-a", "SN-c", "SN-d"], ["SN-b"]]);
+  });
+
+  it("xin tệp gộp, không đơn nào phải tải riêng → y như trước: một lệnh tải cho cả nhóm", async () => {
+    happyDocumentFlow();
+    mocked.create.mockImplementation(async (_t, _s, list) => list.map((x) => ({ order_sn: x.order_sn })));
+    const refs = ["a", "b", "c"].map((id) => ref(id, `SPXVN00${id}`));
+
+    const p = shopeeFulfillment.fetchLabels(channel, refs, { combined: true, singleIds: new Set() });
+    await vi.runAllTimersAsync();
+    const r = await p;
+
+    expect(r.pdfs.size).toBe(0);
+    expect(mocked.download).toHaveBeenCalledTimes(1);
+  });
 });

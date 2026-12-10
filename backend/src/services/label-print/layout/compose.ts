@@ -632,6 +632,23 @@ export function planFooter(contents: BlockContent[], frame: Frame, m: TextMeasur
   return { footer: composeFooter(contents, frame, m), main: contents.filter((c) => !isFooterContent(c)) };
 }
 
+/**
+ * CHỈ CHÈN Ở CHÂN TEM (mẫu "chỉ in ghi chú", và mẫu Chuẩn của sàn giữ nguyên ô hàng hóa — TAIL_ONLY_INSIDE): không có
+ * chỗ nào khác để lùi, nên
+ *   · ghi chú + dòng nhắn in chung khi chữ còn từ 7 pt (cùng luật FOOTER_BOTH của planFooter);
+ *   · không thì CHỈ ghi chú (dòng nhắn nhường chỗ, đơn đó không in dòng nhắn); cỡ nhỏ nhất vẫn không đủ → CẮT bằng "…";
+ *   · đơn không có ghi chú → dòng nhắn một mình (composeFooter).
+ * Mọi nội dung khác (bảng, dấu, giờ in) bị bỏ qua. null = không có gì để chèn.
+ */
+export function composeTail(contents: BlockContent[], frame: Frame, m: TextMeasurer): Composed | null {
+  const notes = contents.filter(isNote);
+  const lines = contents.filter(isLine);
+  if (notes.length === 0) return composeFooter(contents, frame, m);
+  const both = lines.length > 0 ? layoutNotes([...notes, ...lines], frame, m, FOOTER_BOTH) : null;
+  if (both) return both;
+  return layoutNotes(notes, frame, m, FOOTER_NOTES) ?? layoutNotes(notes, frame, m, { ...FOOTER_NOTES, strict: false });
+}
+
 /** Nội dung nào thuộc ĐUÔI tờ phiếu khi chân tem chỉ in dòng nhắn của shop (ghi chú không vào được). */
 export function isFooterContent(c: BlockContent): boolean {
   return c.type === "line";

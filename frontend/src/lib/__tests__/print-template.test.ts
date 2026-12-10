@@ -17,8 +17,15 @@ import {
   featuredSamples,
   platformSupport,
   previewPlatforms,
+  notesPrintingOn,
+  notesScope,
+  tailOnlyOn,
+  tailOnlyScope,
+  notesSwitchOn,
+  platformNotes,
   printsNothing,
   sameTemplate,
+  setNotesSwitch,
 } from "../print-template";
 
 const T: PrintTemplate = {
@@ -28,6 +35,7 @@ const T: PrintTemplate = {
   itemCount: true,
   express: true,
   reprint: true,
+  orderNotes: true,
   buyerNote: true,
   sellerNote: true,
   printedAt: false,
@@ -226,4 +234,57 @@ test("mẫu khuyết: chỉ hiện thẻ kiểu có sàn in được; nói rõ k
     channels: [{ id: "c2", shopName: "B", platform: "SHOPEE", templateId: null }],
   });
   assert.equal(layoutScope(all, "trim1"), null);
+});
+
+test("công tắc In ghi chú của đơn: bật là bật cả hai loại ghi chú; tắt chỉ tắt công tắc; đổi là có thay đổi chưa lưu", () => {
+  assert.equal(notesSwitchOn(T), true);
+  const off = setNotesSwitch(T, false);
+  assert.equal(off.orderNotes, false);
+  assert.equal(notesSwitchOn(off), false);
+  assert.equal(sameTemplate(T, off), false);
+  // Bản lưu từ app cũ đã bỏ cả hai loại ghi chú → công tắc hiện là tắt; gạt bật thì cả hai loại bật lại.
+  const fromApp: PrintTemplate = { ...T, buyerNote: false, sellerNote: false };
+  assert.equal(notesSwitchOn(fromApp), false);
+  assert.deepEqual(setNotesSwitch(fromApp, true), T);
+  // Bật tùy chỉnh mà chỉ còn công tắc ghi chú → tờ in vẫn khác phiếu sàn.
+  const onlyNotes: PrintTemplate = { ...T, pickTable: { ...T.pickTable, on: false }, itemCount: false, express: false, reprint: false };
+  assert.equal(printsNothing(onlyNotes), false);
+  assert.equal(printsNothing(setNotesSwitch(onlyNotes, false)), true);
+});
+
+test("mẫu chỉ in ghi chú áp cho đơn nào: theo sàn shop đang có + hãng máy chủ báo; chưa sàn nào có → null", () => {
+  const shopee = { platform: "SHOPEE" as const, ready: true, legacy: false, notes: { carriers: ["SPX Express", "SPX Express - Trong Ngày"] } };
+  const tiktok = { platform: "TIKTOK" as const, ready: true, legacy: false, notes: null };
+  const s = state({ platforms: [tiktok, shopee] });
+  assert.deepEqual(platformNotes(s, "SHOPEE"), { carriers: ["SPX Express", "SPX Express - Trong Ngày"] });
+  assert.equal(platformNotes(s, "TIKTOK"), null);
+  assert.equal(notesScope(s), "Shopee giao qua SPX Express, SPX Express - Trong Ngày");
+  // Mẫu riêng chỉ gán gian TikTok → chưa áp cho gian nào của mẫu đó.
+  assert.equal(notesScope(s, ["t1"]), null);
+  // Máy chủ cũ không gửi `notes` → coi như chưa có.
+  assert.equal(notesScope(state()), null);
+  // Không giới hạn hãng → chỉ nêu tên sàn.
+  assert.equal(notesScope(state({ platforms: [{ ...shopee, notes: { carriers: null } }] })), "Shopee");
+});
+
+test("mẫu Chuẩn giữ nguyên ô hàng hóa của sàn (Shopee): sàn nào, bản nháp nào rơi vào luật chỉ in ở đuôi", () => {
+  const shopee = { platform: "SHOPEE" as const, ready: true, legacy: false, tailOnlyInside: true, layouts: ["inside", "trim1", "trim2"] as PrintTemplate["layout"][] };
+  const tiktok = { platform: "TIKTOK" as const, ready: true, legacy: false, tailOnlyInside: false, layouts: ["inside", "trim1", "trim2"] as PrintTemplate["layout"][] };
+  const s = state({ platforms: [tiktok, shopee] });
+  assert.equal(tailOnlyScope(s), "Shopee");
+  // Mẫu riêng chỉ gán gian TikTok → không nhắc Shopee.
+  assert.equal(tailOnlyScope(s, ["t1"]), null);
+  // Máy chủ cũ không gửi cờ → coi như không có.
+  assert.equal(tailOnlyScope(state()), null);
+  assert.equal(tailOnlyOn(s, "SHOPEE", { ...T, layout: "inside" }), true);
+  assert.equal(tailOnlyOn(s, "TIKTOK", { ...T, layout: "inside" }), false);
+  // Mẫu khuyết sàn in được → không thuộc luật; kiểu sàn chưa in được (về Chuẩn) → thuộc luật.
+  assert.equal(tailOnlyOn(s, "SHOPEE", { ...T, layout: "trim1" }), false);
+  assert.equal(tailOnlyOn(s, "SHOPEE", { ...T, layout: "compact" }), true);
+});
+
+test("lối vào ở hộp In: tùy chỉnh tắt mà còn in ghi chú của đơn → vẫn nhận ra là đang in ghi chú", () => {
+  const off = { ...T, enabled: false };
+  assert.equal(notesPrintingOn(state({ template: off })), true);
+  assert.equal(notesPrintingOn(state({ template: setNotesSwitch(off, false) })), false);
 });

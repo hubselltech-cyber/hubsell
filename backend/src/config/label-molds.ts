@@ -129,6 +129,23 @@ export const PLATFORM_ANNOTATE: Record<ChannelName, boolean> = {
   OFFLINE: false,
 };
 
+/**
+ * MẪU "CHỈ IN GHI CHÚ" (anh Trung 10/12/2026: "chú thích của shop và của khách hàng nên là một mẫu riêng… chỉ có
+ * một nút bật" · "Làm cho Shopee thôi"): shop KHÔNG bật tùy chỉnh phiếu in thì đơn của các sàn dưới đây vẫn được in
+ * lời nhắn người mua + ghi chú của shop ở CHÂN TEM (khuôn có `footer`), phần còn lại của tem giữ nguyên.
+ * Gỡ một sàn khỏi danh sách = tắt mẫu này cho cả sàn đó ngay lượt in kế tiếp, không phải sửa mẫu của khách.
+ */
+export const NOTES_ONLY_PLATFORMS: ChannelName[] = [ChannelName.SHOPEE];
+
+/**
+ * MẪU CHUẨN GIỮ NGUYÊN Ô HÀNG HÓA CỦA SÀN (anh Trung 10/12/2026: "Nếu đã dùng mẫu tem chuẩn của Shopee thì mình không
+ * sửa phần gì cả. Chỉ chèn thêm vào đuôi… Không sửa tên, SKU, số lượng, vẫn để theo phong cách tem chuẩn"): với các sàn
+ * dưới đây, kiểu mẫu "inside" (Chuẩn) KHÔNG viết gì vào ô hàng hóa — bảng sản phẩm, dấu số món, hỏa tốc, giờ in không in;
+ * chỉ ghi chú của đơn + dòng nhắn của shop được chèn ở CHÂN TEM (khuôn có `footer`). Khuôn không có chân tem → in nguyên
+ * phiếu sàn. Hai mẫu khuyết (`trim1` / `trim2`) không thuộc luật này (anh chọn "Chỉ mẫu Chuẩn").
+ */
+export const TAIL_ONLY_INSIDE: ChannelName[] = [ChannelName.SHOPEE];
+
 const A6 = { width: 297.64, height: 419.53 };
 
 // ── Shopee · SPX Express: hai kiểu mẫu ngoài "Chuẩn" — số ĐO 10/12/2026 trên tem thật của 3 gian

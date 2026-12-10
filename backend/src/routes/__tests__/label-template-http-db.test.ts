@@ -147,7 +147,9 @@ describe.skipIf(!dbReady)("Mẫu chú thích trên vận đơn — tầng HTTP",
         pickTable: { on: true, sku: true, variant: false, name: true, location: false },
         shopMessage: "Cảm ơn bạn",
         itemCount: false,
-        buyerNote: false,
+        // Ghi chú của đơn: công tắc riêng, bật sẵn cho mọi shop (10/12/2026).
+        orderNotes: true,
+        buyerNote: true,
       });
       // Gian quầy không có vận đơn sàn → không nằm trong danh sách gán mẫu.
       expect((r.body.channels as Body[]).map((c) => c.id).sort()).toEqual([tiktokId, shopeeId].sort());
@@ -234,9 +236,30 @@ describe.skipIf(!dbReady)("Mẫu chú thích trên vận đơn — tầng HTTP",
     });
 
     it("POST /v2/preview: lệnh vẽ nằm trong khung; format pdf trả tệp", async () => {
-      const template = { enabled: false, buyerNote: true };
-      const r = await call(staffId, "POST", `${BASE}/v2/preview`, { platform: "SHOPEE", template, sample: "C" });
+      // Tùy chỉnh tắt + công tắc in ghi chú bật (mặc định) + Shopee → xem trước theo MẪU CHỈ IN GHI CHÚ:
+      // ô hàng hóa không vẽ gì, ghi chú của đơn mẫu nằm ở chân tem; đơn mẫu không có ghi chú thì không vẽ gì.
+      const notes = await call(staffId, "POST", `${BASE}/v2/preview`, { platform: "SHOPEE", template: { enabled: false }, sample: "O" });
+      expect(notes.body).toMatchObject({ notesOnly: true, layout: "inside", sheets: [] });
+      expect(notes.body.label.ops).toEqual([]);
+      expect((notes.body.footer.label.ops as Body[]).some((op) => op.op === "text" && String(op.text).includes("Shop ghi"))).toBe(true);
+      const plain = await call(staffId, "POST", `${BASE}/v2/preview`, { platform: "SHOPEE", template: { enabled: false }, sample: "C" });
+      expect(plain.body).toMatchObject({ notesOnly: true, footer: null });
+      expect(plain.body.label.ops).toEqual([]);
+      // TikTok không có mẫu này → vẫn xem trước "sẽ in gì khi bật".
+      expect((await call(staffId, "POST", `${BASE}/v2/preview`, { platform: "TIKTOK", template: { enabled: false }, sample: "C" })).body.notesOnly).toBe(false);
+
+      const template = { enabled: false, orderNotes: false, buyerNote: true };
+      // Shopee mẫu Chuẩn giữ nguyên ô hàng hóa của sàn (anh Trung 10/12): xem trước "khi bật" cũng không vẽ gì vào ô
+      // hàng hóa; ghi chú của đơn mẫu + dòng nhắn của shop nằm ở chân tem.
+      const tail = await call(staffId, "POST", `${BASE}/v2/preview`, { platform: "SHOPEE", template: { enabled: true, shopMessage: "Xin cảm ơn", buyerNote: false }, sample: "O" });
+      expect(tail.body).toMatchObject({ notesOnly: false, tailOnly: true, layout: "inside", sheets: [] });
+      expect(tail.body.label.ops).toEqual([]);
+      const tailText = (tail.body.footer.label.ops as Body[]).filter((op) => op.op === "text").map((op) => String(op.text)).join(" ");
+      expect(tailText).toContain("Shop ghi");
+      expect(tailText).toContain("Xin cảm ơn");
+      const r = await call(staffId, "POST", `${BASE}/v2/preview`, { platform: "TIKTOK", template, sample: "C" });
       expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({ notesOnly: false, tailOnly: false });
       expect(r.body.page.width).toBeGreaterThan(200);
       expect(r.body.zone.width).toBeGreaterThan(50);
       expect((r.body.label.ops as Body[]).length).toBeGreaterThan(0);

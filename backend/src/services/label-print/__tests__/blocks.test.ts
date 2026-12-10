@@ -41,7 +41,7 @@ describe("khối chú thích — chỉ in khi có", () => {
     expect(c[0]).toEqual({ type: "badge", text: "5 MÓN", style: "solid", big: { value: "5", unit: "MÓN" } });
   });
 
-  it("hỏa tốc + in lại: đủ ba dấu, đúng thứ tự, tem in lại có chữ rút gọn và giờ Việt Nam", () => {
+  it("hỏa tốc + đơn đã in một lần: hai dấu đúng thứ tự; KHÔNG còn dấu IN LẠI (bỏ 10/12/2026) dù mẫu đã lưu còn bật", () => {
     const c = buildBlocks(
       facts({ totalQuantity: 3, isExpress: true, firstPrintedAt: new Date("2026-12-08T07:20:00Z") }),
       ON
@@ -49,8 +49,10 @@ describe("khối chú thích — chỉ in khi có", () => {
     expect(c.filter((x) => x.type === "badge")).toEqual([
       { type: "badge", text: "3 MÓN", style: "solid", big: { value: "3", unit: "MÓN" } },
       { type: "badge", text: "HỎA TỐC", style: "solid" },
-      { type: "badge", text: "IN LẠI · lần đầu 08/12 14:20", short: "IN LẠI 08/12 14:20", style: "outline" },
     ]);
+    expect(ON.reprint).toBe(true);
+    // Đơn chỉ khác ở chỗ đã in một lần → tờ in lại y như tờ in lần đầu.
+    expect(buildBlocks(facts({ firstPrintedAt: new Date("2026-12-08T07:20:00Z") }), ON)).toEqual(buildBlocks(facts({}), ON));
   });
 
   it("ghi chú: có mới in; tắt trong mẫu thì không in dù đơn có", () => {

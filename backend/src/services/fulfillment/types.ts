@@ -107,6 +107,11 @@ export interface LabelFetchOptions {
    * khi không in kèm phiếu xuất hàng (phiếu phải xen kẽ sau từng vận đơn).
    */
   combined?: boolean;
+  /**
+   * Id các đơn PHẢI tải riêng dù đang xin tệp gộp — đơn sẽ được chèn chú thích lên vận đơn (tệp gộp của sàn
+   * không tách được trang theo đơn). Đơn ngoài danh sách vẫn đi tệp gộp.
+   */
+  singleIds?: ReadonlySet<string>;
 }
 
 /**

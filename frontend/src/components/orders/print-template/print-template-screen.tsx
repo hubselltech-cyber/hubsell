@@ -19,7 +19,17 @@ import {
   type PrintTemplate,
   type PrintTemplateState,
 } from "@/lib/api";
-import { availableLayouts, knownLayouts, layoutScope, printsNothing, sameTemplate } from "@/lib/print-template";
+import {
+  availableLayouts,
+  knownLayouts,
+  layoutScope,
+  notesScope,
+  tailOnlyScope,
+  notesSwitchOn,
+  printsNothing,
+  sameTemplate,
+  setNotesSwitch,
+} from "@/lib/print-template";
 import { qk } from "@/lib/query-keys";
 import { TEXT_SUB } from "@/lib/typography";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -34,9 +44,13 @@ import { ShopTemplatePicker, type TemplateTarget } from "./shop-template-picker"
  * TRANG CHỈNH CHÚ THÍCH TRÊN VẬN ĐƠN — /orders/print-template (09/12/2026,
  * docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.2 + 10.14).
  *
- * Hai nửa: trái là tờ in xem trước (đổi theo từng ô tích), phải là MỘT công tắc + "In những
+ * Hai nửa: trái là tờ in xem trước (đổi theo từng ô tích), phải là các công tắc + "In những
  * gì". Không có "In ở đâu" (anh Trung chốt 09/12: một tờ cho mọi sàn, chỗ in do Hubsell đo).
  * Nhân viên xem được, chỉ chủ shop lưu được.
+ *
+ * 10/12/2026 — HAI công tắc tách nhau (anh Trung: "chú thích của shop và của khách hàng nên là một mẫu riêng…
+ * không thể sửa hay chèn thêm mà chỉ có một nút bật"): thẻ đầu "In ghi chú của đơn" là mẫu CỐ ĐỊNH, bật sẵn,
+ * không có gì để chỉnh; thẻ sau "In thêm thông tin đóng hàng" mới mở ra phần tùy chỉnh (Mẫu phiếu, In những gì).
  */
 
 function Editor({ state }: { state: PrintTemplateState }) {
@@ -78,6 +92,8 @@ function Editor({ state }: { state: PrintTemplateState }) {
   }
 
   const layouts = availableLayouts(state, override?.channelIds);
+  const notesWhere = notesScope(state, override?.channelIds);
+  const tailWhere = tailOnlyScope(state, override?.channelIds);
   const showPicker = state.overrides.length > 0 || (canEdit && state.channels.length >= 2);
 
   return (
@@ -113,20 +129,52 @@ function Editor({ state }: { state: PrintTemplateState }) {
           <CardContent>
             <label className={cn("flex cursor-pointer items-start justify-between gap-4", !canEdit && "cursor-not-allowed")}>
               <span className="grid min-w-0 gap-0.5">
-                <span className="font-medium text-slate-900">
-                  {override ? `In chú thích cho các gian dùng mẫu “${override.name}”` : "In chú thích lên vận đơn"}
+                <span className="font-medium text-slate-900">In ghi chú của đơn lên vận đơn</span>
+                <span className={TEXT_SUB}>
+                  Lời nhắn của người mua và ghi chú của shop in ở đuôi vận đơn, chỉ khi đơn có ghi chú. Tem của sàn giữ
+                  nguyên. Mẫu cố định, không cần chỉnh gì thêm.
                 </span>
                 <span className={TEXT_SUB}>
-                  Hubsell in thêm thông tin đóng hàng vào đúng ô hàng hóa trên vận đơn của sàn — vẫn một tờ, không che
-                  mã vạch. Tắt thì in nguyên phiếu của sàn.
+                  {notesWhere
+                    ? `Áp dụng cho đơn ${notesWhere}. Đơn khác in ghi chú khi bật phần in thêm thông tin đóng hàng bên dưới.`
+                    : "Vận đơn của các gian này in ghi chú khi bật phần in thêm thông tin đóng hàng bên dưới."}
                 </span>
+              </span>
+              <Switch
+                className="mt-0.5"
+                checked={notesSwitchOn(draft)}
+                disabled={!canEdit || saving}
+                onCheckedChange={(on) => change(setNotesSwitch(draft, on))}
+                aria-label="In ghi chú của đơn lên vận đơn"
+              />
+            </label>
+          </CardContent>
+        </Card>
+
+        <Card className="shadow-sm">
+          <CardContent>
+            <label className={cn("flex cursor-pointer items-start justify-between gap-4", !canEdit && "cursor-not-allowed")}>
+              <span className="grid min-w-0 gap-0.5">
+                <span className="font-medium text-slate-900">
+                  {override ? `In thêm thông tin đóng hàng cho các gian dùng mẫu “${override.name}”` : "In thêm thông tin đóng hàng lên vận đơn"}
+                </span>
+                <span className={TEXT_SUB}>
+                  Sản phẩm cần nhặt, dấu số món, dấu hỏa tốc, dòng nhắn của shop… in vào đúng ô hàng hóa trên vận đơn
+                  của sàn — vẫn một tờ, không che mã vạch. Chọn nội dung ở bên dưới.
+                </span>
+                {tailWhere && (
+                  <span className={TEXT_SUB}>
+                    Riêng vận đơn {tailWhere}, mẫu Chuẩn giữ nguyên ô hàng hóa của sàn: chỉ in ghi chú của đơn và dòng
+                    nhắn của shop ở đuôi vận đơn.
+                  </span>
+                )}
               </span>
               <Switch
                 className="mt-0.5"
                 checked={draft.enabled}
                 disabled={!canEdit || saving}
                 onCheckedChange={(enabled) => change({ ...draft, enabled })}
-                aria-label="In chú thích lên vận đơn"
+                aria-label="In thêm thông tin đóng hàng lên vận đơn"
               />
             </label>
           </CardContent>

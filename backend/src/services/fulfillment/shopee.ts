@@ -768,6 +768,11 @@ export const shopeeFulfillment: FulfillmentAdapter = {
       if (opts?.combined) {
         const byType = new Map<string, typeof downloadable>();
         for (const c of downloadable) {
+          // Đơn sẽ được chèn chú thích: tải riêng (tệp gộp không tách được trang theo đơn).
+          if (opts.singleIds?.has(c.order.id)) {
+            perOrderDownload.push(c);
+            continue;
+          }
           const t = docType.get(c.order.orderCode) ?? PREFERRED_DOC;
           byType.set(t, [...(byType.get(t) ?? []), c]);
         }

@@ -6,7 +6,8 @@
 //
 // Ba phép đổi, đều thuần:
 //   legacyToPrintTemplate   mẫu cũ → mẫu mới GIỮ ĐÚNG những gì khách đang in (khối mới tắt hết,
-//                           không tự bật thêm thứ khách chưa chọn).
+//                           không tự bật thêm thứ khách chưa chọn) — TRỪ ghi chú của đơn: bật sẵn
+//                           theo công tắc "In ghi chú của đơn" (10/12/2026).
 //   printToLegacyTemplate   mẫu mới → khuôn dữ liệu của app cũ (màn cũ đọc được) và của bộ chèn
 //                           cũ (sàn chưa có khuôn tem thì vẫn chèn bảng gọn như trước).
 //   mergeLegacyIntoPrint    app cũ lưu → cập nhật đúng các ô app cũ biết, giữ nguyên khối mới.
@@ -22,8 +23,10 @@ export function legacyToPrintTemplate(old: LabelTemplate): PrintTemplate {
     itemCount: false,
     express: false,
     reprint: false,
-    buyerNote: false,
-    sellerNote: false,
+    // Ghi chú của đơn: công tắc riêng, BẬT SẴN cho mọi shop (anh Trung 10/12/2026) — kể cả shop còn dùng mẫu cũ.
+    orderNotes: true,
+    buyerNote: true,
+    sellerNote: true,
     printedAt: false,
     shopMessage: old.note,
   });

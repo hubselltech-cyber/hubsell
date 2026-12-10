@@ -38,11 +38,18 @@ export interface PrintTemplate {
   itemCount: boolean;
   /** Dấu "HỎA TỐC" — chỉ in khi đơn hỏa tốc. */
   express: boolean;
-  /** Dấu "IN LẠI · lần đầu …" — chỉ in từ lần in thứ hai. */
+  /** ĐÃ BỎ 10/12/2026: dấu "IN LẠI · lần đầu …" không còn in. Giữ trường để dữ liệu đã lưu / app bản cũ không lỗi. */
   reprint: boolean;
-  /** Ghi chú của người mua — chỉ in khi đơn có. */
+  /**
+   * CÔNG TẮC "In ghi chú của đơn" (10/12/2026) — độc lập với `enabled`. Bật: lời nhắn người mua + ghi chú của shop
+   * được in (chỉ khi đơn có). Shop không bật `enabled` thì đây là MẪU CỐ ĐỊNH: chỉ ghi chú, ở chân tem, tem của sàn
+   * giữ nguyên (sàn ở NOTES_ONLY_PLATFORMS, khuôn có chân tem). Bật `enabled` thì ghi chú in cùng các khối khác.
+   * Mặc định BẬT cho mọi shop (anh Trung chốt 10/12).
+   */
+  orderNotes: boolean;
+  /** Ghi chú của người mua — chỉ in khi đơn có VÀ `orderNotes` bật. Web không còn ô riêng (luôn gửi true); app bản cũ còn. */
   buyerNote: boolean;
-  /** Ghi chú của shop — chỉ in khi đơn có. */
+  /** Ghi chú của shop — chỉ in khi đơn có VÀ `orderNotes` bật. */
   sellerNote: boolean;
   /** Giờ in, chữ nhỏ canh phải. */
   printedAt: boolean;
@@ -62,6 +69,7 @@ export const DEFAULT_PRINT_TEMPLATE: PrintTemplate = {
   itemCount: true,
   express: true,
   reprint: true,
+  orderNotes: true,
   buyerNote: true,
   sellerNote: true,
   printedAt: false,
@@ -89,6 +97,7 @@ export function parsePrintTemplate(raw: unknown): PrintTemplate {
     itemCount: bool(r.itemCount, d.itemCount),
     express: bool(r.express, d.express),
     reprint: bool(r.reprint, d.reprint),
+    orderNotes: bool(r.orderNotes, d.orderNotes),
     buyerNote: bool(r.buyerNote, d.buyerNote),
     sellerNote: bool(r.sellerNote, d.sellerNote),
     printedAt: bool(r.printedAt, d.printedAt),
@@ -97,11 +106,38 @@ export function parsePrintTemplate(raw: unknown): PrintTemplate {
 }
 
 /**
- * Đọc mẫu khách vừa gửi lên để LƯU. App điện thoại bản chưa biết `layout` không gửi trường này —
- * khi đó giữ kiểu mẫu đang lưu (`previous`), không lặng lẽ trả về "inside".
+ * Đọc mẫu khách vừa gửi lên để LƯU. App điện thoại bản chưa biết `layout` / `orderNotes` không gửi các trường
+ * này — khi đó giữ giá trị đang lưu (`previous`), không lặng lẽ trả về mặc định (vd shop đã tắt in ghi chú trên
+ * web rồi lưu mẫu từ app thì công tắc vẫn tắt).
  */
 export function parsePrintTemplateForSave(raw: unknown, previous: unknown): PrintTemplate {
   const next = parsePrintTemplate(raw);
-  const sent = raw && typeof raw === "object" && "layout" in (raw as Record<string, unknown>);
-  return sent ? next : { ...next, layout: parsePrintTemplate(previous).layout };
+  const sent = (key: string) => Boolean(raw && typeof raw === "object" && key in (raw as Record<string, unknown>));
+  const old = parsePrintTemplate(previous);
+  return { ...next, layout: sent("layout") ? next.layout : old.layout, orderNotes: sent("orderNotes") ? next.orderNotes : old.orderNotes };
+}
+
+/** Mẫu này có in ghi chú của đơn không (công tắc bật và còn ít nhất một loại ghi chú). */
+export function notesOn(t: PrintTemplate): boolean {
+  return t.orderNotes && (t.buyerNote || t.sellerNote);
+}
+
+/**
+ * MẪU "CHỈ IN GHI CHÚ" suy từ mẫu của shop: mọi khối khác tắt, không dòng nhắn, kiểu Chuẩn — chỉ còn lời nhắn
+ * người mua / ghi chú của shop. Cố định, khách không chỉnh được.
+ */
+export function notesOnlyTemplate(t: PrintTemplate): PrintTemplate {
+  return {
+    enabled: true,
+    layout: "inside",
+    pickTable: { on: false, sku: false, variant: false, name: false, location: false },
+    itemCount: false,
+    express: false,
+    reprint: false,
+    orderNotes: true,
+    buyerNote: t.buyerNote,
+    sellerNote: t.sellerNote,
+    printedAt: false,
+    shopMessage: "",
+  };
 }
