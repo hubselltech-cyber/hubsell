@@ -130,7 +130,7 @@ describe("composeZone", () => {
     expect(qty.filter((t) => t.x > ZONE.width - 30)).toHaveLength(8);
   });
 
-  it("khung ghi chú riêng của mẫu khuyết (style notes): chỗ rộng thì chữ ghi chú cỡ 9, in đủ, dòng nhắn ở đáy", () => {
+  it("khung ghi chú riêng của mẫu khuyết (style notes): chữ lấy cỡ lớn nhất vừa khung, xếp từ đỉnh, dòng nhắn đứng sau ghi chú", () => {
     const frame: Frame = { width: 277.6, height: 101.2 };
     const contents: BlockContent[] = [
       { type: "note", label: "Khách nhắn:", text: "Giao giờ hành chính giúp em" },
@@ -141,16 +141,57 @@ describe("composeZone", () => {
     expect(c.truncatedNotes).toBe(false);
     expect(c.dropped).toEqual([]);
     const note = texts(c.ops).find((t) => t.text.startsWith("Giao giờ"))!;
-    expect(note.size).toBe(9);
+    // Ba dòng ngắn trong khung cao 101 pt → cỡ trần 13.
+    expect(note.size).toBe(13);
+    expect(note.y).toBeLessThan(20);
     const msg = texts(c.ops).find((t) => t.text.startsWith("Cảm ơn"))!;
+    expect(msg.size).toBe(13);
     expect(msg.y).toBeGreaterThan(note.y);
+    // Dòng nhắn không còn đóng ô nhỏ ở đáy: chỉ có khung ngoài là hình chữ nhật.
+    expect(c.ops.filter((o) => o.op === "rect")).toHaveLength(1);
+    expectInside(c, m);
+  });
+
+  it("khung ghi chú chỉ có dòng nhắn của shop: chữ to dùng hết khung, không nằm lọt thỏm ở đáy (anh Trung 10/12)", () => {
+    const frame: Frame = { width: 277.6, height: 72.8 };
+    const text = "In ở đuôi tờ phiếu, dài thì tự xuống dòng; bấm Enter để tự ngắt dòng (tối đa 3 dòng). Để trống thì không in";
+    const c = composeZone([{ type: "line", text }], frame, m, "notes");
+    expect(c.dropped).toEqual([]);
+    const lines = texts(c.ops);
+    // 107 ký tự trong khung 277,6 × 72,8: chữ phải to hơn cỡ 8 của ô dòng nhắn cũ và bắt đầu từ đỉnh khung.
+    expect(lines[0].size).toBeGreaterThanOrEqual(10);
+    expect(lines[0].y).toBeLessThan(20);
+    const last = lines[lines.length - 1];
+    expect(frame.height - last.y).toBeLessThan(lines[0].size * 2 + 8);
+    expect(lines.map((l) => l.text).join(" ").replace(/\s+/g, " ")).toBe(text);
+    expectInside(c, m);
+  });
+
+  it("khung ghi chú: nội dung dài thì chữ co dần, vẫn in đủ trước khi phải cắt", () => {
+    const frame: Frame = { width: 277.6, height: 72.8 };
+    const c = composeZone(
+      [
+        { type: "note", label: "Khách nhắn:", text: "Shop ơi giao giờ hành chính giúp em, gọi trước khi giao khoảng 15 phút vì nhà trong ngõ sâu khó tìm." },
+        { type: "note", label: "Shop ghi:", text: "Tặng kèm 1 móc khóa, kiểm tra tem trước khi gói" },
+        { type: "line", text: "Quay video khi mở hàng" },
+      ],
+      frame,
+      m,
+      "notes"
+    );
+    expect(c.truncatedNotes).toBe(false);
+    expect(c.dropped).toEqual([]);
+    const size = texts(c.ops)[0].size;
+    expect(size).toBeLessThan(13);
+    expect(size).toBeGreaterThanOrEqual(7);
+    expect(new Set(texts(c.ops).map((t) => t.size)).size).toBe(1);
     expectInside(c, m);
   });
 
   it("ghi chú vừa KHÍT chỗ còn lại thì không bị rớt mất ghi chú cuối (lỗi làm tròn 10/12)", () => {
-    // Khung thấp: cỡ chữ co về nhỏ nhất, ghi chú đầu cắt bớt nhưng ghi chú thứ hai vẫn phải còn một dòng.
+    // Ghi chú quá dài: cỡ chữ co về nhỏ nhất, dòng nhắn lùi còn một dòng, ghi chú đầu cắt bớt nhưng ghi chú thứ hai vẫn phải còn một dòng.
     const frame: Frame = { width: 277.6, height: 72.8 };
-    const long = "Shop ơi giao giờ hành chính giúp em, gọi trước khi giao khoảng 15 phút vì nhà trong ngõ sâu khó tìm. ".repeat(4);
+    const long = "Shop ơi giao giờ hành chính giúp em, gọi trước khi giao khoảng 15 phút vì nhà trong ngõ sâu khó tìm. ".repeat(12);
     const c = composeZone(
       [
         { type: "note", label: "Khách nhắn:", text: long },

@@ -52,8 +52,12 @@ const PANEL_BOX = { w: 44, h: 34 };
 const BOX_GAP = 6;
 /** Ghi chú ở khung rộng: thử chữ to hơn trước. */
 const NOTE_SIZES_ROOMY = [8, 7.5, ...NOTE_SIZES];
-/** Khung ghi chú riêng (mẫu khuyết): chỗ rộng → thử cỡ 9 trước. */
-const NOTE_SIZES_ZONE = [9, 8.5, ...NOTE_SIZES_ROOMY];
+/**
+ * Khung ghi chú riêng (mẫu khuyết): chữ lấy cỡ LỚN NHẤT mà mọi ghi chú + dòng nhắn in đủ trong khung — nội dung
+ * ít thì chữ to, nhiều thì co dần (anh Trung 10/12: "sao chọn chú thích mà nó viết được có tí"). Trần 13 pt và
+ * bước co là số tự chọn; sàn 5,5 pt bằng cỡ ghi chú nhỏ nhất của khung thường.
+ */
+const NOTE_SIZES_ZONE = [13, 12, 11, 10, 9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5];
 
 class Pen {
   readonly ops: DrawOp[] = [];
@@ -313,8 +317,78 @@ function drawNote(
 
 // ---------- khung trên vận đơn ----------
 
+/**
+ * Khung GHI CHÚ riêng của mẫu khuyết: chỉ có ghi chú (lời nhắn người mua, ghi chú shop) và dòng nhắn của shop.
+ * Xếp từ ĐỈNH khung xuống, cả khung dùng MỘT cỡ chữ = cỡ lớn nhất in đủ mọi thứ; dòng nhắn (chữ đậm) đứng sau ghi
+ * chú, ngăn bằng một nét kẻ mảnh — không đóng ô nhỏ ở đáy. Không cỡ nào đủ: dùng cỡ nhỏ nhất, dòng nhắn lùi còn một
+ * dòng (cắt "…") để nhường ghi chú, ghi chú còn thừa thì cắt "…".
+ */
+function composeNotes(contents: BlockContent[], frame: Frame, m: TextMeasurer): Composed {
+  const pen = new Pen();
+  pen.rect(0, 0, frame.width, frame.height, { fill: "white", stroke: 0.8 });
+  const x = PAD;
+  const width = frame.width - PAD * 2;
+  const top = PAD;
+  const bottom = frame.height - PAD;
+  const rawNotes = contents.filter(isNote);
+  const message = contents
+    .filter(isLine)
+    .map((l) => l.text.split("\n").map((p) => printable(m, p, true)).join("\n"))
+    .join("\n");
+  const hasMsg = message.trim().length > 0;
+  const RULE = 4;
+  const ANY = 60;
+  const layout = (size: number, msgMax: number) => {
+    const notes = rawNotes.map((n) => prepNote(m, n, width, size));
+    const msg = hasMsg ? wrapParagraphs(m, message, size, width, msgMax) : { lines: [], truncated: false };
+    const notesH = notes.reduce((sum, n) => sum + n.needed, 0) * noteLineHeight(size);
+    const msgH = msg.lines.length * msgLineHeight(size);
+    const rule = notes.length > 0 && msg.lines.length > 0 ? RULE : 0;
+    return { size, notes, msg, msgH, rule, total: notesH + rule + msgH };
+  };
+  let pick = layout(NOTE_SIZES_ZONE[0], ANY);
+  for (const size of NOTE_SIZES_ZONE) {
+    pick = layout(size, ANY);
+    if (pick.total <= bottom - top + 1e-6 && !pick.msg.truncated) break;
+  }
+  const smallest = NOTE_SIZES_ZONE[NOTE_SIZES_ZONE.length - 1];
+  if (pick.total > bottom - top + 1e-6) {
+    // Chỉ có dòng nhắn: cắt theo số dòng vừa khung. Có ghi chú: dòng nhắn lùi còn một dòng.
+    const room = Math.max(1, Math.floor((bottom - top) / msgLineHeight(smallest) + 1e-6));
+    pick = layout(smallest, rawNotes.length > 0 ? 1 : room);
+  }
+
+  const dropped: string[] = [];
+  let truncatedNotes = false;
+  let y = top;
+  const notesBottom = bottom - pick.rule - pick.msgH;
+  pick.notes.forEach((note, i) => {
+    const later = pick.notes.length - 1 - i;
+    const linesLeft = Math.floor((notesBottom - y) / noteLineHeight(note.size) + 1e-6);
+    const allow = Math.min(note.needed, linesLeft - later);
+    if (allow <= 0) {
+      truncatedNotes = true;
+      return;
+    }
+    const drawn = drawNote(pen, m, note, x, y, width, allow);
+    y += drawn.height;
+    truncatedNotes = truncatedNotes || drawn.truncated;
+  });
+  if (pick.msg.lines.length > 0) {
+    if (pick.rule > 0) {
+      pen.line(x, y + pick.rule / 2 - 0.5, x + width, y + pick.rule / 2 - 0.5, 0.6);
+      y += pick.rule;
+    }
+    pick.msg.lines.forEach((line, i) => pen.text(x, y + pick.size + i * msgLineHeight(pick.size), line, pick.size, true));
+    if (pick.msg.truncated) dropped.push("message");
+  }
+  return { frame, ops: pen.ops, overflow: false, table: null, truncatedNotes, dropped };
+}
+
 /** Xếp nội dung vào khung chú thích của MỘT vận đơn; `style` = cách đặt theo dáng khung (đầu tệp). */
 export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasurer, style: ZoneStyle = "stack"): Composed {
+  // Khung ghi chú riêng chỉ nhận ghi chú + dòng nhắn → xếp theo cách riêng (chữ to hết cỡ khung).
+  if (style === "notes" && contents.every((c) => isNote(c) || isLine(c))) return composeNotes(contents, frame, m);
   const pen = new Pen();
   // Phủ trắng đúng khung rồi viền mảnh — chú thích trông là một khối của tem.
   pen.rect(0, 0, frame.width, frame.height, { fill: "white", stroke: 0.8 });

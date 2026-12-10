@@ -1514,3 +1514,26 @@ nền tối 1280 / 1440 / 1700 — không tràn ngang.
   (in thật vẫn đúng; app lưu mẫu không làm mất kiểu đã chọn — `readPrintTemplateInput` giữ `layout` cũ). Chờ OTA.
 - Mẩu chữ ngắn y 35,3 trên tem SPX mà khuyết 1 bỏ — chưa biết là gì.
 - TikTok khuyết 1 vẫn thử (phải tách khuôn theo dịch vụ + anh xem nội dung ô bị bỏ). GHN chưa có mẫu khuyết.
+
+### 10.30 Ô ghi chú của mẫu khuyết: chữ to hết cỡ khung (10/12) — ĐÃ PUSH (anh Trung: "Push đi")
+
+Anh Trung mở trang thật, chọn mẫu khuyết với đơn mẫu 3 món + dòng nhắn 107 ký tự: ô ghi chú rộng nhưng dòng nhắn nằm trong
+một ô nhỏ cỡ chữ 8 ở ĐÁY, phía trên trống trơn — "Sao chọn chú thích mà nó viết được có tí nhỉ".
+
+**Gốc:** kiểu `notes` của `composeZone` dùng lại cách xếp của khung chính: dòng nhắn ghim đáy, đóng ô, cỡ chữ `MSG_SIZES`
+(tối đa 8), tối đa 4 dòng; ghi chú tối đa cỡ 9. Khung cao 73–101 pt nên phần lớn bỏ trống.
+
+**Sửa (`composeNotes` ở `layout/compose.ts`):** khung ghi chú riêng xếp theo cách riêng —
+- xếp từ ĐỈNH khung xuống; ghi chú trước, dòng nhắn (chữ đậm) đứng sau, ngăn bằng một nét kẻ mảnh, không đóng ô;
+- cả khung dùng MỘT cỡ chữ = cỡ lớn nhất trong `NOTE_SIZES_ZONE = [13 … 5,5]` mà mọi thứ in đủ; ít chữ thì to, nhiều thì co;
+- không cỡ nào đủ: cỡ 5,5, dòng nhắn lùi còn một dòng (cắt "…", `dropped: message`), ghi chú thừa thì cắt (`truncatedNotes`).
+- Toạ độ khung KHÔNG đổi (phần đã vẽ thử trên tem thật ở 10.28–10.29 giữ nguyên giá trị); chỉ đổi chữ bên trong khung.
+
+Tem mẫu sau sửa: dòng nhắn 107 ký tự → cỡ 13, ba dòng, từ đỉnh khung (cả hai mẫu khuyết); đơn mẫu K (lời nhắn dài + ghi chú
+shop + dòng nhắn) → khuyết 2 cỡ ~9, khuyết 1 co nhỏ hơn nhưng in đủ.
+
+**Số tự chọn:** trần 13 pt (to hơn nữa thì dòng nhắn ngắn trông như tiêu đề; chưa có căn cứ đo), bước co, nét ngăn cao 4 pt.
+Dòng nhắn ngắn ở cỡ trần vẫn để trống phần dưới ô.
+
+**Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route 230 ca xanh (2 ca mới, 2 ca viết lại); soi ảnh PDF năm tờ tem
+mẫu + tờ mô phỏng trên trang ở máy. **Chưa:** in ra giấy; TikTok khuyết 1 (cùng mã, khung 217,7 × 51,6) chưa soi ảnh.
