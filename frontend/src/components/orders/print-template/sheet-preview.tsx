@@ -44,6 +44,18 @@ const roboto = Roboto({ subsets: ["latin", "vietnamese"], weight: ["400", "700"]
 const INK: Record<PrintInk, string> = { black: "#000000", white: "#ffffff", gray: "#8c8c8c" };
 const ZONE_MARK = "#10b981";
 
+/** Đường viền hình chữ L quanh khung ghi chú khuyết góc trên-trái (nới ra 1,5 pt như viền khung thường). */
+function notchOutline(zone: { left: number; top: number; width: number; height: number }, notch: { width: number; height: number }): string {
+  const g = 1.5;
+  const l = zone.left - g;
+  const t = zone.top - g;
+  const r = zone.left + zone.width + g;
+  const b = zone.top + zone.height + g;
+  const nx = zone.left + notch.width - g;
+  const ny = zone.top + notch.height - g;
+  return `M${nx} ${t} H${r} V${b} H${l} V${ny} H${nx} Z`;
+}
+
 function Op({ op }: { op: PrintDrawOp }) {
   if (op.op === "rect") {
     return (
@@ -131,17 +143,29 @@ function LabelSheet({
               <Op key={i} op={op} />
             ))}
           </g>
-          <rect
-            x={preview.footer.zone.left - 1.5}
-            y={preview.footer.zone.top - 1.5}
-            width={preview.footer.zone.width + 3}
-            height={preview.footer.zone.height + 3}
-            rx={2}
-            fill="none"
-            stroke={ZONE_MARK}
-            strokeWidth={1}
-            strokeDasharray="4 3"
-          />
+          {preview.footer.label.frame.notch ? (
+            // Khung ghi chú khuyết góc (ôm ô mã QR của tem): nét đứt đi theo hình chữ L, không trùm lên ô của tem.
+            <path
+              d={notchOutline(preview.footer.zone, preview.footer.label.frame.notch)}
+              fill="none"
+              stroke={ZONE_MARK}
+              strokeWidth={1}
+              strokeDasharray="4 3"
+              strokeLinejoin="round"
+            />
+          ) : (
+            <rect
+              x={preview.footer.zone.left - 1.5}
+              y={preview.footer.zone.top - 1.5}
+              width={preview.footer.zone.width + 3}
+              height={preview.footer.zone.height + 3}
+              rx={2}
+              fill="none"
+              stroke={ZONE_MARK}
+              strokeWidth={1}
+              strokeDasharray="4 3"
+            />
+          )}
         </>
       )}
       {(draw ? label.ops.length > 0 : preview.layout !== "compact") && (

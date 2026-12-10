@@ -167,6 +167,40 @@ describe("composeZone", () => {
     expectInside(c, m);
   });
 
+  it("khung ghi chú KHUYẾT GÓC (ôm ô mã QR của tem): không phủ trắng góc khuyết, chữ ngang góc khuyết né sang phải, chữ bên dưới về sát lề", () => {
+    const frame: Frame = { width: 266, height: 88.2, notch: { width: 47.4, height: 52.5 } };
+    const note = "Shop ơi giao giờ hành chính giúp em, gọi trước khi giao khoảng 15 phút vì nhà trong ngõ sâu khó tìm. Nếu em không nghe máy thì gửi ở quán tạp hóa đầu ngõ, nói là hàng của Hạnh. Áo em lấy đúng màu be nhạt như ảnh thứ ba";
+    const c = composeZone(
+      [
+        { type: "note", label: "Khách nhắn:", text: note },
+        { type: "line", text: "Quay video khi mở hàng" },
+      ],
+      frame,
+      m,
+      "notes"
+    );
+    expect(c.truncatedNotes).toBe(false);
+    expect(c.dropped).toEqual([]);
+    expect(c.textSize).toBeGreaterThanOrEqual(7);
+    // Hai mảnh phủ trắng, không mảnh nào chạm góc khuyết; không có viền chữ nhật trùm cả khung.
+    const rects = c.ops.filter((o): o is Extract<DrawOp, { op: "rect" }> => o.op === "rect");
+    expect(rects).toHaveLength(2);
+    for (const r of rects) {
+      expect(r.stroke).toBeUndefined();
+      expect(r.x < 47.4 && r.y < 52.5).toBe(false);
+    }
+    // Viền hình chữ L: sáu cạnh + một nét ngăn dòng nhắn; không nét nào cắt ngang góc khuyết.
+    const rules = c.ops.filter((o): o is Extract<DrawOp, { op: "line" }> => o.op === "line");
+    expect(rules).toHaveLength(7);
+    for (const l of rules) expect(Math.min(l.x1, l.x2) < 47.4 - 0.01 && Math.min(l.y1, l.y2) < 52.5 - 0.01).toBe(false);
+    // Chữ: dòng có đỉnh còn nằm ngang góc khuyết thì bắt đầu bên phải góc khuyết; có ít nhất một dòng bên dưới về sát lề trái.
+    const lines = texts(c.ops);
+    for (const t of lines) if (t.y - t.size < 52.5) expect(t.x).toBeGreaterThanOrEqual(47.4);
+    expect(lines.some((t) => t.y - t.size > 52.5 && t.x < 10)).toBe(true);
+    expect(lines.map((t) => t.text).join(" ")).toContain("Quay video khi mở hàng");
+    expectInside(c, m);
+  });
+
   it("khung ghi chú: nội dung dài thì chữ co dần, vẫn in đủ trước khi phải cắt", () => {
     const frame: Frame = { width: 277.6, height: 72.8 };
     const c = composeZone(

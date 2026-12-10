@@ -15,11 +15,18 @@ export type DrawOp =
 export interface Frame {
   width: number;
   height: number;
+  /**
+   * Khung KHUYẾT GÓC trên-trái (khung ghi chú ôm quanh một ô của tem, vd mã QR nhỏ trên tem TikTok): phần
+   * `width` × `height` ở góc trên-trái KHÔNG thuộc khung — không phủ trắng, chữ né sang phải.
+   */
+  notch?: { width: number; height: number };
 }
 
 export interface Composed {
   frame: Frame;
   ops: DrawOp[];
+  /** Khung ghi chú riêng: cỡ chữ đã chọn (để biết ghi chú có còn đọc được không). */
+  textSize?: number;
   /** Bảng nhặt hàng không vừa khung dù đã co chữ + chia hai cột → phải in tờ kèm cho đơn này. */
   overflow: boolean;
   /** Cách bảng được xếp (null = không có bảng hoặc bảng tràn). */

@@ -15,7 +15,7 @@ import { buildBlocks } from "./blocks";
 import { composeFooter, composeSheets, composeZone, isFooterContent } from "./layout/compose";
 import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
-import { moldPlacement, resolveMold, splitForTrim } from "./molds/resolve";
+import { moldPlacement, notesFrame, resolveMold, splitForTrim, trimZone } from "./molds/resolve";
 import type { OrderFacts } from "./order-facts";
 import { embedPrintFonts, pdfMeasurer } from "./paint-pdf";
 import { renderOrderLabel } from "./render";
@@ -94,9 +94,10 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
   const split = splitForTrim(place.trim, contents);
   const trim = split ? place.trim : null;
   const side = trim ? trim.notes : place.footer;
+  const zone = trimZone(place, trim);
   const footer =
     split && trim
-      ? composeZone(split.side, zoneFrame(trim.notes), measurer, "notes")
+      ? composeZone(split.side, notesFrame(trim), measurer, "notes")
       : place.footer
         ? composeFooter(contents, zoneFrame(place.footer), measurer)
         : null;
@@ -105,19 +106,19 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
   const lines = place.compact?.lines ?? trim?.lines ?? [];
   // Đơn chỉ có dòng nhắn (in ở đuôi): khung chính KHÔNG vẽ gì — giống đường in.
   const composed: Composed =
-    main.length > 0 || !footer
-      ? composeZone(main, zoneFrame(place.zone), measurer, zoneStyle(place.layout))
-      : { frame: zoneFrame(place.zone), ops: [], overflow: false, table: null, truncatedNotes: false, dropped: [] };
+    main.length > 0 || !footer || trim?.zone
+      ? composeZone(main, zoneFrame(zone), measurer, zoneStyle(place.layout))
+      : { frame: zoneFrame(zone), ops: [], overflow: false, table: null, truncatedNotes: false, dropped: [] };
   const sheets = composed.overflow
     ? composeSheets(contents, { orderCode: facts.orderCode, trackingCode: facts.trackingCode }, sheetFrame(), measurer)
     : [];
   return {
     page,
     zone: {
-      left: place.zone.left,
-      top: page.height - place.zone.top,
-      width: place.zone.right - place.zone.left,
-      height: place.zone.top - place.zone.bottom,
+      left: zone.left,
+      top: page.height - zone.top,
+      width: zone.right - zone.left,
+      height: zone.top - zone.bottom,
     },
     label: composed,
     footer:
@@ -134,9 +135,15 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
         : null,
     sheets,
     layout: place.layout,
-    cover: trim
-      ? trim.cover.map((c) => ({ left: c.left, top: page.height - c.top, width: c.right - c.left, height: c.top - c.bottom }))
-      : null,
+    cover:
+      trim || place.wipe.length > 0
+        ? [...place.wipe, ...(trim?.cover ?? [])].map((c) => ({
+            left: c.left,
+            top: page.height - c.top,
+            width: c.right - c.left,
+            height: c.top - c.bottom,
+          }))
+        : null,
     keep:
       pieces?.map((k) => {
         const scale = k.scale ?? 1;

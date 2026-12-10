@@ -4,6 +4,7 @@
 // ============================================================
 
 import type { ZoneStyle } from "../layout/compose";
+import type { Frame } from "../layout/ops";
 import type { ChannelName } from "@prisma/client";
 import { LABEL_MOLDS, PLATFORM_ANNOTATE, type LabelMold, type MoldCompact, type MoldRect, type MoldTrim } from "../../../config/label-molds";
 import type { PrintLayout } from "../template/schema";
@@ -49,7 +50,8 @@ export function carrierKey(name: string | null | undefined): string {
 export function moldFitsCarrier(mold: LabelMold, carrier: string | null | undefined): boolean {
   if (!mold.carriers?.length) return true;
   const key = carrierKey(carrier);
-  return key !== "" && mold.carriers.some((c) => carrierKey(c) === key);
+  if (key === "") return false;
+  return mold.carriers.some((c) => (mold.carrierMatch === "contains" ? key.includes(carrierKey(c)) : carrierKey(c) === key));
 }
 
 /** Cỡ trang có khớp khuôn không (sai số `PAGE_TOLERANCE`). */
@@ -84,6 +86,8 @@ export interface MoldPlacement {
   /** Kiểu THỰC SỰ dùng — tem chưa đo (hoặc chưa bật) chỗ cho kiểu khách chọn thì về "inside". */
   layout: PrintLayout;
   zone: MoldRect;
+  /** Phần phiếu của sàn phải phủ trắng trước khi vẽ khung chính (khung Hubsell hẹp hơn phần phiếu của sàn). */
+  wipe: MoldRect[];
   /** Chỉ kiểu "compact": cách sắp lại tem trên trang mới. null = giữ nguyên cả trang. */
   compact: MoldCompact | null;
   /** Chỉ kiểu "inside": đuôi tờ phiếu dành cho dòng nhắn của shop. null = dòng nhắn nằm ở đáy `zone`. */
@@ -98,15 +102,17 @@ const layoutLive = (mold: LabelMold, layout: PrintLayout, allowTrial: boolean) =
 export function moldPlacement(mold: LabelMold, layout: PrintLayout, opts: { allowTrial?: boolean } = {}): MoldPlacement {
   const allowTrial = opts.allowTrial === true;
   if (layout === "compact" && mold.compact && layoutLive(mold, layout, allowTrial)) {
-    return { layout, zone: mold.compact.zone, compact: mold.compact, footer: null, trim: null };
+    return { layout, zone: mold.compact.zone, wipe: [], compact: mold.compact, footer: null, trim: null };
   }
-  if (layout === "tail" && mold.tail && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.tail, compact: null, footer: null, trim: null };
+  if (layout === "tail" && mold.tail && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.tail, wipe: [], compact: null, footer: null, trim: null };
   const footer = mold.footer && (!mold.footerTrial || allowTrial) ? mold.footer : null;
+  const wipe = mold.wipe ?? [];
   if (layout === "trim1" || layout === "trim2") {
     const trim = mold.trims?.[layout];
-    if (trim && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.zone, compact: null, footer, trim };
+    // `zone` ở đây là khung chính khi mẫu khuyết KHÔNG áp (đơn không có ghi chú); áp thì dùng `trimZone`.
+    if (trim && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.zone, wipe, compact: null, footer, trim };
   }
-  return { layout: "inside", zone: mold.zone, compact: null, footer, trim: null };
+  return { layout: "inside", zone: mold.zone, wipe, compact: null, footer, trim: null };
 }
 
 /**
@@ -140,6 +146,17 @@ export function layoutCarriers(platform: ChannelName, layout: PrintLayout, opts:
   const has = usable.filter((m) => moldHasLayout(m, layout) && layoutLive(m, layout, false));
   if (has.length === 0 || has.length === usable.length || has.some((m) => !m.carriers?.length)) return null;
   return [...new Set(has.flatMap((m) => m.carriers ?? []))];
+}
+
+/** Khung chính của một tem khi mẫu khuyết ĐƯỢC ÁP (`trim` khác null) — mẫu khuyết có thể thu khung chính lại. */
+export function trimZone(place: MoldPlacement, trim: MoldTrim | null): MoldRect {
+  return trim?.zone ?? place.zone;
+}
+
+/** Khung ghi chú của mẫu khuyết (kèm góc khuyết nếu có) — cỡ khung cho `composeZone` kiểu "notes". */
+export function notesFrame(trim: MoldTrim): Frame {
+  const frame: Frame = { width: trim.notes.right - trim.notes.left, height: trim.notes.top - trim.notes.bottom };
+  return trim.notch ? { ...frame, notch: trim.notch } : frame;
 }
 
 /**

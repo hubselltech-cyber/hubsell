@@ -10,10 +10,11 @@ import {
   FAKE_TIKTOK_TABLE_TOP,
 } from "../../fulfillment/fake-label-pdf";
 import { anchorKey, codeBoxes, pieceReport, readLabelGeometry } from "../molds/measure";
-import { layoutCarriers, moldFitsCarrier, moldPlacement, platformHasMold, platformLayouts, realMoldCarriers, resolveMold } from "../molds/resolve";
+import { layoutCarriers, moldFitsCarrier, moldPlacement, platformHasMold, platformLayouts, realMoldCarriers, resolveMold, trimZone } from "../molds/resolve";
 import type { OrderFacts } from "../order-facts";
 import { embedPrintFonts, pdfMeasurer } from "../paint-pdf";
 import { renderOrderLabel } from "../render";
+import { previewOps } from "../preview";
 import { PRINT_SAMPLES } from "../samples";
 import { DEFAULT_PRINT_TEMPLATE, type PrintTemplate } from "../template/schema";
 import { expectInside } from "./helpers";
@@ -54,7 +55,9 @@ const sample = (key: string) => PRINT_SAMPLES.find((s) => s.key === key)!.facts;
 describe("khuôn tem mẫu khớp tem mẫu", () => {
   it("vùng TikTok = bảng sản phẩm của tem mẫu; vùng Lazada = ô Nội dung hàng; vùng Shopee = khuôn SPX thật", () => {
     const tiktok = LABEL_MOLDS.find((m) => m.key === "sample-tiktok-packing-slip")!;
-    expect(tiktok.zone.top).toBe(FAKE_TIKTOK_TABLE_TOP);
+    // Khung TikTok kẻ thẳng mép khung tem; bảng sản phẩm của sàn (đỉnh FAKE_TIKTOK_TABLE_TOP) nằm trong phần phủ trắng.
+    expect(tiktok.wipe![0].top).toBeGreaterThanOrEqual(FAKE_TIKTOK_TABLE_TOP);
+    expect(tiktok.wipe![0].top).toBeLessThan(tiktok.zone.top);
     const lazada = LABEL_MOLDS.find((m) => m.key === "sample-lazada-content-box")!;
     expect(lazada.zone.top).toBeCloseTo(FAKE_CONTENT_BOX_TOP, 2);
     expect(lazada.zone.top - lazada.zone.bottom).toBeCloseTo(FAKE_CONTENT_BOX_HEIGHT, 2);
@@ -88,35 +91,50 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
 
   it("moldPlacement: kiểu chưa đo / còn thử trên khuôn → về inside; platformLayouts chỉ kể kiểu in ra được", () => {
     const spx = LABEL_MOLDS.find((m) => m.key === "sample-shopee-spx")!;
-    expect(moldPlacement(spx, "inside")).toEqual({ layout: "inside", zone: spx.zone, compact: null, footer: spx.footer, trim: null });
-    expect(moldPlacement(spx, "tail")).toEqual({ layout: "tail", zone: spx.tail, compact: null, footer: null, trim: null });
+    expect(moldPlacement(spx, "inside")).toEqual({ layout: "inside", zone: spx.zone, wipe: [], compact: null, footer: spx.footer, trim: null });
+    expect(moldPlacement(spx, "tail")).toEqual({ layout: "tail", zone: spx.tail, wipe: [], compact: null, footer: null, trim: null });
     expect(moldPlacement(spx, "compact").compact!.keep.length).toBeGreaterThanOrEqual(5);
     // Khuôn thật SPX đã điền số đo cho hai kiểu mới nhưng còn THỬ: đường in bỏ qua, chỉ script đo dùng.
     const real = LABEL_MOLDS.find((m) => m.key === "shopee-spx-express")!;
     expect(real.trialLayouts).toEqual(["tail", "compact"]);
-    expect(moldPlacement(real, "tail")).toEqual({ layout: "inside", zone: real.zone, compact: null, footer: real.footer, trim: null });
+    expect(moldPlacement(real, "tail")).toEqual({ layout: "inside", zone: real.zone, wipe: [], compact: null, footer: real.footer, trim: null });
     expect(moldPlacement(real, "compact").layout).toBe("inside");
     expect(moldPlacement(real, "tail", { allowTrial: true }).layout).toBe("tail");
     expect(moldPlacement(real, "compact", { allowTrial: true }).layout).toBe("compact");
     const ghn = LABEL_MOLDS.find((m) => m.key === "shopee-ghn")!;
     expect(moldPlacement(ghn, "compact", { allowTrial: true }).layout).toBe("inside");
     // Mẫu khuyết SPX ĐÃ BẬT (10/12): đường in dùng thật. TikTok một mẫu còn THỬ: đường in về Chuẩn, chỉ script đo dùng.
-    expect(moldPlacement(real, "trim1")).toEqual({ layout: "trim1", zone: real.zone, compact: null, footer: real.footer, trim: real.trims!.trim1 });
+    expect(moldPlacement(real, "trim1")).toEqual({ layout: "trim1", zone: real.zone, wipe: [], compact: null, footer: real.footer, trim: real.trims!.trim1 });
     expect(moldPlacement(real, "trim2").trim).toEqual(real.trims!.trim2);
     // Giao Hàng Nhanh chưa có mẫu khuyết → shop chọn mẫu khuyết thì đơn GHN in theo Chuẩn.
     expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: false })).toEqual(["SPX Express"]);
     expect(layoutCarriers(ChannelName.SHOPEE, "trim2", { allowSample: false })).toEqual(["SPX Express"]);
     expect(layoutCarriers(ChannelName.SHOPEE, "tail", { allowSample: false })).toBeNull();
     expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: true })).toBeNull();
-    const tiktokReal = LABEL_MOLDS.find((m) => m.key === "tiktok-packing-slip")!;
-    expect(tiktokReal.trialLayouts).toEqual(["trim1"]);
-    expect(tiktokReal.trims?.trim2).toBeUndefined();
+    // TikTok: mẫu khuyết chỉ có trên khuôn J&T Express (cả khuôn còn THỬ); khuôn chung cho hãng khác không có.
+    const tiktokReal = LABEL_MOLDS.find((m) => m.key === "tiktok-jt")!;
+    expect(LABEL_MOLDS.find((m) => m.key === "tiktok-packing-slip")!.trims).toBeUndefined();
+    expect(tiktokReal.trialLayouts).toEqual(["trim1", "trim2"]);
+    expect(tiktokReal.trial).toBe(true);
+    expect(moldPlacement(tiktokReal, "inside").wipe).toEqual(tiktokReal.wipe);
     expect(moldPlacement(tiktokReal, "trim1").trim).toBeNull();
+    expect(moldPlacement(tiktokReal, "trim2").layout).toBe("inside");
     expect(moldPlacement(tiktokReal, "trim1", { allowTrial: true }).trim).toEqual(tiktokReal.trims!.trim1);
-    // Khung ghi chú TikTok nằm trọn TRÊN khung phiếu đóng gói của khuôn thật, không chồng nhau.
-    expect(tiktokReal.trims!.trim1!.notes.bottom).toBeGreaterThan(tiktokReal.zone.top);
+    // Khuyết 1: khung ghi chú nằm trọn TRÊN khung bảng, chung nét kẻ đáy tem, không chồng nhau.
+    expect(tiktokReal.trims!.trim1!.notes.bottom).toBe(tiktokReal.zone.top);
+    // Khuyết 2: ô ghi chú hình chữ L ôm ô mã QR nhỏ, kéo xuống dưới đáy tem → khung bảng thu lại, chung một nét kẻ;
+    // góc khuyết = đúng ô mã QR (mép phải 59,3 nằm trong góc khuyết, phần xóa không đụng).
+    const t2 = tiktokReal.trims!.trim2!;
+    expect(trimZone(moldPlacement(tiktokReal, "trim2", { allowTrial: true }), t2)).toEqual(t2.zone);
+    expect(t2.notes.bottom).toBe(t2.zone!.top);
+    expect(t2.notes.left).toBe(tiktokReal.zone.left);
+    expect(t2.notes.left + t2.notch!.width).toBeGreaterThan(59.3);
+    expect(t2.notes.top - t2.notch!.height).toBe(tiktokReal.zone.top);
+    expect(t2.zone!.top).toBeLessThan(tiktokReal.zone.top);
+    expect(Math.min(...t2.cover.filter((c) => c.top > 140).map((c) => c.left))).toBeGreaterThan(59.3);
+    expect(trimZone(moldPlacement(tiktokReal, "trim1", { allowTrial: true }), tiktokReal.trims!.trim1!)).toEqual(tiktokReal.zone);
     expect(moldPlacement(ghn, "trim1", { allowTrial: true }).layout).toBe("inside");
-    expect(moldPlacement(spx, "trim2")).toEqual({ layout: "trim2", zone: spx.zone, compact: null, footer: spx.footer, trim: spx.trims!.trim2 });
+    expect(moldPlacement(spx, "trim2")).toEqual({ layout: "trim2", zone: spx.zone, wipe: [], compact: null, footer: spx.footer, trim: spx.trims!.trim2 });
     // Production: Shopee có Chuẩn + hai mẫu khuyết, TikTok chỉ Chuẩn; sàn chưa có khuôn → rỗng. Máy dev: tem mẫu có thêm các kiểu đang vẽ thử.
     expect(platformLayouts(ChannelName.SHOPEE, { allowSample: false })).toEqual(["inside", "trim1", "trim2"]);
     expect(platformLayouts(ChannelName.TIKTOK, { allowSample: false })).toEqual(["inside"]);
@@ -133,7 +151,24 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(platformHasMold(ChannelName.TIKTOK, real)).toBe(true);
     expect(platformHasMold(ChannelName.SHOPEE, real)).toBe(true);
     expect(platformHasMold(ChannelName.LAZADA, real)).toBe(false);
-    expect(resolveMold(ChannelName.TIKTOK, TIKTOK_PAGE, { ...real, carrier: "Standard shipping · J&T Express" })?.key).toBe("tiktok-packing-slip");
+    // Tem TikTok khác nhau theo HÃNG: J&T Express (mọi loại giao) có khuôn riêng — CÒN THỬ, đường in chưa dùng
+    // (đơn J&T vẫn in theo khuôn chung); script đo (allowTrial) mới gặp. Hãng khác luôn dùng khuôn chung.
+    for (const carrier of ["Standard shipping · J&T Express", "Next-day delivery · J&T Express", "Bulky delivery · J&T Express", "J&T Express"]) {
+      expect(resolveMold(ChannelName.TIKTOK, TIKTOK_PAGE, { ...real, carrier })?.key).toBe("tiktok-packing-slip");
+      expect(resolveMold(ChannelName.TIKTOK, TIKTOK_PAGE, { ...real, carrier, allowTrial: true })?.key).toBe("tiktok-jt");
+    }
+    for (const carrier of ["Standard shipping · GHN", "Standard shipping · Viettel Post", "Next-day delivery · BEST Express"]) {
+      expect(resolveMold(ChannelName.TIKTOK, TIKTOK_PAGE, { ...real, carrier, allowTrial: true })?.key).toBe("tiktok-packing-slip");
+    }
+    // Khuôn J&T: khung hẹp hơn khuôn chung (thẳng mép khung tem), phần phủ trắng trùm trọn khung của khuôn chung.
+    const jt = LABEL_MOLDS.find((m) => m.key === "tiktok-jt")!;
+    const general = LABEL_MOLDS.find((m) => m.key === "tiktok-packing-slip")!;
+    expect(jt.zone.left).toBeGreaterThan(general.zone.left);
+    expect(jt.zone.right).toBeLessThan(general.zone.right);
+    expect(jt.wipe![0]).toMatchObject({ left: general.zone.left, right: general.zone.right, bottom: general.zone.bottom });
+    expect(jt.wipe![0].top).toBeGreaterThanOrEqual(general.zone.top);
+    expect(jt.wipe![0].top).toBeLessThan(jt.zone.top);
+    expect(realMoldCarriers(ChannelName.TIKTOK)).toBeNull();
     expect(resolveMold(ChannelName.TIKTOK, TIKTOK_PAGE, { ...real, carrier: null })?.key).toBe("tiktok-packing-slip");
     expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Express" })?.key).toBe("shopee-spx-express");
     expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "Giao Hàng Nhanh" })?.key).toBe("shopee-ghn");
@@ -394,6 +429,37 @@ describe("dòng nhắn của shop ở chân tem (footer)", () => {
   });
 });
 
+describe("tem TikTok: khung Hubsell kẻ thẳng mép khung tem (anh Trung 10/12 — bố cục gọn)", () => {
+  it("Chuẩn: khung rộng đúng bằng khung tem, phần phiếu của sàn rộng hơn được phủ trắng trước; dòng nhắn là nét kẻ + chữ, không đóng hộp lồng", async () => {
+    const mold = LABEL_MOLDS.find((m) => m.key === "sample-tiktok-packing-slip")!;
+    const r = await render(ChannelName.TIKTOK, sample("C"), { ...ON, shopMessage: "Quay video khi mở hàng" });
+    expect(r.result.applied).toBe(true);
+    expect(r.result.composed!.frame.width).toBeCloseTo(mold.zone.right - mold.zone.left, 3);
+    // Chỉ còn MỘT hình có viền (khung ngoài) — dòng nhắn không còn là hộp nằm trong khung.
+    const stroked = r.result.composed!.ops.filter((o) => o.op === "rect" && (o as { stroke?: number }).stroke);
+    expect(stroked).toHaveLength(1);
+    // Phần phủ trắng trùm trọn bảng sản phẩm của sàn, dừng sát dưới nét kẻ đáy tem (không đụng tem).
+    const wipe = mold.wipe![0];
+    expect(wipe.left).toBeLessThan(mold.zone.left);
+    expect(wipe.right).toBeGreaterThan(mold.zone.right);
+    expect(wipe.top).toBeLessThan(mold.zone.top);
+    expect(wipe.top).toBeGreaterThanOrEqual(FAKE_TIKTOK_TABLE_TOP);
+  });
+
+  it("xem trước: phần phủ trắng của khuôn đi kèm cả khi in kiểu Chuẩn; mẫu khuyết 2 trả khung ghi chú hình chữ L", async () => {
+    const inside = (await previewOps(ChannelName.TIKTOK, { ...ON, layout: "inside" }, "C"))!;
+    expect(inside.cover).toHaveLength(1);
+    expect(inside.zone.width).toBeCloseTo(266, 1);
+    const t2 = (await previewOps(ChannelName.TIKTOK, { ...ON, layout: "trim2", buyerNote: true, sellerNote: true }, "K"))!;
+    expect(t2.cover).toHaveLength(2);
+    expect(t2.footer!.label.frame.notch).toEqual({ width: 47.4, height: 52.5 });
+    // Khung ghi chú và khung bảng chung một nét kẻ, cùng hai mép dọc.
+    expect(t2.footer!.zone.left).toBe(t2.zone.left);
+    expect(t2.footer!.zone.width).toBe(t2.zone.width);
+    expect(t2.footer!.zone.top + t2.footer!.zone.height).toBeCloseTo(t2.zone.top, 3);
+  });
+});
+
 describe("mẫu khuyết (trim1 / trim2) — mới có trên khuôn mẫu", () => {
   const spx = LABEL_MOLDS.find((m) => m.key === "sample-shopee-spx")!;
   const tiktok = LABEL_MOLDS.find((m) => m.key === "sample-tiktok-packing-slip")!;
@@ -404,12 +470,22 @@ describe("mẫu khuyết (trim1 / trim2) — mới có trên khuôn mẫu", () =
     for (const mold of [spx, tiktok]) {
       const h = (r: { top: number; bottom: number }) => r.top - r.bottom;
       for (const trim of [mold.trims!.trim1!, mold.trims!.trim2!]) {
-        const inCover = trim.cover.some(
-          (c) => trim.notes.left >= c.left - 0.01 && trim.notes.right <= c.right + 0.01 && trim.notes.bottom >= c.bottom - 0.01 && trim.notes.top <= c.top + 0.01
-        );
-        expect(inCover).toBe(true);
-        // Không chồng lên ô hàng hóa (hai ô tách nhau theo chiều dọc).
-        expect(trim.notes.top <= mold.zone.bottom || trim.notes.bottom >= mold.zone.top).toBe(true);
+        // Khung ghi chú nằm trọn trong phần bị xóa (các ô xóa không chồng nhau → cộng diện tích giao).
+        // Khuôn có `wipe` (TikTok): phần phủ trắng của khuôn cũng tính; khung khuyết góc thì trừ góc khuyết.
+        const n = trim.notes;
+        const covered = [...trim.cover, ...(mold.wipe ?? [])].reduce((sum, c) => {
+          const w = Math.min(n.right, c.right) - Math.max(n.left, c.left);
+          const hh = Math.min(n.top, c.top) - Math.max(n.bottom, c.bottom);
+          return sum + (w > 0 && hh > 0 ? w * hh : 0);
+        }, 0);
+        const whole = (n.right - n.left) * (n.top - n.bottom) - (trim.notch ? trim.notch.width * trim.notch.height : 0);
+        // TikTok: viền khung ghi chú vẽ TRÙNG nét kẻ của tem → khung rộng hơn phần xóa nửa nét mỗi cạnh (< 3 % diện tích).
+        if (mold.wipe) expect(covered / whole).toBeGreaterThan(0.97);
+        else expect(covered).toBeCloseTo(whole, 1);
+        expect(covered).toBeLessThanOrEqual(whole + 0.01);
+        // Không chồng lên ô hàng hóa (hai ô tách nhau theo chiều dọc) — mẫu khuyết thu khung chính thì so với khung đã thu.
+        const zone = trim.zone ?? mold.zone;
+        expect(trim.notes.top <= zone.bottom || trim.notes.bottom >= zone.top).toBe(true);
         for (const k of trim.keep) {
           const top = k.to.bottom + h(k.from) * (k.scale ?? 1);
           expect(trim.cover.some((c) => k.to.bottom >= c.bottom && top <= c.top)).toBe(true);

@@ -305,13 +305,14 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
   }
   // Khung cua DUNG kieu mau vua ve (kieu chua do tren khuon nay thi duong in tu ve inside).
   const placed = moldPlacement(LABEL_MOLDS.find((m) => m.key === res.moldKey)!, res.layout ?? "inside", { allowTrial: true });
-  const z = placed.zone;
   // Mau khuyet co AP that khong: don mau phai co ghi chu thi khung phu moi la khung ghi chu cua mau khuyet.
   const tn = placed.trim?.notes;
   const trim =
     placed.trim && tn && res.footer && Math.abs(res.footer.frame.height - (tn.top - tn.bottom)) < 0.01 && Math.abs(res.footer.frame.width - (tn.right - tn.left)) < 0.01
       ? placed.trim
       : null;
+  // Khung chinh: mau khuyet co the thu khung chinh lai (trim.zone - TikTok khuyet 2).
+  const z = trim?.zone ?? placed.zone;
   const foot = trim ? null : res.footer ? placed.footer : null;
   const geo = await readLabelGeometry(Buffer.from(await out.save()));
   const d = diffGeometry(base, geo);
@@ -351,6 +352,22 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
       console.log(`   . dong goc y=${pt(l.y)}..${pt(l.y + l.height)}pt x=${pt(l.x)}..${pt(l.right)}pt ${l.y + l.height * 0.75 <= foot.top ? "BI CHE" : "con"} "${mask(l.text)}"`);
     }
   } else if (RENDER_MESSAGE) console.log("   chan tem: khuon nay khong co cho o chan tem - dong nhan nam trong khung chinh");
+  // PHU TRANG NGOAI KHUNG (khuon co `wipe`: khung Hubsell ke thang mep khung tem, hep hon phan phieu cua san): phan phu
+  // trang che nhung gi cua tem goc - mau chu nam TRON trong (bi che han, la phieu cua san) hay bi mep CAT NGANG.
+  if (placed.wipe.length > 0) {
+    const rep = pieceReport(base.pages[0], placed.wipe.map((from) => ({ from })));
+    const whole = rep.pieces.reduce((n, k) => n + k.whole, 0);
+    const cuts = rep.pieces.flatMap((k) => k.cut);
+    // Net ke cua tem nam sat mep tren phan phu trang (trong 1,5 pt) = net day tem: phai con nguyen, khong bi phu.
+    const top = Math.max(...placed.wipe.map((c) => c.top));
+    const near = horizontalRules(base.pages[0]).filter((r) => Math.abs(r.y - top) < 3).map((r) => pt(r.y));
+    console.log(
+      `   phu trang ngoai khung ${placed.wipe.map((c) => `L${pt(c.left)} B${pt(c.bottom)} R${pt(c.right)} T${pt(c.top)}`).join(" + ")}: ` +
+        `che tron ${whole} mau chu, CAT NGANG ${cuts.length} | ma/anh che ${rep.codes.whole} cat ${rep.codes.cut.length} | ` +
+        `net ke ngang cua tem quanh mep tren (y): ${[...new Set(near)].join(", ") || "khong co"} | khung chinh dinh ${pt(z.top)} ${cuts.length === 0 && rep.codes.cut.length === 0 ? "= SACH" : "!! XEM LAI"}`
+    );
+    for (const b of cuts.slice(0, 4)) console.log(`   !! mep phu trang cat chu x=${pt(b.left)}..${pt(b.right)} y=${pt(b.bottom)}..${pt(b.top)}pt`);
+  }
   // MAU KHUYET: phan tem bi xoa trang (cover) che nhung gi cua tem goc - mau chu / ma nam TRON trong phan xoa
   // (bi che han) hay bi mep CAT NGANG (in ra do dang); manh dat lai (tien thu) co lay tron chu khong; khung ghi chu
   // co ve dung toa do khong. Co manh dat lai thi tep ket qua chua them lop chu cua trang goc -> so "them / NGOAI KHUNG" o tren khong dung duoc.
@@ -360,7 +377,9 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
     const share = (b: { left: number; bottom: number; right: number; top: number }) => {
       const area = Math.max(0.01, (b.right - b.left) * (b.top - b.bottom));
       let hit = 0;
-      for (const c of trim.cover) {
+      // Mau khuyet thu khung chinh lai: khung chinh moi cung phu trang phan phieu cua san -> tinh chung voi phan xoa.
+      // Khuon co phan phu trang ngoai khung (`wipe`) thi phan do + khung chinh cung tinh.
+      for (const c of trim.zone || placed.wipe.length > 0 ? [...trim.cover, ...placed.wipe, z] : trim.cover) {
         const w = Math.min(b.right, c.right + tol) - Math.max(b.left, c.left - tol);
         const h = Math.min(b.top, c.top + tol) - Math.max(b.bottom, c.bottom - tol);
         if (w > 0 && h > 0) hit += w * h;
@@ -390,7 +409,13 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
     const offN = (m: { left: number; bottom: number; right: number; top: number }) =>
       Math.max(Math.abs(m.left - n.left), Math.abs(m.right - n.right), Math.abs(m.top - n.top), Math.abs(m.bottom - n.bottom));
     const wn = [...p.marks].sort((m1, m2) => offN(m1) - offN(m2))[0];
-    const frameOk = wn !== undefined && offN(wn) < 1.5;
+    // Khung ghi chu KHUYET GOC (hinh chu L om o ma QR): khong co mot o chu nhat trum ca khung - tim hai manh phu trang.
+    const near = (r: { left: number; bottom: number; right: number; top: number }) =>
+      p.marks.some((mk) => Math.max(Math.abs(mk.left - r.left), Math.abs(mk.right - r.right), Math.abs(mk.top - r.top), Math.abs(mk.bottom - r.bottom)) < 1.5);
+    const frameOk = trim.notch
+      ? near({ left: n.left + trim.notch.width, bottom: n.top - trim.notch.height, right: n.right, top: n.top }) &&
+        near({ left: n.left, bottom: n.bottom, right: n.right, top: n.top - trim.notch.height })
+      : wn !== undefined && offN(wn) < 1.5;
     const clean = frameOk && runs.cut.length === 0 && codes.cut.length === 0 && blocks.cut.length === 0 && keepCuts === 0 && dots < 20;
     console.log(
       `   mau khuyet [${res.layout}] khung ghi chu L${pt(n.left)} B${pt(n.bottom)} R${pt(n.right)} T${pt(n.top)}: vien ${frameOk ? "DUNG KHUNG" : "!! LECH KHUNG"} | ` +
@@ -629,7 +654,7 @@ async function printCarriers(platform: string): Promise<void> {
     LIMIT 12`;
   console.log(
     `HANG ${platform} (${RECENT_DAYS} ngay, don Da xu ly / so gian): ` +
-      (rows.map((r) => `${ascii(r.carrier ?? "?", 22)}=${r.n}/${r.shops}`).join(" | ") || "khong co")
+      (rows.map((r) => `${ascii(r.carrier ?? "?", 44)}=${r.n}/${r.shops}`).join(" | ") || "khong co")
   );
 }
 

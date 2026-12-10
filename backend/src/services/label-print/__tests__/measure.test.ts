@@ -79,11 +79,16 @@ describe("đo tem mẫu ra đúng khuôn tem mẫu", () => {
       const geo = await readLabelGeometry(await label(ChannelName.TIKTOK, n));
       const zone = measureGoodsZone("TIKTOK", geo.pages[0])!;
       expect(zone.how).toBe("box");
-      expect(zone.top).toBeCloseTo(want.zone.top, 0);
-      expect(zone.left).toBeCloseTo(want.zone.left, 0);
-      expect(zone.right).toBeCloseTo(want.zone.right, 0);
-      // Đáy bảng thay đổi theo số dòng nhưng không bao giờ thấp hơn đáy khuôn.
-      expect(zone.bottom).toBeGreaterThanOrEqual(want.zone.bottom - 0.5);
+      // Khung Hubsell kẻ thẳng mép với khung tem (hẹp hơn bảng của sàn) → bảng của sàn phải nằm TRỌN trong phần
+      // phủ trắng `wipe` của khuôn; đỉnh bảng cố định, đáy thay đổi theo số dòng.
+      const wipe = want.wipe![0];
+      expect(zone.top).toBeCloseTo(132, 0);
+      expect(zone.top).toBeLessThanOrEqual(wipe.top);
+      expect(zone.left).toBeGreaterThanOrEqual(wipe.left);
+      expect(zone.right).toBeLessThanOrEqual(wipe.right);
+      expect(zone.bottom).toBeGreaterThanOrEqual(wipe.bottom);
+      // Khung Hubsell: hai mép dọc + đỉnh trùng khung tem.
+      expect(want.zone).toMatchObject({ left: FAKE_TIKTOK.left, right: FAKE_TIKTOK.right, top: FAKE_TIKTOK.bottom });
       expect(geo.pageCount).toBe(n === 6 ? 2 : 1);
     }
   });

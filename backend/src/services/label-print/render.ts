@@ -13,11 +13,11 @@ import { composeFooter, composeSheets, composeZone, isFooterContent } from "./la
 import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
 import type { MoldTrim } from "../../config/label-molds";
-import { moldPlacement, resolveMold, splitForTrim } from "./molds/resolve";
+import { moldPlacement, notesFrame, resolveMold, splitForTrim, trimZone } from "./molds/resolve";
 import type { OrderFacts } from "./order-facts";
 import { pdfMeasurer, type PrintFonts } from "./paint-pdf";
 import { addExtraSheets, sheetFrame } from "./surfaces/extra-sheet";
-import { addCompactPage, applyTrim, paintLabelZone, zoneFrame } from "./surfaces/label-zone";
+import { addCompactPage, applyTrim, paintLabelZone, wipeRects, zoneFrame } from "./surfaces/label-zone";
 import type { PrintLayout, PrintTemplate } from "./template/schema";
 
 export interface RenderResult {
@@ -92,9 +92,10 @@ export async function renderOrderLabel(
     const split = splitForTrim(place.trim, contents);
     trim = split ? place.trim : null;
     const main = split ? split.main : place.footer ? contents.filter((c) => !isFooterContent(c)) : contents;
-    if (split && trim) footer = composeZone(split.side, zoneFrame(trim.notes), measurer, "notes");
+    if (split && trim) footer = composeZone(split.side, notesFrame(trim), measurer, "notes");
     else if (place.footer) footer = composeFooter(contents, zoneFrame(place.footer), measurer);
-    if (main.length > 0) composed = composeZone(main, zoneFrame(place.zone), measurer, zoneStyle(place.layout));
+    // Mẫu khuyết thu khung chính lại (`trim.zone`): khung chính luôn vẽ (kể cả rỗng) để phủ phần phiếu của sàn.
+    if (main.length > 0 || trim?.zone) composed = composeZone(main, zoneFrame(trimZone(place, trim)), measurer, zoneStyle(place.layout));
     if (composed?.overflow) {
       sheets = composeSheets(
         contents,
@@ -117,7 +118,10 @@ export async function renderOrderLabel(
     const pages = await out.copyPages(src, mold.dropExtraPages ? [0] : all);
     for (const page of pages) out.addPage(page);
     if (trim) await applyTrim(out, pages[0], first, trim);
-    if (composed) paintLabelZone(pages[0], place.zone, composed, fonts);
+    if (composed) {
+      wipeRects(pages[0], place.wipe);
+      paintLabelZone(pages[0], trimZone(place, trim), composed, fonts);
+    }
     const side = trim ? trim.notes : place.footer;
     if (footer && side) paintLabelZone(pages[0], side, footer, fonts);
   }

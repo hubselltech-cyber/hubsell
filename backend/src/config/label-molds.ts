@@ -41,6 +41,16 @@ export interface MoldTrim {
   lines?: MoldCompact["lines"];
   notes: MoldRect;
   /**
+   * Khung ghi chú KHUYẾT GÓC trên-trái (pt): phần `width` × `height` ở góc trên-trái của `notes` là một ô của tem
+   * được GIỮ (mã QR nhỏ trên tem TikTok) — khung ghi chú ôm quanh ô đó thành hình chữ L, chữ né sang phải.
+   */
+  notch?: { width: number; height: number };
+  /**
+   * Khung CHÍNH (bảng sản phẩm) khi mẫu khuyết này được áp — dùng khi khung ghi chú ăn vào khung chính của
+   * khuôn (TikTok khuyết 2: ô ghi chú kéo xuống phần phiếu đóng gói). Bỏ trống = `zone` của khuôn.
+   */
+  zone?: MoldRect;
+  /**
    * Khung ghi chú nhận gì: "all" (mặc định) = ghi chú người mua + ghi chú shop + dòng nhắn của shop;
    * "notes" = chỉ hai loại ghi chú, dòng nhắn vẫn ở đáy `zone` (khung hẹp, dòng nhắn sẽ chiếm hết chỗ).
    */
@@ -54,6 +64,11 @@ export interface LabelMold {
   page: { width: number; height: number };
   /** Khung vùng hàng hóa, pt, gốc ở góc DƯỚI-TRÁI của trang (hệ tọa độ PDF). */
   zone: MoldRect;
+  /**
+   * Phủ trắng THÊM trước khi vẽ `zone` (cùng hệ tọa độ): phần phiếu của sàn rộng hơn khung Hubsell — vd phiếu
+   * đóng gói TikTok chạy tới sát lề giấy, còn khung Hubsell kẻ THẲNG MÉP với khung tem phía trên cho gọn.
+   */
+  wipe?: MoldRect[];
   /** Bỏ các trang sau trang đầu (phần tràn của bảng sản phẩm sàn — tem TikTok kèm phiếu đóng gói). */
   dropExtraPages: boolean;
   /**
@@ -88,6 +103,12 @@ export interface LabelMold {
    * "SPX Express" không khớp "SPX Express - Trong Ngày"). Bỏ trống = mọi hãng của sàn.
    */
   carriers?: string[];
+  /**
+   * "contains": tên hãng của đơn chỉ cần CHỨA một tên trong `carriers` (cùng cách so). Dùng cho TikTok — đơn ghi
+   * "loại giao · hãng" ("Standard shipping · J&T Express"), còn tem khác nhau theo HÃNG chứ không theo loại giao.
+   * Bỏ trống = so đúng tên.
+   */
+  carrierMatch?: "contains";
   /**
    * Khuôn ĐÃ ĐO nhưng CHƯA BẬT: đường in bỏ qua, chỉ script đo dùng để soi khuôn trên tem thật
    * (có cắt ngang dòng chữ / mã vạch nào không) trước khi bật.
@@ -191,27 +212,40 @@ const SPX_TRIM2: MoldTrim = {
   notes: { left: 9.7, bottom: 5.8, right: 287.3, top: 107 },
 };
 /**
- * Khuyết — TikTok (tem mẫu vẽ theo tem Standard shipping · J&T): lấy hai ô bên phải của DẢI ĐÁY TEM
- * (135,7…188,2: ô thông tin giao + ô khối lượng / Order ID) làm khung ghi chú 217,7 × 51,6 pt; GIỮ mã QR
- * nhỏ ở góc trái. Chữ trong hai ô đó trên tem thật CHƯA đọc (đo có che chữ) → mới là hình vẽ thử.
+ * TikTok · J&T Express — khung Hubsell kẻ THẲNG MÉP với khung tem (anh Trung 10/12: bố cục phải gọn):
+ * hai mép dọc trùng hai mép khung tem (14,5 / 280,5), đỉnh trùng nét kẻ đáy tem (135,7) → tem và bảng nhặt hàng
+ * liền thành một khối, không còn khung rộng hơn tem + khe hở 4,7 pt. Phần phiếu đóng gói của sàn rộng hơn
+ * (tới sát lề giấy) xóa trắng bằng `wipe`, đỉnh 134,9 = sát dưới nét kẻ đáy tem. Đáy khung 8 pt là số tự chọn.
+ */
+const TIKTOK_JT_ZONE: MoldRect = { left: 14.5, bottom: 8, right: 280.5, top: 135.7 };
+const TIKTOK_JT_WIPE: MoldRect[] = [{ left: 5, bottom: 5, right: 293, top: 134.9 }];
+/**
+ * Khuyết 1 — TikTok · J&T Express: lấy hai ô bên phải của DẢI ĐÁY TEM (135,7…188,2: ô thông tin giao + ô khối
+ * lượng / mã đơn) làm khung ghi chú; GIỮ mã QR nhỏ ở góc trái (L17,4…R59,3). Phần xóa nằm TRONG các nét kẻ của
+ * tem (62,4…280,1 × 136,2…187,8), viền khung ghi chú vẽ TRÙNG lên chính các nét đó (61,9 / 280,5 / 135,7 / 188,2)
+ * → không sinh nét đôi. Vẽ thử 10/12 trên tem thật với phần xóa này: J&T × Standard shipping 12 tem / 2 gian,
+ * Next-day 6, Bulky 6 — đều sạch. Tem hãng "GH…" / "Vi…" có mã QR nhỏ to hơn (R63,6…63,9) → bị cắt, KHÔNG dùng
+ * số này (docs mục 10.31).
  */
 const TIKTOK_TRIM1: MoldTrim = {
   cover: [{ left: 62.4, bottom: 136.2, right: 280.1, top: 187.8 }],
   keep: [],
-  notes: { left: 62.4, bottom: 136.2, right: 280.1, top: 187.8 },
-  // Khung chỉ cao 51,6 pt → dành cho ghi chú; dòng nhắn của shop vẫn ở đáy phiếu đóng gói.
+  notes: { left: 61.9, bottom: 135.7, right: 280.5, top: 188.2 },
+  // Khung chỉ cao 52,5 pt → dành cho ghi chú; dòng nhắn của shop vẫn ở đáy bảng nhặt hàng.
   takes: "notes",
 };
 /**
- * Khuyết 2 — TikTok: lấy TRỌN dải đáy tem, bỏ cả mã QR nhỏ → khung ghi chú 265,2 × 51,6 pt.
- * ⚠️ CHƯA biết mã QR nhỏ đó là mã gì (đo 10/12 chỉ thấy khối mực) → chỉ là hình vẽ thử, không bật
- * trước khi biết người giao có quét mã đó hay không.
+ * Khuyết 2 — TikTok · J&T Express: vẫn GIỮ mã QR nhỏ (chưa biết mã đó ai quét → không bỏ). Khung ghi chú hình
+ * chữ L ÔM QUANH ô mã QR: hai ô phải của dải đáy tem + một dải ngang trọn bề rộng tem ngay dưới (135,7 → 100);
+ * bảng nhặt hàng lùi đỉnh xuống 100, chung nét kẻ với đáy khung ghi chú. Phần xóa thứ nhất kéo qua nét kẻ đáy tem
+ * (134,9) để hai phần của chữ L thông nhau; nét đáy dưới ô QR giữ nguyên. Số 100 là số tự chọn.
  */
 const TIKTOK_TRIM2: MoldTrim = {
-  cover: [{ left: 14.9, bottom: 136.2, right: 280.1, top: 187.8 }],
+  cover: [{ left: 62.4, bottom: 134.9, right: 280.1, top: 187.8 }],
   keep: [],
-  notes: { left: 14.9, bottom: 136.2, right: 280.1, top: 187.8 },
-  takes: "notes",
+  notes: { left: 14.5, bottom: 100, right: 280.5, top: 188.2 },
+  notch: { width: 47.4, height: 52.5 },
+  zone: { left: 14.5, bottom: 8, right: 280.5, top: 100 },
 };
 
 export const LABEL_MOLDS: LabelMold[] = [
@@ -222,7 +256,9 @@ export const LABEL_MOLDS: LabelMold[] = [
     platform: ChannelName.TIKTOK,
     page: A6,
     // Bảng sản phẩm của sàn: từ FAKE_TIKTOK_TABLE_TOP xuống lề đáy — vốn đã là đuôi phiếu.
-    zone: { left: 8, bottom: 8, right: 289.64, top: 132 },
+    // Tem TikTok mẫu vẽ theo số đo tem J&T thật → dùng đúng khung của khuôn `tiktok-jt`.
+    zone: TIKTOK_JT_ZONE,
+    wipe: TIKTOK_JT_WIPE,
     trims: { trim1: TIKTOK_TRIM1, trim2: TIKTOK_TRIM2 },
     // Tem TikTok thật có nửa trên khác nhau theo hãng (đo 10/12) → chưa có kiểu Rút gọn.
     dropExtraPages: true,
@@ -257,19 +293,33 @@ export const LABEL_MOLDS: LabelMold[] = [
   //    `trial: true`, chạy PROBE_RENDER=1): viền khung vẽ ra đúng tọa độ, trang không xoay,
   //    không trùm mã vạch / QR, không cắt nét kẻ. Khuôn mới cũng phải đi đúng trình tự đó.
   {
-    // Tem TikTok kèm phiếu đóng gói. 18 đơn / 4 gian / J&T, hãng tên "GH…", Viettel × Standard, Next-day,
-    // Bulky: tiêu đề bảng sản phẩm luôn ở cùng độ cao (đỉnh chữ 122,4 pt), phần tem phía trên
+    // TikTok · J&T Express (≈ 90 % đơn TikTok, đo 10/12: Standard shipping, Next-day delivery, Bulky cùng một bố
+    // cục dải đáy tem). ĐỨNG TRƯỚC khuôn TikTok chung. Khung kẻ thẳng mép với khung tem (TIKTOK_JT_ZONE) + hai mẫu
+    // khuyết. CẢ KHUÔN CÒN THỬ (`trial`): khung mới chưa vẽ thử trên tem thật → đường in bỏ qua, đơn J&T vẫn in
+    // theo khuôn chung bên dưới. Bật = vẽ thử đạt rồi gỡ `trial` (Chuẩn), sau đó gỡ `trialLayouts` (mẫu khuyết).
+    key: "tiktok-jt",
+    platform: ChannelName.TIKTOK,
+    page: { width: 298, height: 420 },
+    zone: TIKTOK_JT_ZONE,
+    wipe: TIKTOK_JT_WIPE,
+    trims: { trim1: TIKTOK_TRIM1, trim2: TIKTOK_TRIM2 },
+    trialLayouts: ["trim1", "trim2"],
+    trial: true,
+    dropExtraPages: true,
+    carriers: ["J&T Express"],
+    carrierMatch: "contains",
+    sampleOnly: false,
+  },
+  {
+    // Tem TikTok kèm phiếu đóng gói — MỌI HÃNG còn lại. 18 đơn / 4 gian / J&T, hãng tên "GH…", Viettel × Standard,
+    // Next-day, Bulky: tiêu đề bảng sản phẩm luôn ở cùng độ cao (đỉnh chữ 122,4 pt), phần tem phía trên
     // kết thúc ở 134,2–138,8 pt (đo trên tem trần SHIPPING_LABEL của cùng kiện). Khung phủ TRỌN
     // phiếu đóng gói của sàn (dòng "In transit by", bảng, Order ID, mã nhỏ ở chân) tới sát lề.
+    // Không có mẫu khuyết: dải đáy tem của hãng "GH…" / "Vi…" khác J&T (mã QR nhỏ to hơn), chưa đo đủ.
     key: "tiktok-packing-slip",
     platform: ChannelName.TIKTOK,
     page: { width: 298, height: 420 },
     zone: { left: 5, bottom: 5, right: 293, top: 131 },
-    // Mẫu khuyết 1 (hai ô phải của dải đáy tem, giữ mã QR nhỏ) — CÒN THỬ. Số đo lấy từ tem Standard
-    // shipping · J&T; tem Next-day có dải đáy lệch vài pt, hãng khác chưa đo dải này → trước khi bật phải
-    // tách khuôn theo dịch vụ (`carriers`), không bật trên khuôn chung này. Khuyết 2 (bỏ mã QR nhỏ) chưa gắn.
-    trims: { trim1: TIKTOK_TRIM1 },
-    trialLayouts: ["trim1"],
     dropExtraPages: true,
     sampleOnly: false,
   },

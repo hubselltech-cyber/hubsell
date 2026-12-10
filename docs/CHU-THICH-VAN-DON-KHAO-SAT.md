@@ -1537,3 +1537,42 @@ Dòng nhắn ngắn ở cỡ trần vẫn để trống phần dưới ô.
 
 **Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route 230 ca xanh (2 ca mới, 2 ca viết lại); soi ảnh PDF năm tờ tem
 mẫu + tờ mô phỏng trên trang ở máy. **Chưa:** in ra giấy; TikTok khuyết 1 (cùng mã, khung 217,7 × 51,6) chưa soi ảnh.
+
+### 10.31 TikTok: tem khác theo HÃNG + sắp lại bố cục cho gọn (10/12 chiều) — Ở MÁY, CHƯA PUSH
+
+Anh Trung: "Em làm tiếp các mẫu cho tiktok", rồi khi xem tờ mẫu: "Anh thấy mẫu sắp xếp hơi xấu… bố cục trên tờ mẫu em sắp xếp hơi không gọn gàng… Mẫu anh chê xấu là mẫu tiktok".
+
+**a) Đo trên tem thật (bản `3ad1f940`, chỉ đọc, script đã commit, tệp tạm đã xóa, ~36 tem).** Đơn TikTok ghi hãng dạng "loại giao · hãng" (`integrations/tiktok/service.ts`); tem khác nhau theo HÃNG, không theo loại giao.
+
+| Hãng (tên bị script cắt) | Loại giao đã thử | Kết quả với phần xóa của khuyết 1 (62,4…280,1 × 136,2…187,8) |
+|---|---|---|
+| J&T Express | Standard shipping 12 tem / 2 gian, Next-day 6, Bulky 6 | **24/24 sạch** — che trọn 11 mẩu chữ, không cắt chữ / mã, mã QR nhỏ L17,4…R59,3 còn nguyên |
+| "GH…" | Standard 6, Next-day 6 | 0 sạch — mã QR nhỏ to hơn (L18,2 B143,0 R63,9 T188,6) bị mép 62,4 cắt, kèm một mẩu chữ x 13…75 |
+| "Vi…" | Standard 6 | 0 sạch — mã QR nhỏ L18,2 B142,8 R63,6 T188,1; mẩu chữ x 12…73 bị cắt |
+
+Phân bố 3 ngày (đơn Đã xử lý): J&T ≈ 2.670 đơn (Standard 2.234 / 77 gian, Next-day 432 / 35 gian) trên ≈ 2.940 → **J&T ≈ 90 % đơn TikTok**; "GH…" 168, "Vi…" ≈ 88, "BE…" 17, Ahamove 1.
+
+**b) Tách khuôn.** Khuôn mới `tiktok-jt` đứng trước khuôn chung, so tên hãng kiểu "chứa" (`carrierMatch: "contains"`, `carriers: ["J&T Express"]`); khuôn chung `tiktok-packing-slip` (mọi hãng còn lại) KHÔNG còn mẫu khuyết. Chuỗi hãng chính xác trên prod chưa xác nhận bằng mắt — vẽ thử sẽ in `ve thu tiktok-jt` nếu khớp.
+
+**c) Bố cục cũ xấu ở đâu (soi ảnh tem mẫu cỡ lớn).**
+1. Khung Hubsell (L5…R293) RỘNG hơn khung tem (L14,5…R280,5) → hai mép dọc lệch nhau ~10 pt mỗi bên.
+2. Giữa đáy tem (135,7) và đỉnh khung (131) hở 4,7 pt → hai khối rời nhau.
+3. Dòng nhắn đóng HỘP lồng trong khung (hộp trong hộp).
+4. Khuyết 1: viền khung ghi chú nằm sát trong nét kẻ của tem → nét đôi.
+5. Khuyết 2 (bản nháp): ô ghi chú thòi xuống dưới đáy tem, còn mẩu nét kẻ đáy tem ló hai bên, góc trống dưới ô QR.
+
+**d) Sắp lại — nguyên tắc: mọi nét của Hubsell nằm TRÙNG nét của tem, tem + phần Hubsell thành một khối.**
+- `LabelMold.wipe` (mới): phần phiếu của sàn rộng hơn khung thì phủ trắng riêng (L5 B5 R293 T134,9 — sát dưới nét đáy tem), còn khung Hubsell `zone` = **L14,5 B8 R280,5 T135,7**: hai mép dọc trùng khung tem, đỉnh trùng nét đáy tem. Khung hẹp đi 22 pt (288 → 266), cao thêm 4,7.
+- Dòng nhắn ở đáy khung: MỘT nét kẻ mảnh + chữ đậm thẳng lề với bảng (`drawMessageBox`) — áp cho MỌI khuôn có dòng nhắn nằm trong khung chính (TikTok mọi hãng, Shopee · Giao Hàng Nhanh).
+- Khuyết 1: khung ghi chú = đúng hai ô phải của dải đáy tem theo tim nét kẻ (61,9…280,5 × 135,7…188,2); phần xóa giữ nguyên số đã vẽ thử.
+- Khuyết 2: khung ghi chú **hình chữ L ôm ô mã QR nhỏ** (`MoldTrim.notch` 47,4 × 52,5, `Frame.notch`): hai ô phải của dải đáy tem + dải ngang trọn bề rộng tem từ 135,7 xuống 100; bảng nhặt hàng lùi đỉnh xuống 100, chung nét kẻ. Chữ bên phải ô QR thụt vào, dòng nào phần lớn thân chữ đã xuống dưới ô QR thì dời hẳn xuống, chạy trọn bề rộng (không thụt lưng chừng). GIỮ mã QR nhỏ.
+- Web: tờ mô phỏng nhận `cover` cả khi in Chuẩn; viền nét đứt của khung ghi chú đi theo hình chữ L.
+
+**e) Trạng thái.** Cả khuôn `tiktok-jt` đặt `trial: true` → đường in bỏ qua, đơn J&T vẫn in theo khuôn chung như hôm nay; hai mẫu khuyết thêm `trialLayouts`. Khuôn mẫu ở máy dùng đúng số của `tiktok-jt` nên tờ mô phỏng ở máy thấy bố cục mới. Script đo thêm dòng `phu trang ngoai khung …` và nhận khung ghi chú chữ L.
+
+**Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route **233 ca xanh** (3 ca mới); web `tsc` + eslint sạch, test thư viện trang 12/12; soi ảnh PDF 6 tờ TikTok mẫu + tờ mô phỏng trên trang ở máy (thêm một gian TikTok thử vào DB ở máy cho tài khoản seed để hiện thẻ TikTok).
+
+**Chưa:** vẽ thử khung mới trên tem thật (bước kế, sau khi push); phần script đo mới chưa chạy được ở máy (DB ở máy không có đơn TikTok Đã xử lý) — mới qua biên dịch; in ra giấy; soi nền tối / cỡ màn khác (web chỉ đổi nét đứt trong tờ mô phỏng); hãng "GH…" / "Vi…" / "BE…" chưa có mẫu khuyết và chưa có khung thẳng mép; chưa biết các ô bị bỏ ghi gì và mã QR nhỏ là mã gì; app.
+
+**Số tự chọn:** đáy khung 8 pt, đáy khung ghi chú khuyết 2 = 100 pt, ngưỡng "0,6 thân chữ" để dời dòng xuống dưới ô QR, đỉnh phần phủ trắng 134,9 (suy từ nét đáy tem 135,7 dày ~0,8).
+

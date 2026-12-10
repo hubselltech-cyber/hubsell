@@ -11598,7 +11598,8 @@ export type PrintDrawOp =
   | { op: "line"; x1: number; y1: number; x2: number; y2: number; width: number; ink: PrintInk };
 
 export interface PrintComposed {
-  frame: { width: number; height: number };
+  /** `notch`: khung ghi chú khuyết góc trên-trái (ôm một ô của tem, vd mã QR nhỏ trên tem TikTok). */
+  frame: { width: number; height: number; notch?: { width: number; height: number } };
   ops: PrintDrawOp[];
   overflow: boolean;
   truncatedNotes: boolean;

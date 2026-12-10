@@ -8,6 +8,13 @@ export function zoneFrame(zone: MoldRect): Frame {
   return { width: zone.right - zone.left, height: zone.top - zone.bottom };
 }
 
+/** Phủ trắng các ô của tem sàn (phần phiếu của sàn mà khung Hubsell thay thế). */
+export function wipeRects(page: PDFPage, rects: MoldRect[]): void {
+  for (const c of rects) {
+    page.drawRectangle({ x: c.left, y: c.bottom, width: c.right - c.left, height: c.top - c.bottom, color: rgb(1, 1, 1) });
+  }
+}
+
 export function paintLabelZone(page: PDFPage, zone: MoldRect, composed: Composed, fonts: PrintFonts): void {
   paintOps(page, { left: zone.left, top: zone.top }, composed.ops, fonts);
 }
@@ -54,8 +61,6 @@ export async function addCompactPage(out: PDFDocument, source: PDFPage, compact:
  * trong tệp, như kiểu Rút gọn.
  */
 export async function applyTrim(out: PDFDocument, page: PDFPage, source: PDFPage, trim: MoldTrim): Promise<void> {
-  for (const c of trim.cover) {
-    page.drawRectangle({ x: c.left, y: c.bottom, width: c.right - c.left, height: c.top - c.bottom, color: rgb(1, 1, 1) });
-  }
+  wipeRects(page, trim.cover);
   await drawPieces(out, page, source, trim.keep, trim.lines);
 }

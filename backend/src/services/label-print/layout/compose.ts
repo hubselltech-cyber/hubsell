@@ -150,18 +150,26 @@ interface MsgPrep {
 }
 
 /** Xuống dòng theo bề rộng, GIỮ chỗ shop tự xuống dòng ("\n"). Hết số dòng thì dòng cuối kết bằng "…". */
-function wrapParagraphs(m: TextMeasurer, text: string, size: number, width: number, maxLines: number): { lines: string[]; truncated: boolean } {
+function wrapParagraphs(
+  m: TextMeasurer,
+  text: string,
+  size: number,
+  width: number | ((line: number) => number),
+  maxLines: number
+): { lines: string[]; truncated: boolean } {
+  const widthAt = typeof width === "number" ? () => width : width;
   const paragraphs = text.split("\n").map((p) => p.trim()).filter(Boolean);
   const lines: string[] = [];
   for (const [i, para] of paragraphs.entries()) {
     const room = maxLines - lines.length;
     if (room <= 0) break;
-    const w = wrapText(m, para, size, true, () => width, room);
+    const done = lines.length;
+    const w = wrapText(m, para, size, true, (k) => widthAt(done + k), room);
     lines.push(...w.lines);
     const more = i < paragraphs.length - 1;
     if (w.truncated || (more && lines.length >= maxLines)) {
       const last = lines.length - 1;
-      if (!lines[last].endsWith("…")) lines[last] = truncateEnd(m, `${lines[last]} …`, size, true, width).replace(/\s*…?$/, "…");
+      if (!lines[last].endsWith("…")) lines[last] = truncateEnd(m, `${lines[last]} …`, size, true, widthAt(last)).replace(/\s*…?$/, "…");
       return { lines, truncated: true };
     }
   }
@@ -184,9 +192,10 @@ function prepMessage(m: TextMeasurer, text: string, width: number, maxLines: num
 /** Chiều cao ô dòng nhắn đóng khung (một dòng cỡ 8 = 13 pt, bằng ô một dòng trước đây). */
 const messageBoxHeight = (p: MsgPrep) => p.lines.length * msgLineHeight(p.size) + 3.2;
 
+/** Dòng nhắn ở đáy khung: MỘT nét kẻ mảnh phía trên rồi chữ đậm thẳng lề với bảng — không đóng hộp lồng trong khung. */
 function drawMessageBox(pen: Pen, p: MsgPrep, x: number, y: number, width: number) {
-  pen.rect(x, y, width, messageBoxHeight(p), { stroke: 0.6 });
-  p.lines.forEach((line, i) => pen.text(x + 4, y + p.size + 1.4 + i * msgLineHeight(p.size), line, p.size, true));
+  pen.line(x, y + 0.3, x + width, y + 0.3, 0.6);
+  p.lines.forEach((line, i) => pen.text(x + 1.5, y + p.size + 2.2 + i * msgLineHeight(p.size), line, p.size, true));
 }
 
 // ---------- bảng nhặt hàng ----------
@@ -325,11 +334,39 @@ function drawNote(
  */
 function composeNotes(contents: BlockContent[], frame: Frame, m: TextMeasurer): Composed {
   const pen = new Pen();
-  pen.rect(0, 0, frame.width, frame.height, { fill: "white", stroke: 0.8 });
-  const x = PAD;
-  const width = frame.width - PAD * 2;
+  const notch = frame.notch ?? null;
+  if (notch) {
+    // Khung khuyết góc trên-trái: phủ trắng hai mảnh, viền chạy theo đúng hình chữ L (góc khuyết là ô của tem).
+    pen.rect(notch.width, 0, frame.width - notch.width, notch.height, { fill: "white" });
+    pen.rect(0, notch.height, frame.width, frame.height - notch.height, { fill: "white" });
+    const edge = (x1: number, y1: number, x2: number, y2: number) => pen.line(x1, y1, x2, y2, 0.8);
+    edge(notch.width, 0, frame.width, 0);
+    edge(frame.width, 0, frame.width, frame.height);
+    edge(0, frame.height, frame.width, frame.height);
+    edge(0, notch.height, 0, frame.height);
+    edge(0, notch.height, notch.width, notch.height);
+    edge(notch.width, 0, notch.width, notch.height);
+  } else pen.rect(0, 0, frame.width, frame.height, { fill: "white", stroke: 0.8 });
   const top = PAD;
   const bottom = frame.height - PAD;
+  const right = frame.width - PAD;
+  /** Lề trái của một dòng có đỉnh ở `y`: dòng nằm ngang góc khuyết thì né sang phải. */
+  const leftAt = (y: number) => (notch && y < notch.height ? notch.width + PAD : PAD);
+  /**
+   * Góc khuyết: một dòng mà phần lớn thân chữ đã xuống DƯỚI đáy góc khuyết thì không để lưng chừng (thụt vào mà
+   * không còn gì bên trái) — dời hẳn xuống dưới đáy góc khuyết, chạy trọn bề rộng. Khối chữ bên phải ô của tem và
+   * khối chữ bên dưới tách bạch, lề thẳng.
+   */
+  const settle = (y: number, size: number) =>
+    notch && y < notch.height + 2 && y + size * 0.6 >= notch.height ? notch.height + 2 : y;
+  /** Đỉnh của dòng thứ k trong một đoạn bắt đầu ở `y0` (các dòng cách đều, trừ chỗ nhảy qua đáy góc khuyết). */
+  const topsFrom = (y0: number, size: number, lh: number) => {
+    const tops: number[] = [];
+    return (k: number) => {
+      while (tops.length <= k) tops.push(settle(tops.length === 0 ? y0 : tops[tops.length - 1] + lh, size));
+      return tops[k];
+    };
+  };
   const rawNotes = contents.filter(isNote);
   const message = contents
     .filter(isLine)
@@ -338,51 +375,76 @@ function composeNotes(contents: BlockContent[], frame: Frame, m: TextMeasurer): 
   const hasMsg = message.trim().length > 0;
   const RULE = 4;
   const ANY = 60;
-  const layout = (size: number, msgMax: number) => {
-    const notes = rawNotes.map((n) => prepNote(m, n, width, size));
-    const msg = hasMsg ? wrapParagraphs(m, message, size, width, msgMax) : { lines: [], truncated: false };
-    const notesH = notes.reduce((sum, n) => sum + n.needed, 0) * noteLineHeight(size);
-    const msgH = msg.lines.length * msgLineHeight(size);
-    const rule = notes.length > 0 && msg.lines.length > 0 ? RULE : 0;
-    return { size, notes, msg, msgH, rule, total: notesH + rule + msgH };
-  };
-  let pick = layout(NOTE_SIZES_ZONE[0], ANY);
-  for (const size of NOTE_SIZES_ZONE) {
-    pick = layout(size, ANY);
-    if (pick.total <= bottom - top + 1e-6 && !pick.msg.truncated) break;
-  }
-  const smallest = NOTE_SIZES_ZONE[NOTE_SIZES_ZONE.length - 1];
-  if (pick.total > bottom - top + 1e-6) {
-    // Chỉ có dòng nhắn: cắt theo số dòng vừa khung. Có ghi chú: dòng nhắn lùi còn một dòng.
-    const room = Math.max(1, Math.floor((bottom - top) / msgLineHeight(smallest) + 1e-6));
-    pick = layout(smallest, rawNotes.length > 0 ? 1 : room);
-  }
 
-  const dropped: string[] = [];
-  let truncatedNotes = false;
-  let y = top;
-  const notesBottom = bottom - pick.rule - pick.msgH;
-  pick.notes.forEach((note, i) => {
-    const later = pick.notes.length - 1 - i;
-    const linesLeft = Math.floor((notesBottom - y) / noteLineHeight(note.size) + 1e-6);
-    const allow = Math.min(note.needed, linesLeft - later);
-    if (allow <= 0) {
-      truncatedNotes = true;
-      return;
+  /** Xếp thử ở một cỡ chữ. `tight` = hết cỡ để co: dòng nhắn lùi còn một dòng, ghi chú thừa thì cắt. */
+  const run = (size: number, tight: boolean) => {
+    const lh = noteLineHeight(size);
+    const draws: (() => void)[] = [];
+    let y = top;
+    let truncatedNotes = false;
+    let msgTruncated = false;
+    const notesBottom = tight && hasMsg && rawNotes.length > 0 ? bottom - RULE - lh : bottom;
+    /** Số dòng còn xếp được từ `y0` tới `limit`. */
+    const room = (topOf: (k: number) => number, limit: number) => {
+      let n = 0;
+      while (n < ANY && topOf(n) + lh <= limit + 1e-6) n++;
+      return n;
+    };
+    rawNotes.forEach((note, i) => {
+      const label = `${printable(m, note.label, true)} `;
+      const text = printable(m, note.text, false);
+      const labelW = m.width(label, size, true);
+      const topOf = topsFrom(y, size, lh);
+      let max = ANY;
+      if (tight) {
+        max = room(topOf, notesBottom) - (rawNotes.length - 1 - i);
+        if (max <= 0) {
+          truncatedNotes = true;
+          return;
+        }
+      }
+      const wrapped = wrapText(m, text, size, false, (k) => right - leftAt(topOf(k)) - (k === 0 ? labelW : 0), max);
+      const count = Math.max(1, wrapped.lines.length);
+      draws.push(() => {
+        pen.text(leftAt(topOf(0)), topOf(0) + size, label, size, true);
+        wrapped.lines.forEach((line, k) => pen.text(leftAt(topOf(k)) + (k === 0 ? labelW : 0), topOf(k) + size, line, size, false));
+      });
+      y = topOf(count - 1) + lh;
+      truncatedNotes = truncatedNotes || wrapped.truncated;
+    });
+    if (hasMsg) {
+      if (rawNotes.length > 0) {
+        const ruleY = y + RULE / 2 - 0.5;
+        const ruleX = leftAt(ruleY);
+        draws.push(() => pen.line(ruleX, ruleY, right, ruleY, 0.6));
+        y += RULE;
+      }
+      const topOf = topsFrom(y, size, lh);
+      const max = tight ? (rawNotes.length > 0 ? 1 : Math.max(1, room(topOf, bottom))) : ANY;
+      const wrapped = wrapParagraphs(m, message, size, (k) => right - leftAt(topOf(k)), max);
+      draws.push(() => wrapped.lines.forEach((line, k) => pen.text(leftAt(topOf(k)), topOf(k) + size, line, size, true)));
+      y = wrapped.lines.length > 0 ? topOf(wrapped.lines.length - 1) + lh : y;
+      msgTruncated = wrapped.truncated;
     }
-    const drawn = drawNote(pen, m, note, x, y, width, allow);
-    y += drawn.height;
-    truncatedNotes = truncatedNotes || drawn.truncated;
-  });
-  if (pick.msg.lines.length > 0) {
-    if (pick.rule > 0) {
-      pen.line(x, y + pick.rule / 2 - 0.5, x + width, y + pick.rule / 2 - 0.5, 0.6);
-      y += pick.rule;
-    }
-    pick.msg.lines.forEach((line, i) => pen.text(x, y + pick.size + i * msgLineHeight(pick.size), line, pick.size, true));
-    if (pick.msg.truncated) dropped.push("message");
+    return { size, draws, end: y, truncatedNotes, msgTruncated };
+  };
+
+  let pick = run(NOTE_SIZES_ZONE[0], false);
+  for (const size of NOTE_SIZES_ZONE) {
+    pick = run(size, false);
+    if (pick.end <= bottom + 1e-6) break;
   }
-  return { frame, ops: pen.ops, overflow: false, table: null, truncatedNotes, dropped };
+  if (pick.end > bottom + 1e-6) pick = run(NOTE_SIZES_ZONE[NOTE_SIZES_ZONE.length - 1], true);
+  for (const draw of pick.draws) draw();
+  return {
+    frame,
+    ops: pen.ops,
+    overflow: false,
+    table: null,
+    truncatedNotes: pick.truncatedNotes,
+    dropped: pick.msgTruncated ? ["message"] : [],
+    textSize: pick.size,
+  };
 }
 
 /** Xếp nội dung vào khung chú thích của MỘT vận đơn; `style` = cách đặt theo dáng khung (đầu tệp). */
