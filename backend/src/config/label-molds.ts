@@ -358,4 +358,54 @@ export const LABEL_MOLDS: LabelMold[] = [
     carriers: ["Giao Hàng Nhanh"],
     sampleOnly: false,
   },
+  // ── Ba hãng Shopee đo 10/12 tối (docs mục 10.37) — ĐANG THỬ: đường in bỏ qua, đơn của ba hãng này vẫn in
+  //    nguyên phiếu sàn cho tới khi vẽ thử trên tem thật đạt và anh Trung đồng ý bật. Mỗi hãng mới đo trên MỘT gian.
+  {
+    // Shopee — SPX Express - Trong Ngày. Đo 6 tem / 1 gian (1–2 món): bố cục TRÙNG tem SPX Express tới từng số
+    // (ô hàng hóa 102,2…251,8 · QR L214,7 B182,6 R285,8 T250,7 · nét kẻ 89,5 / 50,6 / 31,1 · số tiền thu chân chữ
+    // 58,5 · ba dòng chân tem 24,0 / 15,8 / 6,8) → dùng lại nguyên số của khuôn `shopee-spx-express`.
+    key: "shopee-spx-same-day",
+    platform: ChannelName.SHOPEE,
+    page: { width: 297.1, height: 419 },
+    zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
+    tail: SPX_TAIL,
+    compact: SPX_COMPACT,
+    trims: { trim1: SPX_TRIM1, trim2: SPX_TRIM2 },
+    trialLayouts: ["tail", "compact"],
+    footer: SPX_FOOTER,
+    dropExtraPages: false,
+    carriers: ["SPX Express - Trong Ngày"],
+    trial: true,
+    sampleOnly: false,
+  },
+  {
+    // Shopee — GHN - Hàng Cồng Kềnh (hãng Shopee chưa có khuôn đông đơn nhất: 69 đơn / 11 gian trong 3 ngày).
+    // Đo 6 tem / 1 gian (1–2 món): nửa trên giống tem Giao Hàng Nhanh (nét kẻ đỉnh ô 268,3, QR L211,7 B205,8 R282,8
+    // T264,9, cột phải từ x = 208) nhưng đáy ô ở 98,5 và dòng lưu ý của sàn có BA dòng (chân chữ 122,8 / 115,3 /
+    // 108,6, dòng trên cùng cỡ 7,5 → đỉnh chữ ~130,3) → đáy khung 132,8, cùng khoảng hở 2,5 pt với khuôn GHN.
+    // Khung thấp hơn khuôn GHN 31 pt (197,5 × 134,7 pt). Tem không có chỗ trống ở chân → chưa có chân tem / mẫu khuyết.
+    key: "shopee-ghn-bulky",
+    platform: ChannelName.SHOPEE,
+    page: { width: 297.1, height: 419 },
+    zone: { left: 9, bottom: 132.8, right: 206.5, top: 267.5 },
+    dropExtraPages: false,
+    carriers: ["GHN - Hàng Cồng Kềnh"],
+    trial: true,
+    sampleOnly: false,
+  },
+  {
+    // Shopee — Viettel Post. Mới đo 3 tem / 1 gian (đều 2 món) — ÍT SỐ NHẤT trong ba khuôn: ô hàng hóa giữa hai nét
+    // kẻ 94,7 và 249,6 (x = 6,7 … 289,5), QR L214,7 B190,1 R287,3 T246,2, nét kẻ cột phải bắt đầu ở x = 213,2,
+    // dòng lưu ý của sàn ba dòng (chân chữ 116,1 / 109,3 / 102,6, cỡ 6,9 → đỉnh chữ ~123,0). Khung: cách nét kẻ
+    // trên / mép trái 0,8 pt, cách mốc cột phải 1,5 pt, cách đỉnh dòng lưu ý 2,5 pt (cùng các khoảng hở của hai
+    // khuôn SPX / GHN). Mép TRÁI và PHẢI suy từ đầu mút nét kẻ ngang (script chưa in nét kẻ dọc) → phải soi khi vẽ thử.
+    key: "shopee-viettel-post",
+    platform: ChannelName.SHOPEE,
+    page: { width: 297.1, height: 419 },
+    zone: { left: 7.5, bottom: 125.5, right: 211.7, top: 248.8 },
+    dropExtraPages: false,
+    carriers: ["Viettel Post"],
+    trial: true,
+    sampleOnly: false,
+  },
 ];

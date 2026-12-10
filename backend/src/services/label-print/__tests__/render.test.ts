@@ -187,6 +187,39 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     for (const p of PLATFORMS) expect(resolveMold(p, A6, { allowSample: true })?.sampleOnly).toBe(true);
   });
 
+  it("ba khuôn Shopee đang THỬ (SPX Trong Ngày, GHN Hàng Cồng Kềnh, Viettel Post): đường in không thấy, script đo thấy đúng khuôn", () => {
+    const real = { allowSample: false };
+    const SHOPEE_PAGE = { width: 297.1, height: 419 };
+    const trial: [string, string][] = [
+      ["SPX Express - Trong Ngày", "shopee-spx-same-day"],
+      ["GHN - Hàng Cồng Kềnh", "shopee-ghn-bulky"],
+      ["Viettel Post", "shopee-viettel-post"],
+    ];
+    for (const [carrier, key] of trial) {
+      const mold = LABEL_MOLDS.find((m) => m.key === key)!;
+      expect(mold.trial, key).toBe(true);
+      expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier }), carrier).toBeNull();
+      expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier, allowTrial: true })?.key).toBe(key);
+      // Khung nằm trong trang, có bề rộng / chiều cao dương.
+      expect(mold.zone.left).toBeGreaterThan(0);
+      expect(mold.zone.right).toBeLessThan(mold.page.width);
+      expect(mold.zone.top - mold.zone.bottom).toBeGreaterThan(100);
+      expect(mold.zone.right - mold.zone.left).toBeGreaterThan(190);
+    }
+    // Khuôn thử không làm đổi hãng nào khác: SPX Express / Giao Hàng Nhanh vẫn ra khuôn cũ kể cả khi cho dùng khuôn thử.
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Express", allowTrial: true })?.key).toBe("shopee-spx-express");
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "Giao Hàng Nhanh", allowTrial: true })?.key).toBe("shopee-ghn");
+    // Màn của khách chưa kể ba hãng này; mẫu khuyết vẫn chỉ ghi SPX Express.
+    expect(realMoldCarriers(ChannelName.SHOPEE)).toEqual(["SPX Express", "Giao Hàng Nhanh"]);
+    expect(layoutCarriers(ChannelName.SHOPEE, "trim1", real)).toEqual(["SPX Express"]);
+    // SPX Trong Ngày dùng lại nguyên số của khuôn SPX Express (tem trùng bố cục).
+    const spx = LABEL_MOLDS.find((m) => m.key === "shopee-spx-express")!;
+    const sameDay = LABEL_MOLDS.find((m) => m.key === "shopee-spx-same-day")!;
+    expect(sameDay.zone).toEqual(spx.zone);
+    expect(sameDay.footer).toEqual(spx.footer);
+    expect(sameDay.trims).toEqual(spx.trims);
+  });
+
   it("khuôn ghi hãng vận chuyển chỉ khớp ĐÚNG TÊN hãng; khuôn đang thử thì đường in bỏ qua", () => {
     const base = { platform: ChannelName.SHOPEE, page: A6, zone: { left: 10, bottom: 100, right: 200, top: 250 }, dropExtraPages: false, sampleOnly: false };
     const molds: LabelMold[] = [

@@ -1719,3 +1719,50 @@ báo riêng khi ghi chú đổi không; không thêm lệnh gọi lúc in (luậ
 **Chưa:** in ra giấy; một đơn Shopee thật có ghi chú người bán đi trọn tới tờ in; đo việc sàn có báo đơn khi ghi chú đổi
 không; chân tem cho GHN và hãng Shopee khác; app (nút "Ghi chú ngắn", hình xem trước) chờ OTA.
 
+### 10.37 Ba hãng Shopee chưa có khuôn — ĐO tem thật + dựng BA KHUÔN THỬ (10/12 khuya; mã ở máy, CHƯA commit / push)
+
+Anh Trung: "Làm tiếp đi em". Em chọn phần còn hở lớn nhất của việc này: đơn Shopee của hãng CHƯA có khuôn vẫn in nguyên
+phiếu sàn (không chú thích, không ghi chú).
+
+**Phân bố đơn Shopee Đã xử lý 3 ngày (đơn / số gian còn token, đọc 10/12 khuya trên prod bản `1dbba5ca`)**
+SPX Express 842 / 65 · Giao Hàng Nhanh 131 / 39 · **GHN - Hàng Cồng Kềnh 69 / 11** · SPX Express - Trong Ngày 11 / 3 ·
+Viettel Post 9 / 6 · điểm nhận hàng 6 / 5 · SPX Instant 5 / 3 · Green SM 3 / 1 · VNPost Nhanh 2 / 1. Tổng 1.078: hai khuôn
+đang chạy phủ 973 đơn = **90,3 %**; thêm ba hãng dưới (89 đơn) → 98,5 %.
+
+**Số đo (script `label-shape-probe.ts`, `PROBE_DUMP=1 PROBE_CARRIER=…`, chỉ đọc, chữ đã che, không lưu tệp tem; pt, gốc
+dưới-trái, trang 297,1 × 419,0). Mỗi hãng mới đo trên MỘT gian** (gian nhiều đơn nhất của hãng đó).
+
+| Hãng | Tem đo | Ô "Nội dung hàng" (nét kẻ) | QR | Dòng lưu ý của sàn (chân chữ) | Đuôi tem |
+|---|---|---|---|---|---|
+| SPX Express - Trong Ngày | 6 (1–2 món) | 102,2 … 251,8 · x 9,7 … 287,3 | L214,7 B182,6 R285,8 T250,7 | 122,8 / 116,8 / 110,8 / 104,8 | nét kẻ 89,5 / 50,6 / 31,1; số tiền thu 58,5 cỡ 17,2; chân tem 24,0 / 15,8 / 6,8 — **trùng tem SPX Express tới từng số** |
+| GHN - Hàng Cồng Kềnh | 6 (1–2 món) | **98,5** … 268,3 · x 8,2 … 287,3; cột phải từ x = 208 | L211,7 B205,8 R282,8 T264,9 (như GHN) | **ba dòng** 122,8 (cỡ 7,5) / 115,3 / 108,6 | ô chữ ký 26,7 … 96,2 (x 141,8 … 286,9); số tiền thu 37,5 cỡ 16,5; chữ 15,1 / 12,8 — không có chỗ trống ở chân |
+| Viettel Post | **3** (2 món) | 94,7 … 249,6 · x 6,7 … 289,5 | L214,7 B190,1 R287,3 T246,2; nét kẻ cột phải (150,1) bắt đầu x = 213,2 | ba dòng 116,1 / 109,3 / 102,6 (cỡ 6,9) | ô chữ ký 25,5 … 80,1 (x 145,1 … 285,0); số tiền thu 48,0 cỡ 16,5; chữ 11,3 — không có chỗ trống ở chân |
+
+- Số lệnh gọi sàn của lượt đo: 16 tem (1 + 6 + 6 + 3), mỗi tem tối đa ~3 lệnh lấy phiếu như lúc in → dưới 50 lệnh ĐỌC,
+  không đổi trạng thái đơn. Năm tệp kết quả tạm `/tmp/m_*.log` trên worker đã xóa (liệt kê lại `/tmp` còn
+  `node-compile-cache rendertraces tsx-1000`).
+
+**Ba khuôn mới ở `config/label-molds.ts` — đều `trial: true`** (đường in bỏ qua; đơn của ba hãng vẫn in nguyên phiếu sàn;
+màn của khách không đổi một chữ; `realMoldCarriers(SHOPEE)` vẫn `["SPX Express", "Giao Hàng Nhanh"]`):
+
+| Khuôn | Hãng (so đúng tên) | Khung L / B / R / T | Cỡ | Căn cứ |
+|---|---|---|---|---|
+| `shopee-spx-same-day` | SPX Express - Trong Ngày | 10,5 / 131 / 210,5 / 251 | 200 × 120 pt | dùng lại NGUYÊN số của `shopee-spx-express`, kể cả chân tem `SPX_FOOTER` và hai mẫu khuyết (`tail` / `compact` vẫn ở `trialLayouts`) |
+| `shopee-ghn-bulky` | GHN - Hàng Cồng Kềnh | 9 / **132,8** / 206,5 / 267,5 | 197,5 × 134,7 pt | trái / phải / đỉnh như khuôn `shopee-ghn`; đáy = đỉnh dòng lưu ý trên cùng (122,8 + 7,5 = 130,3) + 2,5 pt hở (cùng khoảng hở khuôn GHN) |
+| `shopee-viettel-post` | Viettel Post | 7,5 / 125,5 / 211,7 / 248,8 | 204,2 × 123,3 pt | đỉnh = nét kẻ 249,6 − 0,8; trái = đầu nét kẻ 6,7 + 0,8; phải = mốc cột phải 213,2 − 1,5; đáy = đỉnh dòng lưu ý (116,1 + 6,9 = 123,0) + 2,5 |
+
+- **Số tự chọn / mức chắc:** các khoảng hở 0,8 / 1,5 / 2,5 pt chép từ hai khuôn đang chạy, không có căn cứ riêng cho hãng
+  mới. Mép TRÁI và PHẢI của khuôn Viettel Post là **suy** từ đầu mút nét kẻ ngang (script chưa in nét kẻ dọc) — chưa chắc.
+  Khung GHN Cồng Kềnh thấp hơn khung GHN 31 pt → đơn nhiều dòng sang tờ kèm sớm hơn; chưa đo ngưỡng.
+- Đơn nhiều món: mới gặp tem 1–2 món, **chưa biết danh sách hàng của sàn dài tối đa xuống tới đâu** trên hai tem GHN Cồng
+  Kềnh / Viettel Post (trên SPX dòng thấp nhất ló dưới đáy khung — điểm đã biết ở 10.20).
+- GHN Cồng Kềnh và Viettel Post không có chỗ trống ở chân tem → ghi chú của đơn in trong ô hàng hóa (như Giao Hàng Nhanh);
+  chưa có mẫu khuyết.
+
+**Kiểm:** backend `tsc` + `npm run build` sạch; phần in + route **243 ca xanh** (1 ca mới: ba khuôn thử — đường in không
+thấy, script đo thấy đúng khuôn, hai khuôn đang chạy không đổi, màn khách không kể hãng mới).
+
+**Bước kế (đúng trình tự khuôn mới, chờ anh):** commit + push ba khuôn thử → vẽ thử trên tem thật bằng
+`PROBE_CARRIER='<hãng>' PROBE_RENDER=1` (GHN Cồng Kềnh ≥ 2 gian, có đơn nhiều món; SPX Trong Ngày cả mẫu khuyết + chân tem;
+Viettel Post được bao nhiêu tem thì soi bấy nhiêu) → đạt thì anh quyết bật từng khuôn. Hãng còn lại (điểm nhận hàng, SPX
+Instant, Green SM, VNPost Nhanh — cộng 16 đơn / 3 ngày) chưa đo.
