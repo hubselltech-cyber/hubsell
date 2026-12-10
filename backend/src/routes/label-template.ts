@@ -281,7 +281,7 @@ router.put("/v2/default", async (req: AuthRequest, res, next) => {
     const template = await saveDefaultTemplate(req.ownerId!, req.userId!, req.body?.template);
     console.log(
       `[label-print] chủ shop ${req.ownerId} ${template.enabled ? "BẬT" : "TẮT"} mẫu Mặc định` +
-        ` (ghiChu=${template.orderNotes} bang=${template.pickTable.on} mon=${template.itemCount} hoaToc=${template.express} inLai=${template.reprint}` +
+        ` (ghiChu=${template.orderNotes} bang=${template.pickTable.on} mon=${template.itemCount} hoaToc=${template.express}` +
         ` khachNhan=${template.buyerNote} shopGhi=${template.sellerNote} gioIn=${template.printedAt}` +
         ` nhan=${template.shopMessage ? "có" : "không"})`
     );

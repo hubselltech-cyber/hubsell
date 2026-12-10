@@ -2,7 +2,7 @@
 // DÀN TRANG — nội dung các khối + khung → danh sách lệnh vẽ. THUẦN HÀM: không pdf-lib,
 // không database (test `layering.test.ts` chặn).
 //
-// Thứ tự trong khung, từ trên xuống: hàng dấu (N MÓN · HỎA TỐC · IN LẠI, giờ in canh phải)
+// Thứ tự trong khung, từ trên xuống: hàng dấu (N MÓN · HỎA TỐC, giờ in canh phải)
 // → bảng nhặt hàng → ghi chú → DÒNG NHẮN của shop ghim ở ĐÁY khung, tự xuống dòng (anh Trung
 // 10/12/2026: dòng nhắn một dòng ở đầu khung bị cắt "…", nên đưa xuống đuôi; tem có chỗ riêng ở
 // đuôi tờ phiếu thì dòng nhắn in ở đó — composeFooter). Bảng được ưu tiên chỗ: ghi chú giữ trước

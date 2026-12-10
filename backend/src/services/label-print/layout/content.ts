@@ -3,7 +3,7 @@
 // (compose.ts) xếp vào khung. Thuần dữ liệu: chưa có tọa độ, chưa có phông.
 // ============================================================
 
-/** Dấu nổi ở hàng đầu khung: "5 MÓN", "HỎA TỐC", "IN LẠI · lần đầu …". */
+/** Dấu nổi ở hàng đầu khung: "5 MÓN", "HỎA TỐC". */
 export interface BadgeContent {
   type: "badge";
   text: string;

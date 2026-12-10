@@ -46,7 +46,6 @@ function line(i: number, over: Partial<FactLine> = {}): FactLine {
 const lines = (n: number): FactLine[] => Array.from({ length: n }, (_, i) => line(i));
 
 const PRINTED_AT = new Date("2026-12-09T14:05:00.000Z"); // 21:05 giờ Việt Nam
-const FIRST_PRINTED_AT = new Date("2026-12-08T07:20:00.000Z"); // 14:20 giờ Việt Nam
 
 function facts(code: string, rows: FactLine[], over: Partial<OrderFacts> = {}): OrderFacts {
   return {
@@ -57,7 +56,6 @@ function facts(code: string, rows: FactLine[], over: Partial<OrderFacts> = {}): 
     buyerNote: null,
     sellerNote: null,
     isExpress: false,
-    firstPrintedAt: null,
     printedAt: PRINTED_AT,
     ...over,
   };
@@ -111,8 +109,8 @@ export const PRINT_SAMPLES: PrintSample[] = [
   {
     key: "L",
     title: "Hỏa tốc",
-    hint: "Hai dấu cùng hàng không đè nhau (đơn đã in một lần — dấu IN LẠI đã bỏ 10/12/2026)",
-    facts: facts("L", lines(3), { isExpress: true, firstPrintedAt: FIRST_PRINTED_AT }),
+    hint: "Hai dấu cùng hàng không đè nhau",
+    facts: facts("L", lines(3), { isExpress: true }),
   },
   {
     key: "M",

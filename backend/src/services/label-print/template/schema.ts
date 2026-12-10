@@ -38,8 +38,6 @@ export interface PrintTemplate {
   itemCount: boolean;
   /** Dấu "HỎA TỐC" — chỉ in khi đơn hỏa tốc. */
   express: boolean;
-  /** ĐÃ BỎ 10/12/2026: dấu "IN LẠI · lần đầu …" không còn in. Giữ trường để dữ liệu đã lưu / app bản cũ không lỗi. */
-  reprint: boolean;
   /**
    * CÔNG TẮC "In ghi chú của đơn" (10/12/2026) — độc lập với `enabled`. Bật: lời nhắn người mua + ghi chú của shop
    * được in (chỉ khi đơn có). Shop không bật `enabled` thì đây là MẪU CỐ ĐỊNH: chỉ ghi chú, ở chân tem, tem của sàn
@@ -59,7 +57,7 @@ export interface PrintTemplate {
 
 /**
  * Mặc định khi khách bật công tắc tổng (em tự chọn, anh chưa nhận xét): những thứ CHỈ hiện
- * khi có chuyện (N MÓN, hỏa tốc, in lại, ghi chú) bật sẵn; thứ luôn chiếm chỗ (tên dài, giờ
+ * khi có chuyện (N MÓN, hỏa tốc, ghi chú) bật sẵn; thứ luôn chiếm chỗ (tên dài, giờ
  * in, dòng nhắn) tắt sẵn.
  */
 export const DEFAULT_PRINT_TEMPLATE: PrintTemplate = {
@@ -68,7 +66,6 @@ export const DEFAULT_PRINT_TEMPLATE: PrintTemplate = {
   pickTable: { on: true, sku: true, variant: true, name: false, location: false },
   itemCount: true,
   express: true,
-  reprint: true,
   orderNotes: true,
   buyerNote: true,
   sellerNote: true,
@@ -96,7 +93,6 @@ export function parsePrintTemplate(raw: unknown): PrintTemplate {
     },
     itemCount: bool(r.itemCount, d.itemCount),
     express: bool(r.express, d.express),
-    reprint: bool(r.reprint, d.reprint),
     orderNotes: bool(r.orderNotes, d.orderNotes),
     buyerNote: bool(r.buyerNote, d.buyerNote),
     sellerNote: bool(r.sellerNote, d.sellerNote),
@@ -133,7 +129,6 @@ export function notesOnlyTemplate(t: PrintTemplate): PrintTemplate {
     pickTable: { on: false, sku: false, variant: false, name: false, location: false },
     itemCount: false,
     express: false,
-    reprint: false,
     orderNotes: true,
     buyerNote: t.buyerNote,
     sellerNote: t.sellerNote,

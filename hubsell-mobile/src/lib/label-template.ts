@@ -16,7 +16,6 @@ export interface PrintTemplate {
   pickTable: { on: boolean; sku: boolean; variant: boolean; name: boolean; location: boolean };
   itemCount: boolean;
   express: boolean;
-  reprint: boolean;
   buyerNote: boolean;
   sellerNote: boolean;
   printedAt: boolean;
@@ -73,7 +72,7 @@ export interface PrintTemplatePreview {
   sheets: PrintComposed[];
 }
 
-export type BlockKey = "buyerNote" | "sellerNote" | "itemCount" | "express" | "reprint" | "printedAt";
+export type BlockKey = "buyerNote" | "sellerNote" | "itemCount" | "express" | "printedAt";
 
 /**
  * Thứ tự = thứ tự hiện trên màn (thứ người gói cần nhất đứng trước). Dòng phụ nói LUÔN "khi
@@ -84,7 +83,6 @@ export const BLOCK_OPTIONS: { key: BlockKey; title: string; hint: string }[] = [
   { key: "sellerNote", title: "Ghi chú của shop", hint: "Chỉ in khi shop có ghi chú trên đơn" },
   { key: "itemCount", title: "Dấu số món", hint: "Chỉ in khi đơn từ 2 món, để người gói đếm đủ" },
   { key: "express", title: "Dấu HỎA TỐC", hint: "Chỉ in với đơn giao hỏa tốc" },
-  { key: "reprint", title: "Dấu IN LẠI", hint: "Chỉ in từ lần in thứ hai, kèm giờ in lần đầu" },
   { key: "printedAt", title: "Giờ in", hint: "In trên mọi đơn" },
 ];
 
@@ -108,7 +106,6 @@ export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
     a.pickTable.location === b.pickTable.location &&
     a.itemCount === b.itemCount &&
     a.express === b.express &&
-    a.reprint === b.reprint &&
     a.buyerNote === b.buyerNote &&
     a.sellerNote === b.sellerNote &&
     a.printedAt === b.printedAt &&
@@ -122,7 +119,6 @@ export function printsNothing(t: PrintTemplate): boolean {
     !t.pickTable.on &&
     !t.itemCount &&
     !t.express &&
-    !t.reprint &&
     !t.buyerNote &&
     !t.sellerNote &&
     !t.printedAt &&
@@ -140,7 +136,7 @@ const FEATURED_SAMPLES: { key: string; label: string }[] = [
   { key: "E", label: "20 món" },
   { key: "F", label: "45 món" },
   { key: "K", label: "Có ghi chú" },
-  { key: "L", label: "Hỏa tốc, in lại" },
+  { key: "L", label: "Hỏa tốc" },
   { key: "M", label: "Có vị trí kệ" },
 ];
 
@@ -186,7 +182,6 @@ export function tableOnlyTemplate(t: PrintTemplate): PrintTemplate {
     pickTable: { ...t.pickTable, location: false },
     itemCount: false,
     express: false,
-    reprint: false,
     buyerNote: false,
     sellerNote: false,
     printedAt: false,

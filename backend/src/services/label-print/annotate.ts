@@ -37,8 +37,6 @@ export interface AnnotateOrder {
   buyerNote: string | null;
   sellerNote: string | null;
   shippingCarrierName: string | null;
-  /** Mốc in lần đầu — có rồi thì tờ này là tờ in lại. */
-  labelPrintedAt: Date | null;
   channel: { channelName: ChannelName; labelTemplateId: string | null };
   items: (OverlayItem & { productId: string | null })[];
 }
@@ -160,7 +158,6 @@ export async function planAnnotations(input: {
       buyerNote: order.buyerNote,
       sellerNote: order.sellerNote,
       isExpress: isExpressShipping(order.shippingCarrierName),
-      firstPrintedAt: order.labelPrintedAt,
       printedAt,
     });
     annotate.set(order.id, async (out, label) => {

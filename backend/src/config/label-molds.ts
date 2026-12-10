@@ -157,14 +157,14 @@ const A6 = { width: 297.64, height: 419.53 };
 //    110,8 · đuôi: "Tiền thu Người nhận:" 93,6 · ô chữ ký x 148,5…282,4, y 50,6…89,5 · SỐ TIỀN THU
 //    chân chữ 58,5 (cỡ 17,2, canh giữa x ≈ 77,8) · "Chỉ dẫn giao hàng" 41,2 · nét kẻ 31,1 · ba
 //    dòng chân tem 24,0 / 15,8 / 6,8 · viền ngoài 5,0 … 415,7, x 8,6 … 289,1.
-/** Đuôi phiếu: DƯỚI ô chữ ký (đáy ô 50,6) và dưới số tiền thu — che dòng "Chỉ dẫn giao hàng" + chân tem của hãng. */
 /**
- * Chân tem SPX Express — chỗ in DÒNG NHẮN của shop ở kiểu Chuẩn: dưới nét kẻ 31,1, chỉ phủ ba dòng
+ * Chân tem SPX Express — chỗ in GHI CHÚ của đơn + DÒNG NHẮN của shop: dưới nét kẻ 31,1, chỉ phủ ba dòng
  * chân tem của hãng (chân chữ 24,0 / 15,8 / 6,8 — tuyển dụng, tổng đài). GIỮ dòng "Chỉ dẫn giao
  * hàng" (chân chữ 41,2) vì đó là chỉ dẫn cho người giao. Cao 24,6 pt: 2 dòng cỡ 8, hoặc 3 dòng cỡ 6.
  */
 const SPX_FOOTER: MoldRect = { left: 9.7, bottom: 5.8, right: 287.3, top: 30.4 };
 
+/** Đuôi phiếu: DƯỚI ô chữ ký (đáy ô 50,6) và dưới số tiền thu — che dòng "Chỉ dẫn giao hàng" + chân tem của hãng. */
 const SPX_TAIL: MoldRect = { left: 9.7, bottom: 5.8, right: 287.3, top: 49.5 };
 /**
  * Rút gọn — tem sắp lại (anh Trung 10/12: "làm phải đẹp tí, chỉ ẩn bớt đi thì ý nghĩa gì", kèm hình mẫu):
@@ -305,15 +305,14 @@ export const LABEL_MOLDS: LabelMold[] = [
     dropExtraPages: false,
     sampleOnly: true,
   },
-  // ── Tem thật, đo 09/12, BẬT 10/12 (docs mục 10.18) ────────────────────────────────────────
-  //    Trước khi bật, mỗi khuôn đã được soi + VẼ THỬ trên tem thật bằng script (khuôn ghi
-  //    `trial: true`, chạy PROBE_RENDER=1): viền khung vẽ ra đúng tọa độ, trang không xoay,
-  //    không trùm mã vạch / QR, không cắt nét kẻ. Khuôn mới cũng phải đi đúng trình tự đó.
+  // ── Tem thật (docs mục 10.18, 10.31–10.33, 10.37–10.39) ────────────────────────────────────
+  //    TRÌNH TỰ BẮT BUỘC cho khuôn / kiểu mới: điền số đo với `trial: true` (hoặc `trialLayouts`) → push →
+  //    VẼ THỬ trên tem thật bằng script (PROBE_RENDER=1): viền khung đúng tọa độ, trang không xoay, không trùm
+  //    mã vạch / QR, không cắt nét kẻ → anh đồng ý mới gỡ cờ.
   {
     // TikTok · J&T Express (≈ 90 % đơn TikTok, đo 10/12: Standard shipping, Next-day delivery, Bulky cùng một bố
     // cục dải đáy tem). ĐỨNG TRƯỚC khuôn TikTok chung. Khung kẻ thẳng mép với khung tem (TIKTOK_JT_ZONE) + hai mẫu
-    // khuyết. ĐÃ BẬT 10/12 (anh Trung: "Bật đi") sau khi vẽ thử 30 tem thật đạt (docs mục 10.32): Chuẩn 6, khuyết 1
-    // 6, khuyết 2 18 tem đủ ba loại giao — khớp khuôn, đúng khung, phủ trắng không cắt chữ / mã, mã QR nhỏ còn nguyên.
+    // khuyết. Vẽ thử 30 tem thật: docs mục 10.32.
     key: "tiktok-jt",
     platform: ChannelName.TIKTOK,
     page: { width: 298, height: 420 },
@@ -348,20 +347,17 @@ export const LABEL_MOLDS: LabelMold[] = [
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
     zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
-    // "Chèn đuôi phiếu" / "Rút gọn" đã điền số đo thật nhưng CHƯA bật → còn ở chế độ thử.
+    // "Chèn đuôi phiếu" / "Rút gọn": đã điền số đo thật, vẽ thử đạt (docs mục 10.22) nhưng CHƯA bật → `trialLayouts`.
     tail: SPX_TAIL,
     compact: SPX_COMPACT,
-    // Mẫu khuyết (ô ghi chú riêng, giữ tiền thu) — ĐÃ BẬT 10/12: vẽ thử trên 32 tem thật / 3 gian đạt (docs mục
-    // 10.28–10.29: khuyết 1 20 tem, khuyết 2 12 tem, có 9 đơn tiền thu sáu chữ số); anh Trung: "đợi test xong hết thì push".
+    // Mẫu khuyết (ô ghi chú riêng, giữ tiền thu) — vẽ thử 32 tem thật: docs mục 10.28–10.29.
     trims: { trim1: SPX_TRIM1, trim2: SPX_TRIM2 },
     trialLayouts: ["tail", "compact"],
-    // Dòng nhắn của shop ở chân tem — vẽ thử trên 18 tem thật / 3 gian ĐẠT (docs mục 10.24), anh Trung
-    // 10/12/2026: "Bật đi em" → BẬT (không còn cờ `footerTrial`).
+    // Chân tem cho ghi chú của đơn + dòng nhắn — vẽ thử: docs mục 10.24, 10.36.
     footer: SPX_FOOTER,
     dropExtraPages: false,
-    // "SPX Express - Trong Ngày": tem TRÙNG tem SPX Express tới từng số (đo 6 tem 10/12, docs mục 10.37) → dùng chung
-    // khuôn này (anh Trung 10/12: "không khác thì dùng 1 khuôn thôi"). Vẽ thử 9 tem thật / 3 gian đạt — khung chính,
-    // chân tem, hai mẫu khuyết (docs mục 10.38). BẬT 10/12 (anh: "Bật cả ba").
+    // "SPX Express - Trong Ngày": tem TRÙNG tem SPX Express tới từng số (docs mục 10.37–10.38) → dùng chung khuôn
+    // này (anh Trung 10/12: "không khác thì dùng 1 khuôn thôi").
     carriers: ["SPX Express", "SPX Express - Trong Ngày"],
     sampleOnly: false,
   },
@@ -369,7 +365,9 @@ export const LABEL_MOLDS: LabelMold[] = [
     // Shopee — Giao Hàng Nhanh. Đo 4 đơn / 1 gian (đều 1 món): ô nằm giữa hai nét kẻ 79,0 và
     // 268,3 pt; cột phải bắt đầu ở x = 208 pt (QR từ 211,7 pt); dòng lưu ý của sàn có đỉnh chữ
     // 99 pt → đáy khung 101,5 (cùng khoảng hở với khuôn SPX). Soi 17 tem / 3 gian (10/12).
-    // "GHN - Hàng Cồng Kềnh" có đáy ô khác (98,5 pt, mới đo 2 đơn) → chưa có khuôn.
+    // "GHN - Hàng Cồng Kềnh" có đáy ô khác → khuôn riêng `shopee-ghn-bulky`.
+    // ⚠ Ba khuôn Shopee KHÔNG có chân tem (khuôn này + hai khuôn dưới): khi Shopee còn ở TAIL_ONLY_INSIDE thì
+    // đơn của ba hãng này in nguyên phiếu sàn; `zone` chỉ được dùng lại nếu gỡ Shopee khỏi luật đó.
     key: "shopee-ghn",
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
@@ -378,9 +376,7 @@ export const LABEL_MOLDS: LabelMold[] = [
     carriers: ["Giao Hàng Nhanh"],
     sampleOnly: false,
   },
-  // ── Hai hãng Shopee đo 10/12 tối (docs mục 10.37), vẽ thử trên tem thật đạt (docs mục 10.38: GHN - Hàng Cồng Kềnh
-  //    12 tem / 2 gian, Viettel Post 5 tem / 2 gian — khung đúng tọa độ, không cắt chữ / mã / nét kẻ ngang, 0 tờ kèm),
-  //    BẬT 10/12 (anh Trung: "Bật cả ba"). Chưa gặp đơn nhiều món thật; chưa in ra giấy.
+  // ── Hai hãng Shopee đo 10/12 (docs mục 10.37), vẽ thử trên tem thật: docs mục 10.38. Chưa gặp đơn nhiều món thật.
   {
     // Shopee — GHN - Hàng Cồng Kềnh (hãng Shopee chưa có khuôn đông đơn nhất: 69 đơn / 11 gian trong 3 ngày).
     // Đo 6 tem / 1 gian (1–2 món): nửa trên giống tem Giao Hàng Nhanh (nét kẻ đỉnh ô 268,3, QR L211,7 B205,8 R282,8

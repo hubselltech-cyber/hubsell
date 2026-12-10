@@ -34,7 +34,6 @@ const T: PrintTemplate = {
   pickTable: { on: true, sku: true, variant: true, name: false, location: false },
   itemCount: true,
   express: true,
-  reprint: true,
   orderNotes: true,
   buyerNote: true,
   sellerNote: true,
@@ -99,7 +98,6 @@ test("bật mà không chọn gì → nhận ra là tờ in y như phiếu sàn"
     pickTable: { ...T.pickTable, on: false },
     itemCount: false,
     express: false,
-    reprint: false,
     buyerNote: false,
     sellerNote: false,
   };
@@ -247,7 +245,7 @@ test("công tắc In ghi chú của đơn: bật là bật cả hai loại ghi c
   assert.equal(notesSwitchOn(fromApp), false);
   assert.deepEqual(setNotesSwitch(fromApp, true), T);
   // Bật tùy chỉnh mà chỉ còn công tắc ghi chú → tờ in vẫn khác phiếu sàn.
-  const onlyNotes: PrintTemplate = { ...T, pickTable: { ...T.pickTable, on: false }, itemCount: false, express: false, reprint: false };
+  const onlyNotes: PrintTemplate = { ...T, pickTable: { ...T.pickTable, on: false }, itemCount: false, express: false };
   assert.equal(printsNothing(onlyNotes), false);
   assert.equal(printsNothing(setNotesSwitch(onlyNotes, false)), true);
 });

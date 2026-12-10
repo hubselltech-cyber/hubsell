@@ -13,8 +13,6 @@ export type BlockKey = "itemCount" | "express" | "printedAt";
 /**
  * Thứ tự = thứ tự hiện trên màn (thứ người gói cần nhất đứng trước). Lời nhắn của người mua + ghi chú của shop
  * KHÔNG còn ở đây: từ 10/12/2026 là công tắc riêng "In ghi chú của đơn" (anh Trung: mẫu riêng, chỉ một nút bật).
- * Dấu IN LẠI cũng đã bỏ 10/12/2026 (anh Trung: "không cần thiết") — máy chủ không còn in, trường `reprint` chỉ còn
- * để giữ dữ liệu cũ.
  */
 export const BLOCK_OPTIONS: { key: BlockKey; title: string; hint: string }[] = [
   { key: "itemCount", title: "Dấu số món", hint: "Chỉ in khi đơn từ 2 món, để người gói đếm đủ" },
@@ -43,7 +41,6 @@ export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
     a.pickTable.location === b.pickTable.location &&
     a.itemCount === b.itemCount &&
     a.express === b.express &&
-    a.reprint === b.reprint &&
     a.orderNotes === b.orderNotes &&
     a.buyerNote === b.buyerNote &&
     a.sellerNote === b.sellerNote &&

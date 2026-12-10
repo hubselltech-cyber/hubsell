@@ -20,6 +20,7 @@ import {
   PackageCheck,
   ScanLine,
   Search,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
 
@@ -39,7 +40,7 @@ import { OrderVideoFlag, OrderVideoFlagsProvider } from "@/components/orders/vid
 import { PickSummaryDialog } from "@/components/orders/pick-summary-dialog";
 import { Refreshing } from "@/components/shared/refreshing";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import {
@@ -1076,8 +1077,18 @@ export default function OrdersPage() {
     isShopOwner && (tab === "all" || tab === "pending") ? <AutoArrangeButton /> : null;
   // LƯU VẬN ĐƠN ĐÃ IN (06/11/2026, docs/LUU-VAN-DON-DA-IN.md): công tắc theo gian, cùng kiểu nút + hộp
   // với Tự chuẩn bị hàng. Nút tự ẩn khi shop chưa được mở tính năng (LabelArchiveButton trả null).
+  // THIẾT LẬP PHIẾU IN: lối vào thẳng trang /orders/print-template, đứng trước "Lưu vận đơn". Chỉ là liên kết —
+  // không gọi API lúc tải trang.
   const toolbarActions = isShopOwner ? (
     <>
+      <Link
+        href="/orders/print-template"
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+        title="Chọn thông tin in thêm lên vận đơn của sàn"
+      >
+        <SlidersHorizontal className="size-4" />
+        Thiết lập phiếu in
+      </Link>
       <LabelArchiveButton />
       {autoArrangeAction}
     </>

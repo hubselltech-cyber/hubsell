@@ -22,7 +22,6 @@ export function legacyToPrintTemplate(old: LabelTemplate): PrintTemplate {
     pickTable: { on: true, sku: old.showSku, variant: old.showVariant, name: old.showName, location: false },
     itemCount: false,
     express: false,
-    reprint: false,
     // Ghi chú của đơn: công tắc riêng, BẬT SẴN cho mọi shop (anh Trung 10/12/2026) — kể cả shop còn dùng mẫu cũ.
     orderNotes: true,
     buyerNote: true,

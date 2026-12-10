@@ -11547,7 +11547,6 @@ export interface PrintTemplate {
   pickTable: { on: boolean; sku: boolean; variant: boolean; name: boolean; location: boolean };
   itemCount: boolean;
   express: boolean;
-  reprint: boolean;
   /**
    * Công tắc "In ghi chú của đơn" — độc lập với `enabled`, mặc định bật. Tắt tùy chỉnh mà công tắc này bật thì
    * đơn có ghi chú vẫn được in ghi chú ở đuôi vận đơn (sàn có `notes` ở PrintTemplatePlatform).

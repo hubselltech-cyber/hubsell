@@ -404,7 +404,6 @@ describe("renderOrderLabel — không bao giờ làm hỏng lượt in", () => {
       pickTable: { ...ON.pickTable, on: false },
       itemCount: false,
       express: false,
-      reprint: false,
       buyerNote: false,
       sellerNote: false,
     };
@@ -483,7 +482,6 @@ describe("dòng nhắn của shop ở chân tem (footer)", () => {
       sellerNote: false,
       itemCount: false,
       express: false,
-      reprint: false,
       printedAt: false,
     };
     const r = await render(ChannelName.SHOPEE, sample("C"), only);

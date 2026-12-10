@@ -105,13 +105,14 @@ hubsell/
 │   │   ├── schema.prisma · seed.ts
 │   │   ├── migrations/                  # Tự áp khi deploy (migrate deploy)
 │   │   └── manual-migrations/           # SQL áp tay (supabase-schema.sql, ads 08/2026, bật RLS 09/2026, dọn pg-boss evt.order 10/2026) — tư liệu
-│   ├── scripts/                         # 64 script chạy tay: dev-payos-mock.mjs (cổng payOS GIẢ LẬP cho dev local — chạy qua cấu hình backend-http-payos trong .claude/launch.json), dev-seed-pos.ts (shop thử Bán tại quầy cho máy local, từ chối database không phải localhost), seed-*, probe-* (probe-listing-adapter = dò adapter đăng SP trên 1 gian; label-delivered-probe = sàn còn trả vận đơn cho đơn đã giao không), bench-*, ledger-backfill, shadow-enroll (rà 21/10/2026: script một lần đã chạy xong thì xóa, git giữ lịch sử)
+│   ├── scripts/                         # 68 script chạy tay: dev-payos-mock.mjs (cổng payOS GIẢ LẬP cho dev local — chạy qua cấu hình backend-http-payos trong .claude/launch.json), dev-seed-pos.ts (shop thử Bán tại quầy cho máy local, từ chối database không phải localhost), seed-*, probe-* (probe-listing-adapter = dò adapter đăng SP trên 1 gian; label-delivered-probe = sàn còn trả vận đơn cho đơn đã giao không), bench-*, ledger-backfill, shadow-enroll (rà 21/10/2026: script một lần đã chạy xong thì xóa, git giữ lịch sử)
 │   └── src/
 │       ├── index.ts                     # Khởi động theo HUBSELL_ROLE=all|web|worker
 │       ├── app.ts                       # Express app: mount 42 tệp route + middleware gác quyền/gói
 │       ├── middleware/auth.ts           # JWT, requireAuth, requirePermission, requirePlatformPermission
 │       ├── config/                      # permission-registry, platform-permission-registry, tax-config,
-│       │                                #   ads-cadence, capacity-plan, marketplace-read (lớp đọc sàn Pha B)
+│       │                                #   ads-cadence, capacity-plan, marketplace-read (lớp đọc sàn Pha B),
+│       │                                #   label-molds (sổ khuôn tem vận đơn: số đo từng sàn · hãng + công tắc theo sàn)
 │       ├── lib/                         # Thuần + hạ tầng: prisma, queue (pg-boss), mailer, secret-box,
 │       │                                #   date-range, finance-definitions, pnl-formula, cost-price, image-fetch (tải ảnh về buffer),
 │       │                                #   image-normalize (sharp theo luật sàn), ttl-cache (đệm TTL có trần), stale-cache (trả đệm, làm mới nền), paginate, tree,
@@ -125,6 +126,8 @@ hubsell/
 │       │                                #   ads-spend (gộp chi phí quảng cáo sàn + thuế GTGT quảng cáo theo config/ads-vat.ts — docs/TAI-CHINH-VAT-QUANG-CAO.md),
 │       │                                #   recurring-expense (chi phí định kỳ: một câu SQL ghi các khoản tới hạn) + expense-input (kiểm nguồn tiền
 │       │                                #   dùng chung cho thu chi nhập tay và luật định kỳ) — docs/THU-CHI-VAN-HANH-CHI-PHI-DINH-KY.md,
+│       │                                #   label-print/ (đường in vận đơn + chú thích trên vận đơn: blocks · layout · molds · surfaces ·
+│       │                                #   template — docs/CHU-THICH-VAN-DON.md), label-overlay/ (bộ chèn cũ của app 1.6.1, giữ tới khi app mới lên),
 │       │                                #   notifications, platform-health, fulfillment/, listing-copy/ (sao chép SP: source · job-edit ·
 │       │                                #   job-view · job-submit · job-worker · batch · manual · images · review-check — docs/SAO-CHEP-SAN-PHAM.md mục 29),
 │       │                                #   cursor-reader + marketplace-gateway + sync-lanes (lớp đọc sàn Pha B,
@@ -178,6 +181,7 @@ Ký hiệu cột **Gác** (middleware trong `backend/src/middleware/auth.ts`):
 | `/api/expenses` | `expenses` (+ `recurring-expenses` gắn ở `/api/expenses/recurring`) | JWT · quyền `finance.expenses` · gói mở · có gian | thu chi vận hành + luật chi phí định kỳ |
 | `/api/finance` | `finance` | JWT · quyền `finance` \| `warehouse.shipping-alerts` \| `operations.loss-orders` · gói mở · có gian | dòng tiền, lãi/lỗ, giá vốn, đối soát phí ship, đơn lỗ (đọc sổ cái đơn) |
 | `/api/products` · `/api/inventory` · `/api/stock-locations` | `products`, `inventory`, `stock-locations` | JWT · quyền `warehouse.products` \| `orders` · có gian | hàng hóa, nhập/xuất kho, vị trí chứa hàng |
+| `/api/orders/label-template` | `label-template` (mount TRƯỚC `/api/orders`) | JWT · quyền `orders` · ghi: chỉ chủ shop | mẫu phiếu in — ba đường cũ của app + `/v2/*` của trang Thiết lập phiếu in (docs/CHU-THICH-VAN-DON.md) |
 | `/api/orders` | `orders` | JWT · quyền `orders` · có gian | đơn hàng, chuẩn bị hàng theo mẻ, in vận đơn |
 | `/api/warehouse` | `warehouse` | JWT · quyền `warehouse.returns` · có gian | hàng hoàn, cảnh báo vận chuyển, đồng bộ kho |
 | `/api/pos` | `pos` | JWT · quyền `warehouse.pos` · KHÔNG gác có gian (shop chưa nối sàn vẫn bán), không lọc phạm vi gian của nhân viên | Bán tại quầy (03/12/2026, lát 1a + 1b — màn `/pos`): bật gian "Cửa hàng" (`POST /enable`), lưới hàng theo mẫu không giá vốn + phân loại, tra mã vạch, tài khoản nhận chuyển khoản của quầy (`pos_settings`), lập / hủy hóa đơn, lịch sử (nhân viên chỉ thấy hóa đơn của mình), tổng kết hôm nay. Lát 1c + 2 (03/12): sao chép hóa đơn, thông tin cửa hàng in trên phiếu (`PUT /settings/store`), khách hàng của quầy `/customers*` (tìm / thêm / thu nợ tại quầy), bán nợ. Nghiệp vụ ở `services/pos-sale.ts` + `services/pos-catalog.ts` + `services/customer-debt.ts`; hàm thuần web `lib/pos-cart.ts`, `pos-held-store.ts`, `pos-scan.ts`, `pos-print.ts`, `vietqr.ts`; màn `components/pos/` (màn bán, phiếu in) + `components/pos/sales/` (lịch sử, tổng kết, chi tiết / hủy / sao chép). Lát 3 (03/12; cả lát 1a → 3 lên prod 03/12): trả hàng một phần / đổi hàng (`POST /sales/:id/returns` — `services/pos-return.ts`, `lib/pos-return.ts`, bảng `pos_returns`) và ca bán hàng `/api/pos/shifts` (`routes/pos-shifts.ts`: `GET /current`, `POST /open`, `POST /:id/close`, `GET /` — `services/pos-shift.ts`, `lib/pos-shift.ts`, bảng `pos_shifts`); phần dùng chung của hai tệp route ở `routes/pos-helpers.ts`; web `components/pos/sales/pos-return-form.tsx`, `pos-sale-returns.tsx`, `pos-shifts-tab.tsx`, `pos-shift-close-dialog.tsx`, `pos-einvoice-note.tsx` — [docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md](docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md) mục 21–28 |

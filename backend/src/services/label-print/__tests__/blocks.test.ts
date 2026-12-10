@@ -4,7 +4,7 @@ import { rowParts } from "../blocks/pick-table";
 import { vnDayTime } from "../blocks/types";
 import type { BlockContent, TableContent } from "../layout/content";
 import { buildOrderFacts, compactLocation, type OrderFacts } from "../order-facts";
-import { cleanShopMessage, hasLink, SHOP_MESSAGE_MAX } from "../template/content-rules";
+import { cleanShopMessage, SHOP_MESSAGE_MAX } from "../template/content-rules";
 import { DEFAULT_PRINT_TEMPLATE, parsePrintTemplate, parsePrintTemplateForSave, type PrintTemplate } from "../template/schema";
 
 const ON: PrintTemplate = { ...DEFAULT_PRINT_TEMPLATE, enabled: true };
@@ -18,7 +18,6 @@ function facts(over: Partial<OrderFacts> = {}): OrderFacts {
     buyerNote: null,
     sellerNote: null,
     isExpress: false,
-    firstPrintedAt: null,
     printedAt: new Date("2026-12-09T14:05:00Z"),
     ...over,
   };
@@ -41,18 +40,12 @@ describe("khối chú thích — chỉ in khi có", () => {
     expect(c[0]).toEqual({ type: "badge", text: "5 MÓN", style: "solid", big: { value: "5", unit: "MÓN" } });
   });
 
-  it("hỏa tốc + đơn đã in một lần: hai dấu đúng thứ tự; KHÔNG còn dấu IN LẠI (bỏ 10/12/2026) dù mẫu đã lưu còn bật", () => {
-    const c = buildBlocks(
-      facts({ totalQuantity: 3, isExpress: true, firstPrintedAt: new Date("2026-12-08T07:20:00Z") }),
-      ON
-    );
+  it("hỏa tốc + nhiều món: hai dấu đúng thứ tự", () => {
+    const c = buildBlocks(facts({ totalQuantity: 3, isExpress: true }), ON);
     expect(c.filter((x) => x.type === "badge")).toEqual([
       { type: "badge", text: "3 MÓN", style: "solid", big: { value: "3", unit: "MÓN" } },
       { type: "badge", text: "HỎA TỐC", style: "solid" },
     ]);
-    expect(ON.reprint).toBe(true);
-    // Đơn chỉ khác ở chỗ đã in một lần → tờ in lại y như tờ in lần đầu.
-    expect(buildBlocks(facts({ firstPrintedAt: new Date("2026-12-08T07:20:00Z") }), ON)).toEqual(buildBlocks(facts({}), ON));
   });
 
   it("ghi chú: có mới in; tắt trong mẫu thì không in dù đơn có", () => {
@@ -129,8 +122,7 @@ describe("dữ liệu đơn", () => {
       buyerNote: "  \n ",
       sellerNote: " gói kỹ ",
       isExpress: false,
-      firstPrintedAt: null,
-      printedAt: new Date(),
+        printedAt: new Date(),
     });
     expect(f.totalQuantity).toBe(5);
     expect(f.lines[0]).toMatchObject({ sku: null, variant: "Đen, L", quantity: 2, location: null });
@@ -167,11 +159,11 @@ describe("mẫu + luật nội dung", () => {
   });
 
   it("dòng nhắn: bỏ liên kết, gộp khoảng trắng, cắt đúng trần", () => {
-    expect(hasLink("ghé https://tiktok.com/@shop")).toBe(true);
-    expect(hasLink("ghé WWW.shop.vn")).toBe(true);
-    expect(hasLink("zalo shopabc.vn/sale nha")).toBe(true);
-    expect(hasLink("Hàng dễ vỡ. Xin nhẹ tay")).toBe(false);
-    expect(hasLink("Size 1.5 kg, cao 3.2m")).toBe(false);
+    expect(cleanShopMessage("ghé https://tiktok.com/@shop")).toBe("ghé");
+    expect(cleanShopMessage("ghé WWW.shop.vn")).toBe("ghé");
+    expect(cleanShopMessage("zalo shopabc.vn/sale nha")).toBe("zalo nha");
+    expect(cleanShopMessage("Hàng dễ vỡ. Xin nhẹ tay")).toBe("Hàng dễ vỡ. Xin nhẹ tay");
+    expect(cleanShopMessage("Size 1.5 kg, cao 3.2m")).toBe("Size 1.5 kg, cao 3.2m");
     // Chỗ shop tự xuống dòng được GIỮ (10/12); khoảng trắng trong từng dòng vẫn gộp, dòng trống bỏ.
     expect(cleanShopMessage("  Cảm ơn\n bạn   https://x.com/abc  nhiều ")).toBe("Cảm ơn\nbạn nhiều");
     expect(cleanShopMessage("Cảm ơn   bạn \r\n\r\n  nhiều")).toBe("Cảm ơn bạn\nnhiều");

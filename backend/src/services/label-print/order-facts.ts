@@ -23,8 +23,6 @@ export interface OrderFacts {
   buyerNote: string | null;
   sellerNote: string | null;
   isExpress: boolean;
-  /** Mốc in lần đầu; null = đây là lần in đầu. */
-  firstPrintedAt: Date | null;
   /** Lúc dựng tệp in này. */
   printedAt: Date;
 }
@@ -73,7 +71,6 @@ export function buildOrderFacts(input: {
   buyerNote?: string | null;
   sellerNote?: string | null;
   isExpress: boolean;
-  firstPrintedAt: Date | null;
   printedAt: Date;
 }): OrderFacts {
   const lines = input.items.map((it) => {
@@ -94,7 +91,6 @@ export function buildOrderFacts(input: {
     buyerNote: note(input.buyerNote),
     sellerNote: note(input.sellerNote),
     isExpress: input.isExpress,
-    firstPrintedAt: input.firstPrintedAt,
     printedAt: input.printedAt,
   };
 }

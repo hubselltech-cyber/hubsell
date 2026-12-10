@@ -259,7 +259,7 @@ export function PreviewPane({
   const shown = React.useMemo<PrintTemplate>(
     () =>
       support === "table-only"
-        ? { ...template, itemCount: false, express: false, reprint: false, buyerNote: false, sellerNote: false, printedAt: false, pickTable: { ...template.pickTable, location: false } }
+        ? { ...template, itemCount: false, express: false, buyerNote: false, sellerNote: false, printedAt: false, pickTable: { ...template.pickTable, location: false } }
         : template,
     [template, support]
   );

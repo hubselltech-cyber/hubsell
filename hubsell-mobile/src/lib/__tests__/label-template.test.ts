@@ -22,7 +22,6 @@ const tpl: PrintTemplate = {
   pickTable: { on: true, sku: true, variant: true, name: false, location: false },
   itemCount: true,
   express: true,
-  reprint: true,
   buyerNote: true,
   sellerNote: true,
   printedAt: false,
@@ -69,7 +68,6 @@ test("bật mẫu mà không chọn in gì → tờ ra y như phiếu sàn (màn
     pickTable: { ...tpl.pickTable, on: false },
     itemCount: false,
     express: false,
-    reprint: false,
     buyerNote: false,
     sellerNote: false,
   };
@@ -105,8 +103,8 @@ test("sàn in được tới đâu: đủ ô · chỉ bảng + dòng nhắn · c
 test("sàn chỉ in được bảng: xem trước bỏ các ô chưa in được, giữ bảng + dòng nhắn + công tắc", () => {
   const t = tableOnlyTemplate({ ...tpl, shopMessage: "Cảm ơn", pickTable: { ...tpl.pickTable, location: true } });
   assert.deepEqual(
-    [t.itemCount, t.express, t.reprint, t.buyerNote, t.sellerNote, t.printedAt, t.pickTable.location],
-    Array(7).fill(false)
+    [t.itemCount, t.express, t.buyerNote, t.sellerNote, t.printedAt, t.pickTable.location],
+    Array(6).fill(false)
   );
   assert.equal(t.enabled, true);
   assert.equal(t.pickTable.sku, true);

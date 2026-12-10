@@ -1,0 +1,98 @@
+# Chú thích trên vận đơn — hiện trạng
+
+> Tệp này nói **đang chạy cái gì** (cập nhật 10/12/2026). Lịch sử khảo sát, số đo tem thật, từng lượt vẽ thử và
+> lời anh chốt nằm ở nhật ký [CHU-THICH-VAN-DON-KHAO-SAT.md](CHU-THICH-VAN-DON-KHAO-SAT.md) (mục 10.x) — đổi hành vi
+> thì ghi một mục mới ở nhật ký VÀ sửa tệp này.
+
+## 1. Khách thấy gì
+
+Trang **Thiết lập phiếu in** (`/orders/print-template`). Lối vào: nút trên thanh công cụ của bảng đơn (cạnh "Lưu vận
+đơn", chỉ chủ shop) và nút cạnh tiêu đề hộp In. Chỉ chủ shop sửa được; nhân viên chỉ xem.
+
+| Công tắc | Mặc định | Tác dụng |
+|---|---|---|
+| In ghi chú của đơn lên vận đơn (`orderNotes`) | BẬT cho mọi shop | Lời nhắn người mua + ghi chú của shop in ở đuôi vận đơn, chỉ khi đơn có. Không cần bật công tắc dưới. Hiện chỉ Shopee. |
+| In thêm thông tin đóng hàng lên vận đơn (`enabled`) | tắt | Bảng sản phẩm, dấu số món, dấu hỏa tốc, giờ in, dòng nhắn của shop — theo kiểu mẫu đã chọn. |
+
+Kiểu mẫu khách chọn được: **Chuẩn** (`inside`), **Thêm ô ghi chú** (`trim1`), **Ô ghi chú lớn** (`trim2`). Một mẫu Mặc
+định cho cả shop + mẫu riêng gán cho vài gian.
+
+## 2. Đơn nào in được gì
+
+| Sàn · hãng | Chuẩn | Thêm ô ghi chú / Ô ghi chú lớn |
+|---|---|---|
+| Shopee · SPX Express, SPX Express - Trong Ngày | Ô hàng hóa của sàn GIỮ NGUYÊN; chỉ ghi chú của đơn + dòng nhắn ở chân tem | Bảng sản phẩm trong ô hàng hóa + ô ghi chú riêng (giữ tiền thu) |
+| Shopee · Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh, Viettel Post | In nguyên phiếu sàn (tem không có chỗ ở đuôi) | Như Chuẩn |
+| Shopee · hãng khác | In nguyên phiếu sàn (chưa có khuôn) | Như Chuẩn |
+| TikTok · J&T Express | Bảng, dấu, ghi chú, dòng nhắn trong phần phiếu đóng gói | Có, ô ghi chú lấy từ dải đáy tem |
+| TikTok · hãng khác | Như trên (khuôn chung) | Như Chuẩn |
+| Lazada | In nguyên phiếu sàn (tem là ảnh, chưa có khuôn) | — |
+
+- Chân tem SPX cao 24,6 pt: một ghi chú ngắn + dòng nhắn ngắn in chung; không cùng vừa ở cỡ chữ từ 7 pt thì đơn đó bỏ
+  dòng nhắn; ghi chú dài cắt "…".
+- Bảng không vừa khung → in thêm tờ kèm ngay sau vận đơn.
+- In nhiều đơn Shopee một lượt: đơn sẽ được chèn thì tải tem riêng (1 lệnh / đơn), đơn còn lại đi tệp gộp của sàn.
+- Tờ in lại từ kho vận đơn đã in áp mẫu đang bật, giống tờ in lần đầu (không có dấu "IN LẠI").
+
+## 3. Công tắc tắt gấp (sửa `backend/src/config/label-molds.ts` rồi push; riêng dòng cuối là biến môi trường)
+
+| Muốn | Sửa |
+|---|---|
+| Cả sàn về in nguyên phiếu sàn | `PLATFORM_ANNOTATE.<SÀN> = false` |
+| Tắt mẫu chỉ-in-ghi-chú của Shopee | bỏ `SHOPEE` khỏi `NOTES_ONLY_PLATFORMS` |
+| Shopee mẫu Chuẩn in lại bảng vào ô hàng hóa | bỏ `SHOPEE` khỏi `TAIL_ONLY_INSIDE` |
+| Tắt một khuôn / một kiểu trên khuôn | `trial: true` / thêm kiểu vào `trialLayouts` |
+| Thôi xin ghi chú người bán của Shopee | `SHOPEE_ORDER_NOTE_FIELD=0` (web + worker, không cần deploy) |
+
+## 4. Mã nằm ở đâu
+
+```
+backend/src/config/label-molds.ts        SỔ KHUÔN TEM: số đo từng sàn · hãng + ba công tắc theo sàn
+backend/src/services/label-print/
+  index.ts            một cửa cho route in cả lượt + in lại từ kho
+  collect.ts          lấy vận đơn từ sàn (tệp gộp / tải riêng)
+  annotate.ts         chia đường cho từng đơn: bộ khối · bộ chèn cũ · in nguyên
+  render.ts           vẽ chú thích của MỘT đơn vào tệp ghép
+  preview.ts          tờ xem trước (cùng luật với render)
+  samples.ts          bộ đơn mẫu cho xem trước + test
+  order-facts.ts      dữ kiện của một đơn cho các khối
+  template-store.ts   mọi truy vấn mẫu (bảng LabelPrintTemplate)
+  template/           schema · luật nội dung · chọn mẫu của gian · đổi mẫu cũ ↔ mới
+  blocks/             mỗi khối một tệp (bảng, dấu, ghi chú, giờ in, dòng nhắn)
+  layout/             dàn trang THUẦN (không pdf-lib, không database)
+  molds/resolve.ts    chọn khuôn + chỗ in theo kiểu mẫu
+  molds/measure.ts    CHỈ script đo + test dùng (pdf.js, tốn bộ nhớ)
+  surfaces/           vẽ lên trang PDF: khung trên tem, tờ kèm
+  paint-pdf.ts        phông + lệnh vẽ pdf-lib
+backend/src/services/label-overlay/      BỘ CHÈN CŨ (19/11) — xem mục 5
+backend/src/routes/label-template.ts     API: ba đường cũ của app + `/v2/*` của web
+backend/scripts/label-shape-probe.ts     đo + vẽ thử trên tem thật (chỉ đọc, chạy ở Render Shell)
+backend/scripts/label-print-samples.ts   dựng tệp soi bằng mắt trên máy (không gọi sàn)
+frontend/src/app/orders/print-template/            trang (chỉ gọi component)
+frontend/src/components/orders/print-template/     màn chỉnh, khung xem trước, hình tem mô phỏng
+frontend/src/lib/print-template.ts                 phần thuần + test
+hubsell-mobile/src/screens/LabelTemplateScreen.tsx màn app (đã viết lại, CHƯA đẩy OTA)
+```
+
+## 5. Hai thứ còn giữ có chủ đích
+
+- **Bộ chèn cũ `label-overlay`** (chỉ TikTok, bảng gọn + một dòng nhắn): app đang phát hành (1.6.1) vẫn dùng ba đường
+  API cũ, và shop chưa lưu mẫu mới lần nào vẫn in theo mẫu cũ. Chỉ gỡ được sau khi màn app mới lên OTA và không còn
+  shop nào in bằng mẫu cũ (cần đếm trên production trước).
+- **Hai kiểu "Chèn đuôi phiếu" (`tail`) / "Rút gọn" (`compact`)**: đã dựng, đã vẽ thử trên tem SPX thật đạt (nhật ký
+  10.22) nhưng CHƯA bật trên khuôn thật nào — khách không thấy hai thẻ này. Chờ anh quyết bật hay bỏ.
+
+## 6. Thêm khuôn cho một hãng / một kiểu mới — trình tự bắt buộc
+
+1. Đo tem thật bằng `label-shape-probe.ts` (chỉ đọc, không lưu tệp tem, không in tên / địa chỉ người mua).
+2. Thêm MỘT dòng ở `LABEL_MOLDS` với `trial: true` (kiểu mới trên khuôn có sẵn: ghi vào `trialLayouts`) → push.
+3. Vẽ thử trên tem thật (`PROBE_RENDER=1`): khung đúng tọa độ, không cắt chữ / mã vạch / QR / nét kẻ.
+4. Anh đồng ý → gỡ cờ → push. Ghi một mục ở nhật ký và sửa bảng mục 2.
+
+## 7. Chưa làm / chờ anh
+
+- In thử ra giấy các mẫu đang bật; tem thật theo luật Shopee mẫu Chuẩn chỉ chèn chân tem (10.43) chưa vẽ thử.
+- Ghi chú người bán Shopee gõ SAU khi chuẩn bị hàng không tự về (10.40) — chưa làm việc lấy lại trước khi in.
+- Shop có đặt dòng nhắn → mọi đơn SPX tải tem riêng khi in gộp; chưa đo tệp gộp Shopee để khỏi tải riêng (10.42).
+- App: màn mới + các điểm của web chưa đẩy OTA.
+- Hãng Shopee còn lại, hãng TikTok ngoài J&T (mẫu khuyết), Lazada: chưa có khuôn.

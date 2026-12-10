@@ -10,11 +10,6 @@ export const SHOP_MESSAGE_MAX = 120;
 /** http(s)://…, www.…, hoặc tên miền trần kiểu "shop.vn/abc". */
 const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|vn|net|org|io|me|shop|store|link|ly|gg|co)\b(?:\/\S*)?/gi;
 
-export function hasLink(text: string): boolean {
-  LINK.lastIndex = 0;
-  return LINK.test(text);
-}
-
 /** Số dòng tối đa shop tự xuống dòng trong dòng nhắn (chân tem SPX cao 24,6 pt chứa được 3 dòng chữ cỡ 6 — chỗ hẹp nhất). */
 export const SHOP_MESSAGE_LINES = 3;
 

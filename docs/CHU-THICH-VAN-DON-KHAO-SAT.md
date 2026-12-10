@@ -1,10 +1,14 @@
-# Chú thích trên vận đơn — khảo sát + phương án (09/12/2026)
+# Chú thích trên vận đơn — NHẬT KÝ khảo sát + thực thi (từ 09/12/2026)
+
+> **Muốn biết đang chạy cái gì thì đọc [CHU-THICH-VAN-DON.md](CHU-THICH-VAN-DON.md).** Tệp này là nhật ký: mục 0–9
+> khảo sát ban đầu (đối thủ, luật sàn, phương án), mục 10.x từng bước đã làm, số đo tem thật, các lượt vẽ thử và lời
+> anh chốt — viết theo thứ tự thời gian, mục sau có thể thay mục trước.
 
 > Anh Trung 09/12/2026: "Cần em khảo sát phần quan trọng việc tùy chỉnh để thêm chú thích vào tờ mã vận đơn,
 > các bên như shipxanh hay sapo đều làm được. Phần này mình đã từng cấu hình trên phiên bản app mobile cho
 > tiktok rồi. Anh muốn phải tốt hơn, tiện hơn cho người bán. Phải có một phương án tốt. Cứ khảo sát trước."
 >
-> **Trạng thái: CHỈ KHẢO SÁT, CHƯA CODE.** Việc chờ anh quyết ở mục 9.
+> **Trạng thái lúc viết mục 0–9: chỉ khảo sát.** Từ mục 10.10 đã code và lên production (mục cuối: 10.45).
 >
 > Mức chắc: **[NV]** đọc nguyên văn trang chính thức · **[NV-ảnh]** tự nhìn ảnh / khung hình video trên trang
 > chính thức · **[NV*]** trang chính thức đọc qua công cụ tóm tắt, chưa đối chiếu từng chữ · **[SR]** suy ra /
@@ -2038,3 +2042,50 @@ chú của đơn"); luật giữ ô hàng hóa: bỏ `SHOPEE` khỏi `TAIL_ONLY_
 **Kiểm ngay trước push:** backend `npm run build` sạch, phần in + route + lớp lấy tem Shopee 262 ca xanh; web `tsc` sạch,
 16 ca xanh. **Chưa:** tem thật theo luật mới (anh: "Mình sẽ test khi có ca thật"), in ra giấy, app, đo tệp gộp Shopee
 (10.42), câu đồng ý riêng của anh cho việc shop có dòng nhắn → mọi đơn SPX tải tem riêng.
+
+### 10.45 Nút "Thiết lập phiếu in" trên trang Đơn hàng + RÀ DỌN phần phiếu in (10/12 tối) — ĐÃ PUSH 10/12 tối (anh Trung: "Push đi")
+
+**Anh Trung 10/12 tối:** "thêm cho anh một nút "Thiết lập phiếu in" vào đây [cạnh "Lưu vận đơn"]. Đồng thời kiểm tra lại toàn
+bộ những gì đã làm đã đảm bảo sạch sẽ cấu trúc tree chưa? Cái gì không dùng thì xóa bỏ… Cần em rà soát và dọn dẹp".
+
+**Nút:** thanh công cụ của bảng đơn (`frontend/src/app/orders/page.tsx`, `toolbarActions`), đứng trước "Lưu vận đơn", chỉ chủ
+shop, mọi tab. Chỉ là liên kết tới `/orders/print-template` — không gọi API lúc tải trang. Soi local: nền sáng + tối, 1280 /
+1440 / 1700 không tràn ngang, năm nút cùng một hàng, bấm mở đúng trang.
+
+**Cách rà:** quét mọi tên `export` của `services/label-print`, `label-overlay`, `config/label-molds.ts`,
+`routes/label-template.ts`, `frontend/src/lib/print-template.ts`, `components/orders/print-template/` rồi đếm nơi dùng trên
+`backend/src` + `backend/scripts` + `frontend/src` + `hubsell-mobile/src`; đọc lại `annotate.ts`, `index.ts`, `render.ts`,
+`molds/resolve.ts`, `template/*`, `order-facts.ts`, sổ khuôn, route, phần thuần của web.
+
+**Đã dọn (không đổi hành vi in):**
+- Trường `reprint` của mẫu — còn sót sau khi bỏ dấu "IN LẠI" (10.42), không còn ai đọc: gỡ ở máy chủ (schema, phép đổi mẫu
+  cũ, dòng log), web (`api.ts`, so bản nháp) và app (`hubsell-mobile/src/lib/label-template.ts` — ô "Dấu IN LẠI" biến khỏi màn
+  app trong mã nguồn; app đang phát hành chưa có màn này nên không ảnh hưởng). Mẫu đã lưu còn khóa `reprint` thì bộ đọc bỏ qua.
+- Mốc in lần đầu `firstPrintedAt` (dữ kiện đơn) + `labelPrintedAt` (đơn đưa vào bước chia đường): chỉ dấu "IN LẠI" dùng → gỡ.
+- `hasLink` (`template/content-rules.ts`): chỉ test gọi → gỡ, ca test chuyển sang kiểm qua `cleanShopMessage`.
+- `render.ts`: hai dòng import cùng một tệp → gộp.
+- `config/label-molds.ts`: chú thích của `SPX_TAIL` nằm nhầm trên `SPX_FOOTER` → đặt lại; phần kể "ai bảo bật, vẽ thử bao
+  nhiêu tem" rút còn số đo + số mục nhật ký; ghi rõ ba khuôn Shopee không chân tem chỉ còn tác dụng nếu gỡ Shopee khỏi
+  `TAIL_ONLY_INSIDE`.
+- `backend/scripts/order-note-probe.ts`: việc đo đã xong (10.35, 10.40) → xóa (git giữ lịch sử).
+- Chú thích còn nhắc "IN LẠI" ở `layout/compose.ts`, `layout/content.ts`, `blocks/index.ts`, đơn mẫu L.
+
+**Tài liệu:** thêm `docs/CHU-THICH-VAN-DON.md` (hiện trạng, ~100 dòng: khách thấy gì, sàn · hãng nào in được gì, công tắc tắt
+gấp, bản đồ mã, trình tự thêm khuôn, việc còn mở); tệp này đổi tiêu đề thành NHẬT KÝ và bỏ dòng "CHƯA CODE" đã sai;
+`docs/README.md` thêm dòng chỉ mục; `README.md` gốc thêm `label-print/`, `label-overlay/`, `config/label-molds` vào cây thư
+mục + dòng `/api/orders/label-template` vào bảng API (thiếu từ 09/12), số script 64 → 68.
+
+**Rà thấy nhưng GIỮ, có lý do:**
+- `services/label-overlay/` (bộ chèn cũ, 826 dòng): app đang phát hành (1.6.1) còn dùng ba đường API cũ + shop chưa lưu mẫu
+  mới vẫn in theo mẫu cũ. Gỡ được khi màn app mới lên OTA và đã đếm trên production không còn shop in mẫu cũ.
+- `molds/measure.ts` (500 dòng): chỉ script đo + test dùng — cần cho mỗi khuôn mới.
+- `planFooter` + ba khuôn Shopee không chân tem: không chạy khi Shopee ở `TAIL_ONLY_INSIDE`, nhưng là đường quay lại đã ghi
+  ở 10.44.
+- Khoảng 40 tên chỉ thừa từ khóa `export` (kiểu dữ liệu, hàm dùng nội bộ + test): không đụng, tránh sửa lan.
+
+**⏳ Chờ anh quyết:** hai kiểu "Chèn đuôi phiếu" (`tail`) / "Rút gọn" (`compact`) — đã dựng xong từ 10.20–10.22, chưa bật
+trên khuôn thật nào, khách không thấy. Bỏ hẳn thì gỡ được `MoldCompact`, `addCompactPage`, `pieceReport`, hai thẻ trên web
+và các ca test đi kèm; giữ thì cần anh cho bật thử.
+
+**Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route + lớp lấy tem Shopee 262 ca xanh; web `tsc` + eslint sạch,
+16 ca xanh; app `tsc` sạch, 9 ca `label-template` xanh. **Chưa:** mở màn production xem nút; app chưa thử máy thật, chưa OTA.

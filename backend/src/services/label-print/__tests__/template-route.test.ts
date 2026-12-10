@@ -45,7 +45,6 @@ const order = (platform: ChannelName, over: Partial<AnnotateOrder> = {}): Annota
     buyerNote: null,
     sellerNote: null,
     shippingCarrierName: null,
-    labelPrintedAt: null,
     channel: { channelName: platform, labelTemplateId: null },
     items: [
       { productName: "Áo thun cổ tròn", channelSku: "AO-DEN-M", quantity: 2, variantName: "Đen, M", externalId: "1", productId: "sp-1" },
@@ -60,7 +59,7 @@ describe("mẫu cũ ↔ mẫu mới", () => {
     expect(t.enabled).toBe(true);
     expect(t.pickTable).toEqual({ on: true, sku: true, variant: true, name: false, location: false });
     expect(t.shopMessage).toBe("Cảm ơn bạn đã mua hàng");
-    expect([t.itemCount, t.express, t.reprint, t.printedAt]).toEqual(Array(4).fill(false));
+    expect([t.itemCount, t.express, t.printedAt]).toEqual(Array(3).fill(false));
     expect([t.orderNotes, t.buyerNote, t.sellerNote]).toEqual([true, true, true]);
   });
 
@@ -214,7 +213,7 @@ describe("ghép tệp có chú thích", () => {
   const pagesOf = async (pdf: Uint8Array) => (await PDFDocument.load(pdf)).getPageCount();
 
   it("ba sàn, mỗi đơn một tờ: đủ số đơn đã chú thích, không tờ kèm, không tính 'chưa chèn được'", async () => {
-    const list = [order("TIKTOK", { buyerNote: "Giao giờ hành chính giúp em" }), order("SHOPEE", { sellerNote: "Tặng kèm 1 móc khóa", labelPrintedAt: new Date("2026-12-08T03:00:00Z") }), order("LAZADA")];
+    const list = [order("TIKTOK", { buyerNote: "Giao giờ hành chính giúp em" }), order("SHOPEE", { sellerNote: "Tặng kèm 1 móc khóa"}), order("LAZADA")];
     const single = new Map<string, Buffer>();
     for (const o of list) single.set(o.id, Buffer.from(await fakeLabel(o.channel.channelName, o)));
     const routes = routeOrders(emptySet({ defaultTemplate: NEW_ON }), list, { allowSampleMolds: true });
