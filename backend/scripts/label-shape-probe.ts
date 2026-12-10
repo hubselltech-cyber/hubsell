@@ -130,7 +130,7 @@ const RENDER = process.env.PROBE_RENDER === "1";
 const RENDER_SAMPLE = process.env.PROBE_SAMPLE ?? "C";
 /** PROBE_MESSAGE=1: ve thu kem DONG NHAN cua shop (cau mau co dinh) - de soi cho in o CHAN TEM (mold.footer). */
 const RENDER_MESSAGE = process.env.PROBE_MESSAGE === "1" ? "Quay video khi mo hang de duoc ho tro doi tra nhe, cam on ban da mua hang cua shop" : "";
-/** PROBE_LAYOUT=tail|compact: ve thu theo kieu mau do (ke ca kieu con THU tren khuon); mac dinh inside. */
+/** PROBE_LAYOUT=tail|compact|trim1|trim2 (mau khuyet: dung kem PROBE_SAMPLE=K - don mau co ghi chu): ve thu theo kieu mau do (ke ca kieu con THU tren khuon); mac dinh inside. */
 const RENDER_LAYOUT: PrintLayout = (PRINT_LAYOUTS as readonly string[]).includes(process.env.PROBE_LAYOUT ?? "")
   ? (process.env.PROBE_LAYOUT as PrintLayout)
   : "inside";
@@ -306,13 +306,19 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
   // Khung cua DUNG kieu mau vua ve (kieu chua do tren khuon nay thi duong in tu ve inside).
   const placed = moldPlacement(LABEL_MOLDS.find((m) => m.key === res.moldKey)!, res.layout ?? "inside", { allowTrial: true });
   const z = placed.zone;
-  const foot = res.footer ? placed.footer : null;
+  // Mau khuyet co AP that khong: don mau phai co ghi chu thi khung phu moi la khung ghi chu cua mau khuyet.
+  const tn = placed.trim?.notes;
+  const trim =
+    placed.trim && tn && res.footer && Math.abs(res.footer.frame.height - (tn.top - tn.bottom)) < 0.01 && Math.abs(res.footer.frame.width - (tn.right - tn.left)) < 0.01
+      ? placed.trim
+      : null;
+  const foot = trim ? null : res.footer ? placed.footer : null;
   const geo = await readLabelGeometry(Buffer.from(await out.save()));
   const d = diffGeometry(base, geo);
   const added = d.added.filter((a) => a.page === 1);
   const inside = (a: (typeof added)[number], r: { left: number; bottom: number; right: number; top: number }) =>
     a.line.x >= r.left - 1 && a.line.right <= r.right + 1 && a.line.y >= r.bottom - 1 && a.line.y + a.line.height <= r.top + 1;
-  const outside = added.filter((a) => !inside(a, z) && !(foot && inside(a, foot)));
+  const outside = added.filter((a) => !inside(a, z) && !(foot && inside(a, foot)) && !(trim && inside(a, trim.notes)));
   const p = geo.pages[0];
   // Vien khung Hubsell ve (o to trang + net vien): tim net ve nao trong tep ket qua nam sat khung nhat.
   const off = (m: { left: number; bottom: number; right: number; top: number }) =>
@@ -345,6 +351,59 @@ async function reportRender(platform: Platform, pdf: Buffer, base: LabelGeometry
       console.log(`   . dong goc y=${pt(l.y)}..${pt(l.y + l.height)}pt x=${pt(l.x)}..${pt(l.right)}pt ${l.y + l.height * 0.75 <= foot.top ? "BI CHE" : "con"} "${mask(l.text)}"`);
     }
   } else if (RENDER_MESSAGE) console.log("   chan tem: khuon nay khong co cho o chan tem - dong nhan nam trong khung chinh");
+  // MAU KHUYET: phan tem bi xoa trang (cover) che nhung gi cua tem goc - mau chu / ma nam TRON trong phan xoa
+  // (bi che han) hay bi mep CAT NGANG (in ra do dang); manh dat lai (tien thu) co lay tron chu khong; khung ghi chu
+  // co ve dung toa do khong. Co manh dat lai thi tep ket qua chua them lop chu cua trang goc -> so "them / NGOAI KHUNG" o tren khong dung duoc.
+  if (trim) {
+    const page0 = base.pages[0];
+    const tol = 0.6;
+    const share = (b: { left: number; bottom: number; right: number; top: number }) => {
+      const area = Math.max(0.01, (b.right - b.left) * (b.top - b.bottom));
+      let hit = 0;
+      for (const c of trim.cover) {
+        const w = Math.min(b.right, c.right + tol) - Math.max(b.left, c.left - tol);
+        const h = Math.min(b.top, c.top + tol) - Math.max(b.bottom, c.bottom - tol);
+        if (w > 0 && h > 0) hit += w * h;
+      }
+      return hit / area;
+    };
+    const sort = <T extends { left: number; bottom: number; right: number; top: number }>(list: T[]) => ({
+      hidden: list.filter((b) => share(b) > 0.98),
+      cut: list.filter((b) => share(b) > 0.03 && share(b) <= 0.98),
+    });
+    const runs = sort(page0.runs ?? []);
+    const codes = sort(codeBoxes(page0));
+    const blocks = sort(inkBlocks(page0));
+    const keep = pieceReport(page0, trim.keep);
+    const keepCuts = keep.pieces.reduce((n, k) => n + k.cut.length, 0);
+    const n = trim.notes;
+    const offN = (m: { left: number; bottom: number; right: number; top: number }) =>
+      Math.max(Math.abs(m.left - n.left), Math.abs(m.right - n.right), Math.abs(m.top - n.top), Math.abs(m.bottom - n.bottom));
+    const wn = [...p.marks].sort((m1, m2) => offN(m1) - offN(m2))[0];
+    const frameOk = wn !== undefined && offN(wn) < 1.5;
+    const clean = frameOk && runs.cut.length === 0 && codes.cut.length === 0 && blocks.cut.length === 0 && keepCuts === 0;
+    console.log(
+      `   mau khuyet [${res.layout}] khung ghi chu L${pt(n.left)} B${pt(n.bottom)} R${pt(n.right)} T${pt(n.top)}: vien ${frameOk ? "DUNG KHUNG" : "!! LECH KHUNG"} | ` +
+        `phan xoa che tron ${runs.hidden.length} mau chu, CAT NGANG ${runs.cut.length} | anh bi che ${codes.hidden.length} cat ${codes.cut.length} | ` +
+        `khoi muc (QR / ma vach) bi che ${blocks.hidden.length} cat ${blocks.cut.length} | ` +
+        `manh dat lai: ${keep.pieces.map((k, i) => `[${i + 1}] tron ${k.whole} cat ${k.cut.length}`).join(" ") || "khong co"}` +
+        `${trim.keep.length === 0 ? ` | them trong khung ghi chu ${added.filter((a) => inside(a, n)).length} dong` : ""} ${clean ? "= SACH" : "!! XEM LAI"}`
+    );
+    for (const b of runs.cut.slice(0, 4)) console.log(`   !! mep phan xoa cat chu x=${pt(b.left)}..${pt(b.right)} y=${pt(b.bottom)}..${pt(b.top)}pt`);
+    for (const b of [...codes.cut, ...blocks.cut].slice(0, 4)) console.log(`   !! mep phan xoa cat ma / khoi muc L${pt(b.left)} B${pt(b.bottom)} R${pt(b.right)} T${pt(b.top)}pt`);
+    for (const b of [...codes.hidden, ...blocks.hidden].slice(0, 4)) console.log(`   . ma / khoi muc BI CHE L${pt(b.left)} B${pt(b.bottom)} R${pt(b.right)} T${pt(b.top)}pt`);
+    keep.pieces.forEach((k, i) => {
+      for (const b of k.cut.slice(0, 2)) console.log(`   !! manh dat lai [${i + 1}] cat chu x=${pt(b.left)}..${pt(b.right)} y=${pt(b.bottom)}..${pt(b.top)}pt`);
+    });
+    // Cac dong goc nam trong phan bi xoa (noi dung da che: chu cai -> x, chu so -> 9) - de biet mau khuyet bo nhung dong nao.
+    const mask = (t: string) => ascii(t, 44).replace(/[A-Za-z]/g, "x").replace(/[0-9]/g, "9");
+    const lineBox = (l: GeoLine) => ({ left: l.x, right: l.right, bottom: l.y, top: l.y + l.height });
+    for (const l of page0.lines.filter((l) => share(lineBox(l)) > 0.03).slice(0, 14)) {
+      console.log(`   . dong goc y=${pt(l.y)}..${pt(l.y + l.height)}pt x=${pt(l.x)}..${pt(l.right)}pt ${share(lineBox(l)) > 0.98 ? "BI CHE" : "che mot phan (dong gom nhieu cot)"} "${mask(l.text)}"`);
+    }
+  } else if (res.layout === "trim1" || res.layout === "trim2") {
+    console.log("   mau khuyet: don mau khong co ghi chu -> khong khuyet (chay kem PROBE_SAMPLE=K)");
+  }
   // Rut gon: tep ket qua van chua du lop chu cua trang goc (phan ngoai khung cat chi KHONG IN RA), nen so
   // "them / NGOAI KHUNG" o tren khong noi len gi. Cai can soi la tung MANH GIU tren trang GOC: co mau chu
   // hay ma vach nao nam vat qua mep manh (se in ra do dang) khong.

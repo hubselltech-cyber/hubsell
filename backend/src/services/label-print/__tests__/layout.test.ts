@@ -102,9 +102,68 @@ describe("composeZone", () => {
   it("số lượng từ 2: ô đảo màu (nền đen, chữ trắng); số lượng 1: chữ đen", () => {
     const c = composeZone([tableOf(1, { quantity: 2 })], ZONE, m);
     expect(c.ops.some((o) => o.op === "rect" && o.fill === "black")).toBe(true);
-    expect(texts(c.ops).find((t) => t.text === "2")?.ink).toBe("white");
+    expect(texts(c.ops).find((t) => t.text === "x2")?.ink).toBe("white");
     const one = composeZone([tableOf(1, { quantity: 1 })], ZONE, m);
     expect(one.ops.filter((o) => o.op === "rect" && o.fill === "black")).toHaveLength(0);
+    expect(texts(one.ops).find((t) => t.text === "x1")?.ink).toBe("black");
+  });
+
+  it("số lượng nằm ở CUỐI dòng: mã SKU bắt đầu sát mép trái, ô số lượng sát mép phải (anh Trung 10/12)", () => {
+    const c = composeZone([tableOf(3, { quantity: 2 })], ZONE, m);
+    const sku = texts(c.ops).filter((t) => t.text.startsWith("SKU-"));
+    const qty = texts(c.ops).filter((t) => t.text === "x2");
+    expect(sku).toHaveLength(3);
+    expect(qty).toHaveLength(3);
+    for (const t of sku) expect(t.x).toBeLessThan(8);
+    for (const t of qty) expect(t.x).toBeGreaterThan(ZONE.width - 30);
+    const boxes = c.ops.filter((o): o is Extract<DrawOp, { op: "rect" }> => o.op === "rect" && o.fill === "black");
+    for (const b of boxes) expect(b.x + b.w).toBeGreaterThan(ZONE.width - 6);
+    expectInside(c, m);
+  });
+
+  it("bảng hai cột: mỗi cột có ô số lượng ở cuối CỘT ĐÓ, không dồn hết về mép phải khung", () => {
+    const c = composeZone([tableOf(16, { quantity: 3 })], ZONE, m);
+    expect(c.table?.columns).toBe(2);
+    const qty = texts(c.ops).filter((t) => t.text === "x3");
+    expect(qty).toHaveLength(16);
+    expect(qty.filter((t) => t.x < ZONE.width / 2)).toHaveLength(8);
+    expect(qty.filter((t) => t.x > ZONE.width - 30)).toHaveLength(8);
+  });
+
+  it("khung ghi chú riêng của mẫu khuyết (style notes): chỗ rộng thì chữ ghi chú cỡ 9, in đủ, dòng nhắn ở đáy", () => {
+    const frame: Frame = { width: 277.6, height: 101.2 };
+    const contents: BlockContent[] = [
+      { type: "note", label: "Khách nhắn:", text: "Giao giờ hành chính giúp em" },
+      { type: "note", label: "Shop ghi:", text: "Tặng kèm móc khóa" },
+      { type: "line", text: "Cảm ơn bạn đã mua hàng" },
+    ];
+    const c = composeZone(contents, frame, m, "notes");
+    expect(c.truncatedNotes).toBe(false);
+    expect(c.dropped).toEqual([]);
+    const note = texts(c.ops).find((t) => t.text.startsWith("Giao giờ"))!;
+    expect(note.size).toBe(9);
+    const msg = texts(c.ops).find((t) => t.text.startsWith("Cảm ơn"))!;
+    expect(msg.y).toBeGreaterThan(note.y);
+    expectInside(c, m);
+  });
+
+  it("ghi chú vừa KHÍT chỗ còn lại thì không bị rớt mất ghi chú cuối (lỗi làm tròn 10/12)", () => {
+    // Khung thấp: cỡ chữ co về nhỏ nhất, ghi chú đầu cắt bớt nhưng ghi chú thứ hai vẫn phải còn một dòng.
+    const frame: Frame = { width: 277.6, height: 72.8 };
+    const long = "Shop ơi giao giờ hành chính giúp em, gọi trước khi giao khoảng 15 phút vì nhà trong ngõ sâu khó tìm. ".repeat(4);
+    const c = composeZone(
+      [
+        { type: "note", label: "Khách nhắn:", text: long },
+        { type: "note", label: "Shop ghi:", text: "Tặng kèm 1 móc khóa" },
+        { type: "line", text: "Quay video khi mở hàng\nCảm ơn bạn đã mua hàng" },
+      ],
+      frame,
+      m,
+      "notes"
+    );
+    expect(texts(c.ops).some((t) => t.text.startsWith("Shop ghi:"))).toBe(true);
+    expect(c.truncatedNotes).toBe(true);
+    expectInside(c, m);
   });
 
   it("tên rất dài + mã rất dài: cắt …, phân loại vẫn có chỗ, không lọt khung", () => {

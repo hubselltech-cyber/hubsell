@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * CHỌN KIỂU MẪU (anh Trung 10/12/2026: "thêm vài mẫu khác… mẫu rút gọn… mẫu cắt hẳn đuôi tờ phiếu").
- * Ba thẻ, mỗi thẻ một hình nhỏ cho thấy chú thích nằm đâu trên tờ vận đơn (ô xanh = phần Hubsell in).
+ * Mỗi kiểu một thẻ, mỗi thẻ một hình nhỏ cho thấy chú thích nằm đâu trên tờ vận đơn (ô xanh = phần Hubsell in).
  * Kiểu nào chưa in ra được thật với sàn của shop thì khóa lại, không cho chọn thứ không in được.
  */
 
@@ -44,8 +44,27 @@ function Thumb({ layout }: { layout: PrintLayout }) {
           <rect x={4} y={45} width={36} height={13} fill="none" stroke={INK} strokeWidth={0.8} />
           {layout === "inside" ? (
             <rect x={5.5} y={30.5} width={22} height={11} rx={1} fill={MARK} fillOpacity={0.3} stroke={MARK} strokeWidth={1} />
-          ) : (
+          ) : layout === "tail" ? (
             <rect x={4} y={52} width={36} height={6} rx={1} fill={MARK} fillOpacity={0.3} stroke={MARK} strokeWidth={1} />
+          ) : (
+            // Mẫu khuyết: ô hàng hóa như Chuẩn + ô ghi chú riêng ở cuối tem (trim2 cao hơn).
+            <>
+              <rect x={5.5} y={30.5} width={22} height={layout === "trim2" ? 7.5 : 11} rx={1} fill={MARK} fillOpacity={0.3} stroke={MARK} strokeWidth={1} />
+              <rect
+                x={4}
+                y={layout === "trim2" ? 41 : 48}
+                width={36}
+                height={layout === "trim2" ? 17 : 10}
+                rx={1}
+                fill={PAPER}
+                stroke={MARK}
+                strokeWidth={1}
+              />
+              <rect x={4} y={layout === "trim2" ? 41 : 48} width={36} height={layout === "trim2" ? 17 : 10} rx={1} fill={MARK} fillOpacity={0.3} />
+              {[0, 1, 2].slice(0, layout === "trim2" ? 3 : 2).map((i) => (
+                <rect key={i} x={7} y={(layout === "trim2" ? 44.5 : 50.5) + i * 3.6} width={i === 1 ? 24 : 29} height={1.3} fill={MARK} />
+              ))}
+            </>
           )}
         </>
       )}

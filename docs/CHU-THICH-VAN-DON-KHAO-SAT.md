@@ -1376,3 +1376,75 @@ khung chính như mục 10.23.
 **Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route 219 ca xanh (ca chân tem đổi: khuôn thật trả `footer` ở
 đường in; khuôn còn cờ thử thì không). **Chưa:** in ra giấy / nhìn tem thật bằng mắt (⏳ anh in thử một đơn SPX có dòng
 nhắn); chân tem cho GHN; app; soi nền tối.
+
+### 10.26 Số lượng xuống CUỐI dòng SKU + MẪU KHUYẾT có ô ghi chú riêng — SPX và TikTok (10/12, 10:00) — xem mục 10.27 (push + vẽ thử)
+
+**Anh Trung (kèm ba hình khoanh trên tờ mô phỏng SPX):** "1. Chuyển số lượng xuống cuối dòng của SKU 2. Tạo một vài mẫu
+khuyết thiếu kèm theo đó là khoảng không gian ghi chú rộng hơn. 3. Các mẫu tùy chỉnh tương tự làm với tiktok nhé. Em vẽ
+mẫu đo đạc anh xem". Lượt này chỉ là HÌNH VẼ trên tem mẫu để anh xem — chưa commit, chưa push, production không đổi.
+
+**1. Số lượng ở cuối dòng** (`drawRow`, `layout/compose.ts`): mã SKU bắt đầu sát mép trái; ô số lượng ghi "x2" canh sát
+mép phải của dòng (bảng hai cột: cuối TỪNG cột), từ 2 trở lên vẫn đảo màu; vị trí kệ đứng ngay trước ô số lượng. Áp cho
+mọi bảng (khung trên tem + tờ kèm) → **khi push sẽ đổi tem của mọi shop đang bật chú thích**. Chữ "x" là em tự thêm để số
+không lẫn với chữ phân loại đứng trước — anh chưa yêu cầu. Câu chỉ dẫn trên web + app đổi thành "Số lượng đứng cuối dòng".
+
+**2. Mẫu khuyết** — khái niệm mới `MoldTrim` trên khuôn (`trims.trim1` / `trims.trim2`), kiểu mẫu mới `PrintLayout` =
+`trim1` ("Thêm ô ghi chú") / `trim2` ("Ô ghi chú lớn"; tên trên màn là em đặt). Cách vẽ: trang vận đơn giữ nguyên, XÓA
+TRẮNG các ô `cover`, đặt lại các mảnh `keep` của trang gốc (cùng cơ chế mảnh giữ của Rút gọn, `drawPieces`), kẻ `lines`, rồi
+vẽ KHUNG GHI CHÚ `notes` bằng chính `composeZone` kiểu mới `"notes"` (ghi chú thử cỡ 9 → 6, dòng nhắn ghim đáy). Bảng sản
+phẩm + dấu vẫn ở ô hàng hóa (`zone`) như kiểu Chuẩn. **Đơn không có gì cho khung ghi chú thì KHÔNG khuyết** — tem in y như
+Chuẩn (`splitForTrim` trả null). `RenderResult.footer` / `PreviewOps.footer` chở khung ghi chú; `PreviewOps.cover` cho web
+biết ô nào bị xóa.
+
+| Mẫu (khuôn MẪU) | Bỏ đi | Giữ / dời | Khung ghi chú (pt) |
+|---|---|---|---|
+| SPX khuyết 1 (hình 2 của anh) | khối lượng tối đa, ô chữ ký, "Chỉ dẫn giao hàng", chân tem | **tiền thu**: nhãn + số tiền dồn lên MỘT hàng 79,6…101,6 | L9,7 B5,8 R287,3 T78,6 = 277,6 × 72,8 |
+| SPX khuyết 2 (hình 3 của anh) | như trên + dòng lưu ý của sàn + khối "Ngày đặt hàng" | tiền thu dời lên hàng 108…130, nét kẻ mới ở 130,6; QR + mã phụ giữ | L9,7 B5,8 R287,3 T107 = 277,6 × 101,2 |
+| TikTok khuyết 1 | hai ô phải của dải đáy tem (135,7…188,2) | mã QR nhỏ góc trái | L62,4 B136,2 R280,1 T187,8 = 217,7 × 51,6 |
+| TikTok khuyết 2 | trọn dải đáy tem, **cả mã QR nhỏ** | — | L14,9 B136,2 R280,1 T187,8 = 265,2 × 51,6 |
+
+- Khung ghi chú SPX nhận ghi chú người mua + ghi chú shop + dòng nhắn của shop (`takes: "all"`); khung TikTok chỉ cao 51,6 pt
+  nên chỉ nhận hai loại ghi chú (`takes: "notes"`), dòng nhắn vẫn ở đáy phiếu đóng gói.
+- **Chỗ em làm KHÁC hình khoanh của anh:** anh khoanh cả ô "Tiền thu Người nhận / 0 VND"; em GIỮ số tiền thu (dồn thành một
+  hàng) vì người giao cần và anh từng chốt Rút gọn giữ người nhận + tiền thu. **Anh chốt 10/12: "Giữ tiền thu"** — mẫu
+  khuyết SPX luôn giữ dòng tiền thu, không làm bản bỏ hẳn.
+- **Chưa biết:** chữ trong hai ô đáy tem TikTok và mã QR nhỏ là gì (đo 10/12 có che chữ, chỉ thấy khối mực) → TikTok khuyết 2
+  KHÔNG nên bật trước khi biết người giao có quét mã đó không. Khuyết 2 SPX bỏ dòng lưu ý của sàn — thuộc phần anh đã chốt
+  (một tờ, tự chịu), ghi lại để biết.
+- Số tự chọn (không có nguồn): hàng tiền thu cao 22 pt, số tiền đặt ở x 104, mảnh nhãn dừng ở đỉnh 100,8 (né bóng nét kẻ
+  102,2), cỡ chữ ghi chú thử từ 9, tối đa 4 dòng nhắn trong khung ghi chú.
+
+**Sửa kèm:** ghi chú vừa KHÍT chỗ còn lại bị rớt mất ghi chú cuối do phép chia số thực (`linesLeft`) — thêm sai số 1e-6, có
+ca test.
+
+**Ai thấy gì:** mẫu khuyết chỉ gắn trên khuôn MẪU (`sample-shopee-spx`, `sample-tiktok-packing-slip`); khuôn thật không có
+`trims` → `platformLayouts` của production không kể hai kiểu này, đường xem trước tự về Chuẩn, đường in về `inside`. Máy dev
+(cho dùng khuôn mẫu): thẻ "Mẫu phiếu" có thêm hai thẻ, tờ mô phỏng vẽ đúng. Bật thật phải đi đủ trình tự: gắn `trims` lên
+khuôn thật ở `trialLayouts` → push → vẽ thử trên tem thật (script đo chưa có báo cáo riêng cho mẫu khuyết) → anh đồng ý.
+
+**Kiểm:** backend `tsc` sạch, phần in + route **228 ca xanh** (9 ca mới: số lượng cuối dòng một / hai cột, kiểu `notes`, lỗi
+làm tròn, số đo mẫu khuyết, mảnh tiền thu không cắt chữ, SPX khuyết 1, đơn không ghi chú không khuyết, TikTok chỉ nhận ghi
+chú); web `tsc` + eslint sạch, test thư viện trang 11/11; soi ảnh PDF tem mẫu (150 dpi) + màn local 1440 sáng (SPX khuyết 1,
+đơn "Có ghi chú"). **Chưa:** `npm run build` hai phía (chưa push nên chưa chạy), soi cỡ màn khác + nền tối, hình xem trước
+trên app (app chưa biết `trim1` / `trim2`, lưu mẫu từ app cũ vẫn giữ kiểu đang lưu), vẽ thử trên tem thật, in ra giấy.
+Ảnh mẫu (tạm, ở scratchpad phiên): `1-shopee-spx-mau-khuyet.png`, `2-tiktok-mau-khuyet.png`, `3-so-luong-cuoi-dong.png`.
+
+### 10.27 Gắn mẫu khuyết lên KHUÔN THẬT ở chế độ thử + push (10/12, ~10:40)
+
+**Anh Trung:** "Giữ tiền thu" (mẫu khuyết SPX luôn giữ dòng tiền thu), rồi "ok em. push và vẽ thử đi".
+
+- Khuôn thật `shopee-spx-express`: thêm `trims: { trim1, trim2 }`, `trialLayouts` = tail, compact, trim1, trim2.
+- Khuôn thật `tiktok-packing-slip`: thêm `trims: { trim1 }` (hai ô phải của dải đáy tem, GIỮ mã QR nhỏ), `trialLayouts` =
+  trim1. Khuyết 2 TikTok (bỏ mã QR nhỏ) KHÔNG gắn. Số đo dải đáy lấy từ tem Standard shipping · J&T; tem Next-day lệch vài
+  pt, hãng khác chưa đo → **trước khi bật phải tách khuôn theo dịch vụ (`carriers`)**, không bật trên khuôn chung.
+- Script đo: `PROBE_LAYOUT=trim1|trim2` (kèm `PROBE_SAMPLE=K` — đơn mẫu có ghi chú) in thêm dòng
+  `mau khuyet [...] khung ghi chu L.. B.. R.. T..: vien DUNG KHUNG | phan xoa che tron N mau chu, CAT NGANG M | anh bi che / cat | khoi muc (QR / ma vach) bi che / cat | manh dat lai: [i] tron a cat b = SACH / !! XEM LAI`
+  + các dòng gốc nằm trong phần bị xóa (chữ cái → x, chữ số → 9). Chạy thử ở máy với sàn giả lập (không gọi sàn thật):
+  TikTok khuyết 1 đúng khung, che trọn 4 mẩu chữ, cắt ngang 0, mã 0.
+
+**Production đổi hành vi khi push:** CHỈ phần số lượng — mọi shop đang bật chú thích thấy ô số lượng ("x2") chuyển về cuối
+dòng SKU, trên cả tờ kèm. Mẫu khuyết còn thử: `platformLayouts` production không kể, đường xem trước về Chuẩn, đường in về
+`inside` → khách không thấy thẻ mới, tem không khuyết.
+
+**Kiểm trước push:** backend `tsc` + `npm run build` sạch, phần in + route 228 ca xanh; web `tsc` + eslint + `npm run build`
+sạch, test thư viện trang 11/11. Kết quả vẽ thử trên tem thật: mục 10.28.

@@ -9,7 +9,7 @@ import {
   FAKE_SPX,
   FAKE_TIKTOK_TABLE_TOP,
 } from "../../fulfillment/fake-label-pdf";
-import { anchorKey, codeBoxes, readLabelGeometry } from "../molds/measure";
+import { anchorKey, codeBoxes, pieceReport, readLabelGeometry } from "../molds/measure";
 import { moldFitsCarrier, moldPlacement, platformHasMold, platformLayouts, realMoldCarriers, resolveMold } from "../molds/resolve";
 import type { OrderFacts } from "../order-facts";
 import { embedPrintFonts, pdfMeasurer } from "../paint-pdf";
@@ -88,24 +88,37 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
 
   it("moldPlacement: kiểu chưa đo / còn thử trên khuôn → về inside; platformLayouts chỉ kể kiểu in ra được", () => {
     const spx = LABEL_MOLDS.find((m) => m.key === "sample-shopee-spx")!;
-    expect(moldPlacement(spx, "inside")).toEqual({ layout: "inside", zone: spx.zone, compact: null, footer: spx.footer });
-    expect(moldPlacement(spx, "tail")).toEqual({ layout: "tail", zone: spx.tail, compact: null, footer: null });
+    expect(moldPlacement(spx, "inside")).toEqual({ layout: "inside", zone: spx.zone, compact: null, footer: spx.footer, trim: null });
+    expect(moldPlacement(spx, "tail")).toEqual({ layout: "tail", zone: spx.tail, compact: null, footer: null, trim: null });
     expect(moldPlacement(spx, "compact").compact!.keep.length).toBeGreaterThanOrEqual(5);
     // Khuôn thật SPX đã điền số đo cho hai kiểu mới nhưng còn THỬ: đường in bỏ qua, chỉ script đo dùng.
     const real = LABEL_MOLDS.find((m) => m.key === "shopee-spx-express")!;
-    expect(real.trialLayouts).toEqual(["tail", "compact"]);
-    expect(moldPlacement(real, "tail")).toEqual({ layout: "inside", zone: real.zone, compact: null, footer: real.footer });
+    expect(real.trialLayouts).toEqual(["tail", "compact", "trim1", "trim2"]);
+    expect(moldPlacement(real, "tail")).toEqual({ layout: "inside", zone: real.zone, compact: null, footer: real.footer, trim: null });
     expect(moldPlacement(real, "compact").layout).toBe("inside");
     expect(moldPlacement(real, "tail", { allowTrial: true }).layout).toBe("tail");
     expect(moldPlacement(real, "compact", { allowTrial: true }).layout).toBe("compact");
     const ghn = LABEL_MOLDS.find((m) => m.key === "shopee-ghn")!;
     expect(moldPlacement(ghn, "compact", { allowTrial: true }).layout).toBe("inside");
-    // Production: chỉ có kiểu Chuẩn; sàn chưa có khuôn → rỗng. Máy dev: Shopee đủ ba kiểu trên tem mẫu.
+    // Mẫu khuyết trên khuôn thật còn THỬ (SPX hai mẫu, TikTok một mẫu): đường in vẫn về Chuẩn, chỉ script đo dùng.
+    expect(moldPlacement(real, "trim1")).toEqual({ layout: "inside", zone: real.zone, compact: null, footer: real.footer, trim: null });
+    expect(moldPlacement(real, "trim2").layout).toBe("inside");
+    expect(moldPlacement(real, "trim1", { allowTrial: true })).toEqual({ layout: "trim1", zone: real.zone, compact: null, footer: real.footer, trim: real.trims!.trim1 });
+    const tiktokReal = LABEL_MOLDS.find((m) => m.key === "tiktok-packing-slip")!;
+    expect(tiktokReal.trialLayouts).toEqual(["trim1"]);
+    expect(tiktokReal.trims?.trim2).toBeUndefined();
+    expect(moldPlacement(tiktokReal, "trim1").trim).toBeNull();
+    expect(moldPlacement(tiktokReal, "trim1", { allowTrial: true }).trim).toEqual(tiktokReal.trims!.trim1);
+    // Khung ghi chú TikTok nằm trọn TRÊN khung phiếu đóng gói của khuôn thật, không chồng nhau.
+    expect(tiktokReal.trims!.trim1!.notes.bottom).toBeGreaterThan(tiktokReal.zone.top);
+    expect(moldPlacement(ghn, "trim1", { allowTrial: true }).layout).toBe("inside");
+    expect(moldPlacement(spx, "trim2")).toEqual({ layout: "trim2", zone: spx.zone, compact: null, footer: spx.footer, trim: spx.trims!.trim2 });
+    // Production: chỉ có kiểu Chuẩn; sàn chưa có khuôn → rỗng. Máy dev: tem mẫu có thêm các kiểu đang vẽ thử.
     expect(platformLayouts(ChannelName.SHOPEE, { allowSample: false })).toEqual(["inside"]);
     expect(platformLayouts(ChannelName.TIKTOK, { allowSample: false })).toEqual(["inside"]);
     expect(platformLayouts(ChannelName.LAZADA, { allowSample: false })).toEqual([]);
-    expect(platformLayouts(ChannelName.SHOPEE, { allowSample: true })).toEqual(["inside", "tail", "compact"]);
-    expect(platformLayouts(ChannelName.TIKTOK, { allowSample: true })).toEqual(["inside"]);
+    expect(platformLayouts(ChannelName.SHOPEE, { allowSample: true })).toEqual(["inside", "tail", "compact", "trim1", "trim2"]);
+    expect(platformLayouts(ChannelName.TIKTOK, { allowSample: true })).toEqual(["inside", "trim1", "trim2"]);
     expect(platformLayouts(ChannelName.LAZADA, { allowSample: true })).toEqual(["inside"]);
   });
 
@@ -374,5 +387,72 @@ describe("dòng nhắn của shop ở chân tem (footer)", () => {
     expect(r.result.footer).toBeNull();
     const inZone = r.result.composed!.ops.filter((o) => o.op === "text").map((o) => (o as { text: string }).text);
     expect(inZone.some((t) => t.startsWith("Quay video"))).toBe(true);
+  });
+});
+
+describe("mẫu khuyết (trim1 / trim2) — mới có trên khuôn mẫu", () => {
+  const spx = LABEL_MOLDS.find((m) => m.key === "sample-shopee-spx")!;
+  const tiktok = LABEL_MOLDS.find((m) => m.key === "sample-tiktok-packing-slip")!;
+  const textsOf = (c: { ops: { op: string }[] } | null) => (c?.ops ?? []).filter((o) => o.op === "text").map((o) => (o as unknown as { text: string }).text);
+  const NOTES: PrintTemplate = { ...ON, buyerNote: true, sellerNote: true, shopMessage: "Quay video khi mở hàng" };
+
+  it("số đo: khung ghi chú nằm trong phần bị xóa, không lấn ô hàng hóa; khuyết 2 rộng hơn khuyết 1; mảnh tiền thu đặt trong phần bị xóa", () => {
+    for (const mold of [spx, tiktok]) {
+      const h = (r: { top: number; bottom: number }) => r.top - r.bottom;
+      for (const trim of [mold.trims!.trim1!, mold.trims!.trim2!]) {
+        const inCover = trim.cover.some(
+          (c) => trim.notes.left >= c.left - 0.01 && trim.notes.right <= c.right + 0.01 && trim.notes.bottom >= c.bottom - 0.01 && trim.notes.top <= c.top + 0.01
+        );
+        expect(inCover).toBe(true);
+        // Không chồng lên ô hàng hóa (hai ô tách nhau theo chiều dọc).
+        expect(trim.notes.top <= mold.zone.bottom || trim.notes.bottom >= mold.zone.top).toBe(true);
+        for (const k of trim.keep) {
+          const top = k.to.bottom + h(k.from) * (k.scale ?? 1);
+          expect(trim.cover.some((c) => k.to.bottom >= c.bottom && top <= c.top)).toBe(true);
+          // Mảnh đặt lại không đè lên khung ghi chú.
+          expect(k.to.bottom).toBeGreaterThanOrEqual(trim.notes.top);
+        }
+      }
+      const area = (r: { left: number; right: number; top: number; bottom: number }) => (r.right - r.left) * h(r);
+      expect(area(mold.trims!.trim2!.notes)).toBeGreaterThan(area(mold.trims!.trim1!.notes));
+    }
+  });
+
+  it("tem mẫu SPX: mảnh tiền thu lấy TRỌN nhãn + số tiền, không cắt ngang mẩu chữ nào", async () => {
+    const geo = await readLabelGeometry(await fakeLabel(ChannelName.SHOPEE, sample("C")));
+    const rep = pieceReport(geo.pages[0], spx.trims!.trim1!.keep);
+    expect(rep.pieces.map((p) => p.whole)).toEqual([1, 1]);
+    expect(rep.pieces.flatMap((p) => p.cut)).toEqual([]);
+  });
+
+  it("SPX khuyết 1: ghi chú + dòng nhắn vào khung ghi chú, ô hàng hóa chỉ còn bảng; không tờ kèm", async () => {
+    const r = await render(ChannelName.SHOPEE, sample("K"), { ...NOTES, layout: "trim1" });
+    expect(r.result.applied).toBe(true);
+    expect(r.result.layout).toBe("trim1");
+    expect(r.pages).toBe(r.sourcePages);
+    const side = textsOf(r.result.footer).join(" ");
+    expect(side).toContain("Khách nhắn:");
+    expect(side).toContain("Shop ghi:");
+    expect(side).toContain("Quay video");
+    const main = textsOf(r.result.composed).join(" ");
+    expect(main).not.toContain("Khách nhắn:");
+    expect(main).not.toContain("Quay video");
+    expect(r.result.footer!.frame).toEqual({ width: spx.trims!.trim1!.notes.right - spx.trims!.trim1!.notes.left, height: spx.trims!.trim1!.notes.top - spx.trims!.trim1!.notes.bottom });
+  });
+
+  it("đơn KHÔNG có ghi chú / dòng nhắn: không khuyết — vẽ y như kiểu Chuẩn", async () => {
+    const plain = await render(ChannelName.SHOPEE, sample("C"), { ...ON, layout: "inside" });
+    const trimmed = await render(ChannelName.SHOPEE, sample("C"), { ...ON, layout: "trim2" });
+    expect(trimmed.result.footer).toBeNull();
+    expect(trimmed.result.composed).toEqual(plain.result.composed);
+  });
+
+  it("TikTok: khung ghi chú chỉ nhận ghi chú, dòng nhắn của shop vẫn ở đáy phiếu đóng gói; đơn chỉ có dòng nhắn thì không khuyết", async () => {
+    const r = await render(ChannelName.TIKTOK, sample("K"), { ...NOTES, layout: "trim1" });
+    expect(textsOf(r.result.footer).join(" ")).toContain("Khách nhắn:");
+    expect(textsOf(r.result.footer).join(" ")).not.toContain("Quay video");
+    expect(textsOf(r.result.composed).join(" ")).toContain("Quay video");
+    const onlyMsg = await render(ChannelName.TIKTOK, sample("C"), { ...NOTES, layout: "trim1" });
+    expect(onlyMsg.result.footer).toBeNull();
   });
 });

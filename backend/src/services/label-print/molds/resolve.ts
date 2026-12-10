@@ -5,7 +5,7 @@
 
 import type { ZoneStyle } from "../layout/compose";
 import type { ChannelName } from "@prisma/client";
-import { LABEL_MOLDS, PLATFORM_ANNOTATE, type LabelMold, type MoldCompact, type MoldRect } from "../../../config/label-molds";
+import { LABEL_MOLDS, PLATFORM_ANNOTATE, type LabelMold, type MoldCompact, type MoldRect, type MoldTrim } from "../../../config/label-molds";
 import type { PrintLayout } from "../template/schema";
 
 /** Sai số cỡ trang chấp nhận (pt) — PDF của sàn làm tròn khác nhau vài phần mười. */
@@ -88,6 +88,8 @@ export interface MoldPlacement {
   compact: MoldCompact | null;
   /** Chỉ kiểu "inside": đuôi tờ phiếu dành cho dòng nhắn của shop. null = dòng nhắn nằm ở đáy `zone`. */
   footer: MoldRect | null;
+  /** Mẫu khuyết: phần tem bị bỏ + khung ghi chú — chỉ áp khi đơn có ghi chú / dòng nhắn; không thì in như "inside". */
+  trim: MoldTrim | null;
 }
 
 const layoutLive = (mold: LabelMold, layout: PrintLayout, allowTrial: boolean) =>
@@ -96,11 +98,15 @@ const layoutLive = (mold: LabelMold, layout: PrintLayout, allowTrial: boolean) =
 export function moldPlacement(mold: LabelMold, layout: PrintLayout, opts: { allowTrial?: boolean } = {}): MoldPlacement {
   const allowTrial = opts.allowTrial === true;
   if (layout === "compact" && mold.compact && layoutLive(mold, layout, allowTrial)) {
-    return { layout, zone: mold.compact.zone, compact: mold.compact, footer: null };
+    return { layout, zone: mold.compact.zone, compact: mold.compact, footer: null, trim: null };
   }
-  if (layout === "tail" && mold.tail && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.tail, compact: null, footer: null };
+  if (layout === "tail" && mold.tail && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.tail, compact: null, footer: null, trim: null };
   const footer = mold.footer && (!mold.footerTrial || allowTrial) ? mold.footer : null;
-  return { layout: "inside", zone: mold.zone, compact: null, footer };
+  if (layout === "trim1" || layout === "trim2") {
+    const trim = mold.trims?.[layout];
+    if (trim && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.zone, compact: null, footer, trim };
+  }
+  return { layout: "inside", zone: mold.zone, compact: null, footer, trim: null };
 }
 
 /**
@@ -116,5 +122,17 @@ export function platformLayouts(platform: ChannelName, opts: { allowSample: bool
   const out: PrintLayout[] = ["inside"];
   if (usable.some((m) => m.tail && layoutLive(m, "tail", false))) out.push("tail");
   if (usable.some((m) => m.compact && layoutLive(m, "compact", false))) out.push("compact");
+  for (const key of ["trim1", "trim2"] as const) if (usable.some((m) => m.trims?.[key] && layoutLive(m, key, false))) out.push(key);
   return out;
+}
+
+/**
+ * Mẫu khuyết: chia nội dung của MỘT đơn thành phần vào khung ghi chú (`side`) và phần ở lại ô hàng hóa
+ * (`main`). null = đơn không có gì cho khung ghi chú → không khuyết, in như kiểu Chuẩn.
+ */
+export function splitForTrim<T extends { type: string }>(trim: MoldTrim | null, contents: T[]): { side: T[]; main: T[] } | null {
+  if (!trim) return null;
+  const goesSide = (c: T) => c.type === "note" || (trim.takes !== "notes" && c.type === "line");
+  const side = contents.filter(goesSide);
+  return side.length > 0 ? { side, main: contents.filter((c) => !goesSide(c)) } : null;
 }

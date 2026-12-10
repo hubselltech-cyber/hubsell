@@ -20,9 +20,13 @@ export interface PickTableOptions {
  *   "inside"  Chuẩn: viết vào ô hàng hóa của sàn, phần còn lại của tem giữ nguyên;
  *   "tail"    Chèn đuôi phiếu: cắt hẳn phần đuôi tờ vận đơn (ô chữ ký…) để in chú thích;
  *   "compact" Rút gọn: chỉ giữ mã vạch, mã phân tuyến, mã QR của sàn — phần còn lại dành cho hàng.
+ *   "trim1" / "trim2" MẪU KHUYẾT (anh Trung 10/12/2026: "vài mẫu khuyết thiếu kèm khoảng không gian
+ *             ghi chú rộng hơn"): bỏ bớt một phần tem của sàn để có KHUNG GHI CHÚ riêng (lời nhắn
+ *             người mua, ghi chú shop, dòng nhắn); bảng sản phẩm vẫn ở ô hàng hóa. trim2 bỏ nhiều
+ *             hơn trim1. Đơn không có ghi chú nào thì phần tem đó giữ nguyên.
  * Tem nào chưa đo được chỗ cho kiểu đã chọn thì in theo "inside".
  */
-export const PRINT_LAYOUTS = ["inside", "tail", "compact"] as const;
+export const PRINT_LAYOUTS = ["inside", "tail", "compact", "trim1", "trim2"] as const;
 export type PrintLayout = (typeof PRINT_LAYOUTS)[number];
 
 export interface PrintTemplate {

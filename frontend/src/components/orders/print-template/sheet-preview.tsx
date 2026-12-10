@@ -34,7 +34,7 @@ import { LabelArt } from "./label-art";
  * Phần chú thích vẽ từ ĐÚNG danh sách lệnh vẽ mà máy chủ dùng để in (cùng bộ dàn trang, cùng
  * khuôn tem) → thấy gì in ra nấy; trình duyệt không tự dàn chữ. Phần của sàn là HÌNH TEM MẪU vẽ
  * giống tem thật của từng sàn (label-art.tsx — cùng bố cục với tệp "In thử" của máy chủ); kiểu
- * "Rút gọn" cắt hình tem theo đúng các mảnh máy chủ giữ lại. Mẫu đang TẮT thì vẽ nguyên tem sàn,
+ * "Rút gọn" cắt hình tem theo đúng các mảnh máy chủ giữ lại; mẫu khuyết phủ trắng các ô bị bỏ. Mẫu đang TẮT thì vẽ nguyên tem sàn,
  * không vẽ chú thích. Giấy in nhiệt luôn trắng nên tờ giấy giữ màu trắng cả ở nền tối.
  * Phông Roboto = phông máy chủ nhúng vào tệp in, để bề rộng chữ trên màn khớp tờ giấy.
  */
@@ -85,6 +85,8 @@ function LabelSheet({
   const { page, zone, label } = preview;
   const draw = showOps && !off;
   const keep = draw ? preview.keep : null;
+  // Mẫu khuyết: tem sàn vẫn vẽ đủ, chỉ phủ trắng các ô bị bỏ rồi đặt lại mảnh cần giữ.
+  const cover = draw ? (preview.cover ?? null) : null;
   return (
     <svg
       viewBox={`0 0 ${page.width} ${page.height}`}
@@ -94,9 +96,11 @@ function LabelSheet({
       style={{ fontFamily: roboto.style.fontFamily, background: "#ffffff" }}
     >
       <rect width={page.width} height={page.height} fill="#ffffff" />
-      {keep ? (
+      {(cover || !keep) && <LabelArt platform={platform} preview={preview} id={`${id}-a`} />}
+      {cover?.map((c, i) => <rect key={i} x={c.left} y={c.top} width={c.width} height={c.height} fill="#ffffff" />)}
+      {(keep || cover) && (
         <>
-          {keep.map((k, i) => (
+          {(keep ?? []).map((k, i) => (
             <g key={i}>
               <clipPath id={`${id}-keep${i}`}>
                 <rect x={k.to.left} y={k.to.top} width={k.from.width * k.scale} height={k.from.height * k.scale} />
@@ -112,8 +116,6 @@ function LabelSheet({
             <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} stroke="#111111" strokeWidth={0.9} />
           ))}
         </>
-      ) : (
-        <LabelArt platform={platform} preview={preview} id={`${id}-a`} />
       )}
       {draw && (
         <g transform={`translate(${zone.left} ${zone.top})`}>
@@ -330,7 +332,7 @@ export function PreviewPane({
                 hàng nào bị cắt.
               </p>
             )}
-            {preview?.label.truncatedNotes && (
+            {(preview?.label.truncatedNotes || preview?.footer?.label.truncatedNotes) && (
               <p className="text-sm text-slate-700">Ghi chú dài quá khung nên được cắt bớt ở cuối bằng dấu “…”.</p>
             )}
           </>

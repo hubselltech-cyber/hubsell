@@ -11538,7 +11538,7 @@ export function voidDebtPayment(entryId: string, reason: string) {
 // ============================================================
 
 /** Kiểu mẫu: chú thích nằm ở đâu trên tờ vận đơn. */
-export type PrintLayout = "inside" | "tail" | "compact";
+export type PrintLayout = "inside" | "tail" | "compact" | "trim1" | "trim2";
 
 export interface PrintTemplate {
   /** Công tắc tổng. Tắt = in nguyên phiếu sàn. */
@@ -11617,7 +11617,12 @@ export interface PrintTemplatePreview {
   keep:
     | { from: { left: number; top: number; width: number; height: number }; to: { left: number; top: number }; scale: number }[]
     | null;
-  /** Nét kẻ Hubsell vẽ thêm trên trang rút gọn (gốc TRÊN-TRÁI). */
+  /**
+   * Mẫu khuyết: các ô của tem sàn bị xóa trắng (gốc TRÊN-TRÁI). Có → vẽ ĐỦ tem, phủ trắng các ô này rồi
+   * mới vẽ các mảnh `keep` (mảnh đặt lại, vd dòng tiền thu) và `rules`. null / thiếu = không khuyết.
+   */
+  cover?: { left: number; top: number; width: number; height: number }[] | null;
+  /** Nét kẻ Hubsell vẽ thêm trên trang rút gọn / mẫu khuyết (gốc TRÊN-TRÁI). */
   rules: { x1: number; y1: number; x2: number; y2: number }[];
   /** Hàng của đơn mẫu như sàn in trên tem. */
   lines: { name: string; variant: string | null; quantity: number }[];

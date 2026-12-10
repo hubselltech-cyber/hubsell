@@ -30,6 +30,23 @@ export interface MoldCompact {
   zone: MoldRect;
 }
 
+/**
+ * MẪU KHUYẾT: xóa trắng một phần tem của sàn (`cover`), đặt lại vài mảnh cần giữ (`keep` — vd dòng
+ * tiền thu) + nét kẻ (`lines`), rồi lấy chỗ đó làm KHUNG GHI CHÚ `notes` (lời nhắn người mua, ghi chú
+ * shop, dòng nhắn). Bảng sản phẩm vẫn in ở `zone` của khuôn. Chỉ áp khi đơn CÓ ghi chú / dòng nhắn.
+ */
+export interface MoldTrim {
+  cover: MoldRect[];
+  keep: MoldCompact["keep"];
+  lines?: MoldCompact["lines"];
+  notes: MoldRect;
+  /**
+   * Khung ghi chú nhận gì: "all" (mặc định) = ghi chú người mua + ghi chú shop + dòng nhắn của shop;
+   * "notes" = chỉ hai loại ghi chú, dòng nhắn vẫn ở đáy `zone` (khung hẹp, dòng nhắn sẽ chiếm hết chỗ).
+   */
+  takes?: "all" | "notes";
+}
+
 export interface LabelMold {
   key: string;
   platform: ChannelName;
@@ -57,6 +74,8 @@ export interface LabelMold {
    * chỉ phủ khi shop CÓ dòng nhắn. Bỏ trống → dòng nhắn nằm ở đáy `zone`.
    */
   footer?: MoldRect;
+  /** Mẫu khuyết (xem MoldTrim). Kiểu nào chưa bật thì ghi vào `trialLayouts`. */
+  trims?: { trim1?: MoldTrim; trim2?: MoldTrim };
   /** `footer` đã điền số nhưng CHƯA bật trên khuôn này (chưa vẽ thử trên tem thật) — đường in bỏ qua, chỉ script đo dùng. */
   footerTrial?: boolean;
   /**
@@ -137,6 +156,63 @@ const SPX_COMPACT: MoldCompact = {
   zone: { left: 9.2, bottom: 5.4, right: 288.6, top: 223.1 },
 };
 
+// ── MẪU KHUYẾT — Shopee · SPX Express (anh Trung 10/12, kèm hai hình khoanh). Số theo bảng đo ở trên.
+//    Cả hai GIỮ tiền thu: nhãn "Tiền thu Người nhận:" + số tiền được dồn lên MỘT hàng cao 22 pt.
+// Đỉnh mảnh nhãn dừng ở 100,8 — cách nét kẻ 102,2 đủ xa để mép cắt không dính bóng nét kẻ.
+const SPX_COD_LABEL: MoldRect = { left: 10.5, bottom: 90.5, right: 100, top: 100.8 };
+const SPX_COD_AMOUNT: MoldRect = { left: 10.5, bottom: 55.5, right: 147.3, top: 77.5 };
+/**
+ * Khuyết 1 — "bỏ ô chữ ký": bỏ khối lượng, ô chữ ký, dòng chỉ dẫn giao hàng, chân tem (mọi thứ dưới nét
+ * kẻ 102,2 trừ tiền thu). Hàng tiền thu 79,6…101,6; khung ghi chú 277,6 × 72,8 pt.
+ */
+const SPX_TRIM1: MoldTrim = {
+  cover: [{ left: 9.3, bottom: 5.6, right: 288.4, top: 101.6 }],
+  keep: [
+    { from: SPX_COD_LABEL, to: { left: 10.5, bottom: 85.1 } },
+    { from: SPX_COD_AMOUNT, to: { left: 104, bottom: 79.6 } },
+  ],
+  notes: { left: 9.7, bottom: 5.8, right: 287.3, top: 78.6 },
+};
+/**
+ * Khuyết 2 — bỏ thêm dòng lưu ý của sàn (102,2…128,8) và khối "Ngày đặt hàng" ở cột phải (107,5…146,5).
+ * Hàng tiền thu dời lên 108…130; khung ghi chú 277,6 × 101,2 pt.
+ */
+const SPX_TRIM2: MoldTrim = {
+  cover: [
+    { left: 9.3, bottom: 5.6, right: 288.4, top: 130.3 },
+    { left: 211.3, bottom: 130.3, right: 288.4, top: 148.6 },
+  ],
+  keep: [
+    { from: SPX_COD_LABEL, to: { left: 10.5, bottom: 113.5 } },
+    { from: SPX_COD_AMOUNT, to: { left: 104, bottom: 108 } },
+  ],
+  lines: [{ x1: 9.2, y1: 130.6, x2: 288.6, y2: 130.6 }],
+  notes: { left: 9.7, bottom: 5.8, right: 287.3, top: 107 },
+};
+/**
+ * Khuyết — TikTok (tem mẫu vẽ theo tem Standard shipping · J&T): lấy hai ô bên phải của DẢI ĐÁY TEM
+ * (135,7…188,2: ô thông tin giao + ô khối lượng / Order ID) làm khung ghi chú 217,7 × 51,6 pt; GIỮ mã QR
+ * nhỏ ở góc trái. Chữ trong hai ô đó trên tem thật CHƯA đọc (đo có che chữ) → mới là hình vẽ thử.
+ */
+const TIKTOK_TRIM1: MoldTrim = {
+  cover: [{ left: 62.4, bottom: 136.2, right: 280.1, top: 187.8 }],
+  keep: [],
+  notes: { left: 62.4, bottom: 136.2, right: 280.1, top: 187.8 },
+  // Khung chỉ cao 51,6 pt → dành cho ghi chú; dòng nhắn của shop vẫn ở đáy phiếu đóng gói.
+  takes: "notes",
+};
+/**
+ * Khuyết 2 — TikTok: lấy TRỌN dải đáy tem, bỏ cả mã QR nhỏ → khung ghi chú 265,2 × 51,6 pt.
+ * ⚠️ CHƯA biết mã QR nhỏ đó là mã gì (đo 10/12 chỉ thấy khối mực) → chỉ là hình vẽ thử, không bật
+ * trước khi biết người giao có quét mã đó hay không.
+ */
+const TIKTOK_TRIM2: MoldTrim = {
+  cover: [{ left: 14.9, bottom: 136.2, right: 280.1, top: 187.8 }],
+  keep: [],
+  notes: { left: 14.9, bottom: 136.2, right: 280.1, top: 187.8 },
+  takes: "notes",
+};
+
 export const LABEL_MOLDS: LabelMold[] = [
   // ── Tem mẫu (sàn giả lập trên máy dev, test, xem trước) — ĐỨNG TRƯỚC khuôn thật để nơi nào
   //    cho dùng tem mẫu thì luôn gặp khuôn mẫu trước; production in thật bỏ qua cả ba. ────────
@@ -146,6 +222,7 @@ export const LABEL_MOLDS: LabelMold[] = [
     page: A6,
     // Bảng sản phẩm của sàn: từ FAKE_TIKTOK_TABLE_TOP xuống lề đáy — vốn đã là đuôi phiếu.
     zone: { left: 8, bottom: 8, right: 289.64, top: 132 },
+    trims: { trim1: TIKTOK_TRIM1, trim2: TIKTOK_TRIM2 },
     // Tem TikTok thật có nửa trên khác nhau theo hãng (đo 10/12) → chưa có kiểu Rút gọn.
     dropExtraPages: true,
     sampleOnly: true,
@@ -160,6 +237,7 @@ export const LABEL_MOLDS: LabelMold[] = [
     tail: SPX_TAIL,
     compact: SPX_COMPACT,
     footer: SPX_FOOTER,
+    trims: { trim1: SPX_TRIM1, trim2: SPX_TRIM2 },
     dropExtraPages: false,
     sampleOnly: true,
   },
@@ -186,6 +264,11 @@ export const LABEL_MOLDS: LabelMold[] = [
     platform: ChannelName.TIKTOK,
     page: { width: 298, height: 420 },
     zone: { left: 5, bottom: 5, right: 293, top: 131 },
+    // Mẫu khuyết 1 (hai ô phải của dải đáy tem, giữ mã QR nhỏ) — CÒN THỬ. Số đo lấy từ tem Standard
+    // shipping · J&T; tem Next-day có dải đáy lệch vài pt, hãng khác chưa đo dải này → trước khi bật phải
+    // tách khuôn theo dịch vụ (`carriers`), không bật trên khuôn chung này. Khuyết 2 (bỏ mã QR nhỏ) chưa gắn.
+    trims: { trim1: TIKTOK_TRIM1 },
+    trialLayouts: ["trim1"],
     dropExtraPages: true,
     sampleOnly: false,
   },
@@ -199,10 +282,12 @@ export const LABEL_MOLDS: LabelMold[] = [
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
     zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
-    // Hai kiểu dưới đã điền số đo thật nhưng CHƯA vẽ thử trên tem thật → còn ở chế độ thử.
+    // Các kiểu dưới đã điền số đo thật nhưng CHƯA bật → còn ở chế độ thử (mẫu khuyết: anh Trung 10/12,
+    // "push và vẽ thử đi").
     tail: SPX_TAIL,
     compact: SPX_COMPACT,
-    trialLayouts: ["tail", "compact"],
+    trims: { trim1: SPX_TRIM1, trim2: SPX_TRIM2 },
+    trialLayouts: ["tail", "compact", "trim1", "trim2"],
     // Dòng nhắn của shop ở chân tem — vẽ thử trên 18 tem thật / 3 gian ĐẠT (docs mục 10.24), anh Trung
     // 10/12/2026: "Bật đi em" → BẬT (không còn cờ `footerTrial`).
     footer: SPX_FOOTER,

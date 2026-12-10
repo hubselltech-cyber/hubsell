@@ -68,7 +68,7 @@ export function BlockList({
         checked={table.on}
         disabled={disabled}
         title="Bảng sản phẩm cần nhặt"
-        hint="Số lượng đứng đầu dòng. Đơn nhiều sản phẩm tự co chữ, chia hai cột; vẫn không vừa thì in thêm tờ kèm"
+        hint="Số lượng đứng cuối dòng. Đơn nhiều sản phẩm tự co chữ, chia hai cột; vẫn không vừa thì in thêm tờ kèm"
         onChange={(on) => onChange({ ...value, pickTable: { ...table, on } })}
       >
         {table.on && (

@@ -31,7 +31,7 @@ const LINE = { size: 8, height: 13 };
 /** Dòng nhắn của shop: thử cỡ lớn trước; số dòng tối đa theo dáng khung. */
 const MSG_SIZES = [8, 7.5, 7, 6.5, 6];
 const msgLineHeight = (size: number) => size + 1.8;
-const MSG_MAX_LINES: Record<"stack" | "strip" | "panel", number> = { stack: 3, strip: 2, panel: 4 };
+const MSG_MAX_LINES: Record<"stack" | "strip" | "panel" | "notes", number> = { stack: 3, strip: 2, panel: 4, notes: 4 };
 /** Ghi chú: thử cỡ lớn trước, không đủ chỗ thì co dần rồi mới cắt bằng "…". */
 const NOTE_SIZES = [7, 6.5, 6, 5.5];
 const noteLineHeight = (size: number) => size + 1.8;
@@ -44,13 +44,16 @@ const LEAD_PART_SHARE = 0.55;
 const SHEET_PAGED_SIZE = 7;
 const SHEET_NOTE_MAX_LINES = 8;
 
-export type ZoneStyle = "stack" | "strip" | "panel";
+/** "notes" = khung GHI CHÚ riêng của mẫu khuyết: chỉ có ghi chú + dòng nhắn, chữ to hơn. */
+export type ZoneStyle = "stack" | "strip" | "panel" | "notes";
 /** Ô số món lớn. strip: cao hết dải, rộng `STRIP_BOX_W`; panel: ô cố định ở góc trên-phải. */
 const STRIP_BOX_W = 32;
 const PANEL_BOX = { w: 44, h: 34 };
 const BOX_GAP = 6;
 /** Ghi chú ở khung rộng: thử chữ to hơn trước. */
 const NOTE_SIZES_ROOMY = [8, 7.5, ...NOTE_SIZES];
+/** Khung ghi chú riêng (mẫu khuyết): chỗ rộng → thử cỡ 9 trước. */
+const NOTE_SIZES_ZONE = [9, 8.5, ...NOTE_SIZES_ROOMY];
 
 class Pen {
   readonly ops: DrawOp[] = [];
@@ -187,14 +190,17 @@ function drawMessageBox(pen: Pen, p: MsgPrep, x: number, y: number, width: numbe
 function drawRow(pen: Pen, m: TextMeasurer, row: TableRow, x: number, top: number, width: number, fit: TableFit) {
   const { size, rowHeight } = fit;
   const baseline = top + (rowHeight + size) / 2 - size * 0.22;
-  // Ô số lượng: từ 2 trở lên in ĐẢO MÀU — người đóng hàng liếc là thấy đơn lấy nhiều hơn một.
-  const qty = String(row.quantity);
-  const qtyW = Math.max(size * 1.9, m.width(qty, size, true) + 5);
-  if (row.quantity > 1) pen.rect(x, top + 0.8, qtyW, rowHeight - 1.6, { fill: "black" });
-  pen.text(x + (qtyW - m.width(qty, size, true)) / 2, baseline, qty, size, true, row.quantity > 1 ? "white" : "black");
+  // Ô số lượng ở CUỐI dòng (anh Trung 10/12/2026: "chuyển số lượng xuống cuối dòng của SKU"), có chữ
+  // "x" để không lẫn với chữ phân loại đứng trước. Từ 2 trở lên in ĐẢO MÀU — người đóng hàng liếc là
+  // thấy đơn lấy nhiều hơn một.
+  const qty = `x${row.quantity}`;
+  const qtyW = Math.max(size * 2.3, m.width(qty, size, true) + 5);
+  const qtyX = x + width - qtyW;
+  if (row.quantity > 1) pen.rect(qtyX, top + 0.8, qtyW, rowHeight - 1.6, { fill: "black" });
+  pen.text(qtyX + (qtyW - m.width(qty, size, true)) / 2, baseline, qty, size, true, row.quantity > 1 ? "white" : "black");
 
-  let cursor = x + qtyW + 4;
-  let right = x + width;
+  let cursor = x + 1.5;
+  let right = qtyX - 4;
   const textStart = cursor;
   if (row.location) {
     const locSize = Math.max(5.5, size - 1);
@@ -318,7 +324,7 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
   const dropped: string[] = [];
 
   // Ô số món lớn (strip / panel): tách khỏi hàng dấu.
-  const count = style === "stack" ? undefined : contents.filter(isBadge).find((b) => b.big);
+  const count = style === "stack" || style === "notes" ? undefined : contents.filter(isBadge).find((b) => b.big);
   /** panel: đáy của ô số món — dòng nào có đỉnh cao hơn mức này phải né sang trái. */
   let boxBottom = -1;
   let boxLeft = Infinity;
@@ -334,7 +340,7 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
   const rightAt = (top: number) => (top < boxBottom ? boxLeft - BOX_GAP : x + width);
   const widthAt = (top: number) => rightAt(top) - x;
   const roomy = style === "panel";
-  const noteSizes = roomy ? NOTE_SIZES_ROOMY : NOTE_SIZES;
+  const noteSizes = style === "notes" ? NOTE_SIZES_ZONE : roomy ? NOTE_SIZES_ROOMY : NOTE_SIZES;
 
   const badges = contents.filter(isBadge).filter((b) => b !== count);
   const aside = contents.find(isAside);
@@ -397,12 +403,13 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
   let notes = firstPrep;
   for (const size of noteSizes) {
     notes = rawNotes.map((n) => prepNote(m, n, width, size));
-    if (notes.reduce((s, n) => s + n.needed, 0) * noteLineHeight(size) <= bottom - y) break;
+    if (notes.reduce((s, n) => s + n.needed, 0) * noteLineHeight(size) <= bottom - y + 1e-6) break;
   }
   let truncatedNotes = false;
   notes.forEach((note, i) => {
     const later = notes.length - 1 - i;
-    const linesLeft = Math.floor((bottom - y) / noteLineHeight(note.size));
+    // + 1e-6: chỗ còn lại vừa KHÍT số dòng thì phép chia số thực không được làm rớt mất một dòng.
+    const linesLeft = Math.floor((bottom - y) / noteLineHeight(note.size) + 1e-6);
     const allow = Math.min(note.needed, linesLeft - later);
     if (allow <= 0) {
       truncatedNotes = true;

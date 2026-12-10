@@ -15,7 +15,7 @@ import { buildBlocks } from "./blocks";
 import { composeFooter, composeSheets, composeZone, isFooterContent } from "./layout/compose";
 import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
-import { moldPlacement, resolveMold } from "./molds/resolve";
+import { moldPlacement, resolveMold, splitForTrim } from "./molds/resolve";
 import type { OrderFacts } from "./order-facts";
 import { embedPrintFonts, pdfMeasurer } from "./paint-pdf";
 import { renderOrderLabel } from "./render";
@@ -64,6 +64,11 @@ export interface PreviewOps {
   keep:
     | { from: { left: number; top: number; width: number; height: number }; to: { left: number; top: number }; scale: number }[]
     | null;
+  /**
+   * MẪU KHUYẾT: các ô của tem sàn bị xóa trắng (gốc TRÊN-TRÁI). Có → vẽ ĐỦ hình tem, phủ trắng các ô
+   * này, rồi mới vẽ các mảnh `keep` (mảnh được đặt lại, vd dòng tiền thu) và `rules`. null = không khuyết.
+   */
+  cover: { left: number; top: number; width: number; height: number }[] | null;
   /** Nét kẻ Hubsell vẽ thêm trên trang rút gọn (gốc TRÊN-TRÁI). */
   rules: { x1: number; y1: number; x2: number; y2: number }[];
   /** Hàng của đơn mẫu như sàn in trên tem (tên, phân loại, số lượng) — để hình tem mẫu khớp đơn mẫu. */
@@ -85,8 +90,19 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
   const place = moldPlacement(mold, template.layout);
   const measurer = pdfMeasurer(await embedPrintFonts(await PDFDocument.create()));
   const contents = buildBlocks(facts, { ...template, enabled: true });
-  const footer = place.footer ? composeFooter(contents, zoneFrame(place.footer), measurer) : null;
-  const main = place.footer ? contents.filter((c) => !isFooterContent(c)) : contents;
+  // Mẫu khuyết chỉ áp khi đơn mẫu có ghi chú / dòng nhắn — giống đường in.
+  const split = splitForTrim(place.trim, contents);
+  const trim = split ? place.trim : null;
+  const side = trim ? trim.notes : place.footer;
+  const footer =
+    split && trim
+      ? composeZone(split.side, zoneFrame(trim.notes), measurer, "notes")
+      : place.footer
+        ? composeFooter(contents, zoneFrame(place.footer), measurer)
+        : null;
+  const main = split ? split.main : place.footer ? contents.filter((c) => !isFooterContent(c)) : contents;
+  const pieces = place.compact?.keep ?? trim?.keep ?? null;
+  const lines = place.compact?.lines ?? trim?.lines ?? [];
   // Đơn chỉ có dòng nhắn (in ở đuôi): khung chính KHÔNG vẽ gì — giống đường in.
   const composed: Composed =
     main.length > 0 || !footer
@@ -105,21 +121,24 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
     },
     label: composed,
     footer:
-      footer && place.footer
+      footer && side
         ? {
             zone: {
-              left: place.footer.left,
-              top: page.height - place.footer.top,
-              width: place.footer.right - place.footer.left,
-              height: place.footer.top - place.footer.bottom,
+              left: side.left,
+              top: page.height - side.top,
+              width: side.right - side.left,
+              height: side.top - side.bottom,
             },
             label: footer,
           }
         : null,
     sheets,
     layout: place.layout,
+    cover: trim
+      ? trim.cover.map((c) => ({ left: c.left, top: page.height - c.top, width: c.right - c.left, height: c.top - c.bottom }))
+      : null,
     keep:
-      place.compact?.keep.map((k) => {
+      pieces?.map((k) => {
         const scale = k.scale ?? 1;
         const height = k.from.top - k.from.bottom;
         return {
@@ -128,7 +147,7 @@ export async function previewOps(platform: ChannelName, template: PrintTemplate,
           scale,
         };
       }) ?? null,
-    rules: (place.compact?.lines ?? []).map((l) => ({ x1: l.x1, y1: page.height - l.y1, x2: l.x2, y2: page.height - l.y2 })),
+    rules: lines.map((l) => ({ x1: l.x1, y1: page.height - l.y1, x2: l.x2, y2: page.height - l.y2 })),
     lines: facts.lines.map((l) => ({ name: l.name, variant: l.variant, quantity: l.quantity })),
     trackingCode: facts.trackingCode ?? SAMPLE_TRACKING,
     orderCode: facts.orderCode,

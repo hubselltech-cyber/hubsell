@@ -12,11 +12,12 @@ import { buildBlocks } from "./blocks";
 import { composeFooter, composeSheets, composeZone, isFooterContent } from "./layout/compose";
 import { zoneStyle } from "./molds/resolve";
 import type { Composed } from "./layout/ops";
-import { moldPlacement, resolveMold } from "./molds/resolve";
+import type { MoldTrim } from "../../config/label-molds";
+import { moldPlacement, resolveMold, splitForTrim } from "./molds/resolve";
 import type { OrderFacts } from "./order-facts";
 import { pdfMeasurer, type PrintFonts } from "./paint-pdf";
 import { addExtraSheets, sheetFrame } from "./surfaces/extra-sheet";
-import { addCompactPage, paintLabelZone, zoneFrame } from "./surfaces/label-zone";
+import { addCompactPage, applyTrim, paintLabelZone, zoneFrame } from "./surfaces/label-zone";
 import type { PrintLayout, PrintTemplate } from "./template/schema";
 
 export interface RenderResult {
@@ -26,7 +27,10 @@ export interface RenderResult {
   extraSheets: number;
   /** Kết quả dàn trang của khung trên vận đơn (null khi không vẽ). */
   composed: Composed | null;
-  /** Dòng nhắn của shop in ở đuôi tờ phiếu (null khi khuôn không có chỗ ở đuôi hoặc shop không có dòng nhắn). */
+  /**
+   * Khung PHỤ ngoài ô hàng hóa: dòng nhắn của shop ở chân tem, hoặc khung ghi chú của mẫu khuyết
+   * (null khi khuôn không có chỗ đó hoặc đơn không có gì để in vào).
+   */
   footer: Composed | null;
   /** Khuôn tem đã dùng. */
   moldKey: string | null;
@@ -75,6 +79,7 @@ export async function renderOrderLabel(
 
   let composed: Composed | null = null;
   let footer: Composed | null = null;
+  let trim: MoldTrim | null = null;
   let sheets: Composed[] = [];
   try {
     const contents = buildBlocks(input.facts, input.template);
@@ -82,8 +87,13 @@ export async function renderOrderLabel(
     const measurer = pdfMeasurer(fonts);
     // Khuôn có chỗ riêng ở đuôi tờ phiếu: dòng nhắn của shop in ở đó, phần còn lại vào khung chính.
     // Đơn chỉ có dòng nhắn thì KHÔNG phủ khung chính (ô hàng hóa của sàn còn nguyên).
-    const main = place.footer ? contents.filter((c) => !isFooterContent(c)) : contents;
-    if (place.footer) footer = composeFooter(contents, zoneFrame(place.footer), measurer);
+    // Mẫu khuyết: đơn CÓ ghi chú / dòng nhắn → những thứ đó vào khung ghi chú riêng; đơn không có thì
+    // phần tem ấy giữ nguyên, in như kiểu Chuẩn.
+    const split = splitForTrim(place.trim, contents);
+    trim = split ? place.trim : null;
+    const main = split ? split.main : place.footer ? contents.filter((c) => !isFooterContent(c)) : contents;
+    if (split && trim) footer = composeZone(split.side, zoneFrame(trim.notes), measurer, "notes");
+    else if (place.footer) footer = composeFooter(contents, zoneFrame(place.footer), measurer);
     if (main.length > 0) composed = composeZone(main, zoneFrame(place.zone), measurer, zoneStyle(place.layout));
     if (composed?.overflow) {
       sheets = composeSheets(
@@ -106,8 +116,10 @@ export async function renderOrderLabel(
   } else {
     const pages = await out.copyPages(src, mold.dropExtraPages ? [0] : all);
     for (const page of pages) out.addPage(page);
+    if (trim) await applyTrim(out, pages[0], first, trim);
     if (composed) paintLabelZone(pages[0], place.zone, composed, fonts);
-    if (footer && place.footer) paintLabelZone(pages[0], place.footer, footer, fonts);
+    const side = trim ? trim.notes : place.footer;
+    if (footer && side) paintLabelZone(pages[0], side, footer, fonts);
   }
   addExtraSheets(out, sheets, fonts);
   return { applied: true, extraSheets: sheets.length, composed, footer, moldKey: mold.key, layout: place.layout, skipped: null };
