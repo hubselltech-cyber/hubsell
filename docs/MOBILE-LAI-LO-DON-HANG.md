@@ -4,8 +4,8 @@ Anh Trung 10/12: "Khi quét hoặc ấn vào đơn hàng để xem, anh muốn t
 'Lãi lỗ đơn hàng' — lôi chi tiết từng loại phí của đơn hàng từ 'Lãi lỗ thực hiện' ra … dễ xem theo từng nhóm lớn, nhỏ … phải đẹp …
 ai không có quyền tài chính thì không có tab này."
 
-**Trạng thái:** đã code + chạy thử trên local (database local, bản web của app). **Chưa commit / push / OTA**, chưa thử máy thật.
-Khi phát hành: **máy chủ phải lên production trước**, OTA sau — tab gọi một route mới.
+**Trạng thái (11/12/2026 00:33):** ĐÃ PUSH `06e5c65d` — máy chủ production lên bản này 00:31 (kèm migration năm cột của lát Shopee,
+mục 8) — và ĐÃ OTA runtime 1.6.1 kênh production, nhóm `afff6153` (mục 9). Chưa thử máy thật, chưa nhìn số của khách thật.
 
 ## 1. Khách thấy gì
 
@@ -184,7 +184,7 @@ gian, chỉ mục trigram, dữ liệu demo) — không tệp nào đọc cột 
 
 **Chưa kiểm:** đơn Shopee thật (local không có) — nên chưa biết tần suất ba khoản, dấu thật của `pay_per_sale`, và ba khoản có luôn
 nằm trong tiền về không; tra tài liệu công khai của Shopee không ra công thức `escrow_amount`. Chưa soi tối cho lát này (dòng mới
-dùng lại đúng kiểu dòng cũ). Migration chưa chạy trên production.
+dùng lại đúng kiểu dòng cũ). (Lúc viết mục này migration chưa chạy trên production — đã chạy 11/12 00:31, xem mục 9.)
 
 **Sau khi lên production nên đo** (chỉ đọc): số đơn Shopee có một trong ba cột > 0, và trong đó bao nhiêu đơn bị rào giữ lại ở "Lệch
 quyết toán khác". Nếu rào gần như không chặn đơn nào → giả định đúng; nếu chặn nhiều → xem lại cách đọc trường.
@@ -196,3 +196,18 @@ quyết toán khác". Nếu rào gần như không chặn đơn nào → giả �
   nằm ở đâu trong tiền về.
 - Phí Pay Per Sale là tiền quảng cáo trừ trong đơn: chưa kiểm nó có bị cộng thêm lần nữa ở "Chi phí quảng cáo sàn" như ca nạp ví
   10/11 hay không (gian đã đo 10/11 có trường này = 0).
+
+## 9. Phát hành 11/12/2026 (anh: "Dọn dẹp, commit, push và đẩy OTA luôn")
+
+- **Commit `06e5c65d`** chỉ gồm tab Lãi lỗ + lát Shopee. Việc dở khác trong cây (`apple-iap`, `PlanStoreScreen`, `PlanCard`,
+  `PageGuard`, `crash-guard`, chỉ mục 01/12 ở `schema.prisma`, các tài liệu khác) để nguyên, không commit, không đi theo OTA.
+- **Đối chứng 7 ca test đỏ** của lượt chạy rộng: chạy 5 tệp đó trong worktree tại `f5f171ad` (chưa có sửa này) → đỏ đúng 7 ca đó
+  → đỏ sẵn do database ở máy (thiếu chỉ mục / khóa ngoại, dữ liệu demo), không do lát này.
+- **Biên dịch đúng commit** trong worktree sạch trước khi push (vì tách tệp bằng tay): backend `tsc` + app `tsc` sạch.
+- **Máy chủ:** push 00:29, `/health` trả `06e5c65d` lúc 00:31. Web khởi động được = `prisma migrate deploy` đã áp
+  `20261211090000_order_shopee_fee_names`. CHƯA nhìn log Render của worker, chưa đọc cột mới trên production.
+- **OTA:** `node scripts/ota-update.mjs` từ worktree thưa tại `06e5c65d` (junction `node_modules`, đã gỡ) → kênh `production`,
+  runtime 1.6.1, nhóm `afff6153-296d-4607-8cf6-698ae4833d00`. Máy 1.6.0 trở xuống không nhận. Khách nhận ở lần mở app thứ hai.
+  **Rút lại** = `eas update:republish --channel production` chọn nhóm `48b82a56` (bản phiếu in 10/12).
+- **Chưa làm sau phát hành:** thử máy thật iOS / Android, cỡ chữ 1,2×; đo production số đơn Shopee có ba cột tên phí > 0 và số đơn
+  bị rào giữ ở "Lệch quyết toán khác" (mục 8).

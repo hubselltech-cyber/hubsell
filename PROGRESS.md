@@ -6,6 +6,22 @@
 
 ---
 
+## Phiên 11/12 (rạng sáng) — Tab Lãi lỗ: lưu thêm tên phí Shopee còn thiếu (anh hỏi "lấy đủ chưa" → "Làm lát Shopee"). ĐÃ PUSH `06e5c65d` + OTA nhóm `afff6153` (11/12 00:33)
+- Tài liệu: [docs/MOBILE-LAI-LO-DON-HANG.md](docs/MOBILE-LAI-LO-DON-HANG.md) mục 8.
+- Năm cột mới trên `Order` (migration `20261211090000_order_shopee_fee_names`): `campaignFee`, `deliveryProtectionFee`, `payPerSaleFee`, `taxVatWithheld`, `taxPitWithheld` — `mapShopeeEscrowFields` ghi từ đúng gói đối soát đang kéo, không thêm lượt gọi sàn; chỉ để hiển thị, công thức + sổ cái đơn + web không đọc.
+- Tab: thuế tách GTGT / TNCN; ba khoản phí dời từ "Lệch quyết toán khác" sang "Phí sàn" chỉ khi phần lệch đủ chứa (rào vì chưa đối chiếu được trên đơn Shopee thật).
+- Đơn giải ngân cũ hơn 7 ngày không có tên (không bù vì bù là gọi lại sàn).
+- Chú thích màu dưới thanh tỉ trọng xếp ba cột đều (máy 320: hai cột) để chấm tròn thẳng hàng — anh: "hãy để chúng thẳng hàng với nhau".
+- Phát hành (anh: "Dọn dẹp, commit, push và đẩy OTA luôn"): commit `06e5c65d` gồm cả tab Lãi lỗ 10/12 + lát này; máy chủ lên 00:31 (migration đã áp); OTA runtime 1.6.1 nhóm `afff6153` từ worktree sạch; rút lại = republish `48b82a56`. Việc dở khác trong cây (apple-iap, PageGuard, crash-guard…) không đi theo. Docs mục 9.
+- Kiểm ở máy: build sạch, 25 + 1 ca test, route thật + soi 390 / 320. Chưa: đơn Shopee thật, máy thật, đo production. 7 ca test chạm database local đỏ ở lượt chạy rộng — đã đối chứng: bản `f5f171ad` chưa có sửa này cũng đỏ đúng 7 ca đó.
+
+## Phiên 10/12 (khuya) — App: tab "Lãi lỗ đơn hàng" trong chi tiết đơn (anh: "thêm một tab nữa ngay cạnh phần chi tiết đơn hàng … lôi chi tiết từng loại phí của đơn hàng từ Lãi lỗ thực hiện ra … ai không có quyền tài chính thì không có tab này") — CODE LOCAL, CHƯA COMMIT / PUSH / OTA
+- Tài liệu: [docs/MOBILE-LAI-LO-DON-HANG.md](docs/MOBILE-LAI-LO-DON-HANG.md) (khách thấy gì, số lấy từ đâu, quyền, cây tệp, đã / chưa kiểm).
+- Máy chủ: `lib/order-pnl-statement.ts` (bảng lãi lỗ một đơn từ `computePnlRow` + bậc khấu trừ của Báo cáo dòng tiền, luôn khép) + route `GET /api/finance/realized-pnl/order/:orderId` dưới cửa quyền `finance.realized-pnl` có sẵn; 20 ca test.
+- App: `components/OrderDetailTabs.tsx` (hai tab dùng chung hộp trượt + màn quét), `components/OrderPnlPanel.tsx` (thẻ lãi / lỗ + thanh tỉ trọng + nhóm lớn / dòng nhỏ), `lib/order-pnl.ts`, `accessOf().orderPnl`, `SegmentedTabs` thêm cỡ lớn có biểu tượng; 11 ca test.
+- Đã kiểm ở máy: backend `tsc` + `npm run build`, app `tsc`, 300 ca thư viện app, gọi route bằng 3 tài khoản thử (chủ 200 / nhân viên kho 403 / nhân viên có quyền 200), soi bản web của app 10 ca đơn ở 320 / 390 / 430, sáng + tối, màn quét, thẻ khóa gói. Chưa: máy thật, cỡ chữ 1,2×, số khách thật.
+- Phát hành: máy chủ lên production TRƯỚC, OTA sau (tab gọi route mới). Tài khoản thử local `thu-lai-lo@hubsell.local` (10 đơn + 2 nhân viên) còn trong database local.
+
 ## Phiên 10/12 (đêm) — Hộp Nối kho: gợi ý SKU theo mã → gần giống mã → tên + sửa lỗi "lần sau không tự chọn" (khách chê "giống 80% mà không gợi ý", "không bằng ShipXanh"; anh: "Đầu tiên là ưu tiên SKU, gần giống SKU, rồi mới tới tên" / "Cần kết hợp với tư duy của em nữa") — ĐÃ PUSH `a580463b`
 - Tài liệu: [docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md](docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md) mục 16 + 16.1.
 - Lỗi thật: hộp Nối kho nhớ sản phẩm kho của lượt mở trước nên từ lượt thứ hai không tự chọn sản phẩm kho nữa (có từ 05/11, cả khi trùng mã hệt) — sửa ở `link-drawer.tsx`.
