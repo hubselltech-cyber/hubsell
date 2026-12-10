@@ -206,43 +206,288 @@ function normName(s: string | null | undefined): string {
     .replace(/[^a-z0-9]+/g, "");
 }
 
+/** Mã sàn do MÁY dựng (khóa Hubsell `SPE-…` / `TTK-…` / `LZD-…`, hoặc dãy số id phân loại của TikTok) — không mang nghĩa để so. */
+export function isMachineKey(sku: string): boolean {
+  const s = sku.trim();
+  return !s || isFallbackSku(s) || /^\d{8,}$/.test(s);
+}
+
 /**
- * Gợi ý ghép phân loại sàn → SKU kho trong một nhóm kho đã chọn:
- *   1. trùng mã (mã sàn = mã kho, không phân biệt hoa thường);
- *   2. trùng tên phân loại (chuẩn hóa);
- *   3. sản phẩm đơn ↔ nhóm kho một SKU.
- * Mỗi SKU kho chỉ gợi ý cho MỘT dòng sàn.
+ * Tách một mã / tên thành TỪ để so gần khớp: bỏ dấu, viết hoa, cắt ở mọi ký tự không phải chữ-số và ở ranh
+ * chữ ↔ số ("350ML" → 350, ML; "1_SỮA" → 1, SUA). Giữ thứ tự xuất hiện, bỏ từ lặp.
  */
-export function suggestVariantMapping(rows: ChannelProduct[], variants: Product[]): Map<string, string> {
+export function matchTokens(s: string | null | undefined): string[] {
+  const flat = (s ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[đĐ]/g, "d")
+    .toUpperCase();
+  const out: string[] = [];
+  for (const t of flat.match(/[A-Z]+|\d+/g) ?? []) if (!out.includes(t)) out.push(t);
+  return out;
+}
+
+const isNum = (t: string) => /^\d+$/.test(t);
+
+interface TokenSide {
+  id: string;
+  /** Mọi từ của mã / tên. */
+  full: string[];
+  /** Phần RIÊNG: bỏ phần gốc chung của phía mình (gốc mã, "(2029)" ghi ở mọi phân loại…). */
+  own: string[];
+}
+
+type TextItem = { id: string; text: string | null | undefined };
+
+const tokenize = (items: TextItem[]) => items.map((it) => ({ id: it.id, full: matchTokens(it.text) })).filter((x) => x.full.length > 0);
+
+/**
+ * Dựng phần riêng cho một phía, có nhìn sang phía bên kia. "Gốc chung" = từ mà MỌI dòng phía mình đều có
+ * (≥ 2 dòng mới có gốc chung). Nhưng một từ gốc chỉ được bỏ khi bên kia cũng coi nó là gốc (mọi dòng bên kia
+ * đều có) hoặc bên kia không hề có nó (rác riêng của một phía: ST, ML, KISD, 2029). Từ gốc mà bên kia chỉ
+ * MỘT SỐ dòng có thì vẫn là phần riêng — ca kho chỉ có hai SKU "set 2": số 2 là gốc chung của kho nhưng lại là
+ * thứ phân biệt "Set 2" với "1 bịt" bên sàn, bỏ đi là ghép nhầm.
+ */
+function ownSides(mine: { id: string; full: string[] }[], theirs: { id: string; full: string[] }[]): TokenSide[] {
+  const root = mine.length >= 2 ? mine[0].full.filter((t) => mine.every((x) => x.full.includes(t))) : [];
+  const drop = root.filter((t) => {
+    const n = theirs.filter((x) => x.full.includes(t)).length;
+    return n === 0 || n === theirs.length;
+  });
+  return mine.map((x) => ({ ...x, own: x.full.filter((t) => !drop.includes(t)) }));
+}
+
+/**
+ * Điểm gần khớp của MỘT dòng sàn với MỘT SKU kho (0 = không nhận):
+ *   · phần riêng của bên này phải nằm TRỌN trong bên kia (hoặc hai phần riêng viết liền thì bằng nhau: DO + GAU = DOGAU);
+ *   · SỐ phải khớp: số trong phần riêng của mỗi bên phải có ở bên kia (1 bịt ≠ Set 2, 3-5kg ≠ 5-8kg) —
+ *     sai số là sai size / sai set, sai tồn;
+ *   · điểm = độ trùng của hai phần riêng (0..1), để "Đỏ gấu" thắng "Đỏ" khi dòng sàn là "Đỏ gấu".
+ */
+function nearScore(r: TokenSide, v: TokenSide): number {
+  if (r.own.length === 0 || v.own.length === 0) return 0;
+  if (!v.own.filter(isNum).every((n) => r.full.includes(n))) return 0;
+  if (!r.own.filter(isNum).every((n) => v.full.includes(n))) return 0;
+  if (r.own.join("") === v.own.join("")) return 1;
+  const vInR = v.own.every((t) => r.full.includes(t));
+  const rInV = r.own.every((t) => v.full.includes(t));
+  if (!vInR && !rInV) return 0;
+  const inter = v.own.filter((t) => r.own.includes(t)).length;
+  const union = new Set([...v.own, ...r.own]).size;
+  // Trùng trọn nhưng phần riêng không giao nhau (hiếm) vẫn cho điểm nhỏ để còn xếp hạng.
+  return Math.max(inter / union, 0.01);
+}
+
+/**
+ * Ghép theo điểm, CHỈ nhận cặp "chắc nhất hai chiều": SKU kho điểm cao nhất của dòng sàn (không hòa với SKU
+ * khác) đồng thời dòng sàn điểm cao nhất của SKU kho đó (không hòa với dòng khác). Lặp tới khi hết cặp —
+ * dòng "Đỏ gấu" lấy "Đỏ gấu" xong thì "Đỏ" mới còn đúng một chủ. Hòa điểm = BỎ TRỐNG, để khách chọn.
+ */
+function mutualBest(scores: Map<string, Map<string, number>>, usedVariants: Set<string>): Map<string, string> {
   const out = new Map<string, string>();
-  const used = new Set<string>();
-  const bySku = new Map(variants.map((v) => [v.skuCode.toUpperCase(), v]));
-  for (const r of rows) {
-    const v = bySku.get(r.channelSku.trim().toUpperCase());
-    if (v && !used.has(v.id)) {
-      out.set(r.id, v.id);
-      used.add(v.id);
+  const best = (cands: [string, number][]) => {
+    const sorted = cands.filter(([, sc]) => sc > 0).sort((a, b) => b[1] - a[1]);
+    if (sorted.length === 0) return null;
+    if (sorted.length > 1 && sorted[1][1] === sorted[0][1]) return null;
+    return sorted[0][0];
+  };
+  for (;;) {
+    let found = false;
+    for (const [rowId, row] of scores) {
+      if (out.has(rowId)) continue;
+      const taken = new Set([...usedVariants, ...out.values()]);
+      const v = best([...row].filter(([vid]) => !taken.has(vid)));
+      if (!v) continue;
+      const back = best([...scores].filter(([rid]) => !out.has(rid)).map(([rid, m]) => [rid, m.get(v) ?? 0] as [string, number]));
+      if (back !== rowId) continue;
+      out.set(rowId, v);
+      found = true;
     }
+    if (!found) return out;
   }
-  const byName = new Map<string, Product[]>();
+}
+
+/** Tên / mã của các phân loại sàn ĐÃ NỐI vào SKU kho này, gom theo gian (máy chủ trả sẵn ở `channelLinks`). */
+function linkedAliases(variants: Product[], field: "channelSku" | "variantName"): Map<string, { id: string; text: string }[]> {
+  const byShop = new Map<string, { id: string; text: string }[]>();
   for (const v of variants) {
-    const k = normName(v.variantName);
-    const list = byName.get(k) ?? [];
-    list.push(v);
-    byName.set(k, list);
-  }
-  for (const r of rows) {
-    if (out.has(r.id)) continue;
-    const k = normName(r.variantName);
-    if (!k) continue;
-    const v = (byName.get(k) ?? []).find((x) => !used.has(x.id));
-    if (v) {
-      out.set(r.id, v.id);
-      used.add(v.id);
+    for (const l of v.channelLinks ?? []) {
+      const text = (l[field] ?? "").trim();
+      if (!text || (field === "channelSku" && isMachineKey(text))) continue;
+      const key = `${l.channelName}:${l.shopName}`;
+      const list = byShop.get(key) ?? [];
+      list.push({ id: v.id, text });
+      byShop.set(key, list);
     }
   }
+  return byShop;
+}
+
+/** Một gợi ý: SKU kho + mức chắc. `near` = gần đúng (máy suy từ mã / tên giống một phần) — khách phải kiểm lại. */
+export interface VariantSuggestion {
+  productId: string;
+  near: boolean;
+}
+
+/**
+ * Gợi ý ghép phân loại sàn → SKU kho trong một nhóm kho đã chọn. Thứ tự anh Trung chốt 10/12/2026:
+ * MÃ trước, GẦN GIỐNG MÃ, rồi mới tới TÊN (docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md mục 16):
+ *   1. trùng mã: mã sàn = mã kho (không phân biệt hoa thường). Không trùng mã kho thì xét tiếp: mã sàn = mã của
+ *      một phân loại sàn ở gian KHÁC đang nối vào SKU kho X → gợi ý chính SKU kho X (khách đặt cùng mã giữa các
+ *      gian, mã kho thì khác). Dòng đã nối chỉ là MANH MỐI tìm SKU kho — đích nối luôn là SKU kho, không nối sàn ↔ sàn;
+ *   2. GẦN GIỐNG MÃ — so phần riêng của mã (bỏ gốc chung), số phải khớp → `near`;
+ *   3. trùng tên phân loại (chuẩn hóa): với tên kho, rồi với tên phân loại sàn gian khác đang nối vào SKU kho đó;
+ *   4. GẦN GIỐNG TÊN — cùng luật bước 2 trên tên phân loại (tên kho + tên các gian đã nối) → `near`;
+ *   5. sản phẩm đơn ↔ nhóm kho một SKU.
+ * Mỗi SKU kho chỉ gợi ý cho MỘT dòng sàn. Bước 2 và 4 hòa điểm thì bỏ trống.
+ *
+ * Phạm vi: CHỈ hộp Nối kho (khách nhìn từng dòng rồi mới bấm Nối). "Tự khớp mã trùng" hàng loạt vẫn chỉ
+ * trùng mã hệt — đừng mang luật gần khớp sang đó.
+ *
+ * @param allRows mọi phân loại của sản phẩm sàn (cả dòng đã nối) — để biết phần nào là gốc chung của các dòng.
+ */
+export function suggestVariantMapping(rows: ChannelProduct[], variants: Product[], allRows: ChannelProduct[] = rows): Map<string, VariantSuggestion> {
+  const out = new Map<string, VariantSuggestion>();
+  const used = new Set<string>();
+  const take = (rowId: string, productId: string, near: boolean) => {
+    out.set(rowId, { productId, near });
+    used.add(productId);
+  };
+  const exact = (key: (r: ChannelProduct) => string, index: Map<string, string[]>) => {
+    for (const r of rows) {
+      if (out.has(r.id)) continue;
+      const k = key(r);
+      if (!k) continue;
+      const id = (index.get(k) ?? []).find((x) => !used.has(x));
+      if (id) take(r.id, id, false);
+    }
+  };
+  const push = (index: Map<string, string[]>, k: string, id: string) => {
+    if (!k) return;
+    const list = index.get(k) ?? [];
+    if (!list.includes(id)) list.push(id);
+    index.set(k, list);
+  };
+  /** Bước gần khớp: thử từng "nguồn" (kho, rồi từng gian đã nối), mỗi cặp lấy điểm cao nhất. */
+  const near = (rowText: (r: ChannelProduct) => string | null, sources: TextItem[][]) => {
+    const rowTokens = tokenize(allRows.map((r) => ({ id: r.id, text: rowText(r) })));
+    const isOpen = (id: string) => rows.some((r) => r.id === id) && !out.has(id);
+    if (!rowTokens.some((x) => isOpen(x.id))) return;
+    const scores = new Map<string, Map<string, number>>(rowTokens.filter((x) => isOpen(x.id)).map((x) => [x.id, new Map()]));
+    for (const src of sources) {
+      const srcTokens = tokenize(src);
+      const rowSides = ownSides(rowTokens, srcTokens).filter((x) => isOpen(x.id));
+      for (const v of ownSides(srcTokens, rowTokens)) {
+        if (used.has(v.id)) continue;
+        for (const r of rowSides) {
+          const sc = nearScore(r, v);
+          const m = scores.get(r.id)!;
+          if (sc > (m.get(v.id) ?? 0)) m.set(v.id, sc);
+        }
+      }
+    }
+    for (const [rowId, productId] of mutualBest(scores, used)) take(rowId, productId, true);
+  };
+
+  // 1. Trùng mã: mã kho, rồi mã của phân loại gian khác đã nối.
+  const skuAliases = linkedAliases(variants, "channelSku");
+  const bySku = new Map<string, string[]>();
+  for (const v of variants) push(bySku, v.skuCode.trim().toUpperCase(), v.id);
+  exact((r) => r.channelSku.trim().toUpperCase(), bySku);
+  const byAliasSku = new Map<string, string[]>();
+  for (const list of skuAliases.values()) for (const a of list) push(byAliasSku, a.text.toUpperCase(), a.id);
+  exact((r) => (isMachineKey(r.channelSku) ? "" : r.channelSku.trim().toUpperCase()), byAliasSku);
+
+  // 2. Gần giống mã (mã máy không mang nghĩa → bỏ qua).
+  near((r) => (isMachineKey(r.channelSku) ? null : r.channelSku), [variants.map((v) => ({ id: v.id, text: v.skuCode })), ...skuAliases.values()]);
+
+  // 3. Trùng tên phân loại: tên kho, rồi tên phân loại gian khác đã nối.
+  const nameAliases = linkedAliases(variants, "variantName");
+  const byName = new Map<string, string[]>();
+  for (const v of variants) push(byName, normName(v.variantName), v.id);
+  exact((r) => normName(r.variantName), byName);
+  const byAliasName = new Map<string, string[]>();
+  for (const list of nameAliases.values()) for (const a of list) push(byAliasName, normName(a.text), a.id);
+  exact((r) => normName(r.variantName), byAliasName);
+
+  // 4. Gần giống tên.
+  near((r) => r.variantName, [variants.map((v) => ({ id: v.id, text: v.variantName })), ...nameAliases.values()]);
+
+  // 5. Sản phẩm đơn ↔ nhóm kho một SKU.
   if (rows.length === 1 && variants.length === 1 && !out.has(rows[0].id) && !used.has(variants[0].id)) {
-    out.set(rows[0].id, variants[0].id);
+    take(rows[0].id, variants[0].id, false);
   }
+  return out;
+}
+
+export type WarehouseAffinity = "exact" | "near" | "name" | null;
+
+/**
+ * Mức giống của một sản phẩm kho với sản phẩm sàn (để tự chọn sẵn + xếp danh sách gợi ý trong hộp Nối kho),
+ * theo thứ tự mã → gần giống mã → tên.
+ * "name" = không dính gì theo mã nhưng MỌI phân loại sàn chưa nối (từ 2 dòng trở lên) đều ghép được vào một SKU
+ * kho của sản phẩm này theo tên. Phải đủ mọi dòng: "Đỏ / Xanh" lẻ tẻ thì trùng với hàng trăm sản phẩm kho.
+ */
+export function warehouseAffinity(rows: ChannelProduct[], g: WarehouseGroup): WarehouseAffinity {
+  const code = warehouseCodeAffinity(rows, g);
+  if (code) return code;
+  return rows.length >= 2 && suggestVariantMapping(rows, g.variants).size === rows.length ? "name" : null;
+}
+
+/**
+ * Sản phẩm kho này giống sản phẩm sàn tới đâu theo MÃ:
+ *   "exact" = có phân loại trùng mã hệt · "near" = gốc mã của hai bên cùng chữ, không lệch số (ST-DNEE-350ML ↔ DNEE_KISD_350)
+ *   và có ít nhất một phân loại ghép được theo mã · null = không dính gì theo mã.
+ */
+export function warehouseCodeAffinity(rows: ChannelProduct[], g: WarehouseGroup): "exact" | "near" | null {
+  const skus = new Set(rows.map((r) => r.channelSku.trim().toUpperCase()).filter(Boolean));
+  if (g.variants.some((v) => skus.has(v.skuCode.trim().toUpperCase()))) return "exact";
+  const real = rows.filter((r) => !isMachineKey(r.channelSku));
+  if (real.length === 0) return null;
+  const root = (lists: string[][]) => lists[0].filter((t) => lists.every((l) => l.includes(t)));
+  const rowRoot = root(real.map((r) => matchTokens(r.channelSku)));
+  const whRoot = root(g.variants.map((v) => matchTokens(v.skuCode)));
+  // Gốc mã phải chung ít nhất một TỪ CHỮ ≥ 3 ký tự, và số ở gốc hai bên không được lệch (350 ≠ 800).
+  if (!rowRoot.some((t) => !isNum(t) && t.length >= 3 && whRoot.includes(t))) return null;
+  const rowNums = rowRoot.filter(isNum);
+  const whNums = whRoot.filter(isNum);
+  if (rowNums.length > 0 && whNums.length > 0 && !rowNums.every((n) => whNums.includes(n))) return null;
+  const codeOnly = real.map((r) => ({ ...r, variantName: null }));
+  const sug = suggestVariantMapping(
+    codeOnly,
+    g.variants.map((v) => ({ ...v, variantName: null })),
+    codeOnly
+  );
+  return sug.size > 0 || (real.length === 1 && g.variants.length === 1) ? "near" : null;
+}
+
+/**
+ * Từ khóa để máy TỰ TÌM sản phẩm kho khi ô tìm còn trống, thử lần lượt tới khi ra kết quả — cùng thứ tự
+ * mã → gần giống mã → tên: (1) mã sàn chuẩn đầu tiên; (2) tối đa hai từ chữ (≥ 3 ký tự) của GỐC mã chung,
+ * từ dài trước ("DNEE_KISD_350…" → DNEE, KISD; "JUMBO-1 bịt…" → JUMBO); (3) 4 → 3 → 2 chữ đầu của tên sản phẩm sàn
+ * (đã bỏ ngoặc quảng cáo ở đầu). Tối đa 6 từ khóa = 6 lượt tìm, chỉ khi các từ trước không ra gì.
+ */
+export function warehouseSeedTerms(title: string, rows: ChannelProduct[]): string[] {
+  const out: string[] = [];
+  const add = (t: string | undefined) => {
+    const s = (t ?? "").trim();
+    if (s && !out.some((x) => x.toUpperCase() === s.toUpperCase())) out.push(s);
+  };
+  const open = rows.filter((r) => !r.productId);
+  add(open.find((r) => isStandardSku(r.channelSku))?.channelSku);
+  const real = open.filter((r) => !isMachineKey(r.channelSku)).map((r) => matchTokens(r.channelSku));
+  if (real.length > 0) {
+    const root = real[0].filter((t) => real.every((l) => l.includes(t)));
+    for (const t of root.filter((x) => !isNum(x) && x.length >= 3).sort((a, b) => b.length - a.length).slice(0, 2)) add(t);
+  }
+  // Tên: bỏ phần quảng cáo trong ngoặc ở đầu ("[HSD 8/2027]", "[ nội địa thái lan]") rồi thử 4 → 3 → 2 chữ đầu —
+  // tên kho thường ngắn hơn tên đăng sàn ("BÁNH JUMBO" ↔ "Bánh Jumbo Thái Lan vị sữa…").
+  const words = title
+    .replace(/^(\s*[\[(【][^\])】]*[\])】])+/u, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  for (const n of [4, 3, 2]) if (words.length >= n) add(words.slice(0, n).join(" "));
+  if (words.length === 1) add(words[0]);
   return out;
 }

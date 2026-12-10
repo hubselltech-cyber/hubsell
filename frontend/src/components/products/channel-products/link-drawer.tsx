@@ -26,7 +26,10 @@ import {
   isStandardSku,
   suggestVariantMapping,
   variantLabel,
+  warehouseAffinity,
+  warehouseSeedTerms,
   type ChannelGroup,
+  type WarehouseAffinity,
   type WarehouseGroup,
 } from "./shared";
 
@@ -52,8 +55,17 @@ import {
  *     khi trùng mã; khách gõ gì thì tìm theo chữ khách gõ.
  *   · Mỗi dòng gợi ý + sản phẩm đã chọn mang nhãn "Tổng kho" (đối xứng với nhãn sàn ở bảng ngoài) để seller
  *     biết mình đang chọn một sản phẩm trong Tổng kho chứ không phải sản phẩm trên sàn.
+ *
+ * 10/12/2026 (khách: "giống tới 80% mà còn không gợi ý", "đăng bán sàn không bao giờ tạo SKU"; anh Trung chốt thứ tự
+ * "ưu tiên SKU, gần giống SKU, rồi mới tới tên" — docs mục 16):
+ *   · Ghép phân loại có thêm bước GẦN ĐÚNG (shared.ts › suggestVariantMapping). Dòng máy điền kiểu này mang chữ
+ *     "Gần đúng: <tên phân loại kho> — kiểm lại" + dòng đếm ở chân hộp; khách tự chọn lại thì chữ đó mất. Khách vẫn phải bấm Nối.
+ *   · Ô tìm còn trống thì máy thử LẦN LƯỢT các từ khóa mồi (mã → gốc mã → tên, warehouseSeedTerms) tới khi ra sản
+ *     phẩm kho giống (warehouseAffinity); có đúng MỘT sản phẩm giống thì chọn sẵn theo thứ tự trùng mã → gần giống mã →
+ *     mọi phân loại ghép được theo tên. Khách gõ tìm thì chỉ tự chọn khi trùng mã hệt (như trước).
+ *   · Sửa lỗi có từ 05/11: lượt mở thứ hai trở đi máy không tự chọn sản phẩm kho (xem chú thích ở chỗ setPicked).
  */
-type RowChoice = { kind: "keep" } | { kind: "product"; productId: string } | { kind: "none" };
+type RowChoice = { kind: "keep" } | { kind: "product"; productId: string; near?: boolean } | { kind: "none" };
 
 export function LinkDrawer({
   open,
@@ -82,14 +94,9 @@ export function LinkDrawer({
     [group]
   );
 
-  // Từ khóa mồi cho lúc ô tìm còn trống: mã sàn chuẩn đầu tiên, không có thì 4 chữ đầu tên. Chạy ngầm, không điền vào ô.
-  const seed = useMemo(() => {
-    if (!group) return "";
-    const firstStd = rows.find((r) => !r.productId && isStandardSku(r.channelSku))?.channelSku;
-    return firstStd ?? group.title.trim().split(/\s+/).slice(0, 4).join(" ");
-  }, [group, rows]);
-  /** Đang tìm theo gì: chữ khách gõ, ô trống thì theo từ khóa mồi. */
-  const term = debounced || seed;
+  // Từ khóa mồi cho lúc ô tìm còn trống (mã → gốc mã → tên). Chạy ngầm, không điền vào ô.
+  const seeds = useMemo(() => (group ? warehouseSeedTerms(group.title, rows) : []), [group, rows]);
+  const seedKey = seeds.join("\n");
 
   // Mở lần nào dựng lại lần đó.
   useEffect(() => {
@@ -107,24 +114,50 @@ export function LinkDrawer({
   }, [query]);
 
   useEffect(() => {
-    if (!open || !term) {
+    const terms = debounced ? [debounced] : seeds;
+    if (!open || terms.length === 0) {
       setResults([]);
       return;
     }
     let cancelled = false;
+    const unlinked = rows.filter((r) => !r.productId);
+    const rank = (a: WarehouseAffinity) => (a === "exact" ? 0 : a === "near" ? 1 : a === "name" ? 2 : 3);
+    /** Tìm một từ khóa → nhóm kho kèm mức giống, giống nhất lên đầu. */
+    const lookup = async (term: string) => {
+      const res = await fetchProducts({ search: term, page: 1, pageSize: 60, view: "grouped" });
+      return groupWarehouseProducts(res.items)
+        .map((g) => ({ g, aff: warehouseAffinity(unlinked, g) }))
+        .sort((a, b) => rank(a.aff) - rank(b.aff));
+    };
     setSearching(true);
-    fetchProducts({ search: term, page: 1, pageSize: 60, view: "grouped" })
-      .then((res) => {
+    (async () => {
+      // Khách gõ: đúng một lượt tìm. Ô trống: thử lần lượt các từ khóa mồi, dừng ở từ đầu tiên ra sản phẩm kho
+      // giống (theo mã, rồi theo tên phân loại); không từ nào ra thì bày kết quả của từ đầu tiên có kết quả.
+      let shown: Awaited<ReturnType<typeof lookup>> = [];
+      for (const term of terms) {
+        const found = await lookup(term);
         if (cancelled) return;
-        const groups = groupWarehouseProducts(res.items);
-        setResults(groups.slice(0, 8));
-        // Chưa chọn gì mà có đúng MỘT nhóm trùng mã với dòng sàn → chọn luôn (gợi ý chắc).
-        if (!picked) {
-          const skus = new Set(rows.map((r) => r.channelSku.trim().toUpperCase()));
-          const hits = groups.filter((g) => g.variants.some((v) => skus.has(v.skuCode.toUpperCase())));
-          if (hits.length === 1) setPicked(hits[0]);
+        if (found.some((x) => x.aff)) {
+          shown = found;
+          break;
         }
-      })
+        if (shown.length === 0) shown = found;
+      }
+      setResults(shown.slice(0, 8).map((x) => x.g));
+      // Chưa chọn gì mà có đúng MỘT nhóm trùng mã với dòng sàn → chọn luôn (gợi ý chắc). Khách chưa gõ gì và
+      // không có nhóm trùng mã: đúng MỘT nhóm gần giống mã thì chọn sẵn; không có nữa thì đúng MỘT nhóm mà mọi
+      // phân loại ghép được theo tên (dòng ghép gần đúng mang chữ "kiểm lại").
+      // PHẢI hỏi giá trị `picked` LÚC NÀY (setPicked dạng hàm), không đọc biến `picked` của lượt vẽ: hộp này luôn
+      // nằm sẵn trên trang nên lượt mở thứ hai còn thấy sản phẩm kho của lượt trước → máy tưởng "đã chọn rồi" và
+      // không tự chọn nữa (lỗi "lần đầu gợi ý, lần sau không" khách báo 10/12/2026).
+      const only = (a: WarehouseAffinity) => {
+        const hit = shown.filter((x) => x.aff === a);
+        return hit.length === 1 ? hit[0].g : null;
+      };
+      const has = (a: WarehouseAffinity) => shown.some((x) => x.aff === a);
+      const auto = has("exact") ? only("exact") : debounced ? null : has("near") ? only("near") : only("name");
+      if (auto) setPicked((cur) => cur ?? auto);
+    })()
       .catch(() => {
         if (!cancelled) setResults([]);
       })
@@ -135,7 +168,7 @@ export function LinkDrawer({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, term]);
+  }, [open, debounced, seedKey]);
 
   // Đổi sản phẩm kho đã chọn → gợi ý lại toàn bộ ghép.
   useEffect(() => {
@@ -145,12 +178,14 @@ export function LinkDrawer({
     }
     const sug = suggestVariantMapping(
       rows.filter((r) => !r.productId),
-      picked.variants
+      picked.variants,
+      rows
     );
     const next: Record<string, RowChoice> = {};
     for (const r of rows) {
+      const s = sug.get(r.id);
       if (r.productId) next[r.id] = { kind: "keep" };
-      else if (sug.has(r.id)) next[r.id] = { kind: "product", productId: sug.get(r.id)! };
+      else if (s) next[r.id] = { kind: "product", productId: s.productId, near: s.near };
       else next[r.id] = { kind: "none" };
     }
     setChoices(next);
@@ -158,6 +193,11 @@ export function LinkDrawer({
 
   const pendingPairs = rows.filter((r) => choices[r.id]?.kind === "product").map((r) => ({ channelProductId: r.id, productId: (choices[r.id] as { productId: string }).productId }));
   const pendingCount = pendingPairs.length;
+  /** Số dòng máy điền theo kiểu GẦN ĐÚNG mà khách chưa tự chọn lại. */
+  const nearCount = rows.filter((r) => {
+    const c = choices[r.id];
+    return c?.kind === "product" && c.near;
+  }).length;
   const unresolved = rows.filter((r) => choices[r.id]?.kind === "none").length;
 
   // Cùng một SKU kho gán cho ≥2 dòng → cảnh báo (vẫn cho nối: 2 phân loại sàn cùng về một mã là ca có thật).
@@ -256,7 +296,10 @@ export function LinkDrawer({
                 </p>
               ) : (
                 results.map((g) => {
-                  const skuHit = g.variants.some((v) => rows.some((r) => r.channelSku.trim().toUpperCase() === v.skuCode.toUpperCase()));
+                  const aff = warehouseAffinity(
+                    rows.filter((r) => !r.productId),
+                    g
+                  );
                   return (
                     <button
                       key={g.key}
@@ -269,9 +312,14 @@ export function LinkDrawer({
                         <span className="block truncate">{g.title}</span>
                         <WarehouseLine g={g} />
                       </span>
-                      {skuHit && (
+                      {aff === "exact" && (
                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">
                           <Sparkles className="size-3" /> trùng mã
+                        </span>
+                      )}
+                      {aff === "near" && (
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700">
+                          <Sparkles className="size-3" /> gần giống mã
                         </span>
                       )}
                     </button>
@@ -326,9 +374,9 @@ export function LinkDrawer({
                           </Button>
                         </div>
                       ) : (
-                        <div className="flex items-center gap-2">
+                        <div className="space-y-1">
                           <NativeSelect
-                            className={cn("h-8 min-w-0 flex-1 text-xs", c.kind === "none" && "border-amber-400")}
+                            className={cn("h-8 w-full min-w-0 text-xs", c.kind === "none" && "border-amber-400")}
                             value={c.kind === "product" ? c.productId : ""}
                             disabled={!picked}
                             onChange={(e) => (e.target.value ? setRow(r.id, { kind: "product", productId: e.target.value }) : setRow(r.id, { kind: "none" }))}
@@ -342,6 +390,14 @@ export function LinkDrawer({
                               </option>
                             ))}
                           </NativeSelect>
+                          {c.kind === "product" && c.near && (
+                            // Kèm tên phân loại kho máy vừa chọn: trên điện thoại ô chọn chỉ đủ chỗ cho phần đầu mã
+                            // ("ST-DNEE-35…" giống hệt nhau ở mọi dòng) — không có tên thì khách không kiểm được.
+                            <p className="flex items-start gap-1 text-xs text-amber-700">
+                              <Sparkles className="mt-0.5 size-3 shrink-0" />
+                              <span className="min-w-0 break-words">Gần đúng: {nearLabel(picked, c.productId)} — kiểm lại</span>
+                            </p>
+                          )}
                         </div>
                       )}
                     </td>
@@ -358,6 +414,11 @@ export function LinkDrawer({
               Tổng kho
             </Link>{" "}
             trước rồi quay lại nối. Trang này chỉ nối, không tạo sản phẩm kho.
+          </p>
+        )}
+        {nearCount > 0 && (
+          <p className="text-xs text-amber-700">
+            {formatNumber(nearCount)} phân loại máy ghép theo mã / tên GẦN GIỐNG (chưa trùng hệt) — xem lại từng dòng trước khi bấm Nối.
           </p>
         )}
         {dupTargets.size > 0 && (
@@ -382,6 +443,12 @@ export function LinkDrawer({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Tên để khách nhận ra SKU kho máy vừa gợi ý: tên phân loại, không có thì mã SKU. */
+function nearLabel(g: WarehouseGroup | null, productId: string): string {
+  const v = g?.variants.find((x) => x.id === productId);
+  return v ? (v.variantName ?? "").trim() || v.skuCode : "";
 }
 
 /**

@@ -462,6 +462,9 @@ router.get("/", async (req: AuthRequest, res, next) => {
               channelSku: c.channelSku,
               channelName: c.channel.channelName,
               shopName: c.channel.shopName,
+              // Tên phân loại trên sàn của dòng đã nối (10/12/2026): hộp Nối kho dùng làm "tên phụ" của SKU kho
+              // khi gợi ý ghép cho gian kế tiếp (frontend channel-products/shared.ts › suggestVariantMapping).
+              variantName: c.variantName,
               itemId: itemId || null,
               modelId: modelId || null,
               stockSyncEnabled: stockSyncOn(c, c.channel),

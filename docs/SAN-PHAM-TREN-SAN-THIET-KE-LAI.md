@@ -345,3 +345,82 @@ chưa đo.
 - **Bề ngang:** dải số 464 → 654px. Thanh bên mở, màn < ~1470px thì cụm 3 nút bên phải rớt xuống dòng hai (+44px); bảng không
   cuộn ngang ở 1280 / 1440 / 1536 / 1700.
 - **Kiểm:** xem PROGRESS phiên 28/11 (5). Prod lên `88eebb06`, tài khoản không gian thấy đủ 5 nhóm; chưa kiểm trên shop có dữ liệu thật, chưa nhìn ảnh giao diện tối.
+
+## 16. Khách chê hộp "Nối kho" không gợi ý SKU (10/12/2026) — ĐÃ LÀM trên local (mục 16.1), CHƯA commit / push
+
+**Khách kêu (anh chuyển, hai ảnh 21:21 + 21:29):** "Lần đầu thì gợi ý điền SKU luôn, lần sau cho shop khác thì không", "giống tới 80% mà
+còn không gợi ý", "không bằng ShipXanh gợi ý chuẩn".
+- Ca 1 (TikTok · Sóc shop NHÀ BÈ): kho `ST-DNEE-350ML…`, sàn `DNEE_KISD_350…`, phân loại sàn "Đỏ gấu(2029)", "Đỏ(date 2029)", "Vàng (date 2…)",
+  "Xanh(2029)" → cả 4 dòng trống; khách phải tự gõ "Dnee" mới thấy sản phẩm kho.
+- Ca 2 (Shopee · Soc-HÀNG T…): kho `JUMBO-1-SUA · 1_SỮA`, `JUMBO-2-SUA · 2_SỮA`…; sàn "1 bịt VỊ SỮA" mã `JUMBO-1 bịt V…`, "Set 2 sữa" mã
+  `JUMBO- 2 sữa…` → chỉ 1 / 5 dòng được điền.
+
+**Gốc (đọc mã `link-drawer.tsx` + `shared.ts › suggestVariantMapping`, KHÔNG phải lỗi chạy):** máy chỉ điền khi (1) mã sàn trùng HỆT mã kho,
+hoặc (2) tên phân loại trùng HỆT sau khi bỏ dấu / khoảng trắng. "Lần đầu điền luôn" = sản phẩm kho dựng từ chính gian đầu nên mã giống hệt;
+gian sau đặt mã khác → cả hai luật trượt. Sản phẩm kho cũng chỉ tự chọn khi trùng mã; từ khóa mồi là mã sàn đầu tiên, tìm không ra thì
+không thử theo tên sản phẩm → khách phải tự gõ.
+**Chưa kiểm số thật:** câu SQL chỉ đọc (mã + tên phân loại kho ST-DNEE / hai gian) bị công cụ chặn bấm chạy 10/12 tối; hai ảnh khách đủ
+thấy mã khác nhau, nhưng tên phân loại kho của ca 1 chưa thấy.
+
+**Vướng luật cũ:** anh chốt 15/10 + 22/10 "chỉ trùng mã, không khớp mềm" (mục 6.3; memory feedback-khach-phai-dat-sku-giong-nhau).
+
+**Em đề xuất lúc đầu (anh đã chốt hướng, bản đã làm ở mục 16.1):**
+- A. CHỈ trong hộp Nối kho (khách nhìn từng dòng rồi mới bấm Nối): thêm bước 3 "gần khớp" — tách mã + tên thành từ (bỏ dấu, tách số khỏi chữ),
+  phân loại kho được gợi ý khi MỌI từ của nó có trong dòng sàn, SỐ phải khớp đúng (1 ≠ 2, giữ an toàn size / set), chọn ứng viên nhiều từ
+  khớp nhất, hòa thì bỏ trống, mỗi SKU kho chỉ một dòng. Dòng gợi ý kiểu này viền vàng + chữ "gợi ý gần đúng — kiểm lại". Ước trên ảnh (chữ bị cắt,
+  chưa chạy mã): JUMBO ra 4/5 (dòng "Set sữa+ soc…" để trống đúng vì kho không có phân loại đó), Dnee phụ thuộc tên phân loại kho.
+- B. Từ khóa mồi: mã sàn không ra sản phẩm kho nào thì tìm tiếp theo tên sản phẩm sàn, có đúng một nhóm kho thì tự chọn sẵn.
+- GIỮ NGUYÊN "Tự khớp mã trùng" hàng loạt = chỉ trùng mã (không ai xem lại từng dòng ở đó).
+
+**10/12 tối, anh chuyển lời khách: "đăng bán sàn không bao giờ tạo SKU trên sàn".** Khớp với mã: phân loại không có mã thì cột mã sàn là
+khóa Hubsell TỰ GHÉP — Shopee `{SKU sản phẩm} ({tên phân loại})` (`shopeeChannelSku`, ghi chú 22/10 "rất phổ biến") hoặc `SPE-…`, TikTok
+dãy số id phân loại. Với tệp khách này luật "trùng mã" KHÔNG BAO GIỜ khớp được; tín hiệu duy nhất là TÊN phân loại (+ tên sản phẩm).
+→ Em bổ sung A2: mỗi SKU kho lấy thêm làm "tên phụ" các tên phân loại sàn ĐÃ NỐI vào nó ở gian trước (học từ lần nối gian đầu), so gần
+khớp với cả tên kho lẫn tên phụ. Cần máy chủ trả kèm tên phân loại đã nối khi tìm sản phẩm kho cho hộp này.
+
+### 16.1 ĐÃ LÀM 10/12 đêm (anh: "Đầu tiên là ưu tiên SKU, gần giống SKU, rồi mới tới tên" / "Đấy là gợi ý của anh. Cần kết hợp với tư duy của em nữa") — local, CHƯA commit / push
+
+**Tìm thêm được một LỖI THẬT khi soi màn — đúng câu "lần đầu gợi ý luôn, lần sau thì không":** hộp Nối kho luôn nằm sẵn trên trang
+(`channel-products-page.tsx` không gỡ nó khi đóng). Lượt mở thứ hai, đoạn "có đúng một sản phẩm kho trùng mã thì chọn sẵn" đọc biến
+`picked` của lượt vẽ cũ — còn là sản phẩm kho của lượt TRƯỚC — nên tưởng khách đã chọn rồi và không tự chọn nữa. Lỗi có từ bản 05/11,
+đúng cả với mã trùng hệt: tải trang xong nối sản phẩm đầu thì máy chọn sẵn + điền, từ sản phẩm thứ hai phải tự gõ tìm. Thấy lại trên
+local (mở Dnee rồi mở Jumbo: Jumbo hiện "gần giống mã" mà không được chọn), sửa bằng `setPicked((cur) => cur ?? …)`, mở lại đúng trình tự
+đó thì Jumbo được chọn sẵn. Chưa chạy lại bản cũ để chụp lỗi; suy từ mã + lượt thấy trên local.
+
+**Luật ghép phân loại** (`shared.ts › suggestVariantMapping`, CHỈ hộp Nối kho — "Tự khớp mã trùng" hàng loạt không đổi):
+1. Trùng mã hệt — mã sàn = mã kho. Không trùng mã kho thì xét tiếp: mã sàn = mã của một phân loại sàn ở GIAN KHÁC đang nối vào SKU
+   kho X → gợi ý chính SKU kho X. Ví dụ kho `KHO-0001`, phân loại Shopee mã `AOTHUN-DEN-M` đã nối vào `KHO-0001`; phân loại TikTok cũng
+   mã `AOTHUN-DEN-M` → gợi ý `KHO-0001`. Dòng đã nối chỉ là MANH MỐI để tìm SKU kho; đích nối LUÔN là SKU kho, không nối sàn ↔ sàn
+   (anh hỏi lại 10/12: "Yêu cầu phải là nối vào sản phẩm kho mà").
+2. Gần giống mã → dòng mang chữ "Gần đúng: <tên phân loại kho> — kiểm lại". Mã máy (`SPE-…`, dãy số id TikTok) không đem so.
+3. Trùng tên phân loại (bỏ dấu) — với tên kho, rồi với tên phân loại sàn gian khác đang nối vào SKU kho đó ("học từ lần nối trước",
+   cũng chỉ là manh mối như bước 1).
+4. Gần giống tên → cũng mang chữ "Gần đúng".
+5. Sản phẩm đơn ↔ nhóm kho một SKU (như cũ).
+
+**Phần của em thêm vào ý anh:**
+- So PHẦN RIÊNG chứ không so cả mã: bỏ gốc chung của từng phía (`ST-DNEE-350ML`, `DNEE_KISD_350`, "(2029)" ghi ở mọi dòng). Một từ gốc
+  chỉ được bỏ khi bên kia cũng coi là gốc hoặc không hề có nó — kho chỉ có hai SKU "set 2" thì số 2 vẫn phải so (test có ca này).
+- Phần riêng của bên này phải nằm TRỌN trong bên kia (`1` + `SUA` ⊂ "JUMBO-1 bịt VỊ SỮA"); viết liền cũng nhận (`DO` + `GAU` = `DOGAU`).
+- SỐ phải khớp: số ở phần riêng của mỗi bên phải có ở bên kia → "1 bịt" không rơi vào "set 2", "3-5kg" không rơi vào "5-8kg", "L" ≠ "XL".
+- Chỉ nhận cặp chắc nhất HAI CHIỀU, hòa điểm thì bỏ trống ("Sữa" của kho không được đoán giữa "1 bịt sữa" và "Set 2 sữa").
+- Học từ gian đã nối: không cần bảng mới — máy chủ đã có sẵn dòng nối, chỉ thêm trường `variantName` vào `channelLinks` của
+  `GET /api/products` (một dòng ở `backend/src/routes/products.ts`; trước đó có `select` mà không trả ra).
+
+**Tự tìm sản phẩm kho khi ô tìm còn trống** (`warehouseSeedTerms` + `warehouseAffinity`): thử lần lượt mã sàn chuẩn → tối đa hai từ chữ
+của gốc mã (`DNEE`, `JUMBO`) → 4 / 3 / 2 chữ đầu tên sản phẩm (đã bỏ ngoặc quảng cáo ở đầu như "[HSD 8/2027]"); dừng ở từ khóa đầu tiên ra
+sản phẩm kho "giống". Tối đa 6 lượt `GET /api/products`, chỉ lúc mở hộp và chỉ khi các từ trước không ra. Chọn sẵn khi có đúng MỘT sản
+phẩm: trùng mã → gần giống mã (gốc mã cùng một từ chữ ≥ 3 ký tự, số ở gốc không lệch — 350 ≠ 800, và có phân loại ghép được theo mã) →
+mọi phân loại (≥ 2 dòng) ghép được theo tên. Khách tự gõ tìm thì chỉ tự chọn khi trùng mã hệt (như cũ). Danh sách kết quả có thêm nhãn
+"gần giống mã".
+
+**Kiểm:** 19 ca test xanh (`channel-products/__tests__/suggest-variant-mapping.test.ts`, dựng theo hai ảnh khách — phần đuôi mã / tên bị
+cắt "…" trong ảnh là SUY RA, không phải số đọc từ production); frontend `tsc` + `eslint` sạch; backend `tsc` sạch. Soi local (shop thử
+`noi-kho-demo@hubsell.test`, script dựng ở scratchpad, không commit): Dnee 4/4 gần đúng theo mã + tự chọn bản 350ml chứ không phải 800ml;
+Jumbo Shopee 4/5 (dòng "sữa + socola" để trống đúng); Jumbo TikTok không đặt mã 4/4 theo tên; kem chống nắng 2 dòng chắc (học từ gian đã
+nối) + 1 gần đúng; bấm Nối thật 4 phân loại → bảng ngoài "Nối 4/5". Cỡ màn: 1440 sáng, 1280 tối, 390 sáng + tối — không tràn ngang.
+
+**Chưa:** số thật của hai ca khách (SQL chỉ đọc bị công cụ chặn — tên phân loại kho của Dnee chưa thấy, nếu kho đặt mã kiểu `-01 … -14` và
+tên khác hẳn tên sàn thì vẫn không gợi ý được); production; `npm run build`; app mobile không có hộp này (khách dùng web trên điện thoại).
+**Biết mà để nguyên:** chữ "· mã máy" cạnh mã sàn có dấu cách ("JUMBO-1 bịt VỊ SỮA") là luật `isStandardSku` cũ, dễ gây hiểu nhầm; ô chọn
+trên điện thoại chỉ đủ chỗ cho phần đầu mã.
