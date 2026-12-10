@@ -12,6 +12,8 @@ import {
   annotationOn,
   assignableChannels,
   availableLayouts,
+  knownLayouts,
+  layoutScope,
   featuredSamples,
   platformSupport,
   previewPlatforms,
@@ -198,4 +200,30 @@ test("kiểu mẫu: đổi kiểu là có thay đổi chưa lưu; chỉ cho ch�
   assert.deepEqual(availableLayouts(s, ["c1"]), ["inside"]);
   // Máy chủ bản cũ không trả `layouts` → coi như chỉ có kiểu Chuẩn.
   assert.deepEqual(availableLayouts(state()), ["inside"]);
+});
+
+test("mẫu khuyết: chỉ hiện thẻ kiểu có sàn in được; nói rõ kiểu chỉ áp cho một phần đơn", () => {
+  const s = state({
+    platforms: [
+      { platform: "SHOPEE", ready: true, legacy: false, layouts: ["inside", "trim1", "trim2"], layoutCarriers: { trim1: ["SPX Express"], trim2: ["SPX Express"] } },
+      { platform: "TIKTOK", ready: true, legacy: false, layouts: ["inside"] },
+      { platform: "LAZADA", ready: false, legacy: false, layouts: [] },
+    ],
+    channels: [
+      { id: "c1", shopName: "A", platform: "TIKTOK", templateId: null },
+      { id: "c2", shopName: "B", platform: "SHOPEE", templateId: null },
+    ],
+  });
+  // "Chèn đuôi phiếu" / "Rút gọn" chưa sàn nào in được → không hiện thẻ (kể cả thẻ khóa).
+  assert.deepEqual(knownLayouts(s), ["inside", "trim1", "trim2"]);
+  assert.equal(layoutScope(s, "inside"), null);
+  assert.equal(layoutScope(s, "trim1"), "Shopee giao qua SPX Express");
+  // Mẫu riêng chỉ gán gian Shopee: vẫn phải nói rõ hãng.
+  assert.equal(layoutScope(s, "trim2", ["c2"]), "Shopee giao qua SPX Express");
+  // Sàn in được kiểu này với mọi hãng và shop chỉ có sàn đó → không cần nói thêm.
+  const all = state({
+    platforms: [{ platform: "SHOPEE", ready: true, legacy: false, layouts: ["inside", "trim1"], layoutCarriers: { trim1: null } }],
+    channels: [{ id: "c2", shopName: "B", platform: "SHOPEE", templateId: null }],
+  });
+  assert.equal(layoutScope(all, "trim1"), null);
 });

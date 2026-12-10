@@ -32,7 +32,7 @@ import { ChannelName, Prisma, Role } from "@prisma/client";
 import { channelScope } from "../lib/channel-filter";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
-import { platformHasMold, platformLayouts, realMoldCarriers, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
+import { layoutCarriers, platformHasMold, platformLayouts, realMoldCarriers, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
 import { previewOps, previewPdf } from "../services/label-print/preview";
 import { PRINT_SAMPLES } from "../services/label-print/samples";
 import { SHOP_MESSAGE_MAX } from "../services/label-print/template/content-rules";
@@ -246,6 +246,12 @@ router.get("/v2", async (req: AuthRequest, res, next) => {
         carriers: allowSample ? null : realMoldCarriers(platform),
         // Kiểu mẫu in ra được thật với sàn này (khuôn đã đo chỗ cho kiểu đó). Kiểu chưa có → in theo "inside".
         layouts: platformLayouts(platform, { allowSample }),
+        // Kiểu mẫu chỉ in được với vài hãng của sàn (vd mẫu khuyết: mới có Shopee · SPX Express) → màn nói rõ.
+        layoutCarriers: Object.fromEntries(
+          platformLayouts(platform, { allowSample })
+            .filter((l) => l !== "inside")
+            .map((l) => [l, layoutCarriers(platform, l, { allowSample })])
+        ),
         legacy: overlaySupported(platform) && legacyCanPlace(set.legacy[platform], autoDetectEnabled()),
       })),
       overrides,

@@ -10,7 +10,7 @@ import {
   FAKE_TIKTOK_TABLE_TOP,
 } from "../../fulfillment/fake-label-pdf";
 import { anchorKey, codeBoxes, pieceReport, readLabelGeometry } from "../molds/measure";
-import { moldFitsCarrier, moldPlacement, platformHasMold, platformLayouts, realMoldCarriers, resolveMold } from "../molds/resolve";
+import { layoutCarriers, moldFitsCarrier, moldPlacement, platformHasMold, platformLayouts, realMoldCarriers, resolveMold } from "../molds/resolve";
 import type { OrderFacts } from "../order-facts";
 import { embedPrintFonts, pdfMeasurer } from "../paint-pdf";
 import { renderOrderLabel } from "../render";
@@ -93,17 +93,21 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(moldPlacement(spx, "compact").compact!.keep.length).toBeGreaterThanOrEqual(5);
     // Khuôn thật SPX đã điền số đo cho hai kiểu mới nhưng còn THỬ: đường in bỏ qua, chỉ script đo dùng.
     const real = LABEL_MOLDS.find((m) => m.key === "shopee-spx-express")!;
-    expect(real.trialLayouts).toEqual(["tail", "compact", "trim1", "trim2"]);
+    expect(real.trialLayouts).toEqual(["tail", "compact"]);
     expect(moldPlacement(real, "tail")).toEqual({ layout: "inside", zone: real.zone, compact: null, footer: real.footer, trim: null });
     expect(moldPlacement(real, "compact").layout).toBe("inside");
     expect(moldPlacement(real, "tail", { allowTrial: true }).layout).toBe("tail");
     expect(moldPlacement(real, "compact", { allowTrial: true }).layout).toBe("compact");
     const ghn = LABEL_MOLDS.find((m) => m.key === "shopee-ghn")!;
     expect(moldPlacement(ghn, "compact", { allowTrial: true }).layout).toBe("inside");
-    // Mẫu khuyết trên khuôn thật còn THỬ (SPX hai mẫu, TikTok một mẫu): đường in vẫn về Chuẩn, chỉ script đo dùng.
-    expect(moldPlacement(real, "trim1")).toEqual({ layout: "inside", zone: real.zone, compact: null, footer: real.footer, trim: null });
-    expect(moldPlacement(real, "trim2").layout).toBe("inside");
-    expect(moldPlacement(real, "trim1", { allowTrial: true })).toEqual({ layout: "trim1", zone: real.zone, compact: null, footer: real.footer, trim: real.trims!.trim1 });
+    // Mẫu khuyết SPX ĐÃ BẬT (10/12): đường in dùng thật. TikTok một mẫu còn THỬ: đường in về Chuẩn, chỉ script đo dùng.
+    expect(moldPlacement(real, "trim1")).toEqual({ layout: "trim1", zone: real.zone, compact: null, footer: real.footer, trim: real.trims!.trim1 });
+    expect(moldPlacement(real, "trim2").trim).toEqual(real.trims!.trim2);
+    // Giao Hàng Nhanh chưa có mẫu khuyết → shop chọn mẫu khuyết thì đơn GHN in theo Chuẩn.
+    expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: false })).toEqual(["SPX Express"]);
+    expect(layoutCarriers(ChannelName.SHOPEE, "trim2", { allowSample: false })).toEqual(["SPX Express"]);
+    expect(layoutCarriers(ChannelName.SHOPEE, "tail", { allowSample: false })).toBeNull();
+    expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: true })).toBeNull();
     const tiktokReal = LABEL_MOLDS.find((m) => m.key === "tiktok-packing-slip")!;
     expect(tiktokReal.trialLayouts).toEqual(["trim1"]);
     expect(tiktokReal.trims?.trim2).toBeUndefined();
@@ -113,8 +117,8 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(tiktokReal.trims!.trim1!.notes.bottom).toBeGreaterThan(tiktokReal.zone.top);
     expect(moldPlacement(ghn, "trim1", { allowTrial: true }).layout).toBe("inside");
     expect(moldPlacement(spx, "trim2")).toEqual({ layout: "trim2", zone: spx.zone, compact: null, footer: spx.footer, trim: spx.trims!.trim2 });
-    // Production: chỉ có kiểu Chuẩn; sàn chưa có khuôn → rỗng. Máy dev: tem mẫu có thêm các kiểu đang vẽ thử.
-    expect(platformLayouts(ChannelName.SHOPEE, { allowSample: false })).toEqual(["inside"]);
+    // Production: Shopee có Chuẩn + hai mẫu khuyết, TikTok chỉ Chuẩn; sàn chưa có khuôn → rỗng. Máy dev: tem mẫu có thêm các kiểu đang vẽ thử.
+    expect(platformLayouts(ChannelName.SHOPEE, { allowSample: false })).toEqual(["inside", "trim1", "trim2"]);
     expect(platformLayouts(ChannelName.TIKTOK, { allowSample: false })).toEqual(["inside"]);
     expect(platformLayouts(ChannelName.LAZADA, { allowSample: false })).toEqual([]);
     expect(platformLayouts(ChannelName.SHOPEE, { allowSample: true })).toEqual(["inside", "tail", "compact", "trim1", "trim2"]);

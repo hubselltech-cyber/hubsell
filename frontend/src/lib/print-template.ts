@@ -66,6 +66,36 @@ export function availableLayouts(state: PrintTemplateState, channelIds?: string[
   return LAYOUT_OPTIONS.map((o) => o.key).filter((k) => found.has(k));
 }
 
+/** Kiểu mẫu mà ÍT NHẤT một sàn (bất kỳ) in ra được thật — kiểu chưa sàn nào in được thì KHÔNG hiện thẻ. */
+export function knownLayouts(state: PrintTemplateState): PrintLayout[] {
+  const found = new Set<PrintLayout>(["inside"]);
+  for (const p of state.platforms) for (const l of p.layouts ?? []) found.add(l);
+  return LAYOUT_OPTIONS.map((o) => o.key).filter((k) => found.has(k));
+}
+
+const SCOPE_LABEL: Record<ChannelName, string> = { SHOPEE: "Shopee", TIKTOK: "TikTok", LAZADA: "Lazada", OFFLINE: "Cửa hàng" };
+
+/**
+ * Kiểu mẫu chỉ in được với MỘT PHẦN đơn của shop (vài sàn / vài hãng vận chuyển) → câu nói rõ phần nào, vd
+ * "Shopee giao qua SPX Express". null = mọi đơn in được chú thích đều theo kiểu này (không cần nói thêm).
+ */
+export function layoutScope(state: PrintTemplateState, layout: PrintLayout, channelIds?: string[]): string | null {
+  if (layout === "inside") return null;
+  const platforms = previewPlatforms(state, channelIds)
+    .map((p) => state.platforms.find((x) => x.platform === p))
+    .filter((p): p is NonNullable<typeof p> => Boolean(p && (p.ready || p.legacy)));
+  const able = platforms.filter((p) => (p.layouts ?? []).includes(layout));
+  if (able.length === 0) return null;
+  const limited = able.some((p) => (p.layoutCarriers?.[layout] ?? null) !== null);
+  if (able.length === platforms.length && !limited) return null;
+  return able
+    .map((p) => {
+      const carriers = p.layoutCarriers?.[layout] ?? null;
+      return carriers ? `${SCOPE_LABEL[p.platform]} giao qua ${carriers.join(", ")}` : SCOPE_LABEL[p.platform];
+    })
+    .join("; ");
+}
+
 /** Bật mẫu mà không tích ô nào và không có dòng nhắn → tờ in ra y như phiếu sàn. */
 export function printsNothing(t: PrintTemplate): boolean {
   return (

@@ -1448,3 +1448,69 @@ dòng SKU, trên cả tờ kèm. Mẫu khuyết còn thử: `platformLayouts` pr
 
 **Kiểm trước push:** backend `tsc` + `npm run build` sạch, phần in + route 228 ca xanh; web `tsc` + eslint + `npm run build`
 sạch, test thư viện trang 11/11. Kết quả vẽ thử trên tem thật: mục 10.28.
+
+### 10.28 VẼ THỬ mẫu khuyết trên tem thật (10/12, ~11:00–11:30) — bản `b652aa29`, sửa ở `59662edb`
+
+Chạy trên worker (chỉ đọc, không lưu tệp tem, chữ trên tem đã che; bốn tệp kết quả tạm trong `/tmp` đã xóa), đơn mẫu K
+(có lời nhắn người mua + ghi chú shop), `PROBE_RENDER=1 PROBE_LAYOUT=trim1|trim2 PROBE_SAMPLE=K`.
+
+| Lượt | Tem | Kết quả |
+|---|---|---|
+| SPX khuyết 1, gian nhiều đơn nhất | 6 | **6/6 SẠCH**: khung chính L10,5 B131 R210,5 T251 đúng; khung ghi chú L9,7 B5,8 R287,3 T78,6 đúng toạ độ; phần xóa che trọn 89 mẩu chữ, cắt ngang 0; ảnh / mã 0; mảnh tiền thu [1] nhãn trọn 7 mẩu, [2] số tiền trọn 1 mẩu, cắt 0; 0 tờ kèm |
+| SPX khuyết 2, gian thứ hai | 6 | 5/6 sạch (che trọn 145 mẩu chữ, mảnh tiền thu trọn). **1 tem bị cắt:** dòng hàng thấp nhất của sàn ở đơn nhiều món (x 11,3…48,7, y 125,8…131,4) vắt qua đỉnh phần xóa 130,3 — hở 0,7 pt so với đáy ô hàng hóa 131 → **sửa: đỉnh phần xóa = 131** (`59662edb`) |
+| TikTok khuyết 1, Standard shipping, hai gian | 12 | 12/12 giống nhau: khung chính L5 B5 R293 T131 đúng, thêm 8 dòng, ngoài khung 0; khung ghi chú L62,4 B136,2 R280,1 T187,8 đúng toạ độ, 5 dòng ghi chú; phần xóa che trọn 11 mẩu chữ, cắt ngang 0; ảnh 0. Script báo "!! XEM LAI" SAI vì `inkBlocks` gom lưới kẻ của cả tem thành một khối L14,8 B140 R280,6 T339 → sửa script (`59662edb`): chỉ xét khối mực không rộng hơn phần xóa + đếm ô mực nhỏ (ô QR) trong phần xóa |
+
+**Chạy lại sau khi sửa (bản `59662edb`, web + worker, ~11:40):** SPX khuyết 2 trên ĐÚNG gian thứ hai, 6 tem — **6/6 SẠCH**
+(khung ghi chú L9,7 B5,8 R287,3 T107 đúng toạ độ; che trọn 145–146 mẩu chữ, cắt ngang 0; ảnh 0; khối mực 0, ô mực nhỏ trong
+phần xóa 0; mảnh tiền thu trọn). Tệp tạm đã xóa; `/tmp` của worker chỉ còn thư mục đệm của công cụ.
+
+**Những dòng của tem bị mẫu khuyết bỏ (nội dung đã che, chỉ thấy dáng):**
+- SPX khuyết 1 (10 dòng): hàng "Tiền thu… / Khối lượng…" (93,6), ba dòng ô chữ ký (82,4 / 73,4 / 65,9), số tiền (58,5 — được đặt lại),
+  "Chỉ dẫn giao hàng" (41,2), **một mẩu chữ ngắn dạng "xx 9 xxxx" ở x 172,5…198,8 y 35,3** (chưa biết là gì — chân tem của dòng
+  nhắn trước đây vẫn giữ mẩu này), ba dòng chân tem (24,0 / 15,8 / 6,8).
+- SPX khuyết 2: thêm bốn dòng lưu ý của sàn (104,8…128,8), nhãn + ngày + giờ đặt hàng ở cột phải, và phần đuôi danh sách hàng
+  của sàn nếu đơn nhiều món.
+- TikTok khuyết 1 — ô phải: một dòng dạng "xxxxx xxxxx: 9.999 xx" (khối lượng), "xxxxx xx(9): 18 chữ số" (mã đơn), một dòng có
+  ngày dạng 9999-99-99, một dòng nhãn kết thúc bằng dấu hai chấm; ô giữa: bốn dòng chữ (một dòng kết thúc "!", một dòng ".").
+  Dòng 175,7 còn có một dãy 12 chữ số ở mép trái (x 12,8, ngoài phần xóa) — không bị đụng.
+- Mã QR nhỏ TikTok (L17,4 B143,4 cạnh 41,9, mép phải 59,3) cách phần xóa (mép trái 62,4) 3,1 pt; mã QR lớn (đáy 192,5) cách
+  đỉnh phần xóa (187,8) 4,7 pt — theo số đo 04:20 của hai gian Standard shipping.
+
+**Chưa kiểm / còn mở:**
+- ~~Đơn COD có số tiền thu DÀI~~ — đã soi ở mục 10.29 (9 đơn tiền thu sáu chữ số, nằm trọn mảnh).
+- Tem TikTok dịch vụ / hãng khác Standard shipping chưa vẽ thử (dải đáy lệch vài pt) → chưa bật được trên khuôn chung.
+- Chưa in ra giấy; chưa ai nhìn tem thật bằng mắt. Nội dung chữ ở các ô bị bỏ của TikTok vẫn chưa đọc — ⏳ anh nhìn tem giấy.
+- Mẫu khuyết vẫn ở `trialLayouts`: khách chưa thấy — anh mở trang thật hỏi "Các mẫu chưa lên à em" (thẻ "Mẫu phiếu" chỉ
+  hiện khi sàn có từ hai kiểu in ra được thật). ⏳ anh chốt bật mẫu nào. Em đề xuất bật hai mẫu khuyết SPX; TikTok chưa bật
+  được trên khuôn chung.
+
+### 10.29 BẬT hai mẫu khuyết cho Shopee · SPX Express (10/12) — anh Trung: "Vậy đợi test xong hết thì push"
+
+**Thử thêm trước khi bật (worker bản `59662edb`, chỉ đọc, tệp tạm đã xóa):** SPX khuyết 1 trên gian THỨ BA, 14 tem —
+**14/14 SẠCH**. Trong đó 9 tem có số tiền thu sáu chữ số (dáng "999,999 xxx", x 26,1…129,4 — rộng 103,3 pt, mảnh giữ lại rộng
+136,8 pt), 5 tem tiền thu một chữ số: mảnh tiền thu lấy trọn ở cả 14. Cộng dồn: khuyết 1 = 20 tem / 2 gian, khuyết 2 = 12 tem
+(lượt sau sửa 6/6), tổng 32 tem thật / 3 gian. Số tiền bảy chữ số trở lên chưa gặp; theo bề rộng chữ thì còn vừa (≈ 8,6 pt /
+ký tự → 10 ký tự + " VND" ≈ 125 pt < 136,8) — đây là ước lượng, chưa đo trên tem thật.
+
+**Production đổi gì:**
+- Gỡ `trim1`, `trim2` khỏi `trialLayouts` của khuôn thật `shopee-spx-express` (còn lại `tail`, `compact` vẫn thử).
+- Shop có gian Shopee thấy thẻ **"Mẫu phiếu"** với ba lựa chọn: Chuẩn · Thêm ô ghi chú · Ô ghi chú lớn. Mặc định vẫn là Chuẩn —
+  shop không đổi thì tem in y như trước.
+- Shop chọn mẫu khuyết: đơn Shopee giao qua SPX Express **có** lời nhắn người mua / ghi chú shop / dòng nhắn → tem bị bỏ phần
+  cuối, giữ tiền thu, in ô ghi chú riêng. Đơn không có ghi chú, đơn Giao Hàng Nhanh, đơn TikTok → in theo Chuẩn.
+- Máy chủ trả thêm `platforms[].layoutCarriers` (kiểu → hãng áp dụng; `layoutCarriers()` ở `molds/resolve.ts`). Web ghi một câu
+  dưới lưới thẻ: "Mẫu Thêm ô ghi chú, Ô ghi chú lớn hiện áp dụng cho đơn Shopee giao qua SPX Express. Đơn khác in theo mẫu Chuẩn."
+- Web chỉ hiện thẻ kiểu mà CÓ sàn in được (`knownLayouts`): "Chèn đuôi phiếu" / "Rút gọn" chưa bật nên không hiện, thay vì hiện
+  thẻ khóa.
+- Thống kê lượt in "ghi chú bị cắt" tính cả ghi chú nằm ở ô ghi chú riêng (`annotate.ts`).
+
+**Kiểm:** backend `tsc` + `npm run build` sạch, phần in + route 228 ca xanh; web `tsc` + eslint + `npm run build` sạch, test thư
+viện trang 12/12 (1 ca mới). Soi màn ở máy chạy **không** dùng khuôn mẫu (giống production): ba thẻ, câu phạm vi; nền sáng 1440,
+nền tối 1280 / 1440 / 1700 — không tràn ngang.
+
+**Chưa:**
+- In ra giấy / nhìn tem thật bằng mắt (⏳ anh).
+- App điện thoại: chưa có thẻ chọn mẫu; shop đã chọn mẫu khuyết trên web thì hình xem trước trong app không vẽ ô ghi chú riêng
+  (in thật vẫn đúng; app lưu mẫu không làm mất kiểu đã chọn — `readPrintTemplateInput` giữ `layout` cũ). Chờ OTA.
+- Mẩu chữ ngắn y 35,3 trên tem SPX mà khuyết 1 bỏ — chưa biết là gì.
+- TikTok khuyết 1 vẫn thử (phải tách khuôn theo dịch vụ + anh xem nội dung ô bị bỏ). GHN chưa có mẫu khuyết.

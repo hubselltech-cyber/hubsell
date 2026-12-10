@@ -283,12 +283,13 @@ export const LABEL_MOLDS: LabelMold[] = [
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
     zone: { left: 10.5, bottom: 131, right: 210.5, top: 251 },
-    // Các kiểu dưới đã điền số đo thật nhưng CHƯA bật → còn ở chế độ thử (mẫu khuyết: anh Trung 10/12,
-    // "push và vẽ thử đi").
+    // "Chèn đuôi phiếu" / "Rút gọn" đã điền số đo thật nhưng CHƯA bật → còn ở chế độ thử.
     tail: SPX_TAIL,
     compact: SPX_COMPACT,
+    // Mẫu khuyết (ô ghi chú riêng, giữ tiền thu) — ĐÃ BẬT 10/12: vẽ thử trên 32 tem thật / 3 gian đạt (docs mục
+    // 10.28–10.29: khuyết 1 20 tem, khuyết 2 12 tem, có 9 đơn tiền thu sáu chữ số); anh Trung: "đợi test xong hết thì push".
     trims: { trim1: SPX_TRIM1, trim2: SPX_TRIM2 },
-    trialLayouts: ["tail", "compact", "trim1", "trim2"],
+    trialLayouts: ["tail", "compact"],
     // Dòng nhắn của shop ở chân tem — vẽ thử trên 18 tem thật / 3 gian ĐẠT (docs mục 10.24), anh Trung
     // 10/12/2026: "Bật đi em" → BẬT (không còn cờ `footerTrial`).
     footer: SPX_FOOTER,

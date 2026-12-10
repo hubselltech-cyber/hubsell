@@ -11571,6 +11571,8 @@ export interface PrintTemplatePlatform {
   carriers?: string[] | null;
   /** Kiểu mẫu in ra được thật với sàn này; kiểu không có ở đây thì in theo "inside". */
   layouts?: PrintLayout[];
+  /** Kiểu mẫu chỉ in được với đơn của các hãng này trên sàn (null / thiếu = mọi hãng sàn in được chú thích). */
+  layoutCarriers?: Partial<Record<PrintLayout, string[] | null>>;
 }
 
 export interface PrintTemplateState {

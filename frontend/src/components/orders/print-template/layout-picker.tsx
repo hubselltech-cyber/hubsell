@@ -76,46 +76,66 @@ export function LayoutPicker({
   value,
   onChange,
   available,
+  shown,
+  scope,
   disabled,
 }: {
   value: PrintLayout;
   onChange: (layout: PrintLayout) => void;
   /** Kiểu in ra được thật với ít nhất một sàn của shop. */
   available: PrintLayout[];
+  /** Kiểu được HIỆN thẻ (có sàn nào đó in được) — kiểu chưa sàn nào in được thì không hiện. Thiếu = hiện hết. */
+  shown?: PrintLayout[];
+  /** Kiểu chỉ in được với một phần đơn của shop → câu nêu phần đó (vd "Shopee giao qua SPX Express"). */
+  scope?: (layout: PrintLayout) => string | null;
   disabled?: boolean;
 }) {
+  const options = LAYOUT_OPTIONS.filter((o) => !shown || shown.includes(o.key) || value === o.key);
+  // Kiểu chỉ áp cho một phần đơn: gom các kiểu cùng phạm vi vào MỘT câu dưới lưới thẻ (thẻ hẹp không bị dài thêm).
+  const scopes = new Map<string, string[]>();
+  for (const o of options) {
+    const only = available.includes(o.key) ? scope?.(o.key) : null;
+    if (only) scopes.set(only, [...(scopes.get(only) ?? []), o.title]);
+  }
   return (
-    <div role="radiogroup" aria-label="Mẫu phiếu" className="grid gap-2 2xl:grid-cols-3">
-      {LAYOUT_OPTIONS.map((o) => {
-        const usable = available.includes(o.key);
-        const picked = value === o.key;
-        return (
-          <button
-            key={o.key}
-            type="button"
-            role="radio"
-            aria-checked={picked}
-            disabled={disabled || !usable}
-            onClick={() => onChange(o.key)}
-            className={cn(
-              "relative flex items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              picked ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border bg-card hover:bg-muted/60",
-              (disabled || !usable) && "cursor-not-allowed opacity-60 hover:bg-card"
-            )}
-          >
-            <Thumb layout={o.key} />
-            <span className="grid min-w-0 gap-0.5">
-              <span className="font-medium text-slate-900">{o.title}</span>
-              <span className={TEXT_SUB}>{usable ? o.hint : "Chưa in được với vận đơn của sàn shop đang dùng."}</span>
-            </span>
-            {picked && (
-              <span className="absolute right-2 top-2 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                <Check className="size-3" />
+    <div className="grid gap-2">
+      <div role="radiogroup" aria-label="Mẫu phiếu" className="grid gap-2 2xl:grid-cols-3">
+        {options.map((o) => {
+          const usable = available.includes(o.key);
+          const picked = value === o.key;
+          return (
+            <button
+              key={o.key}
+              type="button"
+              role="radio"
+              aria-checked={picked}
+              disabled={disabled || !usable}
+              onClick={() => onChange(o.key)}
+              className={cn(
+                "relative flex items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                picked ? "border-primary bg-primary/5 ring-1 ring-primary" : "border-border bg-card hover:bg-muted/60",
+                (disabled || !usable) && "cursor-not-allowed opacity-60 hover:bg-card"
+              )}
+            >
+              <Thumb layout={o.key} />
+              <span className="grid min-w-0 gap-0.5">
+                <span className="font-medium text-slate-900">{o.title}</span>
+                <span className={TEXT_SUB}>{usable ? o.hint : "Chưa in được với vận đơn của sàn shop đang dùng."}</span>
               </span>
-            )}
-          </button>
-        );
-      })}
+              {picked && (
+                <span className="absolute right-2 top-2 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                  <Check className="size-3" />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {[...scopes].map(([only, titles]) => (
+        <p key={only} className={TEXT_SUB}>
+          Mẫu {titles.join(", ")} hiện áp dụng cho đơn {only}. Đơn khác in theo mẫu Chuẩn.
+        </p>
+      ))}
     </div>
   );
 }

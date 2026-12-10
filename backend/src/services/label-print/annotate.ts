@@ -161,7 +161,8 @@ export async function planAnnotations(input: {
         if (done.applied) {
           stats.applied += 1;
           stats.extraSheets += done.extraSheets;
-          if (done.composed?.truncatedNotes) stats.truncatedNotes += 1;
+          // Mẫu khuyết: ghi chú nằm ở khung riêng (`footer`) → cắt ở đó cũng tính.
+          if (done.composed?.truncatedNotes || done.footer?.truncatedNotes) stats.truncatedNotes += 1;
         } else if (missed) {
           stats.missed += 1;
         }

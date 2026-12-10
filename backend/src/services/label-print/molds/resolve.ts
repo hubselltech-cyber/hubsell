@@ -126,6 +126,22 @@ export function platformLayouts(platform: ChannelName, opts: { allowSample: bool
   return out;
 }
 
+const moldHasLayout = (m: LabelMold, layout: PrintLayout): boolean =>
+  layout === "inside" || (layout === "tail" ? Boolean(m.tail) : layout === "compact" ? Boolean(m.compact) : Boolean(m.trims?.[layout]));
+
+/**
+ * Kiểu mẫu này in ra được thật với đơn của HÃNG VẬN CHUYỂN nào trên sàn (khuôn đã bật chỗ cho kiểu đó) — để
+ * màn nói rõ "áp dụng cho đơn giao qua …", đơn hãng khác in theo Chuẩn. null = mọi hãng mà sàn in được chú thích.
+ */
+export function layoutCarriers(platform: ChannelName, layout: PrintLayout, opts: { allowSample: boolean; molds?: LabelMold[] }): string[] | null {
+  const usable = (opts.molds ?? LABEL_MOLDS).filter(
+    (m) => m.platform === platform && !m.trial && (opts.allowSample ? m.sampleOnly : !m.sampleOnly)
+  );
+  const has = usable.filter((m) => moldHasLayout(m, layout) && layoutLive(m, layout, false));
+  if (has.length === 0 || has.length === usable.length || has.some((m) => !m.carriers?.length)) return null;
+  return [...new Set(has.flatMap((m) => m.carriers ?? []))];
+}
+
 /**
  * Mẫu khuyết: chia nội dung của MỘT đơn thành phần vào khung ghi chú (`side`) và phần ở lại ô hàng hóa
  * (`main`). null = đơn không có gì cho khung ghi chú → không khuyết, in như kiểu Chuẩn.

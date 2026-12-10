@@ -19,7 +19,7 @@ import {
   type PrintTemplate,
   type PrintTemplateState,
 } from "@/lib/api";
-import { availableLayouts, printsNothing, sameTemplate } from "@/lib/print-template";
+import { availableLayouts, knownLayouts, layoutScope, printsNothing, sameTemplate } from "@/lib/print-template";
 import { qk } from "@/lib/query-keys";
 import { TEXT_SUB } from "@/lib/typography";
 import { useApiQuery } from "@/lib/use-api-query";
@@ -142,6 +142,8 @@ function Editor({ state }: { state: PrintTemplateState }) {
                 value={draft.layout}
                 onChange={(layout) => change({ ...draft, layout })}
                 available={layouts}
+                shown={knownLayouts(state)}
+                scope={(l) => layoutScope(state, l, override?.channelIds)}
                 disabled={!canEdit || saving || !draft.enabled}
               />
             </CardContent>
