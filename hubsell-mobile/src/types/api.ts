@@ -811,6 +811,67 @@ export interface AdjustStockBulkResponse {
 }
 
 // ============================================================
+// SẢN PHẨM KHO THEO MẪU — GET / PUT /api/products/:id/group (backend services/product-group-edit.ts).
+// App dùng cho hộp sửa nhanh giá ở Kho › Tồn kho và màn Sửa sản phẩm (11/12/2026); chỉ chép trường app dùng.
+// ============================================================
+
+/** SKU sàn đã nối đang đặt giá vốn RIÊNG của gian (khác giá ở Tổng kho). */
+export interface ProductOwnCostDto {
+  shopName: string;
+  channelName: string;
+  /** Phân loại (hoặc mã SKU) của dòng trên sàn. */
+  label: string;
+  costPrice: number;
+}
+
+export interface ProductGroupVariantDto {
+  id: string;
+  skuCode: string;
+  variantName: string | null;
+  sellingPrice: number;
+  /** Vắng khi người này không thấy tài chính (`costPriceHidden`). */
+  costPrice?: number | null;
+  quantityInStock: number;
+  /** Số SKU sàn đang nối vào dòng này. */
+  linkedChannels: number;
+  /** Rỗng với người không thấy tài chính. */
+  ownCosts?: ProductOwnCostDto[];
+}
+
+export interface ProductGroupDto {
+  /** Dòng đã hỏi — id nào của mẫu cũng mở ra cùng một mẫu. */
+  anchorId: string;
+  productName: string;
+  imageUrl: string | null;
+  variants: ProductGroupVariantDto[];
+  /** Người này không được biết lẫn sửa giá vốn. */
+  costPriceHidden: boolean;
+  /** Số phân loại thêm tối đa trong một lần lưu. */
+  addMax: number;
+}
+
+/** Thân PUT — chỉ gửi dòng CÓ đổi và trường CÓ đổi; dòng không gửi thì máy chủ giữ nguyên. */
+export interface ProductGroupSavePayload {
+  productName: string;
+  variants: { id: string; skuCode?: string; variantName?: string; sellingPrice?: number; costPrice?: number }[];
+  added: { skuCode: string; variantName: string; sellingPrice: number; costPrice?: number; stock?: number }[];
+  /** SKU sàn đã nối có giá riêng lệch giá kho: "follow" = theo giá mới, "keep" = giữ giá riêng (mặc định). */
+  ownCost?: "follow" | "keep";
+}
+
+export interface ProductGroupSaveResult extends ProductGroupDto {
+  backfilledOrderLines: number;
+  followedSkus: number;
+  keptOwnSkus: number;
+}
+
+/** POST /api/finance/cost-prices/gift-check — mã đang là quà tặng mà nhập giá này thì bao nhiêu đơn bị vượt doanh thu. */
+export interface GiftCostCheck {
+  giftOrders: number;
+  exceedOrders: number;
+}
+
+// ============================================================
 // TRỢ LÝ QUẢNG CÁO — GET /api/quang-cao/{shopee|lazada} (backend routes/ads.ts),
 // chỉ chép phần màn Quảng cáo của app dùng.
 // ============================================================

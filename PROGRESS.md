@@ -6,6 +6,27 @@
 
 ---
 
+## Phiên 11/12 (tối) — Kho trên app: hộp mẫu ba tab + Chọn nhiều + màn Sửa sản phẩm. Anh: "Thôi em cứ làm trước để xem lên nó sẽ như thế nào. Làm cẩn thận, code sạch, gọn, đảm bảo cấu trúc tree chuyên nghiệp" — ĐÃ CODE Ở MÁY + chạy thử bản web, CHƯA commit / push / OTA
+
+- **Làm gì:** Kho › Tồn kho, hộp mẫu thêm thanh Tồn kho · Giá bán · Giá vốn; "Chọn nhiều" / "Điền cả nhóm" + thanh điền chung ba ô + nút "Điền cho N phân loại" (ghi nháp, chưa lưu); MỘT nút Lưu (hỏi giá vốn trước → tồn → giá); bút chì → màn Sửa sản phẩm (tên, tên phân loại, mã SKU, thêm phân loại, xóa phân loại — chỉ chủ shop). Chỉ sản phẩm kho, không đụng sàn (anh chốt 11/12).
+- **Không đổi:** máy chủ (dùng `PUT /api/products/:id/group`, `/api/inventory/adjust(-bulk)`, `DELETE /api/products/:id`, `gift-check` sẵn có), thư viện, `app.json` → đi OTA được. Nhân viên không có lá `warehouse.products` thấy hộp y như cũ.
+- **Cây tệp:** `hubsell-mobile/src/api/products.ts`, `lib/{stock-view,product-quick-edit,product-edit}.ts` (+ 27 ca test), `components/stock/*` (5 tệp), `components/ChoiceOverlay.tsx`, `theme/form.ts`, `screens/ProductEditScreen.tsx`, `app/product-edit.tsx`; `screens/StockPage.tsx` 1058 → 515 dòng; sửa nhỏ `types/api.ts`, `lib/permissions.ts`, `SegmentedTabs.tsx`, `ProductNewScreen.tsx`. Seed thử: `backend/scripts/dev-seed-kho-sua-nhanh.ts` (chỉ database localhost).
+- **Đã kiểm:** app + backend `tsc` sạch; 48 ca test lib xanh; lint không lỗi mới; chạy trọn luồng trên bản web của app với shop thử (điền cả nhóm → lưu → hộp hỏi giá vốn riêng → đọc lại API đúng số; thêm / xóa phân loại; ba loại tài khoản; 320 px nền tối với mẫu 100 phân loại).
+- **Chưa kiểm:** máy thật (bàn phím ảo, kéo đóng hộp, phím Back Android), cỡ chữ 1,2×, màn 430, ca tồn xong giá hỏng trên màn, câu hỏi giá vốn quà tặng, độ mượt màn Sửa với 100 dòng.
+- **Chờ anh:** ba ô hay một ô ở thanh điền chung; gõ đè tồn "Đặt bằng" (chưa làm); xếp ngang hay dọc hai ô ở màn Sửa; thử máy thật.
+- **Thêm khuya 11/12 — Chọn nhiều có kiểu LƯỚI:** anh gửi ảnh lưới chọn nhanh của ShipXanh ("khách đang phải vuốt rất nhiều để tích… 50 phân loại thì đi tìm khá lâu") rồi chốt "Không phải bỏ hẳn mà mình thêm tùy chọn dạng lưới" → hai nút đổi kiểu xem danh sách / lưới ở hàng "Xếp theo"; lần đầu là danh sách, máy nhớ lựa chọn (`hubsell.stockSelectView`); lưới 2–3 cột tự chia theo độ dài nhãn, mỗi ô một dòng số theo tab đang mở, vẫn chia mục + chạm đầu mục chọn cả nhóm. Tệp: `components/stock/StockSelectMode.tsx`, `useSelectView.ts` (mới), `StockSheet.tsx`, `lib/stock-view.ts` (+ 1 ca test → 49 ca xanh), `StockPage.tsx`. Soi 390 sáng + 320 tối 100 phân loại. Vẫn CHƯA commit / OTA. Docs mục 9.7.
+- **Thêm khuya 11/12 — tên phân loại / mã SKU luôn đủ chữ:** anh hỏi "Đã test trường hợp sku dài chưa? … sku phải luôn đủ ký tự để dễ nhìn" → lúc đó CHƯA test tên thật dài, ô lưới đang cắt ở 2 dòng. Đã sửa: bỏ mọi `numberOfLines` trên tên phân loại / mã SKU trong hộp mẫu (lưới, danh sách, dòng nhập tồn / giá, đầu mục, hộp hỏi giá vốn riêng); lưới chia 3 / 2 / 1 cột theo tên dài nhất (`estimateLabelWidth` + `selectGridColumns`). Seed thêm hai mẫu tên dài; soi 390 + 320, không cắt, không tràn ngang. 49 ca test xanh. Chưa thử máy thật. Docs mục 9.7.
+- **Sổ:** `docs/MOBILE-KHO-SUA-HANG-LOAT-KHAO-SAT.md` mục 9 (hiện trạng mã), `docs/README.md`.
+
+## Phiên 11/12 (chiều) — Khách gửi ảnh ShipXanh xin nâng cấp Kho trên app (sửa đồng loạt giá / tồn theo phân loại + sửa chi tiết sản phẩm); anh: "khảo sát và xem có làm được không? Đã làm là phải làm tốt hơn" — ĐÃ KHẢO SÁT, CHƯA CODE
+- Tài liệu: [docs/MOBILE-KHO-SUA-HANG-LOAT-KHAO-SAT.md](docs/MOBILE-KHO-SUA-HANG-LOAT-KHAO-SAT.md).
+- Sản phẩm Tổng kho: máy chủ đủ đường (`PUT /api/products/:id/group` cho giá bán / giá vốn / tên / thêm phân loại; `adjust-bulk`; `inventory/set` + `stocktake` cho gõ đè tồn) → lát A1 (chọn nhiều phân loại, một số áp chung) + B (sửa sản phẩm trên app) chỉ là việc của app, đi OTA.
+- Bài đăng trên sàn: Hubsell chỉ đẩy TỒN; chưa có đường sửa giá bán / tên / mô tả / ảnh / phân loại trên Shopee, TikTok, Lazada → lát S1 / S2 là tích hợp mới, chưa tra API.
+- **Anh chốt phạm vi (11/12): "phần này chỉ là sản phẩm kho thôi. Nên giá bán cũng là giá bán ở sản phẩm kho, không liên quan tới sàn"** → bỏ S1 / S2, không hỏi lại khách.
+- Còn chờ anh: gọi làm A1 + B; có lật chốt 04/10 (app không gõ đè tồn); đổi ảnh sản phẩm kho làm cùng đợt hay để sau.
+- Anh: "tư duy cấu trúc nghiên cứu kỹ, đặc biệt là trải nghiệm dùng thật … đơn giản, nhanh, dễ dùng nhưng cũng phải đẹp" → thiết kế ở docs mục 8: giữ đường nhập từng dòng như hôm nay; thêm thanh Tồn kho · Giá bán · Giá vốn, chế độ "Chọn nhiều" + thanh điền chung ba ô, MỘT nút Lưu; bút chì mở màn Sửa sản phẩm. Đã gửi anh bản mẫu bấm thử (chưa phải app thật). Chờ anh duyệt mục 8.5.
+- Chưa: đo production, tra API ba sàn, dùng thử ShipXanh.
+
 ## Phiên 11/12 (~13:20) — Anh gửi ảnh HQ đỏ "Dung lượng DB 86 %": "kiểm tra dung lượng database xem đã cần nâng cấp chưa" — ĐÃ ĐO, KHÔNG cần nâng; sửa mẫu số ổ 12 → 18 GB, CHƯA commit / push
 - Tài liệu: [docs/HQ-SUC-KHOE.md](docs/HQ-SUC-KHOE.md) mục 11/12.
 - Supabase đã tự nở ổ 12 → 18 GB ~12:40 11/12 (10,61 / 18 GB = 60 %); thẻ HQ đỏ vì `CURRENT_INFRA.dbSizeMb` còn 12.288 → sửa 18.432, `dbPlan` "ổ 18GB"; test thêm ca số prod 11/12 (65 ca sức khỏe + 564 ca config/services xanh, `tsc` sạch). Lên prod thẻ về ~58 %.

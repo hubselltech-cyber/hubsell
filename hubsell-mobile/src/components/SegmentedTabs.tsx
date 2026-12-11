@@ -12,6 +12,9 @@ import { hapticSelect } from "@/lib/haptics";
  * `size="lg"` (10/12/2026, hai tab của hộp chi tiết đơn): viên cao 44 px — đủ cỡ ngón tay — chữ 13 px, có
  * biểu tượng trước nhãn; tab đang chọn tô biểu tượng màu nhấn của app. Nhãn tự co cho vừa một dòng khi máy
  * hẹp hoặc cỡ chữ hệ thống lớn.
+ *
+ * `dot` (11/12/2026, ba tab Tồn kho · Giá bán · Giá vốn của hộp mẫu): chấm xanh sau nhãn = tab đó đang có thay
+ * đổi chưa lưu.
  */
 export function SegmentedTabs<K extends string>({
   options,
@@ -20,7 +23,7 @@ export function SegmentedTabs<K extends string>({
   size = "md",
   className = "",
 }: {
-  options: ReadonlyArray<{ key: K; label: string; icon?: keyof typeof Ionicons.glyphMap }>;
+  options: ReadonlyArray<{ key: K; label: string; icon?: keyof typeof Ionicons.glyphMap; dot?: boolean }>;
   value: K;
   onChange: (key: K) => void;
   size?: "md" | "lg";
@@ -41,7 +44,11 @@ export function SegmentedTabs<K extends string>({
           <Pressable
             key={opt.key}
             className={`flex-1 items-center ${
-              large ? "min-h-[44px] flex-row justify-center gap-1 rounded-xl px-1" : "rounded-lg py-2"
+              large
+                ? "min-h-[44px] flex-row justify-center gap-1 rounded-xl px-1"
+                : opt.dot
+                  ? "flex-row justify-center gap-1 rounded-lg py-2"
+                  : "rounded-lg py-2"
             } ${active ? "bg-white dark:bg-slate-600" : ""}`}
             style={active ? { elevation: 1 } : undefined}
             onPress={() => {
@@ -50,7 +57,7 @@ export function SegmentedTabs<K extends string>({
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
-            accessibilityLabel={opt.label}
+            accessibilityLabel={opt.dot ? `${opt.label}, có thay đổi chưa lưu` : opt.label}
           >
             {opt.icon ? (
               <Ionicons name={opt.icon} size={large ? 16 : 14} color={active ? "#10b981" : idleIcon} />
@@ -67,6 +74,7 @@ export function SegmentedTabs<K extends string>({
             >
               {opt.label}
             </Text>
+            {opt.dot ? <View className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> : null}
           </Pressable>
         );
       })}

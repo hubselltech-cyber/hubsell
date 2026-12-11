@@ -12,7 +12,7 @@ import { Notice } from "@/components/ArrangeSheet";
 import { Card } from "@/components/Card";
 import { groupVN } from "@/lib/format";
 import { hapticTap } from "@/lib/haptics";
-import { accessOf, hasPermission } from "@/lib/permissions";
+import { accessOf } from "@/lib/permissions";
 import {
   EMPTY_PRODUCT_DRAFT,
   PRODUCT_MONEY_DIGITS,
@@ -27,15 +27,8 @@ import {
   type ProductErrors,
 } from "@/lib/product-new";
 import { useKeyboardScroll } from "@/lib/useKeyboardScroll";
+import { BORDER_BAD, BORDER_OK, ERROR, HINT, INPUT, LABEL } from "@/theme/form";
 import { TABULAR } from "@/theme/tokens";
-
-const LABEL = "mb-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300";
-const INPUT =
-  "rounded-xl border bg-slate-50 px-3.5 py-3 text-[15px] text-slate-900 dark:bg-slate-950 dark:text-slate-100";
-const BORDER_OK = "border-slate-200 dark:border-slate-700";
-const BORDER_BAD = "border-red-400 dark:border-red-500/70";
-const HINT = "mt-1 text-[11px] leading-4 text-slate-400 dark:text-slate-400";
-const ERROR = "mt-1 text-[11px] font-medium leading-4 text-red-600 dark:text-red-400";
 
 /**
  * THÊM SẢN PHẨM (04/12/2026, lát 2 app của màn chọn "Bán trên sàn / Bán tại cửa hàng" — docs/
@@ -52,7 +45,7 @@ export function ProductNewScreen() {
   const router = useRouter();
   const { user } = useAuth();
   // Giá vốn: cùng cửa với máy chủ (canSeeFinancials — chủ shop hoặc có một lá "finance.*"); không có thì ẩn ô.
-  const canCost = accessOf(user).owner || hasPermission(user?.permissions ?? [], "finance");
+  const canCost = accessOf(user).productCost;
   const { scrollRef, onInputFocus } = useKeyboardScroll();
   const [draft, setDraft] = useState<ProductDraft>(EMPTY_PRODUCT_DRAFT);
   // Lỗi từng ô chỉ hiện SAU lần bấm Lưu đầu tiên — không đỏ cả form khi khách chưa gõ gì.

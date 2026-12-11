@@ -26,6 +26,9 @@ import type { AuthUser } from "../types/api";
  *   returns    Kho → Đơn hoàn            /api/warehouse            → "warehouse.returns"
  *   pos        Kho → Bán tại quầy        /api/pos                  → "warehouse.pos" (LÁ: so đúng chữ)
  *   productCreate màn Thêm sản phẩm      /api/sao-chep-san-pham    → "operations.copy-listing"
+ *   productEdit   sửa sản phẩm kho      PUT /api/products/:id/group → "warehouse.products" (LÁ riêng: quyền "orders"
+ *              chỉ mở nhập / xuất tồn, không mở sửa giá / tên / phân loại)
+ *   productCost   thấy + sửa giá vốn kho canSeeFinancials (backend middleware/auth.ts) → nhánh "finance"
  *   orderPnl   tab Lãi lỗ đơn hàng       /api/finance/realized-pnl → "finance.realized-pnl"
  *              (tab thứ hai trong hộp chi tiết đơn — tiền lãi là số TÀI CHÍNH, không đi theo quyền "orders")
  *   costPrices màn Giá vốn               /api/finance/sku-products → "finance.cost-prices"
@@ -64,6 +67,16 @@ export interface AppAccess {
    * POST /api/sao-chep-san-pham/warehouse-only: lá "operations.copy-listing" (như nút "Tạo sản phẩm" của web).
    */
   productCreate: boolean;
+  /**
+   * Sửa sản phẩm kho trên app (11/12/2026): tab Giá bán trong hộp mẫu ở Kho › Tồn kho + màn Sửa sản phẩm. Cùng cửa
+   * với PUT /api/products/:id/group — nhân viên chỉ có quyền Đơn hàng vẫn nhập / xuất tồn như trước, không sửa giá.
+   */
+  productEdit: boolean;
+  /**
+   * Được thấy và sửa GIÁ VỐN của sản phẩm kho (tab Giá vốn của hộp mẫu) — chép luật canSeeFinancials của máy chủ:
+   * chủ shop hoặc có ít nhất một quyền trong nhánh "finance". Máy chủ vẫn là bên quyết (`costPriceHidden`).
+   */
+  productCost: boolean;
   /**
    * Tab "Lãi lỗ đơn hàng" trong hộp chi tiết đơn (10/12/2026): giá vốn + lợi nhuận của từng đơn. Cùng lá với trang
    * Lãi/Lỗ thực hiện của web — nhân viên kho / vận hành không có lá này thì hộp chi tiết đơn y như trước.
@@ -115,6 +128,8 @@ export function accessOf(user: Pick<AuthUser, "role" | "permissions"> | null | u
     warehouse: stock || returns || pos,
     orderPnl: can("finance.realized-pnl"),
     productCreate: can("operations.copy-listing"),
+    productEdit: can("warehouse.products"),
+    productCost: can("finance"),
     costPrices: can("finance.cost-prices"),
     expenses: can("finance.expenses"),
     notifications: NOTIFICATION_PERMISSION_KEYS.some(can),
