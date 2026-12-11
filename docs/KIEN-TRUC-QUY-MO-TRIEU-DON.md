@@ -311,7 +311,7 @@ Giới hạn còn lại: mốc lấy từ "thời điểm sàn cập nhật đơ
 
 ---
 
-## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã lên production `1f2fff21` 23:30 11/12, xem 10.6)
+## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã lên production `1f2fff21` 23:30 11/12, bảng đã thu gọn 23:46, xem 10.6)
 
 Anh Trung 11/12 ~22:30, sau lượt đo "khách kêu tải trang chậm" (`docs/HQ-SUC-KHOE.md` mục 11/12 ~22:05): *"Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm."*
 
@@ -410,7 +410,7 @@ Anh Trung: "Duyệt, làm 4.0".
 
 **Việc còn lại của 4.0:** đọc thẻ ở giờ đỉnh 13–15h và 21–22h (xếp hạng thật thay cho số 22:15 ngoài đỉnh); lọc log `[Đo request]` của `finance/analytics` theo `nguồn` / `nhân viên` / `tham số` để chốt nguồn gọi trùng. Hai số này là đầu vào của lát 4.1 – 4.3.
 
-### 10.6. Nhật ký lát 4.1 — Hàng đợi: việc đã xong rời bảng nóng (11/12/2026 ~23:05–23:35; commit `1f2fff21`, LÊN PRODUCTION 23:30)
+### 10.6. Nhật ký lát 4.1 — Hàng đợi: việc đã xong rời bảng nóng (11/12/2026 ~23:05–23:50; commit `1f2fff21`, LÊN PRODUCTION 23:30, BẢNG ĐÃ THU GỌN 23:46)
 
 Anh Trung: "Làm tiếp". Máy đo của lát 4.0 lúc đó chưa có mẫu giờ nào (mốc đặt lại 23:01 vì worker khởi động lại theo commit tài liệu; mẫu đầu ≈ 00:03 12/12), nên số dưới đây lấy bằng cách trừ thống kê hiện tại cho mốc 23:01 — cùng phép trừ của máy đo, hai lần đọc ở phút thứ 7.
 
@@ -476,7 +476,19 @@ Chọn **1**. Phương án 2 không tới gốc (câu đếm của thư viện l
 - **Đã thấy trên production (SQL chỉ đọc, ba lần đọc 23:30:25 / 23:32:10 / 23:34:27):** việc `completed` mới nhất trong bảng dừng ở **23:31:43**, số dòng đứng nguyên 175.716 qua hai lần đọc cuối, trong khi `webhook_events` vẫn sang SUCCESS đều (23:32 46, 23:33 51 sự kiện / phút). Hai phút 23:30–23:31 còn 17 việc / phút nằm lại = worker bản cũ chạy song song lúc chuyển bản. Không có việc `failed` nào.
 - **Chưa:** tệp bảng chưa nhỏ lại (175.716 dòng cũ còn đó tới hai lượt dọn 21:12 kế tiếp) nên câu đếm mỗi phút lúc này vẫn đọc ~108 MB — số trước / sau thật chỉ có sau khi tệp co. Chưa đọc log worker trên Render (dòng "việc xong rời bảng ngay"); kết luận ở trên là từ dữ liệu trong bảng.
 
-**Còn chờ anh:** sau khi lên có chạy hai câu thu gọn ở (e) không, hay chờ xem tệp tự co.
+**(g) Thu gọn bảng trên production (11/12 23:46–23:50) — anh Trung: "Làm luôn"**
+
+Chạy đúng hai câu ở (e) qua SQL Editor, từng câu một lượt. Trước khi chạy đã đọc: không có khóa nào trên bảng, không có giao dịch nào mở quá 20 giây; lần đọc 23:43 số dòng vẫn đứng 175.716 (việc `completed` mới nhất 23:31:43).
+
+| | Trước (23:46:00) | Sau (23:50:02) |
+|---|---|---|
+| Cỡ bảng (cả chỉ mục) | 130 MB (heap 108 MB, chỉ mục 22 MB) | **152 kB** (heap 24 kB); ngay sau `VACUUM (FULL)` là 128 kB |
+| Số dòng | 175.716, đều `completed` | 0–1 (lúc đọc có 1 việc đang chạy) |
+| Câu đếm mỗi phút trên bảng này | 107,6 MB đọc đĩa / lượt, 796 ms / lượt (đo 23:08) | **4 lượt kế tiếp: 0 trang đọc đĩa, tổng 2 ms** (`pg_stat_statements`: lượt 86.419 → 86.423, trang đọc đĩa đứng nguyên 303.244.375) |
+
+- `DELETE … WHERE state = 'completed'` xong trong chưa tới 10 giây; `VACUUM (FULL, ANALYZE)` xong lúc **23:46:54**, trả kết quả trong chưa tới 2 giây (không đo được chính xác thời gian giữ khóa). Đủ 8 chỉ mục sau khi dựng lại.
+- Sự kiện đơn không khựng: `webhook_events` SUCCESS 23:45 42, **23:46 51**, 23:47 42, 23:48 44, 23:49 59 sự kiện / phút; không dòng nào kẹt PENDING, không FAILED; `evt.dead` 30 phút gần nhất 0 việc; số đếm `evt.order` trong `pgboss.queue` chờ 0 / đang chạy 0 / hỏng 0.
+- **Chưa:** số của cả database (tổng đọc đĩa, IOwait, `P2028`, dòng `[Đo request]`) trước / sau — đọc ở thẻ HQ "Câu lệnh đọc đĩa nhiều nhất" và trang Supabase vào giờ đỉnh 12/12; mức ổn định của bảng sau một ngày chạy thật (mô phỏng 0,2 MB, prod có thể vài MB); hai câu theo khóa (`upsertQueued`, `hasLiveJob`) chưa có lượt nào sau khi thu gọn để đọc số.
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 
