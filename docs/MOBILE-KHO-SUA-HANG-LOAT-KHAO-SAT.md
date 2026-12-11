@@ -1,7 +1,7 @@
 # App mobile — Kho: sửa đồng loạt giá / tồn theo phân loại + sửa sản phẩm (KHẢO SÁT)
 
 > 11/12/2026. Khách gửi ba ảnh app ShipXanh và đề xuất hai việc cho Kho trên app Hubsell. Anh Trung: "khảo sát và xem có làm được không? Đã làm là phải làm tốt hơn".
-> **Trạng thái (11/12 khuya): lát A1 + B ĐÃ PHÁT HÀNH — commit + push master + OTA kênh production runtime 1.6.1 (mã commit, nhóm OTA, cách rút lại ở mục 9.9). Mới chạy thử trên bản web của app với shop thử, CHƯA thử máy thật. Hiện trạng mã ở mục 9.** Anh: "Thôi em cứ làm trước để xem lên nó sẽ như thế nào. Làm cẩn thận, code sạch, gọn, đảm bảo cấu trúc tree chuyên nghiệp".
+> **Trạng thái (11/12 chiều): lát A1 + B ĐÃ PHÁT HÀNH — commit + push master + OTA kênh production runtime 1.6.1 (mã commit, nhóm OTA, cách rút lại ở mục 9.9). Mới chạy thử trên bản web của app với shop thử, CHƯA thử máy thật. Hiện trạng mã ở mục 9.** Anh: "Thôi em cứ làm trước để xem lên nó sẽ như thế nào. Làm cẩn thận, code sạch, gọn, đảm bảo cấu trúc tree chuyên nghiệp".
 > **Anh chốt phạm vi 11/12 (sau khi đọc khảo sát): "phần này chỉ là sản phẩm kho thôi. Nên giá bán cũng là giá bán ở sản phẩm kho, không liên quan tới sàn."** → BỎ lát S1 / S2 (sửa giá, sửa bài đăng trên sàn), không hỏi lại khách "giá bán nào", đừng đề xuất lại. Còn chờ anh: gọi làm A1 + B; có cho gõ đè tồn trên app (A2); đổi ảnh (C).
 
 ## 1. Khách xin gì
@@ -204,23 +204,23 @@ Sửa tệp có sẵn: `types/api.ts` (khối kiểu "sản phẩm kho theo mẫ
 
 **Đã kiểm:** app `tsc` sạch; backend `tsc` sạch (script seed); 48 ca test lib app xanh (27 ca mới + `permissions`, `product-new`); lint các tệp mới / sửa: không lỗi mới (còn 1 lỗi `set-state-in-effect` ở `StockPage` và 2 nhắc ở `SegmentedTabs`, `permissions` — có từ trước). Chạy bản web của app với máy chủ ở máy + shop thử (`dev-seed-kho-sua-nhanh.ts`): mẫu 21 phân loại chọn cả nhóm "1 túi" → điền +50 / 35.000 / 20.000 → soát ba tab → Lưu → hộp hỏi giá vốn riêng hiện đúng một SKU sàn → "Áp thay đổi…" → đọc lại qua API: tồn 27 → 77, giá bán 35.000, giá vốn 20.000, giá riêng của SKU sàn về trống (theo kho), một phiếu nhập; màn Sửa sản phẩm thêm phân loại "5 túi, Tím" (mã gõ thường được máy chủ viết hoa) → Tồn kho 21 → 22 phân loại tại chỗ; xóa phân loại đang nối gian → máy chủ từ chối, app in lý do; xóa phân loại tồn 0 → mất khỏi màn + Tồn kho báo "Đã xóa 1 phân loại"; hỏi lại khi rời màn còn thay đổi; mẫu 100 phân loại tên dài ở 320 px nền tối (không tràn ngang); sản phẩm đơn; nhân viên kho (không tab Giá vốn, không thùng rác, dòng mới không có ô giá vốn); nhân viên đơn hàng (hộp như cũ).
 
-**Kiểm thêm trước khi phát hành (11/12 khuya, checklist DUA-APP mục 9 dòng 10 vì `StockPage` viết lại):** Xuất bớt 2 phân loại trong đó một dòng gõ 99 trên tồn 19 → dòng đó báo đỏ "Xuất được tối đa 19", nút Xuất khóa, không mã nào bị trừ; sửa về số hợp lệ → một phiếu xuất cho cả lượt, tổng tồn 57 → 48 đúng; sản phẩm đơn nhập 10 → 500 → 510.
+**Kiểm thêm trước khi phát hành (11/12 chiều, checklist DUA-APP mục 9 dòng 10 vì `StockPage` viết lại):** Xuất bớt 2 phân loại trong đó một dòng gõ 99 trên tồn 19 → dòng đó báo đỏ "Xuất được tối đa 19", nút Xuất khóa, không mã nào bị trừ; sửa về số hợp lệ → một phiếu xuất cho cả lượt, tổng tồn 57 → 48 đúng; sản phẩm đơn nhập 10 → 500 → 510.
 
 **Chưa kiểm:** máy thật iOS / Android (bàn phím ảo che ô, cử chỉ kéo đóng hộp, phím Back Android); cỡ chữ hệ thống 1,2×; màn 430; ca "tồn lưu xong, giá hỏng" trên màn (mới qua test lib); vị trí "không bán" (shop thử không có); câu hỏi giá vốn quà tặng (shop thử không có đơn quà); mẫu vượt 100 phân loại (hộp chỉ tải 100 dòng đầu như trước); độ mượt khi màn Sửa sản phẩm vẽ 100 dòng × 2 ô nhập trên máy yếu.
 
-### 9.7 Chọn nhiều có hai kiểu xem: danh sách + lưới (11/12 khuya)
+### 9.7 Chọn nhiều có hai kiểu xem: danh sách + lưới (11/12 chiều)
 
 Anh gửi ảnh màn chọn nhanh của ShipXanh (lưới ô 2 cột): "khách đang phải vuốt rất nhiều để tích, ví dụ sku 2 tầng có tới 50 phân loại thì việc đi tìm cũng khá là lâu" → rồi chốt: **"Không phải bỏ hẳn mà mình thêm tùy chọn dạng lưới"**. ⛔ Đừng bỏ kiểu danh sách.
 
 - Hai nút biểu tượng (danh sách / lưới) ở hàng "Xếp theo" của chế độ Chọn nhiều. Lần đầu là **danh sách**; khách đổi sang lưới thì máy nhớ (`hubsell.stockSelectView`, cùng kho lưu với tùy chọn Sáng / Tối), lần sau mở Chọn nhiều là lưới luôn.
 - **Danh sách** (như cũ): một dòng một phân loại, đủ Tồn · Bán · Vốn.
 - **Lưới**: mỗi phân loại một ô chạm, số cột tự chia 3 / 2 / 1 theo tên dài nhất (`selectGridColumns`, luật ở dòng "Tên luôn đủ chữ" bên dưới; một số cột chung cho cả hộp để các mục thẳng cột); ô đang chọn nền xanh + dấu tích ở góc; dưới nhãn MỘT dòng số theo tab đang mở lúc bấm Chọn nhiều (Tồn / Bán / Vốn; hết hàng tô đỏ; đã điền chưa lưu tô xanh). Vẫn chia mục theo tầng, chạm đầu mục = chọn cả nhóm, đầu mục ghi "đã chọn 1/7" khi chọn dở (cả hai kiểu).
-- **★ Tên phân loại / mã SKU LUÔN hiện đủ chữ** (anh Trung 11/12 khuya: "Đã test trường hợp sku dài chưa? Việc này khá quan trọng, sku phải luôn đủ ký tự để dễ nhìn"). Lúc anh hỏi là CHƯA test tên thật dài và ô lưới đang cắt ở 2 dòng → đã sửa: ⛔ không đặt `numberOfLines` cho tên phân loại / mã SKU ở bất cứ đâu trong hộp mẫu (ô lưới, dòng danh sách Chọn nhiều, dòng nhập tồn / giá `RowTitle`, đầu mục, hộp hỏi giá vốn riêng) — dài thì xuống dòng, các ô cùng hàng cao bằng nhau. Số cột của lưới: **3** khi tên dài nhất vừa một dòng, **2** khi vừa trong ba dòng, **1** khi dài hơn; bề ngang chữ là ước lượng (`estimateLabelWidth`: chữ hoa rộng hơn chữ thường) nên ước lượng lệch chỉ làm tên xuống thêm dòng, không bao giờ cắt. Chỗ VẪN rút gọn có chủ ý: tên SẢN PHẨM ở đầu hộp (2 dòng, tên đủ ở màn Sửa sản phẩm) và nhãn tóm tắt của chip "Xếp theo" ("Be sữa, Đen tuyền…").
+- **★ Tên phân loại / mã SKU LUÔN hiện đủ chữ** (anh Trung 11/12 chiều: "Đã test trường hợp sku dài chưa? Việc này khá quan trọng, sku phải luôn đủ ký tự để dễ nhìn"). Lúc anh hỏi là CHƯA test tên thật dài và ô lưới đang cắt ở 2 dòng → đã sửa: ⛔ không đặt `numberOfLines` cho tên phân loại / mã SKU ở bất cứ đâu trong hộp mẫu (ô lưới, dòng danh sách Chọn nhiều, dòng nhập tồn / giá `RowTitle`, đầu mục, hộp hỏi giá vốn riêng) — dài thì xuống dòng, các ô cùng hàng cao bằng nhau. Số cột của lưới: **3** khi tên dài nhất vừa một dòng, **2** khi vừa trong ba dòng, **1** khi dài hơn; bề ngang chữ là ước lượng (`estimateLabelWidth`: chữ hoa rộng hơn chữ thường) nên ước lượng lệch chỉ làm tên xuống thêm dòng, không bao giờ cắt. Chỗ VẪN rút gọn có chủ ý: tên SẢN PHẨM ở đầu hộp (2 dòng, tên đủ ở màn Sửa sản phẩm) và nhãn tóm tắt của chip "Xếp theo" ("Be sữa, Đen tuyền…").
 - Hơn ảnh ShipXanh ở chỗ: nhãn trong ô chỉ là phần RIÊNG của phân loại (đầu mục đã nói "1 túi") nên ngắn và vừa 3 cột; chọn cả nhóm một chạm; có dòng số.
 - Đo trên bản web: mẫu 21 phân loại xếp theo màu, một màn 390 × 844 thấy 15 ô (danh sách thấy 9 dòng); mẫu 100 phân loại ở 320 px lưới 2 cột, chiều dài còn khoảng một nửa.
 - Đã kiểm: `tsc` sạch, 49 ca test lib xanh (ca chia cột gồm tên dài, mã viết HOA, cỡ chữ 1,3×), lint không lỗi mới; soi 390 sáng (3 cột và 2 cột), 320 tối 100 phân loại (không tràn ngang), đổi kiểu rồi tải lại trang vẫn nhớ. Ca tên dài (seed thêm "Áo khoác gió" hai tầng tên tới 37 ký tự và "Khăn ướt" đặt tên bằng mã viết HOA liền 39 ký tự): 390 lưới 2 cột tên xuống 2 dòng đủ chữ; 320 lưới về 1 cột; danh sách và dòng nhập tồn ở 320 hiện đủ cả tên lẫn mã SKU 39 ký tự; không phần tử nào tràn ngang hay bị cắt. Chưa kiểm: máy thật (cách iOS / Android ngắt một mã liền không có gạch nối), cỡ chữ 1,2× trên màn.
 
-### 9.7.1 Thẻ sản phẩm ngoài danh sách hiện GIÁ BÁN thay dòng "N phân loại" (11/12 khuya)
+### 9.7.1 Thẻ sản phẩm ngoài danh sách hiện GIÁ BÁN thay dòng "N phân loại" (11/12 chiều)
 
 Anh Trung (khoanh dòng "9 phân loại · 1 hết hàng" trên thẻ): "Em thay phần phân loại bằng giá bán đi. cho màu nhẹ nhàng dễ nhìn chút rồi đẩy OTA nhé".
 
@@ -237,4 +237,13 @@ Anh Trung (khoanh dòng "9 phân loại · 1 hết hàng" trên thẻ): "Em thay
 2. Thanh điền chung: giữ ba ô, hay một ô theo tab đang mở.
 3. Gõ đè tồn "Đặt bằng" — vẫn chưa làm.
 4. Màn Sửa sản phẩm đang xếp ô tên phân loại và ô mã SKU chồng dọc (bền ở màn 320 / cỡ chữ to nhưng mẫu nhiều phân loại phải cuộn dài) — anh muốn xếp ngang hai ô thì nói.
-5. ~~Commit + push + OTA~~ — anh bảo 11/12 khuya: "Dọn dẹp, commit, push và đẩy OTA luôn nhé" → mục 9.9.
+5. ~~Commit + push + OTA~~ — anh bảo 11/12 chiều: "Dọn dẹp, commit, push và đẩy OTA luôn nhé" → mục 9.9.
+
+### 9.9 Phát hành 11/12/2026 ~15:15 (anh: "Dọn dẹp, commit, push và đẩy OTA luôn nhé")
+
+- **Hai commit, đã push master:** `1c355de9` (hộp mẫu ba tab + Chọn nhiều danh sách / lưới + màn Sửa sản phẩm + script seed) và `e81d1e3a` (thẻ sản phẩm hiện giá bán, mục 9.7.1). Chỉ gồm việc này; việc dở khác trong cây (`apple-iap`, `PlanStoreScreen`, `PlanCard`, `PageGuard`, `crash-guard`, chỉ mục 01/12 ở `schema.prisma`, các tài liệu khác) để nguyên, không commit, không đi theo OTA. `docs/README.md` chỉ commit đúng một dòng của việc này.
+- **Biên dịch đúng commit** trong worktree sạch trước mỗi lần push: app `tsc` sạch, 49 rồi 50 ca test lib xanh.
+- **Máy chủ không đổi mã chạy** (chỉ thêm `backend/scripts/dev-seed-kho-sua-nhanh.ts`, ngoài phạm vi build) — không migration, không cần chờ máy chủ lên trước.
+- **OTA:** `node scripts/ota-update.mjs` từ worktree thưa tại `e81d1e3a` (junction `node_modules`, đã gỡ; worktree đã xóa) → kênh `production`, runtime 1.6.1, nhóm `07c48044-ac9e-420f-bb55-4db777404645`. Máy 1.6.0 trở xuống không nhận. Khách nhận ở lần mở app thứ hai. Lượt OTA đầu (tại `1c355de9`) bị dừng giữa chừng để thêm giá bán lên thẻ — đã đọc `eas update:list`: không lên kênh.
+- **Rút lại** = `npx eas-cli update:republish --channel production` chọn nhóm `afff6153` (bản tab Lãi lỗ đơn hàng 11/12).
+- **Chưa làm sau phát hành:** thử máy thật iOS / Android (bàn phím ảo, kéo đóng hộp, phím Back, cách ngắt dòng mã liền), cỡ chữ 1,2×, màn 430, nhánh "cả mẫu chưa đặt giá" trên màn.
