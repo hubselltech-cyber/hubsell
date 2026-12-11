@@ -339,7 +339,7 @@ Lần thứ 5 của cùng một lỗ thiết kế (làn nhịp TikTok trong RAM,
 
 **8. Thuộc kế hoạch nào (`docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md`):** lưu giữ việc đã xong của hàng đợi + chia bảng / lưu giữ nhật ký = **giai đoạn 4** (chưa bắt đầu); ops-alerts mỗi phút cho mọi chủ shop = **3.3 nhịp theo hoạt động / 3.5** (chưa làm); báo cáo tính lại mỗi request = tiêu chí **giai đoạn 1** "báo cáo dưới 2 giây" (chưa đo). Chưa sửa gì. Mã chưa sạch nên KHÔNG trình nâng compute (luật anh chốt 01/10 + 31/10: hạ tầng đuối thì tìm gốc trong mã trước).
 
-## 11/12/2026 ~22:35–23:00 — Thẻ "Câu lệnh đọc đĩa nhiều nhất" (lát 4.0 của kế hoạch quy mô; mã Ở MÁY, chưa commit / push)
+## 11/12/2026 ~22:35–23:05 — Thẻ "Câu lệnh đọc đĩa nhiều nhất" (lát 4.0 của kế hoạch quy mô; commit `d7707d0d`, LÊN PRODUCTION 22:56)
 
 Ba lần chậm (25/11, 04/12, 11/12) đều phải mở SQL Editor đo tay "chụp → chờ → chụp" mới biết câu nào ăn đĩa. Nay worker tự chụp chênh `pg_stat_statements` mỗi giờ, thẻ mới ở cuối trang `/admin/health` đọc lại.
 
@@ -347,6 +347,8 @@ Ba lần chậm (25/11, 04/12, 11/12) đều phải mở SQL Editor đo tay "ch�
 - **Không có mức đỏ / vàng**, không ghi vào thẻ "Dấu hiệu vận hành" — chỉ là thước đo, chưa có căn cứ đặt ngưỡng.
 - **Đọc số cho đúng**: "đọc đĩa" là mức trần (khối Postgres xin ngoài bộ đệm của nó); khoảng nhiều giờ chỉ cộng những giờ câu ấy lọt nhóm đầu; giờ đầu sau mỗi lần máy đo nghỉ quá 90 phút không có mẫu.
 - **Tắt**: `DB_STATEMENT_WATCH_OFF=1` trên worker. **Lùi**: gỡ thẻ + `DROP TABLE "db_statement_samples"; DROP TABLE "db_statement_baseline";`.
+- **Trên prod 23:00**: máy đo đặt mốc 22:58 (4.784 mục), thẻ hiện trạng thái chờ; mẫu đầu tiên ≈ 00:03 ngày 12/12. Chưa nhìn bảng số thật.
+- **Trang này tự nó đang chậm**: lúc 23:00 `GET /api/admin/health` mất 135 giây — hai câu đếm có sẵn (`webhook_events` theo nguồn, đơn/ngày cao nhất trên `Order`) chờ đĩa 29–34 giây mỗi câu. Chưa sửa, đã ghi vào kế hoạch (mục 10.5).
 - Thiết kế, số đo, phần đã / chưa kiểm: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.5.
 
 ## 5. Giao diện `/admin/health` (lá quyền mới `hq.health`, sidebar "Sức khỏe")

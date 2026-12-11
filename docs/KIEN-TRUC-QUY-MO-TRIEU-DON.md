@@ -311,7 +311,7 @@ Giới hạn còn lại: mốc lấy từ "thời điểm sàn cập nhật đơ
 
 ---
 
-## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã viết mã ở máy, xem 10.5)
+## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5)
 
 Anh Trung 11/12 ~22:30, sau lượt đo "khách kêu tải trang chậm" (`docs/HQ-SUC-KHOE.md` mục 11/12 ~22:05): *"Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm."*
 
@@ -373,7 +373,7 @@ Nghiệm thu chặng 1 (số hôm nay → đích): `P2028` 533 / ngày → dư�
 - Tăng bể kết nối web: chưa có số chứng minh nó giúp khi gốc là đĩa (nhiều câu chạy song song hơn trên đĩa đang nghẽn có thể tệ hơn) → đo ở 4.0 rồi mới bàn.
 - Bảng tổng hợp theo ngày: đã rút từ 29/09, không mở lại.
 
-### 10.5. Nhật ký lát 4.0 — Thước đo (11/12/2026 ~22:35–23:00; mã Ở MÁY, CHƯA commit / push)
+### 10.5. Nhật ký lát 4.0 — Thước đo (11/12/2026 ~22:35–23:05; commit `d7707d0d`, LÊN PRODUCTION 22:56)
 
 Anh Trung: "Duyệt, làm 4.0".
 
@@ -397,10 +397,18 @@ Anh Trung: "Duyệt, làm 4.0".
 - **HQ → Sức khỏe**: thẻ "Câu lệnh đọc đĩa nhiều nhất" nằm trọn bề ngang cuối trang (`GET /api/admin/health/db-statements?range=last|peak|24h|7d&sort=read|time`, lá quyền `hq.health`; chỉ đọc bảng mẫu). Bốn khoảng: Giờ gần nhất · Giờ nặng nhất trong 24 giờ · 24 giờ · 7 ngày; bấm tiêu đề cột "Đọc đĩa" / "Thời gian chạy" để đổi cách xếp; bấm dòng xem câu đầy đủ + nơi gọi + nút sao chép. Tên việc (vd "Cảnh báo vận hành · sắp hết hàng") đoán từ chữ của câu lệnh (`frontend/src/lib/db-statement-label.ts`). **Không có mức đỏ / vàng** — chưa có căn cứ để đặt ngưỡng; xem số vài tuần rồi bàn.
 - **Giới hạn phải biết khi đọc số**: "đọc đĩa" = khối Postgres xin ngoài bộ đệm của nó — một phần có thể hệ điều hành giữ sẵn trong RAM, nên là mức TRẦN; ở khoảng 24 giờ / 7 ngày, số của một câu chỉ cộng những giờ nó lọt nhóm đầu (dòng tổng thì đủ).
 - **Kiểm**: backend `tsc` + `npm run build` sạch; 15 ca test mới (8 ca quyết định + 7 ca chạy đúng câu lệnh thật trên DB dev với bảng nguồn giả: chênh, gộp `IN`, mục vào lại, xếp hạng, tổng, bỏ database khác, nghỉ 3 giờ, dọn 14 ngày, bốn khoảng đọc) + 13 ca `request-ledger` + `no-module-state` xanh; frontend `tsc` + eslint sạch, 5 ca test nhãn. Soi màn ở máy (số seed): 1440 sáng + tối, đo bề ngang 1280 / 1440 / 1700 không tràn; 1024 và 390 bảng cuộn ngang TRONG hộp (trang không tràn). Soi bằng câu dài không dấu cách bắt được một lỗi tràn hộp (1.479 / 1.063 px) → đã sửa cách ngắt chữ.
-- **Chưa kiểm**: câu ghi (INSERT) chạy trên `pg_stat_statements` THẬT — DB dev không nạp extension này, mới chạy phần đọc trên prod và cả câu trên bảng giả; trạng thái rỗng của thẻ (chưa có mẫu) mới qua mã, chưa nhìn trên màn; mẫu giờ đầu trên prod có sau khi deploy khoảng 1–2 giờ.
+- **Chưa kiểm lúc viết mã** (đã kiểm sau khi lên prod — xem "Phát hành" bên dưới): câu ghi trên `pg_stat_statements` thật, trạng thái rỗng của thẻ. **Còn chưa kiểm**: mẫu giờ đầu trên prod (≈ 00:03 12/12) và bảng số thật trên thẻ.
 - **Tệp**: mới — `backend/prisma/migrations/20261211230000_db_statement_watch/`, `backend/src/services/db-statement-watch.ts` (+ 2 tệp test), `backend/src/workers/db-statement-watch.ts`, `frontend/src/components/admin/db-statement-card.tsx`, `frontend/src/lib/db-statement-label.ts` (+ test); sửa — `backend/prisma/schema.prisma` (2 model), `backend/src/workers/index.ts`, `backend/src/routes/admin-health.ts`, `backend/src/lib/request-ledger.ts` (+ test), `frontend/src/lib/api.ts`, `frontend/src/app/admin/health/page.tsx`.
 
-**Việc còn lại của 4.0 sau khi lên prod:** đọc thẻ ở giờ đỉnh 13–15h và 21–22h (xếp hạng thật thay cho số 22:15 ngoài đỉnh); lọc log `[Đo request]` của `finance/analytics` theo `nguồn` / `nhân viên` / `tham số` để chốt nguồn gọi trùng. Hai số này là đầu vào của lát 4.1 – 4.3.
+**Phát hành 11/12 (anh Trung: "Commit và push")**
+
+- Commit `d7707d0d` chỉ gồm việc này: `schema.prisma` tách theo hunk (hai model mới đi, chỉ mục 01/12 của `Order` ở lại cây); việc dở khác (apple-iap, PlanStoreScreen, PageGuard, crash-guard…) không đi theo. Biên dịch + chạy 68 ca test trên ĐÚNG commit trong worktree sạch trước khi push; push 22:54.
+- `/health` trả `d7707d0d` lúc **22:56**; migration `20261211230000_db_statement_watch` áp xong 22:56:00, hai bảng đều bật RLS (đọc `_prisma_migrations` + `pg_class`).
+- **Câu ghi đã chạy trên `pg_stat_statements` thật**: worker đặt mốc lúc **22:58:02** — 4.784 mục, mốc nén còn 202 KB. Mẫu giờ đầu: mốc 22:58 cách đầu giờ 2 phút nên lượt ~23:03 chỉ đặt lại mốc (khoảng đo < 30 phút), **mẫu đầu tiên có khoảng 00:03 ngày 12/12** (giờ 23:00–24:00). Chưa nhìn mẫu đó.
+- Thẻ trên prod (`/admin/health`): hiện đúng trạng thái chờ "Chưa có mẫu trong khoảng này. Máy đo đã đặt mốc lúc 22:58 ngày 11/12…"; `GET /api/admin/health/db-statements` trả trong 0,2 giây.
+- **Thấy thêm khi mở trang HQ prod lúc 23:00**: `GET /api/admin/health` (có sẵn, không đổi trong commit này) mất **135 giây**. `pg_stat_activity` lúc đó: câu đếm `webhook_events` theo nguồn đã chạy 34 giây, câu "đơn/ngày cao nhất" trên `Order` 29 giây, cả hai chờ `IO:DataFileRead` — tức chính trang Sức khỏe cũng là một câu đọc đĩa nặng mỗi lần mở (khớp số cộng dồn 200 MB / lượt đo 22:15). Chưa sửa; ghi để xếp vào lát 4.3 (báo cáo không tính lại) hoặc 4.4.
+
+**Việc còn lại của 4.0:** đọc thẻ ở giờ đỉnh 13–15h và 21–22h (xếp hạng thật thay cho số 22:15 ngoài đỉnh); lọc log `[Đo request]` của `finance/analytics` theo `nguồn` / `nhân viên` / `tham số` để chốt nguồn gọi trùng. Hai số này là đầu vào của lát 4.1 – 4.3.
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 

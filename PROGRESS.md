@@ -6,12 +6,14 @@
 
 ---
 
-## Phiên 11/12 (~22:35–23:00) — Anh: "Duyệt, làm 4.0" — lát 4.0 Thước đo: ĐÃ VIẾT MÃ Ở MÁY, test + build xanh, CHƯA commit / push
+## Phiên 11/12 (~22:35–23:05) — Anh: "Duyệt, làm 4.0" → "Commit và push" — lát 4.0 Thước đo: commit `d7707d0d`, LÊN PRODUCTION 22:56
 - Anh duyệt thứ tự ở `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10; nhật ký lát này ở **mục 10.5**, phần HQ ở `docs/HQ-SUC-KHOE.md` (mục 11/12 ~22:35).
 - **Máy đo câu lệnh**: worker chụp chênh `pg_stat_statements` mỗi giờ (một câu lệnh trong database, ~0,5 giây; mốc nằm ở database, không ở RAM) → 2 bảng nhỏ mới (migration `20261211230000_db_statement_watch`, giữ 14 ngày) → thẻ HQ Sức khỏe "Câu lệnh đọc đĩa nhiều nhất" (giờ gần nhất / giờ nặng nhất / 24 giờ / 7 ngày; xếp theo đọc đĩa hoặc thời gian chạy). Không có ngưỡng đỏ / vàng. Tắt: `DB_STATEMENT_WATCH_OFF=1`.
 - **Dòng `[Đo request]`** nối thêm `nhân viên` / `nguồn web|app` / `tham số <băm>` để lần nguồn 10–15 lượt `finance/analytics` trùng một giây (đọc mã chưa đủ kết luận: mỗi lần mở trang gọi 2 lượt, không timeout, 5xx thử lại tối đa 3 lần).
 - Đo prod (chỉ đọc): vai trò ứng dụng đọc được thống kê; 4.878 mục → 2.134 dạng câu; Supavisor giữ 14 kết nối cho cả web + worker. CHƯA đọc `DB_CONNECTION_LIMIT` (không mở trang chứa bí mật); CHƯA đo giờ đỉnh (đã qua đỉnh tối — lên prod thì thẻ tự có).
-- Kiểm: backend `tsc` + `npm run build`, 28 ca test liên quan + hàng rào `no-module-state` xanh; frontend `tsc` + eslint + 5 ca test nhãn; soi màn ở máy 1280–1700 sáng + tối (bắt và sửa một lỗi tràn hộp với câu dài không dấu cách). Chưa: câu ghi trên `pg_stat_statements` thật, trạng thái rỗng trên màn.
+- Kiểm: backend `tsc` + `npm run build`, 28 ca test liên quan + hàng rào `no-module-state` xanh; frontend `tsc` + eslint + 5 ca test nhãn; soi màn ở máy 1280–1700 sáng + tối (bắt và sửa một lỗi tràn hộp với câu dài không dấu cách). Chưa (lúc viết mã): câu ghi trên `pg_stat_statements` thật, trạng thái rỗng trên màn.
+- **Phát hành**: commit chỉ gồm việc này (`schema.prisma` tách hunk; việc dở khác ở lại cây), biên dịch + 68 ca test đúng commit trong worktree sạch, push 22:54, `/health` = `d7707d0d` lúc 22:56, migration áp 22:56:00 + RLS bật. Worker đặt mốc trên thống kê thật 22:58 (4.784 mục); thẻ prod hiện trạng thái chờ; **mẫu giờ đầu ≈ 00:03 12/12 — chưa nhìn**.
+- Thấy thêm: `GET /api/admin/health` (có sẵn) mất 135 giây lúc 23:00 vì hai câu đếm của chính nó chờ đĩa — ghi vào mục 10.5, chưa sửa.
 
 ## Phiên 11/12 (~22:30) — Anh: "Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm" — ĐÃ LẬP KẾ HOẠCH (đề xuất), chưa viết mã, chưa commit
 - Tài liệu: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` **mục 10** (hiện trạng tới 11/12 + thứ tự làm tiếp + nghiệm thu).
