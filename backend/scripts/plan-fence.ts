@@ -26,7 +26,7 @@ import "dotenv/config";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
 import { stockoutGateSql, stockoutSql } from "../src/services/ops-alerts";
-import { ledgerFreshnessSql, ledgerScopeSql } from "../src/services/order-ledger";
+import { ledgerFreshnessSql } from "../src/services/order-ledger";
 import { LEDGER_FORMULA_VERSION } from "../src/lib/order-ledger";
 
 const SCHEMA = "planfence";
@@ -174,17 +174,6 @@ async function value<T>(sql: Prisma.Sql): Promise<T> {
   });
 }
 
-/** Câu "sổ sạch chưa" TRƯỚC 12/12/2026 — chỉ để in số so sánh, không có trần. */
-function oldFreshnessSql(ownerId: string): Prisma.Sql {
-  const where = ledgerScopeSql({ userId: ownerId }, undefined, { axis: "created" });
-  const v = Prisma.sql`${LEDGER_FORMULA_VERSION}::int`;
-  return Prisma.sql`
-    SELECT
-      (SELECT count(*) FROM "order_ledger" WHERE ${where} AND "dirtyAt" IS NOT NULL) AS dirty,
-      (SELECT count(*) FROM "order_ledger"
-        WHERE ${where} AND "dirtyAt" IS NULL AND ("formulaVersion" < ${v} OR "formulaVersion" > ${v})) AS stale`;
-}
-
 interface Check {
   name: string;
   sql: () => Prisma.Sql;
@@ -209,9 +198,10 @@ const CHECKS: Check[] = [
   { name: "cháy hàng — câu chính, shop 40.000 đơn (cổng đã chặn; chỉ in để so)", sql: () => stockoutSql(BIG_NO_WH, since) }, // đo: 177.165
   { name: "cháy hàng — câu chính, shop có hàng hết đang bán (được phép nặng)", sql: () => stockoutSql(OOS_SELLING, since) }, // đo: 67.103
   // ── Sổ cái đơn (services/order-ledger.ts, lát 4.3) ──
-  { name: "sổ sạch chưa — câu CŨ, 300.000 mục chỉ mục chết (chỉ in để so)", sql: () => oldFreshnessSql(BACKGROUND) }, // đo: 18.649
-  { name: "sổ sạch chưa — câu mới, lượt đầu (tự dọn mục chết; chỉ in)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) }, // đo: 9.680
-  { name: "sổ sạch chưa — câu mới, từ lượt hai", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }), maxPages: 1500, warmOnce: true }, // đo: 476
+  // CHƯA có trần: bản có rào EXISTS cả sổ (đo ở đây 476 trang) lên production 00:53 12/12/2026 thì quét tuần tự
+  // cả sổ ở dạng câu chuẩn bị sẵn → đã rút. Hàng rào này đo bằng số viết thẳng trong một lượt EXPLAIN nên KHÔNG
+  // bắt được ca đó — muốn đặt trần lại phải đo cả kế hoạch chung (plan_cache_mode = force_generic_plan).
+  { name: "sổ sạch chưa — 300.000 mục chỉ mục chết (chỉ in; đo: 18.649)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) },
 ];
 
 async function main(): Promise<void> {

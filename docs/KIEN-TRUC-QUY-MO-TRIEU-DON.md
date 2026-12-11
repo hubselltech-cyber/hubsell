@@ -311,7 +311,7 @@ Giới hạn còn lại: mốc lấy từ "thời điểm sàn cập nhật đơ
 
 ---
 
-## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã lên production `1f2fff21` 23:30 11/12, bảng đã thu gọn 23:46, xem 10.6; lát 4.2 phần một (cổng của cảnh báo cháy hàng) lên production `d0e292a8` 00:21 12/12, xem 10.7; lát 4.3 + 4.4 ở máy, chưa commit, xem 10.8–10.10)
+## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã lên production `1f2fff21` 23:30 11/12, bảng đã thu gọn 23:46, xem 10.6; lát 4.2 phần một (cổng của cảnh báo cháy hàng) lên production `d0e292a8` 00:21 12/12, xem 10.7; lát 4.3 lên `dfd83e1f` 00:53 12/12 rồi PHẢI RÚT NGAY, xem 10.8(f); lát 4.4 = kịch bản `plan-fence.ts`, xem 10.9)
 
 Anh Trung 11/12 ~22:30, sau lượt đo "khách kêu tải trang chậm" (`docs/HQ-SUC-KHOE.md` mục 11/12 ~22:05): *"Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm."*
 
@@ -542,7 +542,7 @@ Anh Trung: "làm tiếp". Không đổi hành vi nào với khách, không gọi
 - Đọc `pg_stat_statements` hai mốc 00:22:43 → 00:30:50 (8 phút, **43 lượt quét — khung ngắn**): câu cổng 43 lượt, mỗi lượt 18 trang, 5,3 ms; câu chính chỉ còn **7 lượt** (16 % số lượt quét), mỗi lượt 22,7 MB đọc đĩa, 1,66 giây — đúng là các chủ shop có hàng hết đang nối. Tính trên mỗi lượt quét: **18,3 MB → 3,75 MB đọc đĩa (−80 %)**, tổng trang chạm 73,5 MB → 13 MB (−82 %).
 - **Chưa:** số giờ đỉnh; số của cả database.
 
-### 10.8. Nhật ký lát 4.3 — Câu "sổ sạch chưa" của mọi báo cáo thôi lội qua mục chỉ mục chết (12/12 ~00:25–00:40; Ở MÁY, CHƯA commit)
+### 10.8. Nhật ký lát 4.3 — Câu "sổ sạch chưa" của mọi báo cáo thôi lội qua mục chỉ mục chết (12/12 ~00:25–01:00; ⚠️ ĐÃ LÊN `dfd83e1f` 00:53 RỒI RÚT NGAY — xem (f); câu đang chạy = câu cũ)
 
 Anh Trung: "tiếp tục làm tới xong lát 4". **Đổi nội dung lát so với bảng 10.3, có số:** bảng ghi "trả 304 trước khi tính + gộp lượt trùng + sửa nguồn gọi trùng". Rà mã web + app (một tác tử phụ đọc, em chưa tự soi lại từng dòng): không có đường nào gửi trùng cùng tham số — web mở Trang chủ / Báo cáo dòng tiền gửi 2 lượt cho **hai kỳ khác nhau** (kỳ đang xem + kỳ trước để vẽ mũi tên), cố ý; dòng `[Đo request]` chỉ in lúc request **kết thúc** và chỉ khi ≥ 5 giây, nên "10–15 dòng cùng một giây" nhiều khả năng là các request chậm cùng xong sau khi xếp hàng chờ database, không phải cùng gửi. Gộp lượt trùng vì thế không có gì để gộp → **không làm**. Thay vào đó xếp hạng `pg_stat_statements` cộng dồn từ 12/10 (21.758 GB đọc đĩa) và sửa câu của báo cáo đứng cao nhất mà không đụng mã kho.
 
@@ -556,7 +556,14 @@ Anh Trung: "tiếp tục làm tới xong lát 4". **Đổi nội dung lát so v�
 
 **(e) Chưa** — commit / push; chưa chạy mô phỏng quảng cáo trước / sau (thay đổi không làm đổi con số nào — đã so với câu cũ ở 6 ca — nên em không chạy; anh muốn thì em chạy trước khi push). App mobile gửi 4 lượt `finance/analytics` mỗi lần vào Trang chủ, mỗi lần app quay lại màn hình và **mỗi 60 giây** (`useAutoRefresh`), không hủy lượt cũ — sửa cần OTA, chưa làm. Thấy thêm, chưa sửa: mảnh sổ tháng 10 có **81,1 triệu lượt UPDATE trên 475 nghìn dòng** (sổ bị đánh bẩn rồi tính lại lặp đi lặp lại — chưa tìm nguồn); câu vá giá vốn đơn cũ `backfillOrderLinesByChannelProducts` (`lib/cost-price.ts`) hạng 2 cộng dồn: 20.567 lượt, 94 MB / lượt, 1.894 GB — là mã giá vốn, em không tự sửa.
 
-### 10.9. Nhật ký lát 4.4 — Hàng rào kế hoạch câu lệnh (12/12 ~00:40–00:50; Ở MÁY, CHƯA commit)
+**(f) ⚠️ LÊN PRODUCTION 00:53 12/12 RỒI PHẢI RÚT NGAY** — commit `dfd83e1f` push 00:51, `/health` = `dfd83e1f` lúc 00:53:05. Đọc `pg_stat_statements` lúc 00:56:25: biến thể nhiều lượt nhất của câu mới 21 lượt, **đọc đĩa 180.275 trang (~1,4 GB), trong đó MỘT lượt 12,1 giây**; hai biến thể còn lại (17 + 4 lượt) rẻ. Câu cũ cả hai tháng trung bình 54 trang đọc đĩa / lượt. Tức có một lượt quét gần hết sổ từ đĩa.
+
+- **Vì sao (giả thuyết, CHƯA xác nhận bằng EXPLAIN):** hai `EXISTS` không kèm chủ shop tìm một dòng **không tồn tại**. Em đo tay bằng `EXPLAIN` với số viết thẳng → bộ lập kế hoạch biết "gần như không có dòng nào" và đi chỉ mục. Mã thật chạy dạng **câu chuẩn bị sẵn có tham số**: sau vài lượt trên cùng kết nối Postgres có thể đổi sang kế hoạch chung, không biết giá trị, ước "1/3 số dòng khớp" nên chọn quét tuần tự vì tưởng gặp ngay dòng đầu; không có dòng nào khớp → quét hết mọi mảnh. Kết nối nào đã đổi kế hoạch thì lượt nào cũng như vậy → rút ngay, không chờ thêm số.
+- **Đã làm:** `ledgerFreshnessSql()` giữ tên nhưng trả về đúng câu đếm trước `dfd83e1f`; chú thích ghi rõ đã thử, vì sao rút, ⛔ đừng thêm lại `EXISTS` không kèm chủ shop. Test đổi ca cuối thành "không có `EXISTS`, hai nhánh đều lọc chủ shop". `plan-fence.ts` bỏ trần của mục sổ cái.
+- **Bài học:** câu lệnh có tham số phải đo **cả kế hoạch chung** (`plan_cache_mode = force_generic_plan`), không chỉ `EXPLAIN` với số viết thẳng. Hàng rào 4.4 đo một lượt `EXPLAIN` nên **không bắt được ca này** — phải bổ sung trước khi tin trần của nó cho câu có `EXISTS` / `LIMIT`.
+- **Còn lại:** câu cũ vẫn lội qua mục chỉ mục chết (13.340 trang / lượt lúc 00:33). Chưa có cách sửa an toàn; hai hướng phải đo trước: chỉ mục kèm chủ shop (cần migration) hoặc `VACUUM` thường các mảnh sổ (cần anh đồng ý).
+
+### 10.9. Nhật ký lát 4.4 — Hàng rào kế hoạch câu lệnh (12/12 ~00:40–00:50; commit `dfd83e1f`; ⚠️ chưa đo kế hoạch chung — xem 10.8(f))
 
 - `backend/scripts/plan-fence.ts` (chạy tay: `npx tsx scripts/plan-fence.ts`, chỉ localhost): dựng schema riêng `planfence` gồm bản sao cấu trúc + chỉ mục của `Channel`, `ChannelProduct`, `Product`, `Order`, `OrderItem`, `order_ledger`; đổ ~1,5 triệu dòng giả **phân bố xấu** (shop 40.000 đơn không dùng kho; shop 44.000 sản phẩm kho ít đơn; 251.000 dòng sàn chưa nối; sổ 300.000 dòng đầy mục chỉ mục chết); chạy **đúng câu lệnh của mã thật** (import hàm dựng SQL từ `src/`) với `search_path` trỏ vào schema đó; mỗi câu có trần số trang, vượt → thoát mã 1. Dựng ~100 giây, xong tự xóa schema (`--keep` để giữ).
 - Lượt chạy đầu tái hiện đúng hai ca thật: câu chính cháy hàng của shop không dùng kho **177.165 trang** (production 204.485) so với cổng **2 trang**; câu sổ cũ **18.649 trang** so với câu mới từ lượt hai **476 trang** (production 13.340 → 459). 5 mục có trần đều đạt.
@@ -570,8 +577,8 @@ Anh Trung: "tiếp tục làm tới xong lát 4". **Đổi nội dung lát so v�
 | 4.0 | ✅ production | Đọc số giờ đỉnh |
 | 4.1 | ✅ production, bảng đã thu gọn | Số cả database |
 | 4.2 | Phần một ✅ production `d0e292a8` | Quét theo sự kiện + cột "lần bán cuối" (đụng mã kho + đổi DB — chờ anh); mốc `lastScanAt` vào database (đo: 214 lượt quét / giờ so với trần 564, hiện không trùng lặp đáng kể → em đề nghị hoãn tới khi chạy nhiều worker); bộ dò quảng cáo chưa lần từng câu |
-| 4.3 | Viết xong ở máy, chưa commit | 304 trước khi tính: không làm (không có lượt trùng để tiết kiệm); nhịp 60 giây của app; 81 triệu UPDATE trên sổ |
-| 4.4 | Viết xong ở máy, chưa commit | Thêm câu vào hàng rào dần |
+| 4.3 | ⚠️ ĐÃ RÚT (10.8(f)) — câu cũ đang chạy | 304 trước khi tính: không làm (không có lượt trùng để tiết kiệm); nhịp 60 giây của app; 81 triệu UPDATE trên sổ |
+| 4.4 | Kịch bản đã commit `dfd83e1f` | Đo thêm kế hoạch chung (10.8(f)); thêm câu vào hàng rào dần |
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 

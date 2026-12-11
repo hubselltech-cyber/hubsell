@@ -1,7 +1,7 @@
 // ============================================================
-// Câu "sổ của phạm vi này sạch chưa" (ledgerFreshness) sau khi thêm rào "cả sổ còn dòng công thức cũ
-// không" — lát 4.3, 12/12/2026. Chạy trên DB dev: so từng ca với CÂU CŨ (viết lại nguyên văn ở dưới)
-// để chắc rào không đổi một con số nào.
+// Câu "sổ của phạm vi này sạch chưa" (ledgerFreshness) — lát 4.3, 12/12/2026. Chạy trên DB dev: so từng ca
+// với CÂU MỐC (viết lại nguyên văn ở dưới) để mọi lần đổi đường truy cập của câu này không đổi một con số nào.
+// Bản có rào EXISTS cả sổ đã lên production 00:53 12/12 và phải rút ngay (quét tuần tự cả sổ) — ca cuối giữ rào đó.
 // Chưa áp migration sổ cái → cả tệp tự BỎ QUA.
 // ============================================================
 
@@ -116,9 +116,9 @@ describe.skipIf(!ledgerReady)("ledgerFreshness — rào cả sổ không đổi 
     expect(await bothAgree(scopeA())).toEqual({ dirty: 1, staleVersion: 1 });
   });
 
-  it("câu mới có hai rào EXISTS trên cả sổ đứng trước câu đếm theo phạm vi", async () => {
+  it("câu KHÔNG mang EXISTS không kèm chủ shop (đã thử 12/12/2026 — production quét tuần tự cả sổ, phải rút)", () => {
     const text = ledgerFreshnessSql(scopeA()).sql.replace(/\s+/g, " ");
-    expect(text).toMatch(/CASE WHEN EXISTS \(SELECT 1 FROM "order_ledger" WHERE "dirtyAt" IS NULL AND "formulaVersion" < \?::int\) OR EXISTS \(SELECT 1 FROM "order_ledger" WHERE "dirtyAt" IS NULL AND "formulaVersion" > \?::int\) THEN/);
-    expect(text).toMatch(/ELSE 0 END AS stale/);
+    expect(text).not.toMatch(/EXISTS/i);
+    expect(text.match(/"ownerId" = \?/g)?.length).toBe(2);
   });
 });

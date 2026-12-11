@@ -497,41 +497,32 @@ export interface LedgerFreshness {
 }
 
 /**
- * Câu đếm của ledgerFreshness — tách ra để test đọc được kế hoạch câu lệnh.
+ * Câu đếm của ledgerFreshness — tách ra để test + scripts/plan-fence.ts đọc được kế hoạch câu lệnh.
  *
- * ★ 12/12/2026 (lát 4.3): số dòng CÔNG THỨC CŨ của phạm vi chỉ đếm khi cả sổ còn ít nhất một dòng như vậy.
- * Vì sao: cột formulaVersion chỉ có chỉ mục riêng (không kèm chủ shop), nên câu đếm theo phạm vi phải đi
- * chỉ mục đó bằng bitmap rồi mới lọc chủ shop. Mỗi đơn mới vào sổ với phiên bản 0 rồi được tính lên phiên
- * bản hiện tại → để lại một mục chỉ mục CHẾT mang phiên bản 0; bitmap không đánh dấu được mục chết, autovacuum
- * chỉ dọn khi dòng chết vượt 20 % mảnh → mục chết của MỌI chủ shop dồn lại và lượt xem báo cáo nào cũng lội qua
- * hết. Đo production 00:35 12/12: cả sổ còn đúng 2 dòng chưa ở phiên bản hiện tại, vậy mà câu này chạm 13.340
- * trang mỗi lượt (lúc bộ đệm nguội 44 MB từ đĩa, 2,2 giây); 130.156 lượt từ 12/10 = 290 GB đọc đĩa.
- * Hai câu EXISTS đi chỉ mục thường (dừng ở dòng sống đầu tiên, đánh dấu được mục chết nên lượt sau bỏ qua):
- * đo lại cùng chủ shop 453 trang, 10 ms. Kết quả không đổi: phạm vi có dòng công thức cũ thì cả sổ cũng có.
+ * Hai câu đếm RIÊNG để mỗi câu đi đúng chỉ mục nhỏ thay vì quét cả phạm vi ở mỗi lượt xem báo cáo: dòng bẩn
+ * qua chỉ mục cục bộ "order_ledger_dirty_idx"; dòng công thức cũ qua "order_ledger_formulaVersion_idx" — viết
+ * (< hiện tại OR > hiện tại) thay cho <> để B-tree dùng được, và vẫn bắt được dòng do bản MỚI hơn ghi khi vừa
+ * lùi bản.
+ *
+ * ⚠️ ĐÃ THỬ VÀ RÚT LẠI 12/12/2026 (lát 4.3, commit dfd83e1f, production 00:53 → rút ngay): thêm rào "cả sổ còn
+ * dòng công thức cũ không" bằng hai EXISTS KHÔNG kèm chủ shop để khỏi lội qua mục chỉ mục chết (câu dưới chạm
+ * 13.340 trang / lượt dù cả sổ chỉ 2 dòng cần tính lại). Đo tay bằng EXPLAIN với số viết thẳng thì đẹp (459
+ * trang), nhưng trên production — câu chuẩn bị sẵn có tham số — 5 phút đầu đã có một lượt 12,1 giây, đọc 180
+ * nghìn trang từ đĩa: EXISTS tìm một dòng KHÔNG TỒN TẠI mà rơi vào kế hoạch quét tuần tự thì quét cả sổ.
+ * ĐỪNG thêm lại EXISTS không kèm chủ shop vào câu này. Nhật ký: docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md mục 10.8.
  */
 export function ledgerFreshnessSql(
   scope: ChannelScope,
   range?: DateRangeFilter,
   axis: LedgerDateAxis = "created"
 ): Prisma.Sql {
-  // Hai câu đếm RIÊNG để mỗi câu đi đúng chỉ mục nhỏ thay vì quét cả phạm vi ở
-  // mỗi lượt xem báo cáo (shop vài trăm nghìn đơn): dòng bẩn qua chỉ mục cục bộ
-  // "order_ledger_dirty_idx"; dòng công thức cũ qua "order_ledger_formulaVersion_idx"
-  // — viết (< hiện tại OR > hiện tại) thay cho <> để B-tree dùng được, và vẫn bắt
-  // được dòng do bản MỚI hơn ghi khi vừa lùi bản.
   const where = ledgerScopeSql(scope, range, { axis });
   const v = Prisma.sql`${LEDGER_FORMULA_VERSION}::int`;
   return Prisma.sql`
     SELECT
       (SELECT count(*) FROM "order_ledger" WHERE ${where} AND "dirtyAt" IS NOT NULL) AS dirty,
-      CASE
-        WHEN EXISTS (SELECT 1 FROM "order_ledger" WHERE "dirtyAt" IS NULL AND "formulaVersion" < ${v})
-          OR EXISTS (SELECT 1 FROM "order_ledger" WHERE "dirtyAt" IS NULL AND "formulaVersion" > ${v})
-        THEN (SELECT count(*) FROM "order_ledger"
-               WHERE ${where} AND "dirtyAt" IS NULL AND ("formulaVersion" < ${v} OR "formulaVersion" > ${v}))
-        ELSE 0
-      END AS stale
-  `;
+      (SELECT count(*) FROM "order_ledger"
+        WHERE ${where} AND "dirtyAt" IS NULL AND ("formulaVersion" < ${v} OR "formulaVersion" > ${v})) AS stale`;
 }
 
 export async function ledgerFreshness(

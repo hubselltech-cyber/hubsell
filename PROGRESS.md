@@ -6,6 +6,13 @@
 
 ---
 
+## Phiên 12/12 (~00:50–01:05) — Anh: "Commit và push" → lát 4.3 LÊN PRODUCTION 00:53 RỒI EM PHẢI RÚT NGAY
+
+- `dfd83e1f` (4.3 + 4.4) push 00:51, production 00:53:05. 00:56: câu kiểm sổ mới có MỘT lượt 12,1 giây, đọc ~1,4 GB từ đĩa (21 lượt = 180.275 trang; câu cũ trung bình 54 trang / lượt) → quét tuần tự cả sổ.
+- Giả thuyết (chưa xác nhận bằng EXPLAIN): `EXISTS` không kèm chủ shop + câu chuẩn bị sẵn có tham số → kế hoạch chung chọn quét tuần tự. Em chỉ đo tay bằng số viết thẳng nên không thấy.
+- Đã trả `ledgerFreshnessSql()` về câu cũ, sửa test + `plan-fence.ts`, commit bản rút và push (xem dòng commit kế). Câu cũ vẫn tốn 13.340 trang / lượt — chưa có cách sửa an toàn.
+- Bài học: câu có tham số phải đo cả kế hoạch chung. Nhật ký `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.8(f).
+
 ## Phiên 12/12 (~00:18–00:50) — Anh: "Commit và push" → "tiếp tục làm tới xong lát 4" — 4.2 phần một LÊN PRODUCTION `d0e292a8`; 4.3 + 4.4 viết xong Ở MÁY, CHƯA commit
 
 - **4.2 phần một trên prod** (`/health` = `d0e292a8` lúc 00:21): khung 8 phút, 43 lượt quét — câu cổng 18 trang / lượt, câu chính chỉ còn 7 lượt; mỗi lượt quét 18,3 MB → 3,75 MB đọc đĩa (−80 %). Khung ngắn, chưa có số giờ đỉnh.
