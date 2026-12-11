@@ -311,7 +311,7 @@ Giới hạn còn lại: mốc lấy từ "thời điểm sàn cập nhật đơ
 
 ---
 
-## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5)
+## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã viết + kiểm ở máy 11/12 ~23:45, chưa commit, xem 10.6)
 
 Anh Trung 11/12 ~22:30, sau lượt đo "khách kêu tải trang chậm" (`docs/HQ-SUC-KHOE.md` mục 11/12 ~22:05): *"Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm."*
 
@@ -409,6 +409,67 @@ Anh Trung: "Duyệt, làm 4.0".
 - **Thấy thêm khi mở trang HQ prod lúc 23:00**: `GET /api/admin/health` (có sẵn, không đổi trong commit này) mất **135 giây**. `pg_stat_activity` lúc đó: câu đếm `webhook_events` theo nguồn đã chạy 34 giây, câu "đơn/ngày cao nhất" trên `Order` 29 giây, cả hai chờ `IO:DataFileRead` — tức chính trang Sức khỏe cũng là một câu đọc đĩa nặng mỗi lần mở (khớp số cộng dồn 200 MB / lượt đo 22:15). Chưa sửa; ghi để xếp vào lát 4.3 (báo cáo không tính lại) hoặc 4.4.
 
 **Việc còn lại của 4.0:** đọc thẻ ở giờ đỉnh 13–15h và 21–22h (xếp hạng thật thay cho số 22:15 ngoài đỉnh); lọc log `[Đo request]` của `finance/analytics` theo `nguồn` / `nhân viên` / `tham số` để chốt nguồn gọi trùng. Hai số này là đầu vào của lát 4.1 – 4.3.
+
+### 10.6. Nhật ký lát 4.1 — Hàng đợi: việc đã xong rời bảng nóng (11/12/2026 ~23:05–23:45; MÃ Ở MÁY, chưa commit, chưa lên production)
+
+Anh Trung: "Làm tiếp". Máy đo của lát 4.0 lúc đó chưa có mẫu giờ nào (mốc đặt lại 23:01 vì worker khởi động lại theo commit tài liệu; mẫu đầu ≈ 00:03 12/12), nên số dưới đây lấy bằng cách trừ thống kê hiện tại cho mốc 23:01 — cùng phép trừ của máy đo, hai lần đọc ở phút thứ 7.
+
+**(a) Đo trên production (SQL chỉ đọc, 23:05–23:10 11/12)**
+
+| Câu hỏi | Kết quả |
+|---|---|
+| Bảng riêng của `evt.order` | 130 MB (heap 108 MB = 13.804 trang, khóa chính 21 MB), 173.921 dòng, **tất cả `completed`** (cũ nhất 21:12 10/12), 0 việc chờ / đang chạy / hỏng. Dòng trung bình 333 byte (lấy mẫu 2 %): dữ liệu 104 ký tự, khóa 42 ký tự, không có `output`. Việc chạy trung bình 0,27 giây, chờ 3,5 giây |
+| Lượt dọn của pg-boss | `maintain_on` = 21:12 mỗi ngày: thư viện dọn **một lần / 24 giờ** (`maintenanceIntervalSeconds` mặc định). Hạn giữ 1 ngày + nhịp dọn 1 ngày → bảng dao động 1–2 ngày việc (≈ 160 → 320 nghìn dòng); tệp bảng nằm ở mức đỉnh |
+| Câu đếm mỗi phút (`cacheQueueStats`, "WITH lock AS MATERIALIZED…") trên bảng `evt.order` | 8 lượt / 7 phút 44 giây, **861 MB đọc đĩa = 107,6 MB mỗi lượt** (đúng bằng cả heap), 796 ms mỗi lượt. Lần đọc trước đó 31 giây (khung 7 phút 13 giây): cả database đọc 7.822 MB, câu đếm của pg-boss trên hai bảng 778 MB = **10 %**. Quy ra ngày: ~155 GB. `pg_statio`: bảng này đã đọc đĩa 600,8 triệu trang (4,6 TB) kể từ lần đặt lại thống kê bảng gần nhất (chưa tra ngày) |
+| Cùng câu đó trên bảng chung `job_common` (7 hàng đợi còn lại, 5 MB) | 3,1 MB mỗi lượt — không đáng làm |
+| Hai câu hết hạn việc đang chạy (`failJobsByTimeout` / `ByHeartbeat`) | 16 lượt, **0 MB** — chỉ mục `_hs` dựng 28/10 đang làm đúng việc |
+| Câu "23 MB / lượt" theo `singleton_key` là ai gọi | `upsertQueued` ở `services/webhook-inbox.ts` (sự kiện đến sau mang mã vận đơn → ghi đè việc đang chờ cùng khóa), **chạy TRONG giao dịch nhận webhook**. Từ 12/10: 38.377 lượt, 12,85 MB đọc đĩa / lượt, trung bình 247 ms, chậm nhất **95 giây**. Không chỉ mục nào của pg-boss khớp điều kiện của nó → quét cả bảng |
+| Câu tìm việc theo khóa (`findJobs` ← `hasLiveJob` ở worker hàng đợi lỗi) | 29.063 lượt, 13,4 MB / lượt, cũng quét cả bảng |
+| Ai đọc việc `completed` | Không mã nào: `queueStats` đọc cột đếm sẵn (chờ / hẹn giờ / đang chạy / hỏng), `hasLiveJob` chỉ nhìn việc còn sống, HQ không hiện số việc đã xong. Một chỗ trong tài liệu dùng nó để đo tay (`docs/CUNG-HOA-LOP-GOI-SAN.md`, bước đo sau khi bật cổng webhook TikTok) — đã ghi chú đường đo thay |
+
+**(b) Ba giả thuyết, so bằng số ở máy** (Postgres 17.10; bảng thử là bản sao cấu trúc bảng thật gồm đủ chỉ mục; dựng "2 ngày việc rồi dọn 1 ngày" để tệp có chỗ trống như prod; câu lệnh lấy thẳng từ `pg-boss/dist/plans.js` 12.35.1; "MB chạm" = trang đọc + trang trúng bộ đệm của `EXPLAIN (ANALYZE, BUFFERS)`, lúc bộ đệm bị đẩy liên tục như prod thì chạm ≈ đọc đĩa). Bảng thử 174 nghìn dòng ra heap 104,6 MB và câu đếm chạm 104,6 MB — khớp 107,6 MB đo trên prod.
+
+| Phương án | Câu đếm mỗi phút | Ghi đè theo khóa | Tìm theo khóa | Lượt dọn | Chỉ mục | Ở 2 triệu việc |
+|---|---|---|---|---|---|---|
+| Hiện trạng (giữ 1–2 ngày) | 104,6 MB | 104,6 MB | 104,6 MB | 104,6 MB | 20,6 MB | câu đếm **1.202 MB** mỗi phút, 1,3 giây |
+| 2 — thêm chỉ mục (một chỉ mục phủ cho câu đếm + một chỉ mục theo khóa) | 17,2 MB (18,2 MB khi có 1.100 việc mới chưa kịp VACUUM) | 0,03 MB | 0,03 MB | 104,6 MB | **51,4 MB** (+31 MB, ghi thêm ở mỗi việc) | bộ lập kế hoạch **bỏ chỉ mục, quét cả bảng 1.202 MB**; chỉ mục 795 MB (+547 MB) |
+| 3 — giãn nhịp giám sát 1 → 10 phút | 104,6 MB mỗi 10 phút | 104,6 MB | 104,6 MB | 104,6 MB | như cũ | lớn theo số dòng; việc treo hết hạn chậm thêm tới 10 phút (cùng một nhịp), số đếm HQ cũ 10 phút |
+| **1 — việc xong rời bảng** (tệp đã gọn) | **0,02 MB** | 0,03 MB | 0,02 MB | 0,02 MB | 0,1 MB | **không đổi** — bảng theo số việc tồn, không theo lưu lượng |
+
+Chọn **1**. Phương án 2 không tới gốc (câu đếm của thư viện là đếm cả bảng theo thiết kế) và hỏng ở đúng cỡ mà kế hoạch nhắm tới; phương án 3 chỉ pha loãng. Hạ tiếp hạn giữ (1 ngày → vài phút + dọn dày hơn) là chỉnh số lần ba, bảng vẫn lớn theo lưu lượng — không làm.
+
+**(c) Đã viết (ở máy)**
+
+- `backend/src/lib/queue-config.ts`: `DROP_DONE_QUEUES` (chỉ `evt.order`), `dropsDoneJobs()` (tắt gấp bằng `QUEUE_KEEP_DONE=1` ở worker), `settleBatch()` — chạy lô việc như cũ, rồi **một lệnh xóa cho mọi việc vừa xong của lô**, trước khi trả kết quả cho pg-boss.
+- `backend/src/lib/queue.ts` `registerWorker`: lệnh xóa là `boss.deleteJob(name, [{id, retryCount}])` của thư viện — xóa có rào theo lượt chạy (`state = 'active'` và đúng `retry_count` đã nhận), nên việc đã hết hạn và được lượt khác nhận lại không bị đụng. Sau đó pg-boss vẫn chạy câu đánh dấu xong của nó, không còn dòng nào khớp (một câu theo khóa chính, không lỗi).
+- Lệnh xóa hỏng (mất kết nối…) → chỉ ghi log; việc được đánh dấu xong như trước và lượt dọn hằng ngày xóa sau. Không có đường nào biến việc đã chạy xong thành việc hỏng.
+- Việc **hỏng** (hết lượt thử) vẫn nằm lại đủ hạn giữ để soi; hạn giữ trong `pgboss.queue` KHÔNG đổi (vẫn 86.400 giây — nay chỉ còn áp cho việc hỏng và cho đường lui).
+- Không đổi database, không migration, không đổi hành vi nào với khách, không thêm lượt gọi sàn. Hàng đợi khác (bảng chung 5 MB) giữ 7 ngày như cũ.
+- `backend/scripts/queue-selfcheck.ts` đang hỏng từ khi thêm hai hàng đợi 03/10 và 29/10 (chỉ áp migration nền) → sửa: áp đủ các migration đụng schema `pgboss`, rút nhịp hỏi lưới đỡ xuống 5 giây cho mục 4, thêm mục kiểm "việc `evt.order` chạy xong rời bảng ngay".
+- `backend/.env.example`: thêm `QUEUE_KEEP_DONE`.
+
+**(d) Đã kiểm**
+
+- `tsc --noEmit` + `npm run build` sạch. 6 ca test mới ở `queue-config.test.ts` (chỉ `evt.order`; công tắc tắt; một lệnh xóa cho cả lô, chỉ gồm việc xong, kèm đúng lượt chạy; xóa sau khi cả lô chạy xong; lệnh xóa hỏng thì việc vẫn báo xong; lô hỏng hết thì không gọi xóa) — 86 ca của 5 tệp liên quan xanh, gồm hàng rào `no-module-state`.
+- **pg-boss thật trên database tạm** (`npx tsx scripts/queue-selfcheck.ts`, 16 mục ĐẠT): việc `evt.order` chạy xong → bảng không còn dòng nào của nó; việc `evt.auth` xong vẫn nằm lại `completed`; việc `evt.order` hỏng đủ 3 lượt vẫn sang hàng đợi lỗi, dòng `failed` còn trong bảng, dòng sự kiện thành FAILED; gộp theo khóa + ghi đè mã vận đơn vẫn đúng.
+- Mô phỏng ~17 giờ chạy ở máy (120–300 việc / phút, VACUUM mỗi phút lúc bảng còn việc sống; 11 giờ cuối là sau khi thu gọn): tệp đã gọn thì đứng ở **0,2 MB**; worker nghỉ 30 phút dồn 6.000 việc → 1,9 MB, rút hết thì về lại 0,2 MB.
+
+**(e) Chưa kiểm / cần biết trước khi bật**
+
+- **Tệp bảng 108 MB không tự nhỏ lại ngay.** Lên bản mới thì việc mới không nằm lại nữa; việc đã xong cũ rời theo hai lượt dọn 21:12 kế tiếp (chậm nhất ~48 giờ). Trong mô phỏng, chừng nào còn một dòng sống lâu ở cuối tệp (việc hỏng, giữ 1 ngày) thì VACUUM thường không cắt được (đứng 104,6 MB suốt 4 giờ); khi dòng đó hết hạn thì tệp tự về 1,1 MB. Trên prod có nhiều kết nối cùng ghi nên em **không cam kết** nó tự co — câu đếm mỗi phút vẫn có thể chạm ~108 MB cho tới khi tệp co. Cách chắc: xóa việc `completed` cũ rồi **một lần** `VACUUM (FULL)` bảng này lúc vắng (bảng lúc đó còn vài chục dòng; khóa bảng trong lúc đọc lại tệp cũ, cùng cỡ việc câu đếm đang làm mỗi phút trong ~0,8 giây; nhận webhook chờ trong lúc đó). Đây là lệnh ghi trên production → **trình anh, chưa chạy**:
+
+  ```sql
+  -- Chạy SAU khi bản mới đã lên và worker in dòng "việc xong rời bảng ngay". Từng câu một lượt chạy riêng.
+  DELETE FROM pgboss.jf7f793055395996304890f5fa2ce60820a708198258bb4b03c608404 WHERE state = 'completed';
+  VACUUM (FULL, ANALYZE) pgboss.jf7f793055395996304890f5fa2ce60820a708198258bb4b03c608404;
+  ```
+
+- Chỉ mục khóa chính 21 MB chỉ nhỏ lại qua `VACUUM (FULL)` (mô phỏng: 22 MB đứng nguyên khi không thu gọn). Không câu nóng nào quét cả chỉ mục này nên không gấp.
+- Chưa chạy trên production; chưa có số trước / sau thật. Đo bằng thẻ HQ "Câu lệnh đọc đĩa nhiều nhất": dòng "pg-boss giám sát" phải rời nhóm đầu; kèm `pg_relation_size` của bảng.
+- Mô phỏng chạy một kết nối, không có giao dịch dài giữ mốc dọn. Lượt mô phỏng đầu vô tình chạy chồng với một lượt đo dài và cho thấy đúng điều đó: bảng lớn dần tới ~9 MB vì VACUUM không dọn được. Trên prod có câu 30–135 giây, nên mức ổn định thật có thể là vài MB chứ không phải 0,2 MB.
+- Nhịp hỏi lưới đỡ 30 giây khi có NOTIFY cũng áp cho việc CHỜ THỬ LẠI (tới hạn không phát NOTIFY) — thấy khi sửa bài tự kiểm; có sẵn, không đổi ở lát này.
+
+**Anh cần chốt:** (1) việc `evt.order` đã xong không còn xem lại được trong bảng hàng đợi (tra soát bằng `webhook_events` như vẫn làm; việc hỏng vẫn còn); (2) commit + push; (3) sau khi lên: có chạy hai câu thu gọn ở trên không, hay chờ xem tệp tự co.
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 

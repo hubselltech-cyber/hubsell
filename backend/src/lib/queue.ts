@@ -30,9 +30,11 @@ import { prisma } from "./prisma";
 import {
   ALL_QUEUES,
   QUEUE_SCHEMA,
+  dropsDoneJobs,
   notifyPollSeconds,
   queueOptionsForRole,
   resolveQueueConnection,
+  settleBatch,
   workerLoopOptions,
   type QueueName,
 } from "./queue-config";
@@ -251,6 +253,12 @@ export async function registerWorker<T extends object>(
   if (!consumes) return false;
   // Còn việc dồn thì lấy tiếp ngay, không ngủ hết nhịp hỏi — xem workerLoopOptions.
   const { loops, batchSize, burstWhenBatchFull, burstWhenReadyExceeds } = workerLoopOptions(opts.concurrency);
+  // Việc xong của hàng đợi này rời bảng ngay (xem DROP_DONE_QUEUES). Xóa theo đúng
+  // lượt chạy đã nhận: việc đã hết hạn và được lượt khác nhận lại thì không bị đụng.
+  const instance = boss;
+  const dropDone = dropsDoneJobs(name)
+    ? (done: { id: string; retryCount: number }[]) => instance.deleteJob(name, done)
+    : null;
   await boss.work<T>(
     name,
     {
@@ -262,23 +270,12 @@ export async function registerWorker<T extends object>(
       ...(burstWhenReadyExceeds !== undefined ? { burstWhenReadyExceeds } : {}),
       perJobResults: true,
     },
-    async (jobs) =>
-      Promise.all(
-        jobs.map(async (job) => {
-          try {
-            await handler({ id: job.id, data: job.data, retryCount: job.retryCount });
-            return { id: job.id, status: "completed" as const };
-          } catch (err) {
-            const message = String((err as Error)?.message ?? err).slice(0, 2000);
-            console.error(`[Queue] ${name} việc ${job.id} hỏng (lượt ${job.retryCount + 1}): ${message}`);
-            return { id: job.id, status: "failed" as const, output: { message } };
-          }
-        })
-      )
+    (jobs) => settleBatch<T>(name, jobs, handler, dropDone)
   );
   console.log(
     `[Queue] Nhận việc ${name}: ${loops} vòng × lô ${batchSize}, nhịp hỏi ${opts.pollSeconds} giây` +
-      `, có NOTIFY thì ${notifyPollSeconds()} giây`
+      `, có NOTIFY thì ${notifyPollSeconds()} giây` +
+      (dropDone ? ", việc xong rời bảng ngay" : "")
   );
   return true;
 }

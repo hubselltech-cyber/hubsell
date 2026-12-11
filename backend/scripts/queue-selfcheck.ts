@@ -10,10 +10,19 @@
 // ============================================================
 import "dotenv/config";
 import { execSync } from "node:child_process";
+import fs from "node:fs";
 import { PrismaClient } from "@prisma/client";
 
 const TEMP_DB = "hubsell_queue_selfcheck";
 const MIGRATION = "prisma/migrations/20261001200000_queue_foundation/migration.sql";
+const LATER_QUEUE_CREATES = [
+  "prisma/migrations/20261003160000_invoice_requests/migration.sql",
+  "prisma/migrations/20261029180000_listing_copy/migration.sql",
+];
+const LATER_QUEUE_MIGRATIONS = [
+  "prisma/migrations/20261008100000_queue_notify/migration.sql",
+  "prisma/migrations/20261028220000_pgboss_evt_order_retention_1d/migration.sql",
+];
 
 const base = new URL(process.env.DATABASE_URL ?? "");
 if (!["localhost", "127.0.0.1"].includes(base.hostname)) {
@@ -45,6 +54,10 @@ async function main(): Promise<void> {
 
     // Nạp module SAU khi đặt biến môi trường: pool riêng của pg-boss trỏ vào database tạm.
     process.env.QUEUE_DATABASE_URL = tempUrl;
+    // Hàng đợi có NOTIFY thì nhịp hỏi lưới đỡ mặc định 30 giây, mà việc CHỜ THỬ LẠI
+    // không phát NOTIFY khi tới hạn → rút xuống 5 giây (= nhịp hỏi dài nhất dùng ở
+    // đây) để mục 4 đi hết 3 lượt trong thời gian chờ.
+    process.env.QUEUE_NOTIFY_POLL_SECONDS = "5";
     // lib/prisma đọc DATABASE_URL lúc được nạp — trỏ luôn sang database tạm để
     // các module nghiệp vụ nạp bên dưới (webhook-inbox, event-queue) không chạm database đang dùng.
     process.env.DATABASE_URL = tempUrl;
@@ -55,6 +68,18 @@ async function main(): Promise<void> {
     check("schema chưa cài thì startQueue trả false, không ném", before === false, q.queueStartError() ?? "");
 
     execSync(`npx prisma db execute --file ${MIGRATION} --url "${tempUrl}"`, { stdio: "pipe" });
+    // Các migration sau 01/10 đụng schema pgboss: hai hàng đợi tạo thêm (chỉ lấy
+    // dòng create_queue — phần còn lại của hai tệp đó là bảng nghiệp vụ), bật
+    // NOTIFY và hạn giữ evt.order (áp nguyên tệp).
+    for (const file of LATER_QUEUE_CREATES) {
+      const sql = fs.readFileSync(file, "utf8");
+      const creates = sql.match(/^SELECT pgboss\.create_queue\(.*\);$/gm) ?? [];
+      if (creates.length === 0) throw new Error(`không thấy create_queue trong ${file}`);
+      for (const stmt of creates) await db.$executeRawUnsafe(stmt);
+    }
+    for (const file of LATER_QUEUE_MIGRATIONS) {
+      execSync(`npx prisma db execute --file ${file} --url "${tempUrl}"`, { stdio: "pipe" });
+    }
     // Chỉ ở database tạm: rút giãn cách thử lại của evt.order xuống 1 giây để mục 4
     // đi hết 3 lượt trong vài giây (cấu hình thật: 30–60 rồi 60–120 giây).
     await db.$executeRawUnsafe(`UPDATE pgboss.queue SET retry_delay = 1, retry_backoff = false WHERE name = 'evt.order'`);
@@ -121,6 +146,11 @@ async function main(): Promise<void> {
     for (let i = 0; i < 40 && (seen.length < 1 || authRuns < 2); i++) await sleep(250);
     check("việc đang chờ mang dữ liệu đã ghi đè (mã vận đơn)", JSON.stringify(seen) === JSON.stringify([{ n: 3, trackingNo: "VN123" }]), seen);
     await sleep(600);
+    // Lát 4.1: việc evt.order chạy xong RỜI BẢNG ngay; hàng đợi khác vẫn giữ dòng "completed".
+    const orderLeft = await db.$queryRawUnsafe<{ state: string }[]>(
+      `SELECT state::text AS state FROM pgboss.job WHERE name = 'evt.order'`
+    );
+    check("việc evt.order chạy xong rời bảng ngay", orderLeft.length === 0, orderLeft);
     const authStates = await db.$queryRawUnsafe<{ state: string; fail: string | null }[]>(
       `SELECT state::text AS state, data->>'fail' AS fail FROM pgboss.job WHERE name = 'evt.auth' ORDER BY data->>'fail'`
     );
@@ -158,7 +188,7 @@ async function main(): Promise<void> {
     check("gửi lại y nguyên bị chặn", dup.duplicate && !dup.queued, dup);
     type Ev = { status: string; attempts: number; lastError: string | null };
     let ev: Ev[] = [];
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 200; i++) {
       ev = await db.$queryRawUnsafe<Ev[]>(`SELECT status::text AS status, attempts, "lastError" FROM webhook_events WHERE "entityId" = 'ORDER-DEAD'`);
       if (ev[0]?.status === "FAILED") break;
       await sleep(250);
@@ -179,7 +209,7 @@ async function main(): Promise<void> {
     );
 
     const stats = await q.queueStats();
-    check("đọc được số đếm 6 hàng đợi", stats?.length === 6, stats?.map((s) => s.name).join(", ") ?? "null");
+    check("đọc được số đếm 8 hàng đợi", stats?.length === 8, stats?.map((s) => s.name).join(", ") ?? "null");
 
     const t0 = Date.now();
     await q.stopQueue(10_000);

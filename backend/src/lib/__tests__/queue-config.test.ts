@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ALL_QUEUES,
   DEAD_QUEUES,
@@ -11,6 +11,8 @@ import {
   DEFAULT_STOCK_CHANNEL_CONCURRENCY,
   DEFAULT_STOCK_SWEEP_SECONDS,
   DEFAULT_WORKER_POOL_MAX,
+  DROP_DONE_QUEUES,
+  dropsDoneJobs,
   EVT_ORDER_MAX_ATTEMPTS,
   evtOrderConcurrency,
   invoiceRequestSweepSeconds,
@@ -22,6 +24,7 @@ import {
   POLL_SLOW_SECONDS,
   queueOptionsForRole,
   resolveQueueConnection,
+  settleBatch,
   stockChannelConcurrency,
   stockSweepSeconds,
   STOCK_VERIFY_PACE_MS,
@@ -236,3 +239,90 @@ describe("xuất một đơn + điều chỉnh tay qua làn (bước 5 lát 10)"
   });
 });
 
+describe("việc xong rời bảng ngay (lát 4.1)", () => {
+  const job = (id: string, retryCount = 0) => ({ id, data: { n: id }, retryCount });
+
+  it("chỉ evt.order; QUEUE_KEEP_DONE=1 thì tắt", () => {
+    expect(DROP_DONE_QUEUES).toEqual(["evt.order"]);
+    for (const name of ALL_QUEUES) expect(dropsDoneJobs(name, {}), name).toBe(name === "evt.order");
+    expect(dropsDoneJobs("evt.order", { QUEUE_KEEP_DONE: "1" })).toBe(false);
+    expect(dropsDoneJobs("evt.order", { QUEUE_KEEP_DONE: "0" })).toBe(true);
+    expect(dropsDoneJobs("evt.order", { QUEUE_KEEP_DONE: "" })).toBe(true);
+  });
+
+  it("một lệnh xóa cho cả lô, chỉ gồm việc chạy xong, kèm đúng lượt chạy", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const dropped: { id: string; retryCount: number }[][] = [];
+    const results = await settleBatch(
+      "evt.order",
+      [job("a"), job("b", 2), job("c", 1)],
+      async (j) => {
+        if (j.id === "b") throw new Error("sàn lỗi");
+      },
+      async (done) => {
+        dropped.push(done);
+      }
+    );
+    expect(results).toEqual([
+      { id: "a", status: "completed" },
+      { id: "b", status: "failed", output: { message: "sàn lỗi" } },
+      { id: "c", status: "completed" },
+    ]);
+    expect(dropped).toEqual([
+      [
+        { id: "a", retryCount: 0 },
+        { id: "c", retryCount: 1 },
+      ],
+    ]);
+    err.mockRestore();
+  });
+
+  it("xóa SAU khi mọi việc trong lô đã chạy xong", async () => {
+    const order: string[] = [];
+    await settleBatch(
+      "evt.order",
+      [job("a"), job("b")],
+      async (j) => {
+        await new Promise((r) => setTimeout(r, j.id === "a" ? 15 : 1));
+        order.push(`chạy ${j.id}`);
+      },
+      async () => {
+        order.push("xóa");
+      }
+    );
+    expect(order).toEqual(["chạy b", "chạy a", "xóa"]);
+  });
+
+  it("lệnh xóa hỏng: việc vẫn được báo xong, không thành việc hỏng", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const results = await settleBatch("evt.order", [job("a")], async () => undefined, async () => {
+      throw new Error("mất kết nối");
+    });
+    expect(results).toEqual([{ id: "a", status: "completed" }]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain("mất kết nối");
+    warn.mockRestore();
+  });
+
+  it("cả lô hỏng thì không gọi xóa; hàng đợi không thuộc danh sách thì không có lệnh xóa", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const drop = vi.fn(async () => undefined);
+    const failed = await settleBatch("evt.order", [job("a")], async () => {
+      throw new Error("x");
+    }, drop);
+    expect(failed[0].status).toBe("failed");
+    expect(drop).not.toHaveBeenCalled();
+    const kept = await settleBatch("stock.verify", [job("a")], async () => undefined, null);
+    expect(kept).toEqual([{ id: "a", status: "completed" }]);
+    err.mockRestore();
+  });
+
+  it("lỗi dài bị cắt 2.000 ký tự như trước", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const [r] = await settleBatch("evt.order", [job("a")], async () => {
+      throw new Error("y".repeat(5000));
+    }, null);
+    expect(r.status === "failed" && r.output.message.length).toBe(2000);
+    err.mockRestore();
+  });
+});

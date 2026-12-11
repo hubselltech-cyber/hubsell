@@ -46,6 +46,87 @@ export const ALL_QUEUES: readonly QueueName[] = Object.values(QUEUES);
 export const DEAD_QUEUES: readonly QueueName[] = [QUEUES.evtDead, QUEUES.stockDead];
 
 /**
+ * Hàng đợi mà việc CHẠY XONG thì RỜI BẢNG NGAY, không nằm lại ở trạng thái "đã
+ * xong" (lát 4.1, 11/12/2026 — docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md mục 10.6).
+ *
+ * Vì sao: phần giám sát của pg-boss mỗi phút đếm lại CẢ bảng việc, và hai câu
+ * theo khóa (ghi đè việc đang chờ, tìm việc còn sống) cũng quét cả bảng. Bảng
+ * riêng của evt.order giữ 1–2 ngày việc đã xong = 174 nghìn dòng / 108 MB; đo
+ * prod 23:08 11/12: 107,6 MB đọc đĩa MỖI PHÚT chỉ để đếm. Việc xong rời bảng thì
+ * bảng chỉ còn việc đang sống (chờ / đang chạy / hỏng hẳn) — cỡ bảng theo việc
+ * tồn, không theo lưu lượng × số ngày giữ.
+ *
+ * Mất gì: không còn xem lại việc đã xong trong bảng hàng đợi. Nguồn tra soát
+ * của sự kiện đơn là webhook_events (trạng thái, số lượt, lỗi, giờ xử lý). Việc
+ * HỎNG vẫn nằm lại đủ hạn giữ của hàng đợi để soi.
+ *
+ * Chỉ evt.order: hàng đợi khác ở bảng chung ít việc (5 MB), giữ 7 ngày như cũ.
+ * Tắt gấp: QUEUE_KEEP_DONE=1 ở worker → việc xong nằm lại như trước.
+ */
+export const DROP_DONE_QUEUES: readonly QueueName[] = [QUEUES.evtOrder];
+
+export function dropsDoneJobs(name: QueueName, env: NodeJS.ProcessEnv = process.env): boolean {
+  if ((env.QUEUE_KEEP_DONE ?? "").trim() === "1") return false;
+  return DROP_DONE_QUEUES.includes(name);
+}
+
+/** Một việc trong lô, đúng lượt chạy đã nhận (để lệnh xóa chỉ trúng lượt này). */
+export interface BatchJob<T> {
+  id: string;
+  data: T;
+  retryCount: number;
+}
+
+export type BatchResult =
+  | { id: string; status: "completed" }
+  | { id: string; status: "failed"; output: { message: string } };
+
+/**
+ * Chạy một lô việc và trả kết quả từng việc cho pg-boss. Việc hỏng không kéo
+ * việc khác trong lô.
+ *
+ * `dropDone` (chỉ truyền cho hàng đợi ở DROP_DONE_QUEUES): MỘT lệnh xóa cho mọi
+ * việc vừa xong của lô, gọi TRƯỚC khi trả kết quả. Sau đó pg-boss vẫn chạy câu
+ * "đánh dấu xong" của nó nhưng không còn dòng nào để đánh dấu. Lệnh xóa hỏng thì
+ * chỉ ghi log: việc được đánh dấu xong như cũ và lượt dọn hằng ngày xóa sau —
+ * không bao giờ biến một việc đã chạy xong thành việc hỏng.
+ */
+export async function settleBatch<T>(
+  name: string,
+  jobs: readonly BatchJob<T>[],
+  handler: (job: BatchJob<T>) => Promise<void>,
+  dropDone: ((done: { id: string; retryCount: number }[]) => Promise<unknown>) | null
+): Promise<BatchResult[]> {
+  const results = await Promise.all(
+    jobs.map(async (job): Promise<BatchResult> => {
+      try {
+        await handler({ id: job.id, data: job.data, retryCount: job.retryCount });
+        return { id: job.id, status: "completed" };
+      } catch (err) {
+        const message = String((err as Error)?.message ?? err).slice(0, 2000);
+        console.error(`[Queue] ${name} việc ${job.id} hỏng (lượt ${job.retryCount + 1}): ${message}`);
+        return { id: job.id, status: "failed", output: { message } };
+      }
+    })
+  );
+  if (dropDone) {
+    const done = jobs
+      .filter((_, i) => results[i].status === "completed")
+      .map((job) => ({ id: job.id, retryCount: job.retryCount }));
+    if (done.length > 0) {
+      try {
+        await dropDone(done);
+      } catch (err) {
+        console.warn(
+          `[Queue] ${name}: không xóa được ${done.length} việc đã xong, để lượt dọn hằng ngày xóa — ${(err as Error)?.message ?? err}`
+        );
+      }
+    }
+  }
+  return results;
+}
+
+/**
  * Số kết nối pg-boss tự mở ở tiến trình worker. MẶC ĐỊNH TỰ CHỌN 2: đo trên
  * Supabase 01/10/2026 hai kết nối xử lý 4.000 việc/giây, và trần chế độ phiên
  * của bộ gộp là 30 cho mọi tiến trình (web 5 + worker 3 đã dùng; lúc deploy bản

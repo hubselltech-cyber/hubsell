@@ -6,6 +6,15 @@
 
 ---
 
+## Phiên 11/12 (~23:05–23:45) — Anh: "Làm tiếp" — lát 4.1 Hàng đợi: việc đã xong rời bảng nóng: ĐÃ VIẾT + KIỂM Ở MÁY, chưa commit, chưa lên production
+- Nhật ký đầy đủ: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` **mục 10.6**; dòng "Giữ việc đã xong" ở `docs/HANG-DOI-BEN.md` mục 3.6.
+- **Đo prod (chỉ đọc, 23:05–23:10)**: bảng riêng `evt.order` 130 MB, 173.921 dòng đều đã xong; câu đếm mỗi phút của pg-boss đọc đĩa **107,6 MB mỗi lượt** (= cả bảng), 10 % toàn bộ đọc đĩa của database trong khung đo 7 phút, ~155 GB / ngày. Câu "23 MB / lượt" là `upsertQueued` trong giao dịch nhận webhook (chậm nhất 95 giây) — cũng quét cả bảng, cùng gốc.
+- **So ba giả thuyết ở máy** (bảng thử 174 nghìn + 2 triệu dòng, câu lệnh lấy từ thư viện): thêm chỉ mục 104,6 → 17 MB nhưng +31 MB chỉ mục và ở 2 triệu dòng bộ lập kế hoạch bỏ chỉ mục (1.202 MB); giãn nhịp chỉ pha loãng; **việc xong rời bảng → 0,02 MB, không lớn theo lưu lượng** → chọn.
+- **Mã**: `queue-config.ts` (`DROP_DONE_QUEUES` chỉ `evt.order`, `settleBatch`, tắt gấp `QUEUE_KEEP_DONE=1`), `queue.ts` (`registerWorker` xóa việc vừa xong bằng `boss.deleteJob` có rào theo lượt chạy). Không migration, không đổi hạn giữ, việc hỏng vẫn nằm lại. Sửa luôn `scripts/queue-selfcheck.ts` đang hỏng từ 03/10.
+- Kiểm: `tsc` + `npm run build` sạch; 86 ca test (6 ca mới) xanh; pg-boss thật trên database tạm 16 mục ĐẠT; mô phỏng ~17 giờ → bảng đứng 0,2 MB.
+- **Chưa**: chạy trên production; số trước / sau thật. Tệp 108 MB không tự nhỏ ngay — hai câu thu gọn một lần (DELETE việc đã xong cũ + `VACUUM (FULL)`) đã trình ở mục 10.6(e), CHƯA chạy.
+- Chờ anh: chốt "việc đã xong không còn xem lại được trong bảng hàng đợi"; commit + push; có chạy hai câu thu gọn không.
+
 ## Phiên 11/12 (~22:35–23:05) — Anh: "Duyệt, làm 4.0" → "Commit và push" — lát 4.0 Thước đo: commit `d7707d0d`, LÊN PRODUCTION 22:56
 - Anh duyệt thứ tự ở `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10; nhật ký lát này ở **mục 10.5**, phần HQ ở `docs/HQ-SUC-KHOE.md` (mục 11/12 ~22:35).
 - **Máy đo câu lệnh**: worker chụp chênh `pg_stat_statements` mỗi giờ (một câu lệnh trong database, ~0,5 giây; mốc nằm ở database, không ở RAM) → 2 bảng nhỏ mới (migration `20261211230000_db_statement_watch`, giữ 14 ngày) → thẻ HQ Sức khỏe "Câu lệnh đọc đĩa nhiều nhất" (giờ gần nhất / giờ nặng nhất / 24 giờ / 7 ngày; xếp theo đọc đĩa hoặc thời gian chạy). Không có ngưỡng đỏ / vàng. Tắt: `DB_STATEMENT_WATCH_OFF=1`.
