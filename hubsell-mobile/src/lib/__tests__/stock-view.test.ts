@@ -11,6 +11,7 @@ import {
   replaceGroupRows,
   selectChipWidth,
   selectGridColumns,
+  sellingPriceText,
   stockAfter,
   stockShown,
 } from "../stock-view";
@@ -129,4 +130,15 @@ test("lưới ô chọn: 3 cột khi nhãn vừa một dòng, 2 cột khi vừa 
   assert.equal(selectChipWidth(288, 2), 140);
   assert.equal(selectChipWidth(288, 1), 288);
   assert.ok(selectChipWidth(359, 3) * 3 + 16 <= 359);
+});
+
+test("giá bán trên thẻ: một giá khi bằng nhau, khoảng khi lệch, dòng chưa đặt giá không kéo về 0", () => {
+  assert.equal(sellingPriceText([{ sellingPrice: "99000" }, { sellingPrice: "99000.00" }]), "99.000 ₫");
+  assert.equal(sellingPriceText([{ sellingPrice: "129000" }, { sellingPrice: 89000 }]), "89.000 – 129.000 ₫");
+  assert.equal(sellingPriceText([{ sellingPrice: "0" }, { sellingPrice: "45000" }]), "45.000 ₫");
+  assert.equal(sellingPriceText([{ sellingPrice: "1250000" }]), "1.250.000 ₫");
+  // Cả mẫu chưa đặt giá, hoặc máy chủ không trả trường này → null (thẻ hiện số phân loại như trước).
+  assert.equal(sellingPriceText([{ sellingPrice: "0" }, { sellingPrice: 0 }]), null);
+  assert.equal(sellingPriceText([{}, {}]), null);
+  assert.equal(sellingPriceText([]), null);
 });

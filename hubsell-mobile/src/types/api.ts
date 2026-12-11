@@ -745,6 +745,8 @@ export interface ProductDto {
   productName: string;
   imageUrl: string | null;
   quantityInStock: number;
+  /** Giá bán của SẢN PHẨM KHO (Decimal → chuỗi); 0 = chưa đặt. Không phải giá trên sàn. */
+  sellingPrice?: string | number;
   holdQuantity: number;
   /** Số Hubsell đẩy lên mọi gian = max(0, tồn − giữ − tồn an toàn). */
   availableToSell: number;

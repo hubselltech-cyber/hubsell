@@ -27,6 +27,7 @@ import {
   isOut,
   linkState,
   replaceGroupRows,
+  sellingPriceText,
   stockShown,
   type StockGroup,
 } from "@/lib/stock-view";
@@ -39,6 +40,8 @@ import { TABULAR } from "@/theme/tokens";
 
 /** Số MẪU mỗi trang (máy chủ phân trang theo mẫu, một mẫu không bị cắt đôi). */
 const PAGE_SIZE = 20;
+/** Dấu cách không ngắt — giữ một cụm ngắn ("· 3 hết hàng", "89.000 – 129.000 ₫") trên cùng một dòng. */
+const NBSP = "\u00a0";
 
 /**
  * TỒN KHO — tab chính của Kho trên mobile (anh Trung 04/10): danh sách MẪU hàng; chạm một mẫu mở hộp mẫu
@@ -247,8 +250,9 @@ export function StockPage() {
     );
 
   /**
-   * Hộp mẫu đóng sau khi có ghi tồn: đọc lại các SKU của mẫu để có cả "Có thể bán" mới (số này còn trừ tồn an
-   * toàn, app không tự tính được). Đọc lại bằng tên mẫu — một lượt gọi cho cả mẫu, không gọi từng SKU.
+   * Hộp mẫu đóng sau khi có ghi tồn hoặc lưu giá bán: đọc lại các SKU của mẫu để có "Có thể bán" mới (số này còn
+   * trừ tồn an toàn, app không tự tính được) và giá bán mới trên thẻ. Đọc lại bằng tên mẫu — một lượt gọi cho cả
+   * mẫu, không gọi từng SKU.
    */
   const rereadStock = async (group: StockGroup) => {
     const ids = new Set(group.rows.map((x) => x.id));
@@ -268,7 +272,7 @@ export function StockPage() {
   const closeSheet = (group: StockGroup, result: StockSheetResult) => {
     setEditingKey(null);
     if (result.summary) showToast(result.summary);
-    if (result.stockSaved) void rereadStock(group);
+    if (result.stockSaved || result.priceSaved) void rereadStock(group);
     if (result.editProductId) {
       router.push({ pathname: "/product-edit", params: { id: result.editProductId } } as unknown as Href);
     }
@@ -287,6 +291,22 @@ export function StockPage() {
     const allUnlinked = g.rows.every((p) => linkState(p) === "unlinked");
     // Đang lọc / tìm: chỉ một phần phân loại của mẫu nằm trong danh sách.
     const partial = g.rows.length < g.totalRows;
+    // Dấu cách không ngắt (NBSP): màn hẹp thì cả cụm "· 3 hết hàng" / cả khoảng giá xuống dòng cùng nhau.
+    const price = sellingPriceText(g.rows)?.replace(/ /g, NBSP) ?? null;
+    const stockNotes = (
+      <>
+        {outRows > 0 ? (
+          <Text className="font-medium text-red-500 dark:text-red-400">
+            {` ·${NBSP}${outRows}${NBSP}hết${NBSP}hàng`}
+          </Text>
+        ) : null}
+        {lowRows > 0 ? (
+          <Text className="font-medium text-amber-600 dark:text-amber-400">
+            {` ·${NBSP}${lowRows}${NBSP}sắp${NBSP}hết`}
+          </Text>
+        ) : null}
+      </>
+    );
     return (
       <Pressable
         className="mb-2 flex-row items-center gap-3 rounded-2xl border border-slate-900/5 bg-white p-3 active:opacity-75 dark:border-white/5 dark:bg-slate-900"
@@ -316,15 +336,19 @@ export function StockPage() {
               {single.variantName ? `${single.variantName} · ` : ""}
               {single.skuCode}
             </Text>
-          ) : (
+          ) : null}
+          {/* Giá bán của sản phẩm kho thay chỗ dòng "N phân loại" (11/12/2026); số phân loại vẫn ở đầu hộp mẫu.
+              Chưa đặt giá thì mẫu nhiều phân loại hiện số phân loại như trước — không in "0 ₫". */}
+          {price ? (
+            <Text className="mt-0.5 text-xs text-slate-500 dark:text-slate-400" style={TABULAR}>
+              <Text className="font-medium text-emerald-600 dark:text-emerald-400">{price}</Text>
+              {partial ? ` ·${NBSP}${g.rows.length}/${g.totalRows}${NBSP}phân${NBSP}loại` : ""}
+              {single ? null : stockNotes}
+            </Text>
+          ) : single ? null : (
             <Text className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400" style={TABULAR}>
               {partial ? `${g.rows.length}/${g.totalRows}` : g.totalRows} phân loại
-              {outRows > 0 ? (
-                <Text className="font-medium text-red-500 dark:text-red-400"> · {outRows} hết hàng</Text>
-              ) : null}
-              {lowRows > 0 ? (
-                <Text className="font-medium text-amber-600 dark:text-amber-400"> · {lowRows} sắp hết</Text>
-              ) : null}
+              {stockNotes}
             </Text>
           )}
           <Text className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500" style={TABULAR}>

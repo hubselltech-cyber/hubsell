@@ -220,6 +220,17 @@ Anh gửi ảnh màn chọn nhanh của ShipXanh (lưới ô 2 cột): "khách �
 - Đo trên bản web: mẫu 21 phân loại xếp theo màu, một màn 390 × 844 thấy 15 ô (danh sách thấy 9 dòng); mẫu 100 phân loại ở 320 px lưới 2 cột, chiều dài còn khoảng một nửa.
 - Đã kiểm: `tsc` sạch, 49 ca test lib xanh (ca chia cột gồm tên dài, mã viết HOA, cỡ chữ 1,3×), lint không lỗi mới; soi 390 sáng (3 cột và 2 cột), 320 tối 100 phân loại (không tràn ngang), đổi kiểu rồi tải lại trang vẫn nhớ. Ca tên dài (seed thêm "Áo khoác gió" hai tầng tên tới 37 ký tự và "Khăn ướt" đặt tên bằng mã viết HOA liền 39 ký tự): 390 lưới 2 cột tên xuống 2 dòng đủ chữ; 320 lưới về 1 cột; danh sách và dòng nhập tồn ở 320 hiện đủ cả tên lẫn mã SKU 39 ký tự; không phần tử nào tràn ngang hay bị cắt. Chưa kiểm: máy thật (cách iOS / Android ngắt một mã liền không có gạch nối), cỡ chữ 1,2× trên màn.
 
+### 9.7.1 Thẻ sản phẩm ngoài danh sách hiện GIÁ BÁN thay dòng "N phân loại" (11/12 khuya)
+
+Anh Trung (khoanh dòng "9 phân loại · 1 hết hàng" trên thẻ): "Em thay phần phân loại bằng giá bán đi. cho màu nhẹ nhàng dễ nhìn chút rồi đẩy OTA nhé".
+
+- Dòng thứ hai của thẻ mẫu nhiều phân loại nay là **giá bán của sản phẩm kho** (xanh ngọc nhạt, chữ 12): một giá khi mọi phân loại bằng nhau, khoảng "120.000 – 150.000 ₫" khi lệch (`sellingPriceText` ở `lib/stock-view.ts`). Sau giá vẫn giữ "· N hết hàng" (đỏ) / "· N sắp hết" (vàng); đang lọc / tìm thì thêm "· 1/3 phân loại". Số phân loại của mẫu vẫn ở đầu hộp mẫu.
+- Sản phẩm đơn: giữ dòng mã SKU, thêm dòng giá bán ngay dưới.
+- Chưa đặt giá (0): dòng 0 không kéo khoảng giá về 0; cả mẫu chưa đặt giá thì mẫu nhiều phân loại hiện "N phân loại" như trước, sản phẩm đơn không có dòng giá — không in "0 ₫" (shop chỉ bán sàn thường không đặt giá cho sản phẩm kho).
+- Số lấy từ đâu: `GET /api/products` vốn đã trả `sellingPrice` của từng SKU → máy chủ không đổi, không thêm lượt gọi. Lưu giá bán trong hộp mẫu xong thì thẻ đọc lại ngay (`StockSheetResult.priceSaved` → `rereadStock`).
+- Màn hẹp: cả khoảng giá và cả cụm "· 3 hết hàng" dùng dấu cách không ngắt nên xuống dòng nguyên cụm, không gãy giữa chừng.
+- Đã kiểm: `tsc` sạch, 50 ca test lib (thêm 1 ca giá: bằng nhau / khoảng / có dòng 0 / cả mẫu 0 / thiếu trường); soi 390 sáng + 320 tối (không tràn ngang); đổi giá một phân loại 120.000 → 150.000 trong hộp mẫu, thẻ ra "120.000 – 150.000 ₫" ngay; tìm theo mã ra "150.000 ₫ · 1/3 phân loại". Chưa thấy trên màn: nhánh "cả mẫu chưa đặt giá" (shop thử mẫu nào cũng có giá, mới qua test); máy thật.
+
 ### 9.8 Chờ anh
 
 1. Thử trên máy thật sau khi nhận OTA (mở app hai lần).

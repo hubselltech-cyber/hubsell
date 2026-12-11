@@ -85,6 +85,8 @@ export interface StockSheetResult {
   summary?: string;
   /** Lượt mở hộp này đã ghi tồn lên máy chủ (kể cả khi phần giá sau đó hỏng) → danh sách phải đọc lại "Có thể bán". */
   stockSaved: boolean;
+  /** Lượt này đã lưu giá bán → thẻ ngoài danh sách phải đọc lại giá. */
+  priceSaved?: boolean;
   /** Khách bấm bút chì: mở màn Sửa sản phẩm của SKU này. */
   editProductId?: string;
 }
@@ -404,6 +406,7 @@ export function StockSheet({
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     onClose({
       stockSaved: stockSaved.current,
+      priceSaved: Boolean(payload) && changes.priceIds.length > 0,
       summary: savedSummary({
         stockSummary,
         priceCount: changes.priceIds.length,

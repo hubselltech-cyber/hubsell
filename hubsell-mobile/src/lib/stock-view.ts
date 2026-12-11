@@ -5,7 +5,7 @@
 // ============================================================
 
 import type { ProductDto } from "../types/api";
-import { groupVN } from "./format";
+import { formatMoney, groupVN, num } from "./format";
 
 export type StockDirection = "IMPORT" | "EXPORT";
 
@@ -56,6 +56,19 @@ export function overExportText(p: ProductDto): string {
   return onHandMode(p)
     ? `Xuất được tối đa ${groupVN(Math.max(0, p.quantityInStock))} (giữ ${groupVN(heldShown(p))} cho đơn)`
     : `Kho chỉ còn ${groupVN(p.quantityInStock)}`;
+}
+
+/**
+ * Giá bán của một mẫu trên thẻ ở Kho › Tồn kho (11/12/2026, anh Trung: "thay phần phân loại bằng giá bán"):
+ * một giá khi mọi phân loại bằng nhau, khoảng "thấp – cao" khi lệch. Dòng chưa đặt giá (0) không kéo khoảng
+ * về 0; cả mẫu chưa đặt giá → null (thẻ hiện số phân loại như trước, không in "0 ₫").
+ */
+export function sellingPriceText(rows: readonly Pick<ProductDto, "sellingPrice">[]): string | null {
+  const prices = rows.map((p) => num(p.sellingPrice)).filter((v) => v > 0);
+  if (prices.length === 0) return null;
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  return min === max ? formatMoney(min) : `${groupVN(min)} – ${formatMoney(max)}`;
 }
 
 /** Một MẪU hàng với các phân loại (SKU) của nó — sản phẩm đơn là mẫu một dòng. */
