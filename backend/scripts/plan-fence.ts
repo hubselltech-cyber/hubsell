@@ -2,6 +2,8 @@
 // HÀNG RÀO KẾ HOẠCH CÂU LỆNH (lát 4.4, 12/12/2026) — chạy tay trên DB dev:
 //   npx tsx scripts/plan-fence.ts          (dựng dữ liệu → đo → xóa)
 //   npx tsx scripts/plan-fence.ts --keep   (giữ schema "planfence" để soi tay)
+//   npx tsx scripts/plan-fence.ts --reuse  (dùng lại schema đã --keep, không dựng lại; mục chỉ mục chết của
+//                                           sổ đã bị lượt trước dọn nên số của mục sổ cái sẽ thấp hơn)
 //
 // Vì sao có: các câu chạy ĐỊNH KỲ cho MỌI chủ shop (vòng quét cảnh báo, câu kiểm sổ trước mỗi báo cáo)
 // trên DB dev vài chục nghìn dòng lúc nào cũng nhanh; lên production chúng tốn theo cỡ bảng hoặc theo dữ
@@ -15,6 +17,14 @@
 // (import hàm dựng SQL từ src/) với search_path trỏ vào schema đó và đọc EXPLAIN (ANALYZE, BUFFERS).
 // Mỗi câu có TRẦN số trang 8 kB được chạm; vượt trần → thoát mã 1.
 //
+// ★ Mỗi câu đo HAI kế hoạch, trần áp cho số XẤU hơn:
+//   · "biết giá trị"  — EXPLAIN với tham số đã gắn (như khi gõ tay số viết thẳng);
+//   · "kế hoạch chung" — PREPARE + EXPLAIN EXECUTE dưới plan_cache_mode = force_generic_plan: kế hoạch Postgres
+//     có thể chuyển sang sau vài lượt chạy trên cùng kết nối, vì mã thật gửi câu chuẩn bị sẵn có tham số.
+// Vì sao: 12/12/2026 câu "sổ sạch chưa" có rào EXISTS cả sổ đo "biết giá trị" 476 trang, lên production thì
+// kế hoạch chung quét tuần tự cả sổ (141 lượt, ~12 GB đọc đĩa trong 9 phút rưỡi) — phải rút. Câu đó giữ lại ở
+// cuối CHECKS làm ca TỰ KIỂM: hàng rào phải bắt được nó, không bắt được = hàng rào hỏng.
+//
 // Thêm câu mới vào hàng rào: tách phần dựng SQL của nó thành hàm trả Prisma.Sql, rồi thêm một mục vào CHECKS.
 // Trần đặt = khoảng 5–10 lần số đo được lúc viết (ghi số đo cạnh trần) — đủ rộng để không báo oan khi bộ
 // lập kế hoạch đổi nhẹ, đủ chặt để bắt ca "tốn theo cỡ bảng".
@@ -26,11 +36,12 @@ import "dotenv/config";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
 import { stockoutGateSql, stockoutSql } from "../src/services/ops-alerts";
-import { ledgerFreshnessSql } from "../src/services/order-ledger";
+import { ledgerFreshnessSql, ledgerScopeSql } from "../src/services/order-ledger";
 import { LEDGER_FORMULA_VERSION } from "../src/lib/order-ledger";
 
 const SCHEMA = "planfence";
-const KEEP = process.argv.includes("--keep");
+const REUSE = process.argv.includes("--reuse");
+const KEEP = REUSE || process.argv.includes("--keep");
 
 const url = process.env.DATABASE_URL ?? "";
 if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) {
@@ -42,7 +53,8 @@ if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) {
 const BIG_NO_WH = "pf-own-big"; // 40.000 đơn / 30 ngày, KHÔNG có sản phẩm kho, 1.000 dòng sàn chưa nối
 const BIG_CATALOG = "pf-own-cat"; // 44.000 sản phẩm kho (8.800 hết), 19.000 dòng nối, 750 đơn
 const OOS_SELLING = "pf-own-oos"; // 5.000 sản phẩm kho (2.700 hết) đều nối, 12.000 đơn — cổng PHẢI mở
-const BACKGROUND = "pf-own-17"; // một trong 250 chủ shop nền: 1.200 đơn, 1.000 dòng sàn chưa nối, không kho
+const BACKGROUND = "pf-own-200"; // một trong 250 chủ shop nền: 1.200 đơn, 1.000 dòng sàn chưa nối, không kho
+const BACKGROUND_WH = "pf-own-17"; // chủ shop nền CÓ kho: 300 sản phẩm kho đều còn hàng, chưa nối gian
 
 type PlanNode = {
   "Node Type": string;
@@ -79,9 +91,16 @@ async function build(): Promise<void> {
     UNION ALL SELECT 'pf-ch-cat2', '${BIG_CATALOG}', 'TIKTOK'::public."ChannelName", 'Gian danh muc 2', 'pf-cat2', 'ACTIVE'
     UNION ALL SELECT 'pf-ch-oos', '${OOS_SELLING}', 'SHOPEE'::public."ChannelName", 'Gian het hang', 'pf-oos', 'ACTIVE'`);
 
-  // Sản phẩm kho: shop danh mục lớn 44.000 (cứ 5 cái 1 cái hết), shop hết hàng 5.000 (2.700 cái đầu hết).
+  // Sản phẩm kho: shop danh mục lớn 44.000 (cứ 5 cái 1 cái hết), shop hết hàng 5.000 (2.700 cái đầu hết),
+  // và 60 chủ shop nền mỗi shop 300 cái còn hàng. Phải có nhóm 60 shop này: production có 62 chủ shop dùng kho;
+  // nếu chỉ 2 chủ shop giữ cả bảng thì kế hoạch chung ước "nửa bảng thuộc một chủ shop" và quét tuần tự — một
+  // kết quả của dữ liệu giả, không phải của production (đã soi kế hoạch chung trên production 01:11 12/12/2026:
+  // đi chỉ mục "Product_userId_idx").
   await ddl(`
     INSERT INTO ${SCHEMA}."Product" (id, "userId", "skuCode", "productName", "quantityInStock")
+    SELECT 'pf-p-bg-' || n || '-' || g, 'pf-own-' || n, 'BG-' || n || '-' || g, 'x', 10
+    FROM generate_series(1, 60) n, generate_series(1, 300) g
+    UNION ALL
     SELECT 'pf-p-cat-' || g, '${BIG_CATALOG}', 'CAT-' || g, 'x', CASE WHEN g % 5 = 0 THEN 0 ELSE 10 END
     FROM generate_series(1, 44000) g
     UNION ALL
@@ -142,21 +161,50 @@ async function build(): Promise<void> {
   console.log(`[plan-fence] dựng dữ liệu xong sau ${((Date.now() - t0) / 1000).toFixed(1)} giây`);
 }
 
-/** Chạy EXPLAIN (ANALYZE, BUFFERS) của một câu với search_path trỏ vào schema giả. */
-async function measure(sql: Prisma.Sql): Promise<{ pages: number; ms: number; touched: string[] }> {
+type Mode = "known" | "generic";
+type Measured = { pages: number; ms: number; touched: string[]; seqScans: string[] };
+type ExplainRows = { "QUERY PLAN": { Plan: PlanNode; "Execution Time": number }[] }[];
+
+/** Giá trị tham số → chữ SQL, để truyền vào EXECUTE (chỉ dùng cho dữ liệu giả của chính script này). */
+function lit(v: unknown): string {
+  if (v === null || v === undefined) return "NULL";
+  if (typeof v === "number" || typeof v === "bigint") return String(v);
+  if (typeof v === "boolean") return v ? "true" : "false";
+  if (v instanceof Date) return `'${v.toISOString()}'`;
+  if (Array.isArray(v)) return v.length === 0 ? "'{}'" : `ARRAY[${v.map(lit).join(", ")}]`;
+  return `'${String(v).replace(/'/g, "''")}'`;
+}
+
+/**
+ * Chạy EXPLAIN (ANALYZE, BUFFERS) của một câu với search_path trỏ vào schema giả.
+ * "known": tham số đã gắn — bộ lập kế hoạch biết giá trị. "generic": kế hoạch chung, không biết giá trị.
+ */
+async function measure(sql: Prisma.Sql, mode: Mode): Promise<Measured> {
   const rows = await prisma.$transaction(
     async (tx) => {
       await tx.$executeRawUnsafe(`SET LOCAL search_path TO ${SCHEMA}, public`);
-      return tx.$queryRaw<{ "QUERY PLAN": { Plan: PlanNode; "Execution Time": number }[] }[]>(
-        Prisma.sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`
-      );
+      if (mode === "known") {
+        return tx.$queryRaw<ExplainRows>(Prisma.sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`);
+      }
+      await tx.$executeRawUnsafe(`SET LOCAL plan_cache_mode = force_generic_plan`);
+      await tx.$executeRawUnsafe(`PREPARE pf_stmt AS ${sql.text}`);
+      try {
+        const args = sql.values.length > 0 ? `(${sql.values.map(lit).join(", ")})` : "";
+        return await tx.$queryRawUnsafe<ExplainRows>(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE pf_stmt${args}`);
+      } finally {
+        await tx.$executeRawUnsafe(`DEALLOCATE pf_stmt`).catch(() => undefined);
+      }
     },
     { timeout: 120_000 }
   );
   const top = rows[0]["QUERY PLAN"][0];
   const touched = new Set<string>();
+  const seq = new Set<string>();
   const walk = (n: PlanNode) => {
-    if (n["Relation Name"] && (n["Actual Loops"] ?? 0) > 0) touched.add(n["Relation Name"]);
+    if (n["Relation Name"] && (n["Actual Loops"] ?? 0) > 0) {
+      touched.add(n["Relation Name"]);
+      if (n["Node Type"] === "Seq Scan") seq.add(n["Relation Name"]);
+    }
     for (const c of n.Plans ?? []) walk(c);
   };
   walk(top.Plan);
@@ -164,6 +212,7 @@ async function measure(sql: Prisma.Sql): Promise<{ pages: number; ms: number; to
     pages: (top.Plan["Shared Hit Blocks"] ?? 0) + (top.Plan["Shared Read Blocks"] ?? 0),
     ms: top["Execution Time"],
     touched: [...touched].sort(),
+    seqScans: [...seq].sort(),
   };
 }
 
@@ -174,44 +223,67 @@ async function value<T>(sql: Prisma.Sql): Promise<T> {
   });
 }
 
+/**
+ * Bản ĐÃ RÚT của câu "sổ sạch chưa" (commit dfd83e1f, production 00:53 → 01:02 12/12/2026), chép nguyên văn —
+ * chỉ để hàng rào tự kiểm: nó PHẢI bị bắt ở kế hoạch chung.
+ */
+function withdrawnFreshnessSql(ownerId: string): Prisma.Sql {
+  const where = ledgerScopeSql({ userId: ownerId }, undefined, { axis: "created" });
+  const v = Prisma.sql`${LEDGER_FORMULA_VERSION}::int`;
+  return Prisma.sql`
+    SELECT
+      (SELECT count(*) FROM "order_ledger" WHERE ${where} AND "dirtyAt" IS NOT NULL) AS dirty,
+      CASE
+        WHEN EXISTS (SELECT 1 FROM "order_ledger" WHERE "dirtyAt" IS NULL AND "formulaVersion" < ${v})
+          OR EXISTS (SELECT 1 FROM "order_ledger" WHERE "dirtyAt" IS NULL AND "formulaVersion" > ${v})
+        THEN (SELECT count(*) FROM "order_ledger"
+               WHERE ${where} AND "dirtyAt" IS NULL AND ("formulaVersion" < ${v} OR "formulaVersion" > ${v}))
+        ELSE 0
+      END AS stale`;
+}
+
 interface Check {
   name: string;
   sql: () => Prisma.Sql;
-  /** Trần số trang được chạm. Bỏ trống = chỉ in số (câu cũ / câu được phép nặng) để so. */
+  /** Trần số trang được chạm, áp cho số XẤU hơn trong hai kế hoạch. Bỏ trống = chỉ in số để so. */
   maxPages?: number;
-  /** Bảng KHÔNG được đọc. */
+  /** Bảng KHÔNG được đọc (ở cả hai kế hoạch). */
   mustNotTouch?: string[];
   /** Chạy câu này một lượt trước khi đo (câu tự dọn mục chỉ mục chết ở lượt đầu). */
   warmOnce?: boolean;
+  /** Ca TỰ KIỂM: câu đã biết là hỏng — kế hoạch chung phải chạm NHIỀU hơn số này, không thì hàng rào hỏng. */
+  genericMustExceed?: number;
 }
 
 const since = new Date(Date.now() - 30 * 86_400_000);
 const ORDER_TABLES = ["Order", "OrderItem"];
 
-// Số đo lúc viết (12/12/2026, Postgres 17.10 ở máy) ghi cạnh từng trần.
+// Số đo lúc viết (12/12/2026, Postgres 17.10 ở máy) ghi cạnh từng trần: biết giá trị / kế hoạch chung.
 const CHECKS: Check[] = [
   // ── Cảnh báo cháy hàng (services/ops-alerts.ts, lát 4.2) ──
-  { name: "cháy hàng — CỔNG, shop 40.000 đơn không dùng kho", sql: () => stockoutGateSql(BIG_NO_WH), maxPages: 30, mustNotTouch: ORDER_TABLES }, // đo: 2
-  { name: "cháy hàng — CỔNG, shop nền không dùng kho", sql: () => stockoutGateSql(BACKGROUND), maxPages: 30, mustNotTouch: ORDER_TABLES }, // đo: 2
-  { name: "cháy hàng — CỔNG, shop 44.000 sản phẩm kho", sql: () => stockoutGateSql(BIG_CATALOG), maxPages: 400, mustNotTouch: ORDER_TABLES }, // đo: 37
-  { name: "cháy hàng — CỔNG, shop có hàng hết đang bán", sql: () => stockoutGateSql(OOS_SELLING), maxPages: 400, mustNotTouch: ORDER_TABLES }, // đo: 15
-  { name: "cháy hàng — câu chính, shop 40.000 đơn (cổng đã chặn; chỉ in để so)", sql: () => stockoutSql(BIG_NO_WH, since) }, // đo: 177.165
-  { name: "cháy hàng — câu chính, shop có hàng hết đang bán (được phép nặng)", sql: () => stockoutSql(OOS_SELLING, since) }, // đo: 67.103
-  // ── Sổ cái đơn (services/order-ledger.ts, lát 4.3) ──
-  // CHƯA có trần: bản có rào EXISTS cả sổ (đo ở đây 476 trang) lên production 00:53 12/12/2026 thì quét tuần tự
-  // cả sổ ở dạng câu chuẩn bị sẵn → đã rút. Hàng rào này đo bằng số viết thẳng trong một lượt EXPLAIN nên KHÔNG
-  // bắt được ca đó — muốn đặt trần lại phải đo cả kế hoạch chung (plan_cache_mode = force_generic_plan).
-  { name: "sổ sạch chưa — 300.000 mục chỉ mục chết (chỉ in; đo: 18.649)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) },
+  { name: "cháy hàng — CỔNG, shop 40.000 đơn không dùng kho", sql: () => stockoutGateSql(BIG_NO_WH), maxPages: 30, mustNotTouch: ORDER_TABLES },
+  { name: "cháy hàng — CỔNG, shop nền không dùng kho", sql: () => stockoutGateSql(BACKGROUND), maxPages: 30, mustNotTouch: ORDER_TABLES },
+  { name: "cháy hàng — CỔNG, shop nền có kho, không hàng hết", sql: () => stockoutGateSql(BACKGROUND_WH), maxPages: 400, mustNotTouch: ORDER_TABLES },
+  { name: "cháy hàng — CỔNG, shop 44.000 sản phẩm kho", sql: () => stockoutGateSql(BIG_CATALOG), maxPages: 400, mustNotTouch: ORDER_TABLES },
+  { name: "cháy hàng — CỔNG, shop có hàng hết đang bán", sql: () => stockoutGateSql(OOS_SELLING), maxPages: 400, mustNotTouch: ORDER_TABLES },
+  { name: "cháy hàng — câu chính, shop 40.000 đơn (cổng đã chặn; chỉ in)", sql: () => stockoutSql(BIG_NO_WH, since) },
+  { name: "cháy hàng — câu chính, shop có hàng hết đang bán (được phép nặng; chỉ in)", sql: () => stockoutSql(OOS_SELLING, since) },
+  // ── Sổ cái đơn (services/order-ledger.ts) ──
+  // Câu đang chạy chưa có trần: nó lội qua mục chỉ mục chết (ca thật 12/12/2026), chưa có cách sửa an toàn.
+  { name: "sổ sạch chưa — câu đang chạy, 300.000 mục chỉ mục chết (chỉ in)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) },
+  // TỰ KIỂM — phải đứng CUỐI (lượt "biết giá trị" của nó dọn mục chỉ mục chết của sổ giả).
+  { name: "TỰ KIỂM: bản đã rút 12/12 (rào EXISTS cả sổ) phải bị bắt ở kế hoạch chung", sql: () => withdrawnFreshnessSql(BACKGROUND), warmOnce: true, genericMustExceed: 1500 },
 ];
 
 async function main(): Promise<void> {
-  await build();
+  if (!REUSE) await build();
 
   // Kết quả phải đúng trước đã: cổng đóng / mở đúng shop.
   const gate = async (owner: string) => (await value<{ has: boolean }[]>(stockoutGateSql(owner)))[0]?.has === true;
   const expectGate: [string, boolean][] = [
     [BIG_NO_WH, false],
     [BACKGROUND, false],
+    [BACKGROUND_WH, false],
     [BIG_CATALOG, true],
     [OOS_SELLING, true],
   ];
@@ -231,21 +303,27 @@ async function main(): Promise<void> {
     console.error(`✗ câu chính cháy hàng: mong 0 / 1 gian / 0, ra ${main0.length} / ${main1.length} / ${main2.length}`);
   }
 
-  console.log("\n  trang 8 kB |     ms | trần   | câu");
+  console.log("\n  biết giá trị | kế hoạch chung |  trần | câu");
   for (const c of CHECKS) {
-    if (c.warmOnce) await measure(c.sql());
-    const m = await measure(c.sql());
-    const over = c.maxPages != null && m.pages > c.maxPages;
-    const bad = (c.mustNotTouch ?? []).filter((t) => m.touched.includes(t));
-    if (over || bad.length > 0) failed++;
+    if (c.warmOnce) await measure(c.sql(), "known");
+    const known = await measure(c.sql(), "known");
+    const generic = await measure(c.sql(), "generic");
+    const worst = Math.max(known.pages, generic.pages);
+    const bad = (c.mustNotTouch ?? []).filter((t) => known.touched.includes(t) || generic.touched.includes(t));
+    let ok: boolean | null = null; // null = chỉ in
+    if (c.genericMustExceed != null) ok = generic.pages > c.genericMustExceed;
+    else if (c.maxPages != null || c.mustNotTouch) ok = (c.maxPages == null || worst <= c.maxPages) && bad.length === 0;
+    if (ok === false) failed++;
+    const limit = c.genericMustExceed != null ? `>${c.genericMustExceed}` : String(c.maxPages ?? "—");
     console.log(
-      `${over || bad.length ? "✗" : c.maxPages != null ? "✓" : " "} ${String(m.pages).padStart(9)} | ${m.ms.toFixed(1).padStart(6)} | ${String(c.maxPages ?? "—").padStart(6)} | ${c.name}` +
-        (bad.length ? `  ← ĐỌC BẢNG CẤM: ${bad.join(", ")}` : "")
+      `${ok === null ? " " : ok ? "✓" : "✗"} ${String(known.pages).padStart(11)} | ${String(generic.pages).padStart(14)} | ${limit.padStart(5)} | ${c.name}` +
+        (bad.length ? `  ← ĐỌC BẢNG CẤM: ${bad.join(", ")}` : "") +
+        (generic.seqScans.length ? `  [kế hoạch chung quét tuần tự: ${generic.seqScans.join(", ")}]` : "")
     );
   }
 
   if (!KEEP) await ddl(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
-  else console.log(`\n[plan-fence] giữ schema "${SCHEMA}" (xóa: DROP SCHEMA ${SCHEMA} CASCADE)`);
+  else console.log(`\n[plan-fence] giữ schema "${SCHEMA}" (xóa: DROP SCHEMA ${SCHEMA} CASCADE; chạy lại không dựng: --reuse)`);
   await prisma.$disconnect();
   if (failed > 0) {
     console.error(`\n[plan-fence] ${failed} mục KHÔNG ĐẠT`);

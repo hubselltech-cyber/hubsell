@@ -6,6 +6,14 @@
 
 ---
 
+## Phiên 12/12 (~01:05–01:20) — Anh: "Làm ngay" — hàng rào 4.4 đo thêm KẾ HOẠCH CHUNG + tự kiểm bắt được sự cố; Ở MÁY, CHƯA commit
+
+- `backend/scripts/plan-fence.ts`: mỗi câu đo hai kế hoạch (biết giá trị / kế hoạch chung), trần áp cho số xấu hơn; ca tự kiểm = bản 4.3 đã rút: 476 trang khi biết giá trị, **35.560 trang ở kế hoạch chung** → bắt được. 6 mục có trần đạt.
+- Cổng cháy hàng 4.2: hàng rào báo đỏ ở lượt đầu (quét tuần tự bảng sản phẩm kho) → soi production: kế hoạch chung thật đi chỉ mục, 201 lượt thật trung bình 67 trang → production KHÔNG bị; đỏ do dữ liệu giả chỉ có 2 chủ shop dùng kho, đã sửa thành 62.
+- 4.2 khung 40 phút trên prod: mỗi lượt quét đọc đĩa 18,3 → 6,3 MB (−65 %; 8 phút đầu là −80 %).
+- **Đính chính 4.3**: "13.340 trang mỗi lượt" là một lượt đo tay cho shop lớn nhất, không phải trung bình. Số thật cả họ câu: 1.706 trang / lượt, 54 trang đọc đĩa; 481 GB trong hai tháng = 2,2 % đọc đĩa của database. Em đề nghị đóng 4.3 → **anh chốt ~01:25: "Đóng 4.3"** — lát đóng, không đổi mã, không theo tiếp chỉ mục kèm chủ shop / VACUUM mảnh sổ.
+- Nhật ký: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.8(g), 10.9. Chờ anh: commit + push phần hàng rào (không đổi mã chạy).
+
 ## Phiên 12/12 (~00:50–01:05) — Anh: "Commit và push" → lát 4.3 LÊN PRODUCTION 00:53 RỒI EM PHẢI RÚT NGAY
 
 - `dfd83e1f` (4.3 + 4.4) push 00:51, production 00:53:05. 00:56: câu kiểm sổ mới có MỘT lượt 12,1 giây, đọc ~1,4 GB từ đĩa (21 lượt = 180.275 trang; câu cũ trung bình 54 trang / lượt) → quét tuần tự cả sổ.

@@ -542,7 +542,7 @@ Anh Trung: "làm tiếp". Không đổi hành vi nào với khách, không gọi
 - Đọc `pg_stat_statements` hai mốc 00:22:43 → 00:30:50 (8 phút, **43 lượt quét — khung ngắn**): câu cổng 43 lượt, mỗi lượt 18 trang, 5,3 ms; câu chính chỉ còn **7 lượt** (16 % số lượt quét), mỗi lượt 22,7 MB đọc đĩa, 1,66 giây — đúng là các chủ shop có hàng hết đang nối. Tính trên mỗi lượt quét: **18,3 MB → 3,75 MB đọc đĩa (−80 %)**, tổng trang chạm 73,5 MB → 13 MB (−82 %).
 - **Chưa:** số giờ đỉnh; số của cả database.
 
-### 10.8. Nhật ký lát 4.3 — Câu "sổ sạch chưa" của mọi báo cáo thôi lội qua mục chỉ mục chết (12/12 ~00:25–01:00; ⚠️ ĐÃ LÊN `dfd83e1f` 00:53 RỒI RÚT NGAY — xem (f); câu đang chạy = câu cũ)
+### 10.8. Nhật ký lát 4.3 — Câu "sổ sạch chưa" của mọi báo cáo thôi lội qua mục chỉ mục chết (12/12 ~00:25–01:00; ⚠️ ĐÃ LÊN `dfd83e1f` 00:53 RỒI RÚT NGAY — xem (f); câu đang chạy = câu cũ; anh chốt ĐÓNG lát — xem (g))
 
 Anh Trung: "tiếp tục làm tới xong lát 4". **Đổi nội dung lát so với bảng 10.3, có số:** bảng ghi "trả 304 trước khi tính + gộp lượt trùng + sửa nguồn gọi trùng". Rà mã web + app (một tác tử phụ đọc, em chưa tự soi lại từng dòng): không có đường nào gửi trùng cùng tham số — web mở Trang chủ / Báo cáo dòng tiền gửi 2 lượt cho **hai kỳ khác nhau** (kỳ đang xem + kỳ trước để vẽ mũi tên), cố ý; dòng `[Đo request]` chỉ in lúc request **kết thúc** và chỉ khi ≥ 5 giây, nên "10–15 dòng cùng một giây" nhiều khả năng là các request chậm cùng xong sau khi xếp hàng chờ database, không phải cùng gửi. Gộp lượt trùng vì thế không có gì để gộp → **không làm**. Thay vào đó xếp hạng `pg_stat_statements` cộng dồn từ 12/10 (21.758 GB đọc đĩa) và sửa câu của báo cáo đứng cao nhất mà không đụng mã kho.
 
@@ -565,12 +565,25 @@ Anh Trung: "tiếp tục làm tới xong lát 4". **Đổi nội dung lát so v�
 - **Bài học:** câu lệnh có tham số phải đo **cả kế hoạch chung** (`plan_cache_mode = force_generic_plan`), không chỉ `EXPLAIN` với số viết thẳng. Hàng rào 4.4 đo một lượt `EXPLAIN` nên **không bắt được ca này** — phải bổ sung trước khi tin trần của nó cho câu có `EXISTS` / `LIMIT`.
 - **Còn lại:** câu cũ vẫn lội qua mục chỉ mục chết (13.340 trang / lượt lúc 00:33). Chưa có cách sửa an toàn; hai hướng phải đo trước: chỉ mục kèm chủ shop (cần migration) hoặc `VACUUM` thường các mảnh sổ (cần anh đồng ý).
 
+**(g) ĐÍNH CHÍNH con số của (a) — 01:15 12/12** — "13.340 trang mỗi lượt" là MỘT lượt đo tay, số viết thẳng, cho shop nhiều đơn nhất; nó **không phải mức trung bình của production**. Hàng rào 4.4 sau khi đo thêm kế hoạch chung cho thấy cùng câu này: biết giá trị 18.649 trang, kế hoạch chung 301 trang. Kế hoạch chung trên production (xem bằng `EXPLAIN` không chạy, 01:14) là hỗn hợp theo từng mảnh: mảnh thì lọc theo chủ shop rồi mới lọc phiên bản, mảnh thì giao hai chỉ mục. Số thật của cả họ câu này trong `pg_stat_statements` (12 biến thể, đọc 00:51 trước khi bản 4.3 lên):
+
+| | Lượt từ 12/10 | Trang chạm / lượt | Trong đó đọc đĩa / lượt | ms / lượt |
+|---|---|---|---|---|
+| Cả 12 biến thể | 1.172.275 | 1.706 | 54 (0,4 MB) | 15 |
+| Biến thể nhiều lượt nhất | 830.126 | 905 | 9 | 4,7 |
+| Biến thể em nêu ở (a) | 130.263 | 5.939 | 292 (2,3 MB) | 79 |
+
+Cả họ đọc đĩa 481 GB trong hai tháng = **2,2 %** tổng đọc đĩa của database (21.758 GB) — con số "290 GB" ở (a) chỉ là một biến thể. Tức vấn đề có thật nhưng **nhỏ hơn em đã trình bày**, và không đáng đổi lấy rủi ro như đêm nay. **Anh Trung chốt 12/12 ~01:25: "Đóng 4.3".** Lát 4.3 ĐÓNG, không đổi mã: câu kiểm sổ giữ nguyên câu hai phép đếm; ⛔ không theo tiếp hai hướng "chỉ mục kèm chủ shop / VACUUM mảnh sổ" cho câu này, chỉ mở lại khi xếp hạng `pg_stat_statements` cho thấy nó lên lại.
+
 ### 10.9. Nhật ký lát 4.4 — Hàng rào kế hoạch câu lệnh (12/12 ~00:40–00:50; commit `dfd83e1f`; ⚠️ chưa đo kế hoạch chung — xem 10.8(f))
 
 - `backend/scripts/plan-fence.ts` (chạy tay: `npx tsx scripts/plan-fence.ts`, chỉ localhost): dựng schema riêng `planfence` gồm bản sao cấu trúc + chỉ mục của `Channel`, `ChannelProduct`, `Product`, `Order`, `OrderItem`, `order_ledger`; đổ ~1,5 triệu dòng giả **phân bố xấu** (shop 40.000 đơn không dùng kho; shop 44.000 sản phẩm kho ít đơn; 251.000 dòng sàn chưa nối; sổ 300.000 dòng đầy mục chỉ mục chết); chạy **đúng câu lệnh của mã thật** (import hàm dựng SQL từ `src/`) với `search_path` trỏ vào schema đó; mỗi câu có trần số trang, vượt → thoát mã 1. Dựng ~100 giây, xong tự xóa schema (`--keep` để giữ).
 - Lượt chạy đầu tái hiện đúng hai ca thật: câu chính cháy hàng của shop không dùng kho **177.165 trang** (production 204.485) so với cổng **2 trang**; câu sổ cũ **18.649 trang** so với câu mới từ lượt hai **476 trang** (production 13.340 → 459). 5 mục có trần đều đạt.
 - Không nằm trong bộ test thường (quá chậm, cần ~1 GB tạm trên DB dev). Câu định kỳ mới muốn vào hàng rào: tách phần dựng SQL thành hàm trả `Prisma.Sql`, thêm một mục vào `CHECKS`.
-- **Chưa:** mới có hai họ câu (cháy hàng, sổ sạch chưa). Các câu định kỳ khác trên bảng lớn (đối soát, kéo đơn, `stock-reconcile`…) chưa đưa vào; chưa gắn vào quy trình trước khi push.
+- **★ Bổ sung 01:05–01:20 12/12 (anh: "Làm ngay"; Ở MÁY, CHƯA commit) — đo HAI kế hoạch cho mỗi câu, trần áp cho số xấu hơn:** "biết giá trị" (tham số đã gắn, như đo tay) và "kế hoạch chung" (`PREPARE` + `EXPLAIN EXECUTE` dưới `plan_cache_mode = force_generic_plan`). Thêm ca **tự kiểm**: bản đã rút của câu kiểm sổ chép nguyên văn vào kịch bản, hàng rào phải bắt được nó — kết quả **476 trang khi biết giá trị, 35.560 trang ở kế hoạch chung** (quét tuần tự `order_ledger`) → bắt được. Dòng in ra ghi rõ bảng nào bị quét tuần tự ở kế hoạch chung. Thêm `--reuse` (dùng lại schema đã `--keep`).
+- **Cổng cháy hàng 4.2 dưới kế hoạch chung:** lượt chạy đầu hàng rào báo ĐỎ — cổng quét tuần tự bảng sản phẩm kho (754 trang so với trần 30). Soi production ngay (01:11): kế hoạch chung thật đi chỉ mục `Product_userId_idx`; 201 lượt cổng thật từ lúc lên trung bình 67 trang, 18 ms / lượt → **production không bị**. Nguyên nhân đỏ là dữ liệu giả: chỉ 2 chủ shop giữ cả bảng sản phẩm kho nên Postgres ước "nửa bảng thuộc một chủ shop". Đã thêm 60 chủ shop nền có kho (production có 62) → 6 mục có trần đều đạt ở cả hai kế hoạch (2 / 2 / 8 / 35 / 15 trang ở kế hoạch chung). Tức hàng rào **nhạy với phân bố dữ liệu giả**: đỏ thì phải soi production trước khi kết luận, xanh cũng chưa phải bảo chứng.
+- **Số 4.2 trên production, khung dài hơn (00:30:50 → 01:10:54, 40 phút, 142 lượt quét — có trùng 9 phút sự cố 4.3):** cổng 70 trang / lượt; câu chính chạy 28 lượt (20 %); mỗi lượt quét đọc đĩa **6,3 MB so với 18,3 MB trước (−65 %)** — thấp hơn con số −80 % của 8 phút đầu.
+- **Chưa:** mới có hai họ câu (cháy hàng, sổ sạch chưa). Các câu định kỳ khác trên bảng lớn (đối soát, kéo đơn, `stock-reconcile`…) chưa đưa vào; chưa gắn vào quy trình trước khi push; `auto` thật của Postgres chọn giữa hai kế hoạch theo chi phí ước — hàng rào lấy số xấu hơn, không mô phỏng lựa chọn đó.
 
 ### 10.10. Chặng 1 sau đêm 11–12/12 — còn lại gì
 
@@ -579,8 +592,8 @@ Anh Trung: "tiếp tục làm tới xong lát 4". **Đổi nội dung lát so v�
 | 4.0 | ✅ production | Đọc số giờ đỉnh |
 | 4.1 | ✅ production, bảng đã thu gọn | Số cả database |
 | 4.2 | Phần một ✅ production `d0e292a8` | Quét theo sự kiện + cột "lần bán cuối" (đụng mã kho + đổi DB — chờ anh); mốc `lastScanAt` vào database (đo: 214 lượt quét / giờ so với trần 564, hiện không trùng lặp đáng kể → em đề nghị hoãn tới khi chạy nhiều worker); bộ dò quảng cáo chưa lần từng câu |
-| 4.3 | ⚠️ ĐÃ RÚT (10.8(f)) — câu cũ đang chạy | 304 trước khi tính: không làm (không có lượt trùng để tiết kiệm); nhịp 60 giây của app; 81 triệu UPDATE trên sổ |
-| 4.4 | Kịch bản đã commit `dfd83e1f` | Đo thêm kế hoạch chung (10.8(f)); thêm câu vào hàng rào dần |
+| 4.3 | ĐÓNG, không đổi mã (anh chốt 12/12) — bản thử đã rút (10.8(f)), câu cũ đang chạy, chỉ 2,2 % đọc đĩa (10.8(g)) | 304 trước khi tính: không làm (không có lượt trùng để tiết kiệm); nhịp 60 giây của app; 81 triệu UPDATE trên sổ |
+| 4.4 | Kịch bản đã commit `dfd83e1f`; phần đo kế hoạch chung + tự kiểm ở máy, chưa commit | Thêm câu vào hàng rào dần |
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 
