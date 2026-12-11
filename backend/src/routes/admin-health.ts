@@ -16,6 +16,13 @@ import {
   evaluateSignals,
 } from "../services/platform-health";
 import { ALL_MILESTONES, HEALTH_THRESHOLDS } from "../config/capacity-plan";
+import {
+  REPORT_RANGES,
+  REPORT_SORTS,
+  readStatementReport,
+  type ReportRange,
+  type ReportSort,
+} from "../services/db-statement-watch";
 
 const router = Router();
 
@@ -33,6 +40,20 @@ router.get("/health", requirePlatformPermission("hq.health"), async (_req: AuthR
       trends,
       thresholds: HEALTH_THRESHOLDS,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/admin/health/db-statements?range=last|peak|24h|7d&sort=read|time — thẻ "Câu lệnh đọc đĩa
+ * nhiều nhất" (lát 4.0, 11/12/2026). Chỉ đọc bảng mẫu worker đã chụp, không chạm pg_stat_statements.
+ */
+router.get("/health/db-statements", requirePlatformPermission("hq.health"), async (req: AuthRequest, res, next) => {
+  try {
+    const range = REPORT_RANGES.find((r) => r === req.query.range) ?? ("last" satisfies ReportRange);
+    const sort = REPORT_SORTS.find((s) => s === req.query.sort) ?? ("read" satisfies ReportSort);
+    res.json(await readStatementReport(range, sort));
   } catch (err) {
     next(err);
   }

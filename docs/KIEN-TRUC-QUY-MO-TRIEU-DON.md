@@ -4,6 +4,8 @@ Ngày lập: 29/09/2026. Người lập: Claude (Lead Dev). Trạng thái: **anh
 
 ## 0. Tiến độ (cập nhật 14/10/2026)
 
+> **11/12/2026:** bảng dưới là hiện trạng tới 14/10. Hiện trạng tới 11/12 + thứ tự làm tiếp ở **mục 10** cuối tệp (anh Trung duyệt thứ tự 11/12: "Duyệt, làm 4.0"; nhật ký lát 4.0 ở mục 10.5).
+
 | Giai đoạn | Tình trạng |
 |---|---|
 | 0. Cầm máu | Xong phần đã chốt, đã lên prod (bản `ce65553`) |
@@ -308,6 +310,97 @@ Giới hạn còn lại: mốc lấy từ "thời điểm sàn cập nhật đơ
 5. Tờ khai thuế tính theo ngày tạo đơn, ngày giao hay ngày quyết toán? Việc này cần ý kiến kế toán.
 
 ---
+
+## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã viết mã ở máy, xem 10.5)
+
+Anh Trung 11/12 ~22:30, sau lượt đo "khách kêu tải trang chậm" (`docs/HQ-SUC-KHOE.md` mục 11/12 ~22:05): *"Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm."*
+
+### 10.1. Hiện trạng thật tới 11/12/2026 (đọc lại docs + mã, không đo thêm)
+
+| Phần | Tình trạng | Còn lại |
+|---|---|---|
+| GĐ 0 cầm máu | ✅ | — |
+| GĐ 1 sổ cái đơn | ✅ prod từ 30/09, đường lui gỡ 14/10 | Tiêu chí "báo cáo tháng shop 300.000 đơn < 2 giây" CHƯA đo. 11/12: `GET /api/finance/analytics` là route chậm nhiều nhất (491 lượt ≥ 5 s / 10 giờ) |
+| GĐ 2 hàng đợi + webhook | Gần xong | 6b lần hai (hai bảng `shopee_webhook_logs` / `tiktok_webhook_logs` vẫn còn trong schema — hạn "sau 31/10" đã qua); 6c-5 đi cùng lát 13 đang hoãn |
+| GĐ 3 đồng bộ | ✅ 3.0, 3.1, 3.2, 3.6, 3.7, 3.8 | **3.9** kéo danh mục tăng dần: chạy bóng từ 05/11, chưa bật. **3.3** nhịp theo hoạt động: thiết kế trình 17/10, anh chưa nhận 2 số. **3.5** worker còn vòng for → vé: chưa. **3.4** bộ giới hạn tốc độ ở DB: nền ĐÃ CÓ ở lớp gọi sàn Pha B (`api_rate_keys`, GCRA) → không làm lại ở đây, phần còn lại là chuyển các luồng qua cổng (Pha C / D) |
+| Lớp gọi sàn (`docs/CUNG-HOA-LOP-GOI-SAN.md`) | Pha A, B ✅; Pha C: bóng 2 gian từ 19/10, lát 2 ghi Order bật MỘT gian ANO từ 28/10; 5f lát 1 (webhook TikTok qua cổng) `all` từ 07/12, đo 24 giờ ĐẠT | Đo 7 ngày ANO mới một phần (04/11, thiếu log Render) — nay đã chạy song song 6 tuần; gian thứ hai; Pha D lát 0 → Pha D; 5f lát 2; đóng 5f lát 1 |
+| GĐ 4 vòng đời dữ liệu + quan sát | Chưa bắt đầu (trừ chỉ mục `Order(channelId, deliveredAt)`) | Toàn bộ. Đề xuất 15/11 "đèn câu lệnh chậm + hàng rào kế hoạch câu lệnh" anh chưa duyệt |
+
+Lát cuối của kế hoạch này là 3.9 ngày 05/11; lớp gọi sàn có thêm 5f lát 1 ngày 07/12. Tải cùng kỳ: đơn / ngày 7,3 nghìn → 14,9 nghìn (01 → 10/12), database 7,06 GB (25/11) → 10,7 GB, RAM database vẫn 2 GB.
+
+### 10.2. Vì sao em đề nghị đổi thứ tự (nêu một lần, có số)
+
+Thứ tự gốc là 3 → 4. Số đo 25/11 và 11/12 cho thấy thứ đang làm khách chậm là **đọc đĩa của việc nền định kỳ + báo cáo tính lại mỗi lượt mở**, tức phần "vòng đời dữ liệu + quan sát" (GĐ 4) và "việc hiếm phải đi theo sự kiện" (3.3 / 3.5), không phải đường đọc sàn. Hai dấu hiệu là lỗi quay lại lần hai, nên theo luật "lần hai = sửa thiết kế, không chỉnh số":
+
+- **Hàng đợi:** 28/10 anh chốt hạ lưu giữ việc đã xong của `evt.order` 7 ngày → 1 ngày vì ba câu giám sát của pg-boss quét cả bảng (372 nghìn việc, 141 MB). 11/12: lưu 1 ngày đã là 170 nghìn việc, 130 MB, ~80 MB đọc đĩa mỗi phút. Ở 1 triệu đơn / ngày × 6–8 sự kiện / đơn là 6–8 triệu việc / ngày — không con số lưu giữ nào cứu được; phải để việc đã xong rời khỏi bảng nóng.
+- **Cảnh báo hết hàng:** 03/11 là thủ phạm web chết, 25/11 đứng thứ ba về đọc đĩa, 11/12 đứng thứ hai (~11 %). Mỗi 10 phút mỗi chủ shop tính lại 30 ngày đơn; mốc chống quét lại nằm trong RAM (khuôn lỗi số 4 ở mục 4).
+
+Anh giữ thứ tự gốc thì em làm theo thứ tự gốc, không nhắc lại.
+
+### 10.3. Thứ tự đề xuất
+
+Luật chung cho mọi lát: giả thuyết → đo trên database dev có dữ liệu sinh thử cỡ prod → mã + test → chạy bóng hoặc công tắc theo gian → đo trước / sau bằng **MB đọc đĩa mỗi lượt + số dòng `[Đo request]` + số `P2028`** → mới bật. Không nâng compute. Không dựng chỉ mục lớn trong giờ khách. Đổi database trình SQL trước.
+
+**Chặng 1 — Trả đĩa lại cho khách (GĐ 4 phần rẻ + 3.3 / 3.5 + đuôi GĐ 1).** Ước 6–9 ngày làm việc; con số là ước của em, chưa có căn cứ đo.
+
+| Lát | Làm gì | Thuộc | Đổi DB | Điều phải kiểm trước khi viết mã | Anh cần chốt |
+|---|---|---|---|---|---|
+| **4.0 Thước đo** | (a) Đo chênh `pg_stat_statements` trong đúng giờ đỉnh (13–15h, 21–22h) để xếp hạng thật; đọc `DB_CONNECTION_LIMIT` trên Render; tìm nguồn 10–15 lượt `finance/analytics` trùng một giây. (b) Worker chụp chênh `pg_stat_statements` mỗi giờ → thẻ HQ "câu đọc đĩa nhiều nhất" (đề xuất 15/11) — để các lát sau có số trước / sau mà không phải đo tay | 6.9 | (b) có: 1 bảng nhỏ | Quyền đọc `extensions.pg_stat_statements` từ vai trò ứng dụng | Duyệt (b) — đề xuất 15/11 còn treo |
+| **4.1 Hàng đợi: việc đã xong rời bảng nóng** | Việc `evt.order` xong thì không nằm lại trong bảng mà pg-boss quét mỗi phút | 6.8 lưu giữ | Có (cấu hình hàng đợi / chỉ mục) | Ba giả thuyết, chọn bằng số trên dev 170 nghìn + 2 triệu dòng: xóa ngay khi xong (nguồn tra soát vốn là `webhook_events`); câu thống kê đi được chỉ mục một phần; giãn nhịp giám sát. Tra chỗ gọi câu `updateJob` theo `singletonKey` (23 MB / lượt). Rà mọi chỗ đọc việc `completed` | Việc đã xong không còn xem lại được trong bảng hàng đợi (hiện giữ 1 ngày) |
+| **4.2 Cảnh báo vận hành theo sự kiện** | `detectStockouts` chỉ chạy cho chủ shop có biến động tồn về ≤ 0 / có đơn mới chạm SKU hết hàng; lượt quét toàn bộ thành lưới thưa; mốc chống quét lại vào database. Rà 12 bộ dò còn lại cùng khuôn | 3.3 / 3.5 | Có thể: 1 cột mốc | Đếm trên prod: mỗi ngày bao nhiêu chủ shop thật sự có SKU về 0 | Độ trễ chuông hết hàng của lưới thưa (hiện ≤ 10 phút) |
+| **4.3 Báo cáo không tính lại khi sổ không đổi** | Đo tiêu chí GĐ 1 bằng dữ liệu sinh thử shop 300.000 đơn; trả 304 TRƯỚC khi tính (dấu phiên bản sổ theo chủ shop + kỳ); gộp các lượt trùng đang chạy; sửa nguồn gọi trùng ở web / app nếu là lỗi | Đuôi GĐ 1 | Chưa rõ | `loadCashFlowTotals` hiện đọc bao nhiêu MB / lượt với shop lớn nhất; sổ đã có dấu "đổi lần cuối" dùng được chưa | Không (không đổi số, không đổi độ tươi) — trừ khi phải thêm cột |
+| **4.4 Hàng rào** | Test kế hoạch câu lệnh cho câu worker định kỳ trên bảng lớn, dữ liệu giả phân bố xấu | 6.10 | Không | — | Không |
+
+Nghiệm thu chặng 1 (số hôm nay → đích): `P2028` 533 / ngày → dưới 20; dòng `[Đo request]` giờ cao điểm 300+ / giờ → dưới 30; Read IOPS nền 750–1.500 → dưới 500; `/api/auth/me` không còn dòng ≥ 5 giây. Đích là số em đặt để biết đạt hay không, chưa phải cam kết.
+
+**Chặng 2 — Đóng phần dở của đường đọc sàn** (đang chạy song song hai đường = tốn gấp đôi, càng để lâu càng khó so).
+
+| Lát | Làm gì | Chờ gì |
+|---|---|---|
+| 2a | Đo lại ANO đủ 6 tuần (SQL + log Render) theo tiêu chí Pha D ở CUNG-HOA 5c.3 | Chỉ đọc, làm được ngay |
+| 2b | Bật gian thứ hai (đề xuất 04/11: BeuOne) | Anh chốt gian |
+| 2c | Pha D lát 0 (3 việc phụ + SQL so lệch + công tắc tắt quét cũ theo gian) → Pha D | Anh gọi |
+| 2d | 3.9 kéo danh mục tăng dần: đọc số 5 tuần chạy bóng → bật | Số bóng đạt + anh chốt |
+| 2e | 5f: đóng lát 1, làm lát 2 (quét hoàn / hủy TikTok qua cổng, gỡ làn RAM) | Anh gọi |
+
+**Chặng 3 — Phần còn lại của GĐ 3.** 3.3 nhịp quét gian vắng (anh nhận hoặc sửa hai số 7 ngày / 6 giờ, `docs/DONG-BO-GIAI-DOAN-3.md` mục 4); 3.5 năm worker vòng for → vé (token-refresh, lazada-renewal, stock-reconcile, weekly-report, ads-daily-summary); 6b lần hai xóa hai bảng webhook cũ.
+
+**Chặng 4 — GĐ 4 phần nặng.** Lưu giữ `webhook_events` (915 MB) và các bảng nhật ký; chỉ mục thiếu / thừa ở Phụ lục B; chia bảng `Order` theo tháng vẫn hoãn tới mốc (số em tự chọn 14/10: 5 triệu dòng hoặc p95 > 1 giây — anh chưa nhận).
+
+### 10.4. Cố ý không đưa vào
+
+- Nâng compute Supabase / Render: mã chưa sạch, chưa trình.
+- Tăng bể kết nối web: chưa có số chứng minh nó giúp khi gốc là đĩa (nhiều câu chạy song song hơn trên đĩa đang nghẽn có thể tệ hơn) → đo ở 4.0 rồi mới bàn.
+- Bảng tổng hợp theo ngày: đã rút từ 29/09, không mở lại.
+
+### 10.5. Nhật ký lát 4.0 — Thước đo (11/12/2026 ~22:35–23:00; mã Ở MÁY, CHƯA commit / push)
+
+Anh Trung: "Duyệt, làm 4.0".
+
+**(a) Đo — đã có câu trả lời (SQL chỉ đọc trên prod + đọc mã)**
+
+| Câu hỏi | Kết quả | Đã kiểm bằng |
+|---|---|---|
+| Vai trò database của ứng dụng đọc được `extensions.pg_stat_statements` không? | Được. Ứng dụng nối qua Supavisor bằng vai trò `postgres`; `has_table_privilege` + `has_function_privilege` đều đúng | SQL chỉ đọc 22:30 |
+| Bể kết nối web là bao nhiêu? | Không mở trang Environment của Render (trang chứa bí mật). Đếm phía database: Supavisor giữ **14** kết nối `postgres` cho CẢ web + worker, 0 đang chạy lúc đo → web không thể vượt mặc định 5 nhiều. Giá trị `DB_CONNECTION_LIMIT` chính xác: CHƯA đọc | `pg_stat_activity` theo `usename` / `application_name` |
+| `pg_stat_statements` chứa bao nhiêu mục, chụp có nặng không? | 4.878 mục (trần 5.000, đã đẩy ra 1.020 mục từ 12/10), gộp theo dạng câu còn **2.134**; đọc + gộp mất **0,5 giây**; mốc dạng JSON ≈ 540 KB. Postgres 17.6, khối 8.192 byte | Chạy đúng phần đọc của câu lệnh worker trong SQL Editor |
+| Nguồn 10–15 lượt `GET /api/finance/analytics` cùng một giây của một chủ shop? | **Chưa tìm ra — dòng log không đủ thông tin.** Điều đọc được từ mã: Trang chủ web và trang Báo cáo dòng tiền mỗi lần mở gọi **2 lượt** (kỳ này + kỳ trước); rê chuột qua mục menu cũng nạp trước 2 lượt; app gọi ở Tổng quan + Tài chính. `apiFetch` (web lẫn app) **không có timeout** nên chậm không sinh gọi lại; chỉ lỗi mạng / 5xx mới thử lại tối đa 3 lần (1 → 2 → 4 giây) — tức mỗi lượt dính `P2028` kéo thêm tới 3 lượt nữa. Một tab không thể tự ra 10–15 lượt/giây → còn lại là nhiều tab / nhiều nhân viên / app, phải có số mới biết | Đọc `frontend/src/app/page.tsx`, `app/finance/analytics/page.tsx`, `lib/prefetch.ts`, `lib/use-api-query.ts`, `components/shell/query-provider.tsx`, `hubsell-mobile/src/api/client.ts` |
+| Đo chênh trong đúng giờ đỉnh (13–15h, 21–22h) | **Chưa** — lúc làm đã qua đỉnh tối. Sau khi (b) lên prod thì thẻ HQ tự có số từng giờ, không đo tay nữa | — |
+
+Để trả lời câu thứ tư, dòng `[Đo request]` (`lib/request-ledger.ts`) được nối thêm ba mẩu ở CUỐI dòng (phần đầu giữ nguyên định dạng): `nhân viên <id>` (chỉ khi người gọi khác chủ shop), `nguồn web|app` (web = có tiêu đề `Origin`), `tham số <8 ký tự băm>` (hai dòng cùng mã = cùng tham số; không in tham số thật). Chỉ là dụng cụ đo.
+
+**(b) Máy đo "câu lệnh đọc đĩa nhiều nhất" — đã viết, chạy ở máy**
+
+- **Bảng mới** (migration `20261211230000_db_statement_watch`, `IF NOT EXISTS`, bật RLS, không khóa ngoài): `db_statement_baseline` — đúng một dòng, bộ đếm cộng dồn của lần chụp gần nhất (JSONB ≈ 540 KB, ghi đè mỗi giờ); `db_statement_samples` — phần chênh của từng giờ, chỉ nhóm đầu (20 dạng câu đọc đĩa nhiều nhất + 10 dạng chạy lâu nhất, trùng thì một dòng) kèm tổng cả giờ; khóa duy nhất (giờ, dạng câu). Giữ **14 ngày** (số tự chọn: đủ so cùng thứ hai tuần liền) ≈ 10.000 dòng. Không chứa dữ liệu khách — Postgres đã thay hằng số bằng `$n`.
+- **`services/db-statement-watch.ts`**: MỘT câu lệnh làm cả ba việc trong database (chụp → trừ mốc → gộp dạng câu → ghi nhóm đầu → ghi mốc mới), worker không kéo 5.000 dòng về RAM. Gộp dạng câu = thay mọi danh sách `$1, $2, …` bằng `$n` rồi md5 (Prisma sinh `IN (…)` mỗi độ dài một mã câu riêng). Mục có số lượt nhỏ hơn mốc trước = bị đẩy khỏi `pg_stat_statements` rồi vào lại → chênh = số hiện tại. Khóa tư vấn theo giao dịch + khóa duy nhất → nhiều worker cùng chạy vẫn một mẫu mỗi giờ.
+- **`workers/db-statement-watch.ts`**: không tự đếm giờ, cứ 5 phút HỎI database "giờ này chụp chưa" (đọc một dòng mốc) → khởi động lại bao nhiêu lần cũng không lệch, không chụp đôi; không giữ trạng thái nghiệp vụ trong RAM (hàng rào `no-module-state` xanh). Khoảng đo ngoài 30–90 phút (lần đầu, hoặc worker nghỉ quá lâu) thì chỉ đặt lại mốc, không ghi mẫu — mọi dòng trong bảng đều là "một giờ" so được với nhau. Tắt: `DB_STATEMENT_WATCH_OFF=1`. Chi phí: 288 lượt đọc một dòng + 24 lượt chụp ~0,5 giây mỗi ngày.
+- **HQ → Sức khỏe**: thẻ "Câu lệnh đọc đĩa nhiều nhất" nằm trọn bề ngang cuối trang (`GET /api/admin/health/db-statements?range=last|peak|24h|7d&sort=read|time`, lá quyền `hq.health`; chỉ đọc bảng mẫu). Bốn khoảng: Giờ gần nhất · Giờ nặng nhất trong 24 giờ · 24 giờ · 7 ngày; bấm tiêu đề cột "Đọc đĩa" / "Thời gian chạy" để đổi cách xếp; bấm dòng xem câu đầy đủ + nơi gọi + nút sao chép. Tên việc (vd "Cảnh báo vận hành · sắp hết hàng") đoán từ chữ của câu lệnh (`frontend/src/lib/db-statement-label.ts`). **Không có mức đỏ / vàng** — chưa có căn cứ để đặt ngưỡng; xem số vài tuần rồi bàn.
+- **Giới hạn phải biết khi đọc số**: "đọc đĩa" = khối Postgres xin ngoài bộ đệm của nó — một phần có thể hệ điều hành giữ sẵn trong RAM, nên là mức TRẦN; ở khoảng 24 giờ / 7 ngày, số của một câu chỉ cộng những giờ nó lọt nhóm đầu (dòng tổng thì đủ).
+- **Kiểm**: backend `tsc` + `npm run build` sạch; 15 ca test mới (8 ca quyết định + 7 ca chạy đúng câu lệnh thật trên DB dev với bảng nguồn giả: chênh, gộp `IN`, mục vào lại, xếp hạng, tổng, bỏ database khác, nghỉ 3 giờ, dọn 14 ngày, bốn khoảng đọc) + 13 ca `request-ledger` + `no-module-state` xanh; frontend `tsc` + eslint sạch, 5 ca test nhãn. Soi màn ở máy (số seed): 1440 sáng + tối, đo bề ngang 1280 / 1440 / 1700 không tràn; 1024 và 390 bảng cuộn ngang TRONG hộp (trang không tràn). Soi bằng câu dài không dấu cách bắt được một lỗi tràn hộp (1.479 / 1.063 px) → đã sửa cách ngắt chữ.
+- **Chưa kiểm**: câu ghi (INSERT) chạy trên `pg_stat_statements` THẬT — DB dev không nạp extension này, mới chạy phần đọc trên prod và cả câu trên bảng giả; trạng thái rỗng của thẻ (chưa có mẫu) mới qua mã, chưa nhìn trên màn; mẫu giờ đầu trên prod có sau khi deploy khoảng 1–2 giờ.
+- **Tệp**: mới — `backend/prisma/migrations/20261211230000_db_statement_watch/`, `backend/src/services/db-statement-watch.ts` (+ 2 tệp test), `backend/src/workers/db-statement-watch.ts`, `frontend/src/components/admin/db-statement-card.tsx`, `frontend/src/lib/db-statement-label.ts` (+ test); sửa — `backend/prisma/schema.prisma` (2 model), `backend/src/workers/index.ts`, `backend/src/routes/admin-health.ts`, `backend/src/lib/request-ledger.ts` (+ test), `frontend/src/lib/api.ts`, `frontend/src/app/admin/health/page.tsx`.
+
+**Việc còn lại của 4.0 sau khi lên prod:** đọc thẻ ở giờ đỉnh 13–15h và 21–22h (xếp hạng thật thay cho số 22:15 ngoài đỉnh); lọc log `[Đo request]` của `finance/analytics` theo `nguồn` / `nhân viên` / `tham số` để chốt nguồn gọi trùng. Hai số này là đầu vào của lát 4.1 – 4.3.
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 

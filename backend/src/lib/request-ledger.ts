@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import type { NextFunction, Request, Response } from "express";
 
 /**
@@ -141,6 +142,17 @@ export interface FinishedRequestInfo {
   channelId?: string;
   concurrent: number;
   heavy: string | null;
+  /**
+   * Ba mẩu thêm 11/12/2026 (lát 4.0) để lần ra NGUỒN các lượt gọi trùng — hôm đó cùng một chủ shop có
+   * 10–15 lượt /api/finance/analytics trong một giây mà dòng log không nói được là ai, từ đâu, có cùng
+   * tham số không. Đều tùy chọn, nối vào CUỐI dòng nên phần đầu dòng giữ nguyên định dạng cũ.
+   */
+  /** Người gọi — chỉ in khi là nhân viên (khác chủ shop). */
+  userId?: string;
+  /** "web" = trình duyệt (có tiêu đề Origin), "app" = app điện thoại / máy khách khác. */
+  client?: "web" | "app";
+  /** 8 ký tự băm của chuỗi tham số — hai dòng cùng mã = cùng tham số; không in tham số thật. */
+  queryHash?: string;
 }
 
 /** null = không cần ghi. Tách riêng để test. */
@@ -157,7 +169,10 @@ export function formatFinishedRequest(
   return (
     `[Đo request] ${why} ${info.method} ${info.path}${info.heavy ? ` [${info.heavy}]` : ""} ${info.status} ` +
     `${(info.durationMs / 1000).toFixed(1)}s RSS ${info.rssStartMb}→${info.rssPeakMb}→${info.rssEndMb} MB (+${grew}) ` +
-    `chủ shop ${info.ownerId ?? "-"} gian ${info.channelId ?? "-"} cùng chạy ${info.concurrent}`
+    `chủ shop ${info.ownerId ?? "-"} gian ${info.channelId ?? "-"} cùng chạy ${info.concurrent}` +
+    (info.userId && info.userId !== info.ownerId ? ` nhân viên ${info.userId}` : "") +
+    (info.client ? ` nguồn ${info.client}` : "") +
+    (info.queryHash ? ` tham số ${info.queryHash}` : "")
   );
 }
 
@@ -168,6 +183,13 @@ function pickChannelId(req: Request): string | undefined {
     if (typeof v === "string" && v && v !== "all") return v.slice(0, 40);
   }
   return undefined;
+}
+
+/** Băm ngắn chuỗi tham số của URL (phần sau dấu ?). undefined = không có tham số. */
+export function shortQueryHash(url: string | undefined): string | undefined {
+  const at = (url ?? "").indexOf("?");
+  const query = at < 0 ? "" : (url ?? "").slice(at + 1);
+  return query ? createHash("sha1").update(query).digest("hex").slice(0, 8) : undefined;
 }
 
 function logFinishedRequest(row: InFlight, req: Request, res: Response): void {
@@ -183,6 +205,9 @@ function logFinishedRequest(row: InFlight, req: Request, res: Response): void {
         rssPeakMb: Math.round(Math.max(row.rssPeak, end) / MB),
         rssEndMb: Math.round(end / MB),
         ownerId: (req as Request & { ownerId?: string }).ownerId,
+        userId: (req as Request & { userId?: string }).userId,
+        client: req.headers?.origin ? "web" : "app",
+        queryHash: shortQueryHash(req.originalUrl || req.url),
         channelId: pickChannelId(req),
         concurrent: realInFlightCount(),
         heavy: row.heavy,

@@ -315,6 +315,40 @@ Lần thứ 5 của cùng một lỗ thiết kế (làn nhịp TikTok trong RAM,
 
 **5. Tiền:** ổ trên 8 GB kèm gói tính 0,125 USD / GB / tháng → 18 GB ≈ **1,25 USD / tháng** (12 GB là 0,5). ƯỚC chạm 90 % của 18 GB (còn ~5,6 GB) theo đà 190–220 MB / ngày: **khoảng 05–10/01/2027**, nở lên 27 GB ≈ 2,4 USD / tháng. Không phải quyết gì; nhớ sửa tay `CURRENT_INFRA.dbSizeMb` lần nữa khi nở. Việc mã kéo giãn ổ vẫn là giai đoạn 4 (retention + rollup) — chưa gọi.
 
+## 11/12/2026 ~22:05–22:20 — Anh: "khách kêu tải trang chậm cả app mobile và web" (CHỈ ĐO: `/health`, log Render web `[Đo request]` + `P2028` 24 giờ, Render Metrics, Supabase Observability 1 giờ + 7 ngày, SQL chỉ đọc `pg_stat_activity` / `pg_stat_statements` / `pgboss.queue`; chưa sửa gì, chưa đổi cài đặt nào)
+
+**1. Khách thấy chậm thật, cả ngày, nặng nhất 21:40–22:10.** Dòng `[Đo request]` (request ≥ 5 giây, trần 60 dòng / phút nên số thật còn cao hơn) trong 24 giờ: 13h 341 · 14h 285 · 15h 326 · 16h 208 · 17h 140 · 18h 130 · 19h 123 · 20h 97 · 21h 331 · 22h (tới 22:07) 176. Trung vị 6,5–8 giây, 22h 16,8 giây; dài nhất 133–137 giây (13h, 22h). 53 chủ shop dính. Cả route NHẸ cũng chờ: `/api/auth/me` 55 lượt (trung vị 7,9 s, max 48 s), `/api/subscription/me` 95 lượt (7 s, max 66 s) → nghẽn chung, không phải một trang. Request cùng chạy trên web lên tới 119–159 (13h, 21h). Lúc 22:05:51–22:06:11 cả 35 request cùng treo ~18 giây rồi xong cùng một giây.
+
+**2. Web KHÔNG đuối:** Render web CPU ~10–20 % / 0,5 CPU, RAM 40–70 % / 512 MB, `/health` (không chạm database) 0,16–0,26 s lúc 22:06. → Request chờ ở phía database.
+
+**3. Bể kết nối web hết chỗ: 533 dòng `P2028` trong 24 giờ** (19/11 là 5–15 / ngày). Theo 10 phút: 21:50 = 69, 22:00 = 42, 13:40 = 38, 12:20 = 22, 13:30 = 21, 15:10 = 20. 0 dòng `P2024`. CHƯA đọc giá trị `DB_CONNECTION_LIMIT` trên Render (mã mặc định 5).
+
+**4. Database chờ đĩa:** Observability 1 giờ: CPU user thấp, **IOwait 50–75 % ở các đỉnh**, Read IOPS chạm trần ~3,1K (~21:55–22:05), đọc tới ~100 MB/s; RAM 1,83 / 2 GB, cache + buffers ~1,2 GB, có swap. 7 ngày: Read IOPS và IOwait **tăng đều từ ~08–09/12** (04–07/12 ~300–500 IOPS, nay nền ~750–1.500 với đỉnh chạm trần). Dữ liệu 10,7 GB so với ~1,2 GB cache → phần đọc thường xuyên không còn nằm gọn trong RAM (khớp đà đơn / ngày gấp đôi, 86 gian mới từ 01/12 — mục 11/12 ~13:20). Kết nối 19 / 90, Supavisor 13–14.
+
+**5. Câu đọc đĩa nhiều nhất — đo chênh `pg_stat_statements` 206 giây (22:15–22:18, ngoài đỉnh):** tổng đọc 1.982 MB (9,6 MB/s), thời gian database 174 s.
+- pg-boss `supervise` (`WITH lock AS MATERIALIZED (SELECT pg_try_advisory_xact_lock …`): 4 lượt **322 MB** (~80 MB / lượt; cộng dồn từ 12/10 trung bình 27 MB / lượt, 86 nghìn lượt ≈ mỗi phút một lượt). Quét phân vùng `evt.order` (bảng `pgboss.jf7f…`, 130 MB): **169.821 việc `completed`** giữ 1 ngày (`deletion_seconds` 86.400, `retention_seconds` 1.209.600).
+- pg-boss câu `WITH o AS (…), target AS (SELECT job.id FROM pgboss.jf7f… WHERE job.name = …`: 10 lượt **234 MB**.
+- `detectStockouts` (`services/ops-alerts.ts`, `WITH selling AS …`): 14 lượt **228 MB**, 16,4 s (cộng dồn 131 nghìn lượt, 13 MB / lượt, TB 1 s).
+- `AdsCampaign` chọn theo gian: 18 lượt 169 MB.
+→ Hai câu pg-boss ≈ 28 %, ops-alerts ≈ 11 % lượng đọc đĩa trong khung đo. Khung ngắn và ngoài đỉnh — CHƯA đo chênh trong giờ 13–16h / 21:40–22:10.
+- Cộng dồn từ 12/10 (lẫn câu đã sửa): `backfillOrderLinesByChannelProducts` / `…ByProducts` (`lib/cost-price.ts`, `WITH lines AS MATERIALIZED`) 94 MB / lượt, TB 985 ms, 20 nghìn lượt — chạy khi khách sửa giá vốn (`PATCH /api/finance/update-cost` 35 lượt chậm hôm nay, trung vị 9,2 s); đếm `webhook_events` theo nguồn 200 MB / lượt (2.842 lượt).
+
+**6. Phía khách gọi trùng:** cùng một chủ shop bắn 10–15 `GET /api/finance/analytics` trong cùng một giây (22:06:09–10, hai shop), mỗi lượt tính đủ từ sổ (304 vẫn tính xong mới so ETag). Route chậm nhiều nhất trong ngày: `finance/analytics` 491, `analytics` 327, `quang-cao/shopee` 243, `cash-flow/refresh` 172, `cash-flow` 143. CHƯA biết nguồn trùng (nhiều tab / nhiều nhân viên / app mobile).
+
+**7. Chuỗi (diễn giải của em, số ở trên):** dữ liệu lớn hơn RAM database → câu nào cũng phải đọc đĩa → mỗi câu giữ kết nối lâu hơn → bể web nhỏ nghẽn (533 `P2028`) → mọi trang, kể cả `/api/auth/me`, xếp hàng 5–60 giây. Việc nền đọc đĩa đều đặn (pg-boss quét 170 nghìn việc đã xong mỗi phút, ops-alerts mỗi phút) ăn phần đĩa của khách.
+
+**8. Thuộc kế hoạch nào (`docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md`):** lưu giữ việc đã xong của hàng đợi + chia bảng / lưu giữ nhật ký = **giai đoạn 4** (chưa bắt đầu); ops-alerts mỗi phút cho mọi chủ shop = **3.3 nhịp theo hoạt động / 3.5** (chưa làm); báo cáo tính lại mỗi request = tiêu chí **giai đoạn 1** "báo cáo dưới 2 giây" (chưa đo). Chưa sửa gì. Mã chưa sạch nên KHÔNG trình nâng compute (luật anh chốt 01/10 + 31/10: hạ tầng đuối thì tìm gốc trong mã trước).
+
+## 11/12/2026 ~22:35–23:00 — Thẻ "Câu lệnh đọc đĩa nhiều nhất" (lát 4.0 của kế hoạch quy mô; mã Ở MÁY, chưa commit / push)
+
+Ba lần chậm (25/11, 04/12, 11/12) đều phải mở SQL Editor đo tay "chụp → chờ → chụp" mới biết câu nào ăn đĩa. Nay worker tự chụp chênh `pg_stat_statements` mỗi giờ, thẻ mới ở cuối trang `/admin/health` đọc lại.
+
+- **Xem gì**: bốn khoảng (Giờ gần nhất · Giờ nặng nhất trong 24 giờ · 24 giờ · 7 ngày); mỗi dòng = một dạng câu lệnh: Đọc đĩa · Số lượt · Đọc mỗi lượt · Thời gian chạy · Chạy mỗi lượt · % trên tổng; dòng tổng cả database phía trên bảng. Bấm tiêu đề "Đọc đĩa" / "Thời gian chạy" để đổi cách xếp, bấm dòng để xem câu đầy đủ.
+- **Không có mức đỏ / vàng**, không ghi vào thẻ "Dấu hiệu vận hành" — chỉ là thước đo, chưa có căn cứ đặt ngưỡng.
+- **Đọc số cho đúng**: "đọc đĩa" là mức trần (khối Postgres xin ngoài bộ đệm của nó); khoảng nhiều giờ chỉ cộng những giờ câu ấy lọt nhóm đầu; giờ đầu sau mỗi lần máy đo nghỉ quá 90 phút không có mẫu.
+- **Tắt**: `DB_STATEMENT_WATCH_OFF=1` trên worker. **Lùi**: gỡ thẻ + `DROP TABLE "db_statement_samples"; DROP TABLE "db_statement_baseline";`.
+- Thiết kế, số đo, phần đã / chưa kiểm: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.5.
+
 ## 5. Giao diện `/admin/health` (lá quyền mới `hq.health`, sidebar "Sức khỏe")
 
 1. **Hàng KPI** (StatCard sẵn): Gian hoạt động (chip theo sàn) · Chủ shop hoạt động ·

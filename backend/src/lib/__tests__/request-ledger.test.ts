@@ -112,7 +112,7 @@ describe("request-ledger — sổ in-flight + rào route nặng", () => {
 });
 
 // Dòng [Đo request] (25/11/2026, docs/DONG-BO-GIAI-DOAN-3.md mục 8.7).
-import { formatFinishedRequest, sampleInFlightRss } from "../request-ledger";
+import { formatFinishedRequest, sampleInFlightRss, shortQueryHash } from "../request-ledger";
 
 describe("request-ledger — dòng [Đo request]", () => {
   const base = {
@@ -152,6 +152,27 @@ describe("request-ledger — dòng [Đo request]", () => {
     const heavy = { ...base, rssPeakMb: 300, durationMs: 9000 };
     expect(formatFinishedRequest(heavy, th)).toContain("RSS+LÂU");
     expect(formatFinishedRequest(heavy, { rssMb: 0, slowMs: 0 })).toBeNull();
+  });
+
+  it("nguồn gọi trùng (11/12/2026): nhân viên, web / app, mã băm tham số nối CUỐI dòng; thiếu thì dòng y như cũ", () => {
+    const slow = { ...base, durationMs: 11_200 };
+    const old = formatFinishedRequest(slow, th)!;
+    expect(old.endsWith("cùng chạy 3")).toBe(true);
+    // Chủ shop tự gọi → không in "nhân viên".
+    expect(formatFinishedRequest({ ...slow, userId: "owner1", client: "web" }, th)).toBe(`${old} nguồn web`);
+    expect(formatFinishedRequest({ ...slow, userId: "staff9", client: "app", queryHash: "a1b2c3d4" }, th)).toBe(
+      `${old} nhân viên staff9 nguồn app tham số a1b2c3d4`
+    );
+  });
+
+  it("shortQueryHash: cùng tham số cùng mã, khác tham số khác mã, không tham số thì không có mã", () => {
+    const a = shortQueryHash("/api/finance/analytics?from=2026-12-01&to=2026-12-11");
+    expect(a).toMatch(/^[0-9a-f]{8}$/);
+    expect(shortQueryHash("/api/khac?from=2026-12-01&to=2026-12-11")).toBe(a);
+    expect(shortQueryHash("/api/finance/analytics?from=2026-11-01&to=2026-11-30")).not.toBe(a);
+    expect(shortQueryHash("/api/finance/analytics")).toBeUndefined();
+    expect(shortQueryHash("/api/finance/analytics?")).toBeUndefined();
+    expect(shortQueryHash(undefined)).toBeUndefined();
   });
 
   it("luồng SSE chuông không bao giờ ghi dù mở hàng giờ", () => {

@@ -4612,6 +4612,42 @@ model PlatformHealthSnapshot {
   @@map("platform_health_snapshots")
 }
 
+/// THƯỚC ĐO CÂU LỆNH (11/12/2026, services/db-statement-watch.ts): bộ đếm cộng dồn của lần chụp
+/// pg_stat_statements gần nhất. ĐÚNG MỘT DÒNG (id = 1), ghi đè mỗi giờ.
+model DbStatementBaseline {
+  id       Int      @id
+  takenAt  DateTime
+  /// Mảng {k, c, ms, r}: khóa câu, số lượt, mili giây chạy, số khối đọc ngoài bộ đệm.
+  counters Json
+
+  @@map("db_statement_baseline")
+}
+
+/// Phần chênh của MỘT GIỜ, chỉ nhóm đầu (đọc đĩa nhiều nhất + chạy lâu nhất) kèm tổng cả giờ.
+/// Giữ 14 ngày. Thẻ "Câu lệnh đọc đĩa nhiều nhất" ở HQ Sức khỏe đọc bảng này.
+model DbStatementSample {
+  id             String   @id @default(cuid())
+  /// Đầu giờ (UTC) của khoảng đo.
+  bucketStart    DateTime
+  /// Độ dài thật của khoảng đo (giây) — thường 55–65 phút.
+  windowSec      Int
+  /// md5 câu lệnh sau khi gộp danh sách tham số.
+  shape          String
+  /// 600 ký tự đầu của câu (Postgres đã thay hằng số bằng $n).
+  sample         String
+  calls          BigInt
+  execMs         Float
+  readBytes      BigInt
+  rankRead       Int
+  rankTime       Int
+  totalCalls     BigInt
+  totalExecMs    Float
+  totalReadBytes BigInt
+
+  @@unique([bucketStart, shape], map: "db_statement_samples_bucket_shape_key")
+  @@map("db_statement_samples")
+}
+
 /// Trạng thái từng mốc timeline sức chứa (config/capacity-plan.ts): chạm lúc nào,
 /// anh Trung tick "đã làm" lúc nào. Mỗi mốc một dòng, tạo lười khi chạm/tick.
 model PlatformCapacityMilestone {

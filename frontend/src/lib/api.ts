@@ -8375,6 +8375,43 @@ export function fetchPlatformHealth() {
   return apiFetch<PlatformHealthResponse>("/api/admin/health");
 }
 
+/** HQ Sức khỏe — thẻ "Câu lệnh đọc đĩa nhiều nhất" (lát 4.0, 11/12/2026; backend services/db-statement-watch.ts). */
+export type DbStatementRange = "last" | "peak" | "24h" | "7d";
+export type DbStatementSort = "read" | "time";
+
+export interface DbStatementRow {
+  shape: string;
+  sample: string;
+  calls: number;
+  readMb: number;
+  readShare: number;
+  mbPerCall: number;
+  execSec: number;
+  timeShare: number;
+  avgMs: number;
+  /** Số giờ dạng câu này lọt nhóm đầu trong khoảng. */
+  hours: number;
+}
+
+export interface DbStatementReport {
+  range: DbStatementRange;
+  sort: DbStatementSort;
+  from: string | null;
+  to: string | null;
+  hours: number;
+  windowSec: number;
+  totalReadMb: number;
+  totalExecSec: number;
+  totalCalls: number;
+  peak: { bucketStart: string; readMb: number } | null;
+  baselineAt: string | null;
+  rows: DbStatementRow[];
+}
+
+export function fetchDbStatementReport(range: DbStatementRange, sort: DbStatementSort) {
+  return apiFetch<DbStatementReport>(`/api/admin/health/db-statements?range=${range}&sort=${sort}`);
+}
+
 export function markPlatformMilestone(key: string, done: boolean, note?: string) {
   return apiFetch<{ ok: true }>(`/api/admin/health/milestones/${encodeURIComponent(key)}/${done ? "done" : "undone"}`, {
     method: "POST",

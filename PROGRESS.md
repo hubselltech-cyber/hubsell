@@ -6,6 +6,26 @@
 
 ---
 
+## Phiên 11/12 (~22:35–23:00) — Anh: "Duyệt, làm 4.0" — lát 4.0 Thước đo: ĐÃ VIẾT MÃ Ở MÁY, test + build xanh, CHƯA commit / push
+- Anh duyệt thứ tự ở `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10; nhật ký lát này ở **mục 10.5**, phần HQ ở `docs/HQ-SUC-KHOE.md` (mục 11/12 ~22:35).
+- **Máy đo câu lệnh**: worker chụp chênh `pg_stat_statements` mỗi giờ (một câu lệnh trong database, ~0,5 giây; mốc nằm ở database, không ở RAM) → 2 bảng nhỏ mới (migration `20261211230000_db_statement_watch`, giữ 14 ngày) → thẻ HQ Sức khỏe "Câu lệnh đọc đĩa nhiều nhất" (giờ gần nhất / giờ nặng nhất / 24 giờ / 7 ngày; xếp theo đọc đĩa hoặc thời gian chạy). Không có ngưỡng đỏ / vàng. Tắt: `DB_STATEMENT_WATCH_OFF=1`.
+- **Dòng `[Đo request]`** nối thêm `nhân viên` / `nguồn web|app` / `tham số <băm>` để lần nguồn 10–15 lượt `finance/analytics` trùng một giây (đọc mã chưa đủ kết luận: mỗi lần mở trang gọi 2 lượt, không timeout, 5xx thử lại tối đa 3 lần).
+- Đo prod (chỉ đọc): vai trò ứng dụng đọc được thống kê; 4.878 mục → 2.134 dạng câu; Supavisor giữ 14 kết nối cho cả web + worker. CHƯA đọc `DB_CONNECTION_LIMIT` (không mở trang chứa bí mật); CHƯA đo giờ đỉnh (đã qua đỉnh tối — lên prod thì thẻ tự có).
+- Kiểm: backend `tsc` + `npm run build`, 28 ca test liên quan + hàng rào `no-module-state` xanh; frontend `tsc` + eslint + 5 ca test nhãn; soi màn ở máy 1280–1700 sáng + tối (bắt và sửa một lỗi tràn hộp với câu dài không dấu cách). Chưa: câu ghi trên `pg_stat_statements` thật, trạng thái rỗng trên màn.
+
+## Phiên 11/12 (~22:30) — Anh: "Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm" — ĐÃ LẬP KẾ HOẠCH (đề xuất), chưa viết mã, chưa commit
+- Tài liệu: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` **mục 10** (hiện trạng tới 11/12 + thứ tự làm tiếp + nghiệm thu).
+- Đề nghị đổi thứ tự (nêu một lần, có số): làm **chặng 1 "trả đĩa lại cho khách"** trước — 4.0 thước đo → 4.1 việc hàng đợi đã xong rời bảng nóng → 4.2 cảnh báo vận hành theo sự kiện → 4.3 báo cáo không tính lại khi sổ không đổi → 4.4 hàng rào. Sau đó chặng 2 đóng phần dở đường đọc sàn (đo ANO 6 tuần, gian thứ hai, Pha D, 3.9, 5f lát 2), chặng 3 (3.3, 3.5, 6b lần hai), chặng 4 (GĐ 4 phần nặng).
+- Phát hiện khi đọc lại: lưu giữ `evt.order` đã hạ 7 → 1 ngày hôm 28/10, nay 1 ngày đã bằng cỡ 7 ngày lúc đó → lần hai, phải sửa thiết kế; lát 3.4 thực chất đã có nền ở lớp gọi sàn Pha B; hai bảng webhook cũ (6b lần hai) vẫn còn trong schema.
+- Chờ anh: duyệt thứ tự; duyệt thẻ HQ "câu đọc đĩa nhiều nhất" (đề xuất 15/11 còn treo).
+
+## Phiên 11/12 (~22:05) — Anh: "khách kêu tải trang chậm cả app mobile và web" — CHỈ ĐO, chưa sửa gì, chưa đổi cài đặt nào
+- Số đầy đủ: `docs/HQ-SUC-KHOE.md` mục "11/12/2026 ~22:05–22:20".
+- Chậm thật cả ngày (request ≥ 5 s: 97–341 / giờ; 21:40–22:10 nặng nhất, trung vị 16,8 s), cả `/api/auth/me` cũng chờ 5–48 s → nghẽn chung. 533 `P2028` / 24 giờ (19/11: 5–15 / ngày).
+- Web Render không đuối (CPU 10–20 %). Database chờ đĩa: IOwait 50–75 % ở đỉnh, Read IOPS chạm trần ~3,1K, tăng đều từ ~08–09/12; dữ liệu 10,7 GB vs cache ~1,2 GB.
+- Đọc đĩa nhiều nhất (khung 206 s ngoài đỉnh): pg-boss quét phân vùng `evt.order` 170 nghìn việc đã xong mỗi phút (~28 %), `detectStockouts` (~11 %). Thuộc giai đoạn 4 + 3.3 / 3.5 kế hoạch triệu đơn — chưa gọi.
+- Chưa: đo chênh trong giờ đỉnh; đọc `DB_CONNECTION_LIMIT` trên Render; biết nguồn 10–15 lượt `finance/analytics` trùng cùng giây.
+
 ## Phiên 11/12 (chiều, phần code) — Kho trên app: hộp mẫu ba tab + Chọn nhiều + màn Sửa sản phẩm. Anh: "Thôi em cứ làm trước để xem lên nó sẽ như thế nào. Làm cẩn thận, code sạch, gọn, đảm bảo cấu trúc tree chuyên nghiệp" — ĐÃ CODE Ở MÁY + chạy thử bản web, CHƯA commit / push / OTA
 
 - **Làm gì:** Kho › Tồn kho, hộp mẫu thêm thanh Tồn kho · Giá bán · Giá vốn; "Chọn nhiều" / "Điền cả nhóm" + thanh điền chung ba ô + nút "Điền cho N phân loại" (ghi nháp, chưa lưu); MỘT nút Lưu (hỏi giá vốn trước → tồn → giá); bút chì → màn Sửa sản phẩm (tên, tên phân loại, mã SKU, thêm phân loại, xóa phân loại — chỉ chủ shop). Chỉ sản phẩm kho, không đụng sàn (anh chốt 11/12).
