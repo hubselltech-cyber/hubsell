@@ -639,7 +639,7 @@ webhook đạt; `tsc` + `npm run build` sạch. **CHƯA chạy với sàn thật
    `7494658873292655439` (Phạm Uyên QC), `7494958864767879598` (Sỉ Nghi 85 Store), `7496012534472411202` (OTP - Quà tặng Handmade),
    `7496208219653835248` (JEAN ĐỘC LẠ), `7494979286404598159` (CỐM Boutique1). Lưu biến = Render khởi động lại worker (1–3 phút; sự kiện nằm bền, không mất).
 3. Đo sau 1 giờ và 24 giờ (SQL chỉ đọc + log worker):
-   - thời gian chạy trung bình mỗi việc của 5 gian đó (`pgboss.job` `evt.order` `completed_on − started_on` theo `data->>'shopId'`): kỳ vọng từ 6–9 s về dưới ~1 s; *(từ lát 4.1 kế hoạch triệu đơn — 11/12/2026, khi đã lên production — việc `evt.order` chạy xong không còn nằm trong `pgboss.job`; đo thay bằng `webhook_events` `processedAt − createdAt` theo `shopId`, số này gồm cả thời gian chờ trong hàng đợi)*
+   - thời gian chạy trung bình mỗi việc của 5 gian đó (`pgboss.job` `evt.order` `completed_on − started_on` theo `data->>'shopId'`): kỳ vọng từ 6–9 s về dưới ~1 s; *(từ lát 4.1 kế hoạch triệu đơn — lên production 23:30 11/12/2026 — việc `evt.order` chạy xong không còn nằm trong `pgboss.job`; đo thay bằng `webhook_events` `processedAt − createdAt` theo `shopId`, số này gồm cả thời gian chờ trong hàng đợi)*
    - log `[Event-queue] HOÃN` (đếm, xem số lần hoãn có tăng mãi ở một đơn không), `qua cổng` (429 ở endpoint nào), `[gateway] 429`;
    - `api_rate_keys` khóa `TIKTOK:%|shop:%` (failures, blockedUntilMs);
    - `evt.dead` và cảnh báo "sự kiện TikTok … xử lý thất bại" của 5 gian không tăng; đơn của 5 gian vẫn về (so `webhook_events` SUCCESS).

@@ -6,14 +6,15 @@
 
 ---
 
-## Phiên 11/12 (~23:05–23:45) — Anh: "Làm tiếp" — lát 4.1 Hàng đợi: việc đã xong rời bảng nóng: ĐÃ VIẾT + KIỂM Ở MÁY, chưa commit, chưa lên production
+## Phiên 11/12 (~23:05–23:35) — Anh: "Làm tiếp" → "Chốt, commit và push" — lát 4.1 Hàng đợi: việc đã xong rời bảng nóng: commit `1f2fff21`, LÊN PRODUCTION 23:30
 - Nhật ký đầy đủ: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` **mục 10.6**; dòng "Giữ việc đã xong" ở `docs/HANG-DOI-BEN.md` mục 3.6.
 - **Đo prod (chỉ đọc, 23:05–23:10)**: bảng riêng `evt.order` 130 MB, 173.921 dòng đều đã xong; câu đếm mỗi phút của pg-boss đọc đĩa **107,6 MB mỗi lượt** (= cả bảng), 10 % toàn bộ đọc đĩa của database trong khung đo 7 phút, ~155 GB / ngày. Câu "23 MB / lượt" là `upsertQueued` trong giao dịch nhận webhook (chậm nhất 95 giây) — cũng quét cả bảng, cùng gốc.
 - **So ba giả thuyết ở máy** (bảng thử 174 nghìn + 2 triệu dòng, câu lệnh lấy từ thư viện): thêm chỉ mục 104,6 → 17 MB nhưng +31 MB chỉ mục và ở 2 triệu dòng bộ lập kế hoạch bỏ chỉ mục (1.202 MB); giãn nhịp chỉ pha loãng; **việc xong rời bảng → 0,02 MB, không lớn theo lưu lượng** → chọn.
 - **Mã**: `queue-config.ts` (`DROP_DONE_QUEUES` chỉ `evt.order`, `settleBatch`, tắt gấp `QUEUE_KEEP_DONE=1`), `queue.ts` (`registerWorker` xóa việc vừa xong bằng `boss.deleteJob` có rào theo lượt chạy). Không migration, không đổi hạn giữ, việc hỏng vẫn nằm lại. Sửa luôn `scripts/queue-selfcheck.ts` đang hỏng từ 03/10.
 - Kiểm: `tsc` + `npm run build` sạch; 86 ca test (6 ca mới) xanh; pg-boss thật trên database tạm 16 mục ĐẠT; mô phỏng ~17 giờ → bảng đứng 0,2 MB.
-- **Chưa**: chạy trên production; số trước / sau thật. Tệp 108 MB không tự nhỏ ngay — hai câu thu gọn một lần (DELETE việc đã xong cũ + `VACUUM (FULL)`) đã trình ở mục 10.6(e), CHƯA chạy.
-- Chờ anh: chốt "việc đã xong không còn xem lại được trong bảng hàng đợi"; commit + push; có chạy hai câu thu gọn không.
+- **Phát hành**: anh chốt "việc đã xong không còn xem lại được trong bảng hàng đợi"; commit chỉ gồm 9 tệp của việc này, biên dịch + 86 ca test đúng commit trong worktree sạch, push 23:28, `/health` = `1f2fff21` lúc 23:30:10. Đọc bảng trên prod ba lần: việc `completed` mới nhất dừng ở 23:31:43, số dòng đứng 175.716, sự kiện vẫn sang SUCCESS ~50 / phút → worker bản mới đang xóa việc xong.
+- **Chưa**: số trước / sau thật của câu đếm — tệp 108 MB còn nguyên tới khi việc cũ rời (hai lượt dọn 21:12) và tệp co; hai câu thu gọn một lần (DELETE việc đã xong cũ + `VACUUM (FULL)`) đã trình ở mục 10.6(e), CHƯA chạy. Chưa đọc log worker trên Render.
+- Chờ anh: có chạy hai câu thu gọn không.
 
 ## Phiên 11/12 (~22:35–23:05) — Anh: "Duyệt, làm 4.0" → "Commit và push" — lát 4.0 Thước đo: commit `d7707d0d`, LÊN PRODUCTION 22:56
 - Anh duyệt thứ tự ở `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10; nhật ký lát này ở **mục 10.5**, phần HQ ở `docs/HQ-SUC-KHOE.md` (mục 11/12 ~22:35).

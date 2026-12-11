@@ -311,7 +311,7 @@ Giới hạn còn lại: mốc lấy từ "thời điểm sàn cập nhật đơ
 
 ---
 
-## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã viết + kiểm ở máy 11/12 ~23:45, chưa commit, xem 10.6)
+## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã lên production `1f2fff21` 23:30 11/12, xem 10.6)
 
 Anh Trung 11/12 ~22:30, sau lượt đo "khách kêu tải trang chậm" (`docs/HQ-SUC-KHOE.md` mục 11/12 ~22:05): *"Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm."*
 
@@ -410,7 +410,7 @@ Anh Trung: "Duyệt, làm 4.0".
 
 **Việc còn lại của 4.0:** đọc thẻ ở giờ đỉnh 13–15h và 21–22h (xếp hạng thật thay cho số 22:15 ngoài đỉnh); lọc log `[Đo request]` của `finance/analytics` theo `nguồn` / `nhân viên` / `tham số` để chốt nguồn gọi trùng. Hai số này là đầu vào của lát 4.1 – 4.3.
 
-### 10.6. Nhật ký lát 4.1 — Hàng đợi: việc đã xong rời bảng nóng (11/12/2026 ~23:05–23:45; MÃ Ở MÁY, chưa commit, chưa lên production)
+### 10.6. Nhật ký lát 4.1 — Hàng đợi: việc đã xong rời bảng nóng (11/12/2026 ~23:05–23:35; commit `1f2fff21`, LÊN PRODUCTION 23:30)
 
 Anh Trung: "Làm tiếp". Máy đo của lát 4.0 lúc đó chưa có mẫu giờ nào (mốc đặt lại 23:01 vì worker khởi động lại theo commit tài liệu; mẫu đầu ≈ 00:03 12/12), nên số dưới đây lấy bằng cách trừ thống kê hiện tại cho mốc 23:01 — cùng phép trừ của máy đo, hai lần đọc ở phút thứ 7.
 
@@ -438,7 +438,7 @@ Anh Trung: "Làm tiếp". Máy đo của lát 4.0 lúc đó chưa có mẫu gi�
 
 Chọn **1**. Phương án 2 không tới gốc (câu đếm của thư viện là đếm cả bảng theo thiết kế) và hỏng ở đúng cỡ mà kế hoạch nhắm tới; phương án 3 chỉ pha loãng. Hạ tiếp hạn giữ (1 ngày → vài phút + dọn dày hơn) là chỉnh số lần ba, bảng vẫn lớn theo lưu lượng — không làm.
 
-**(c) Đã viết (ở máy)**
+**(c) Đã viết**
 
 - `backend/src/lib/queue-config.ts`: `DROP_DONE_QUEUES` (chỉ `evt.order`), `dropsDoneJobs()` (tắt gấp bằng `QUEUE_KEEP_DONE=1` ở worker), `settleBatch()` — chạy lô việc như cũ, rồi **một lệnh xóa cho mọi việc vừa xong của lô**, trước khi trả kết quả cho pg-boss.
 - `backend/src/lib/queue.ts` `registerWorker`: lệnh xóa là `boss.deleteJob(name, [{id, retryCount}])` của thư viện — xóa có rào theo lượt chạy (`state = 'active'` và đúng `retry_count` đã nhận), nên việc đã hết hạn và được lượt khác nhận lại không bị đụng. Sau đó pg-boss vẫn chạy câu đánh dấu xong của nó, không còn dòng nào khớp (một câu theo khóa chính, không lỗi).
@@ -469,7 +469,14 @@ Chọn **1**. Phương án 2 không tới gốc (câu đếm của thư viện l
 - Mô phỏng chạy một kết nối, không có giao dịch dài giữ mốc dọn. Lượt mô phỏng đầu vô tình chạy chồng với một lượt đo dài và cho thấy đúng điều đó: bảng lớn dần tới ~9 MB vì VACUUM không dọn được. Trên prod có câu 30–135 giây, nên mức ổn định thật có thể là vài MB chứ không phải 0,2 MB.
 - Nhịp hỏi lưới đỡ 30 giây khi có NOTIFY cũng áp cho việc CHỜ THỬ LẠI (tới hạn không phát NOTIFY) — thấy khi sửa bài tự kiểm; có sẵn, không đổi ở lát này.
 
-**Anh cần chốt:** (1) việc `evt.order` đã xong không còn xem lại được trong bảng hàng đợi (tra soát bằng `webhook_events` như vẫn làm; việc hỏng vẫn còn); (2) commit + push; (3) sau khi lên: có chạy hai câu thu gọn ở trên không, hay chờ xem tệp tự co.
+**(f) Phát hành (11/12 ~23:27–23:35) — anh Trung: "Chốt, commit và push"** (anh chốt: việc `evt.order` đã xong không còn xem lại được trong bảng hàng đợi)
+
+- Commit `1f2fff21` chỉ gồm 9 tệp của việc này; việc dở khác trong cây (apple-iap, PlanStoreScreen, PageGuard, crash-guard, chỉ mục 01/12, `launch.json`) không đi theo. Biên dịch + 86 ca test trên ĐÚNG commit trong worktree sạch trước khi push (23:28).
+- `/health` trả `1f2fff21` lúc **23:30:10**.
+- **Đã thấy trên production (SQL chỉ đọc, ba lần đọc 23:30:25 / 23:32:10 / 23:34:27):** việc `completed` mới nhất trong bảng dừng ở **23:31:43**, số dòng đứng nguyên 175.716 qua hai lần đọc cuối, trong khi `webhook_events` vẫn sang SUCCESS đều (23:32 46, 23:33 51 sự kiện / phút). Hai phút 23:30–23:31 còn 17 việc / phút nằm lại = worker bản cũ chạy song song lúc chuyển bản. Không có việc `failed` nào.
+- **Chưa:** tệp bảng chưa nhỏ lại (175.716 dòng cũ còn đó tới hai lượt dọn 21:12 kế tiếp) nên câu đếm mỗi phút lúc này vẫn đọc ~108 MB — số trước / sau thật chỉ có sau khi tệp co. Chưa đọc log worker trên Render (dòng "việc xong rời bảng ngay"); kết luận ở trên là từ dữ liệu trong bảng.
+
+**Còn chờ anh:** sau khi lên có chạy hai câu thu gọn ở (e) không, hay chờ xem tệp tự co.
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 
