@@ -39,10 +39,10 @@ export interface InfraPlan {
 export const CURRENT_INFRA: InfraPlan = {
   webPlan: "Render Starter (512MB, 0.5 CPU, không ngủ, HUBSELL_ROLE=web)",
   workerPlan: "Render Background Worker Standard (2GB, 1 CPU, hubsell-worker-sg — anh nâng 21/10/2026, Render ghi 1c-2g)",
-  dbPlan: "Supabase Pro (ổ 12GB, compute Small 2GB)",
+  dbPlan: "Supabase Pro (ổ 18GB, compute Small 2GB)",
   webRamMb: 512,
   workerRamMb: 2048,
-  dbSizeMb: 12288, // 26/11/2026 anh chốt đổi từ 8.192 (8 GB kèm gói) sang ổ thật 12 GB — docs/HQ-SUC-KHOE.md mục 26/11
+  dbSizeMb: 18432, // ổ thật đã cấp. 26/11/2026 anh chốt đổi từ 8.192 (8 GB kèm gói) sang ổ thật 12 GB; 11/12/2026 ~12:40 Supabase tự nở 12 → 18 GB (lần nở kế: 27 GB khi dùng 90 %) — docs/HQ-SUC-KHOE.md mục 26/11 + 11/12. SỬA TAY sau mỗi lần ổ nở.
   dbMaxConnections: 90,
   monthlyUsd: 62, // web 7 + worker Standard 25 + Supabase Pro 25 + compute Small ~5 (08/11/2026)
 };

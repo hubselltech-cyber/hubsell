@@ -303,6 +303,18 @@ Lần thứ 5 của cùng một lỗ thiết kế (làn nhịp TikTok trong RAM,
   - ✅ `EXPLAIN (ANALYZE, BUFFERS)` trên prod 20:12 09/12 (trước khi push): Index Only Scan `job_common_i11`, 1 trang bộ đệm, chạy 0,13 ms (lúc đó 0 việc `stock.verify` tới hạn). Ghi chú cũ: chưa kiểm `EXPLAIN` (Chrome mất kết nối lúc làm; trên máy bảng rỗng nên kế hoạch không nói được gì). Bảng chỉ giữ việc `stock.verify` ~2 ngày (vài nghìn dòng) nên trường hợp xấu nhất là đọc vài nghìn dòng theo `name`.
 - "Dung lượng DB 83 %": 9.182 MB + WAL 1.024 MB trên ổ 12.288 MB — cùng dấu hiệu đã đo 20/11 và 26/11 (ổ tự nở khi Supabase báo 90 %), hôm nay không đo lại.
 
+## 11/12/2026 ~13:20 — HQ đỏ "Dung lượng DB 86 %" (9.603 MB + WAL 1.024 MB / ổ 12.288 MB); anh: "kiểm tra dung lượng database xem đã cần nâng cấp chưa" (ĐO bằng SQL chỉ đọc + trang Infrastructure Supabase; sửa một số trong `CURRENT_INFRA`, CHƯA commit / push lúc ghi)
+
+**1. Ổ ĐÃ TỰ NỞ 12 → 18 GB khoảng 12:40 hôm nay** (trang Infrastructure lúc ~13:25: "10.61 GB used of 18 GB", đang trong 4 giờ chờ sau lần nở, còn 3 giờ 14 phút). Supabase ghi Disk 60 % (database 9,4 GB + WAL 1 GB + System 0,23 GB). Lần nở kế: +9 GB lên 27 GB khi dùng tới 90 % của 18 GB (16,2 GB). Thẻ HQ đỏ chỉ vì mẫu số còn 12.288 → đã sửa `CURRENT_INFRA.dbSizeMb` = 18.432 (+ `dbPlan` "ổ 18GB"); sau khi lên prod thẻ sẽ về **~58 % (xanh)**. Test `capacity-plan.test.ts` thêm ca số prod 11/12.
+
+**2. Đồng hồ compute (lúc đo):** CPU live 30 %, biểu đồ 7 ngày đỉnh 78 %; Memory 65 %; Disk IO balance 97 %; kết nối 24 / 90. Không cái nào vàng → **KHÔNG cần nâng compute** (compute không thêm ổ, cùng kết luận 20/11, 26/11, 04/12).
+
+**3. Đà tăng (snapshot cao nhất mỗi ngày, MB):** 21/11 6.628 · 26/11 7.487 · 01/12 7.902 · 03/12 8.422 · 05/12 8.625 · 07/12 8.852 · 08/12 9.165 · 09/12 9.282 · 10/12 9.586 → **01→10/12 ≈ 187 MB / ngày, 06→10/12 ≈ 219 MB / ngày** (26/11 đo 138). Cùng kỳ gian 380 → 425, đơn / ngày 7.319 → 14.942 (gấp đôi).
+
+**4. Gốc: tăng trưởng thật, không rò.** Gian tạo từ 01/12: **86 gian, 233.419 đơn** (đơn lịch sử + đơn mới; lớn nhất 08/12: 5 gian 57.399 đơn, 05/12: 3 gian 43.630 đơn). So với 26/11 (MB, cả chỉ mục): Order 1.189 → 1.597 · OrderItem 1.090 → 1.368 · `webhook_events` 706 → 915 (lưu giữ 7 ngày vẫn chạy, bảng lớn theo lượng đơn / ngày gấp đôi) · sổ dòng T10 502 → 575, sổ đơn T10 458 → 546, sổ dòng T11 334 → 459, sổ đơn T11 268 → 424 (đơn lịch sử của gian mới rơi vào tháng cũ) · sổ T12 mới 159 + 138 · `tiktok_order_settlements` 354 → 453 · ChannelProduct 312 → 385.
+
+**5. Tiền:** ổ trên 8 GB kèm gói tính 0,125 USD / GB / tháng → 18 GB ≈ **1,25 USD / tháng** (12 GB là 0,5). ƯỚC chạm 90 % của 18 GB (còn ~5,6 GB) theo đà 190–220 MB / ngày: **khoảng 05–10/01/2027**, nở lên 27 GB ≈ 2,4 USD / tháng. Không phải quyết gì; nhớ sửa tay `CURRENT_INFRA.dbSizeMb` lần nữa khi nở. Việc mã kéo giãn ổ vẫn là giai đoạn 4 (retention + rollup) — chưa gọi.
+
 ## 5. Giao diện `/admin/health` (lá quyền mới `hq.health`, sidebar "Sức khỏe")
 
 1. **Hàng KPI** (StatCard sẵn): Gian hoạt động (chip theo sàn) · Chủ shop hoạt động ·

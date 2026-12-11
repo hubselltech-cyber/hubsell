@@ -147,7 +147,11 @@ describe("ramLevel", () => {
 describe("% ổ DB đã dùng (26/11/2026: mẫu số = ổ đã cấp, tử số = database + WAL)", () => {
   it("số prod 26/11: 7.412 MB + WAL 1.024 MB trên ổ 12.288 MB = 69 % (khớp biểu đồ Disk của Supabase), không còn 90 %", () => {
     expect(dbDiskPct(7412, 1024, 12288)).toBe(69);
-    expect(dbDiskPct(7412, 1024, CURRENT_INFRA.dbSizeMb)).toBe(69);
+  });
+  it("số prod 11/12: ổ đã tự nở 18 GB → 9.603 MB + WAL 1.024 MB = 58 % (Supabase ghi 60 % vì có thêm System ~0,2 GB), không còn 86 %", () => {
+    expect(CURRENT_INFRA.dbSizeMb).toBe(18432);
+    expect(dbDiskPct(9603, 1024, 12288)).toBe(86);
+    expect(dbDiskPct(9603, 1024, CURRENT_INFRA.dbSizeMb)).toBe(58);
   });
   it("không đọc được WAL → chỉ tính database", () => {
     expect(dbDiskPct(7412, null, 12288)).toBe(60);

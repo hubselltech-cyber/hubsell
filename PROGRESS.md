@@ -6,6 +6,12 @@
 
 ---
 
+## Phiên 11/12 (~13:20) — Anh gửi ảnh HQ đỏ "Dung lượng DB 86 %": "kiểm tra dung lượng database xem đã cần nâng cấp chưa" — ĐÃ ĐO, KHÔNG cần nâng; sửa mẫu số ổ 12 → 18 GB, CHƯA commit / push
+- Tài liệu: [docs/HQ-SUC-KHOE.md](docs/HQ-SUC-KHOE.md) mục 11/12.
+- Supabase đã tự nở ổ 12 → 18 GB ~12:40 11/12 (10,61 / 18 GB = 60 %); thẻ HQ đỏ vì `CURRENT_INFRA.dbSizeMb` còn 12.288 → sửa 18.432, `dbPlan` "ổ 18GB"; test thêm ca số prod 11/12 (65 ca sức khỏe + 564 ca config/services xanh, `tsc` sạch). Lên prod thẻ về ~58 %.
+- Compute: CPU 30 % (đỉnh tuần 78 %), RAM 65 %, IO 97 %, kết nối 24 / 90 → không nâng.
+- Đà 187–219 MB / ngày (đơn / ngày gấp đôi 7,3k → 14,9k; 86 gian mới từ 01/12 mang 233 nghìn đơn), không rò. Ổ 18 GB ≈ 1,25 USD / tháng; ƯỚC nở 27 GB đầu 01/2027.
+
 ## Phiên 11/12 (rạng sáng) — Tab Lãi lỗ: lưu thêm tên phí Shopee còn thiếu (anh hỏi "lấy đủ chưa" → "Làm lát Shopee"). ĐÃ PUSH `06e5c65d` + OTA nhóm `afff6153` (11/12 00:33)
 - Tài liệu: [docs/MOBILE-LAI-LO-DON-HANG.md](docs/MOBILE-LAI-LO-DON-HANG.md) mục 8.
 - Năm cột mới trên `Order` (migration `20261211090000_order_shopee_fee_names`): `campaignFee`, `deliveryProtectionFee`, `payPerSaleFee`, `taxVatWithheld`, `taxPitWithheld` — `mapShopeeEscrowFields` ghi từ đúng gói đối soát đang kéo, không thêm lượt gọi sàn; chỉ để hiển thị, công thức + sổ cái đơn + web không đọc.
