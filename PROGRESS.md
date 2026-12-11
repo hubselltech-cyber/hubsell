@@ -6,7 +6,16 @@
 
 ---
 
-## Phiên 11/12 ~23:54 – 12/12 ~00:20 — Anh: "làm tiếp" — lát 4.2 phần một: cảnh báo cháy hàng hỏi "câu cổng" trước khi đọc bảng đơn — Ở MÁY, CHƯA commit
+## Phiên 12/12 (~00:18–00:50) — Anh: "Commit và push" → "tiếp tục làm tới xong lát 4" — 4.2 phần một LÊN PRODUCTION `d0e292a8`; 4.3 + 4.4 viết xong Ở MÁY, CHƯA commit
+
+- **4.2 phần một trên prod** (`/health` = `d0e292a8` lúc 00:21): khung 8 phút, 43 lượt quét — câu cổng 18 trang / lượt, câu chính chỉ còn 7 lượt; mỗi lượt quét 18,3 MB → 3,75 MB đọc đĩa (−80 %). Khung ngắn, chưa có số giờ đỉnh.
+- **4.3 (đổi nội dung, có số)**: web + app không gửi trùng `finance/analytics` (2 lượt là hai kỳ khác nhau) → không làm gộp lượt / 304. Sửa cái đo được: `ledgerFreshness` chạy trước mọi báo cáo đọc 13.340 trang mỗi lượt vì lội qua mục chỉ mục chết của mọi chủ shop (cả sổ chỉ 2 dòng cần tính lại) → thêm rào `EXISTS` cả sổ, đo prod còn 459 trang, kết quả không đổi. `services/order-ledger.ts` + `ledger-freshness-db.test.ts` (6 ca so với câu cũ).
+- **4.4**: `backend/scripts/plan-fence.ts` — dữ liệu giả phân bố xấu ~1,5 triệu dòng trên DB dev, chạy đúng câu lệnh của mã thật, mỗi câu có trần số trang; tái hiện đúng hai ca thật (177.165 vs 2 trang; 18.649 vs 476 trang).
+- **Kiểm**: tsc + `npm run build` sạch; các tệp test liên quan xanh, trừ HAI ca đỏ từ trước (không do thay đổi này): `order-ledger-db` "xóa chủ shop (cascade)", `ads-rows-ledger-db` "TikTok: từng dòng…".
+- **Chưa**: commit / push 4.3 + 4.4; mô phỏng quảng cáo (thay đổi không đổi con số nào); quét theo sự kiện + mốc quét vào DB của 4.2; nhịp 60 giây của app (cần OTA). **Thấy thêm, chưa sửa**: câu vá giá vốn đơn cũ 1.894 GB cộng dồn (mã giá vốn); sổ tháng 10 có 81 triệu UPDATE trên 475 nghìn dòng. Nhật ký: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.7(f) → 10.10.
+- Chờ anh: commit + push 4.3 + 4.4.
+
+## Phiên 11/12 ~23:54 – 12/12 ~00:20 — Anh: "làm tiếp" — lát 4.2 phần một: cảnh báo cháy hàng hỏi "câu cổng" trước khi đọc bảng đơn — ĐÃ LÊN PRODUCTION `d0e292a8` 00:21 12/12 (xem phiên trên)
 
 - **Đo prod (chỉ đọc)**: câu của `detectStockouts` là câu đọc đĩa nhiều nhất còn lại sau lát 4.1 — khung 23:01–00:00: 214 lượt, 3.916 MB = 7,3 % tổng đọc đĩa, 1,8 giây / lượt, trung bình 0,24 dòng trả về. Nó đọc mọi đơn 30 ngày của chủ shop dù chủ shop không dùng kho: shop 41.466 đơn, không có sản phẩm kho → 204 nghìn trang (1,6 GB), 11,4 giây, ra 0 dòng. Chỉ 37 / 282 chủ shop có hàng hết đang nối gian (14 % số đơn 30 ngày).
 - **So ba cách trên prod** (`EXPLAIN ANALYZE`): viết lại "sản phẩm kho trước" làm shop danh mục 44 nghìn sản phẩm tệ hơn 2,7 lần → loại; cổng một bước 145 nghìn trang / vòng; **cổng hai bước 10,7 nghìn trang / vòng cho cả 282 chủ shop** → chọn. Câu chính giữ nguyên văn.

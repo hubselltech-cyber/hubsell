@@ -1,0 +1,271 @@
+// ============================================================
+// HÀNG RÀO KẾ HOẠCH CÂU LỆNH (lát 4.4, 12/12/2026) — chạy tay trên DB dev:
+//   npx tsx scripts/plan-fence.ts          (dựng dữ liệu → đo → xóa)
+//   npx tsx scripts/plan-fence.ts --keep   (giữ schema "planfence" để soi tay)
+//
+// Vì sao có: các câu chạy ĐỊNH KỲ cho MỌI chủ shop (vòng quét cảnh báo, câu kiểm sổ trước mỗi báo cáo)
+// trên DB dev vài chục nghìn dòng lúc nào cũng nhanh; lên production chúng tốn theo cỡ bảng hoặc theo dữ
+// liệu của chủ shop KHÁC mà không test nào bắt được. Hai ca thật 11–12/12/2026:
+//   · câu cháy hàng đọc mọi đơn 30 ngày của shop không dùng kho — 204 nghìn trang, 11,4 giây, ra 0 dòng;
+//   · câu "sổ sạch chưa" lội qua mục chỉ mục chết của mọi chủ shop — 13 nghìn trang mỗi lượt xem báo cáo.
+//
+// Cách làm: dựng schema riêng "planfence" gồm BẢN SAO cấu trúc + chỉ mục của bảng thật (CREATE TABLE … LIKE
+// … INCLUDING INDEXES), đổ dữ liệu giả PHÂN BỐ XẤU (shop rất nhiều đơn không dùng kho; shop danh mục kho
+// khổng lồ ít đơn; 78 % dòng sàn chưa nối; sổ đầy mục chỉ mục chết), rồi chạy ĐÚNG câu lệnh của mã thật
+// (import hàm dựng SQL từ src/) với search_path trỏ vào schema đó và đọc EXPLAIN (ANALYZE, BUFFERS).
+// Mỗi câu có TRẦN số trang 8 kB được chạm; vượt trần → thoát mã 1.
+//
+// Thêm câu mới vào hàng rào: tách phần dựng SQL của nó thành hàm trả Prisma.Sql, rồi thêm một mục vào CHECKS.
+// Trần đặt = khoảng 5–10 lần số đo được lúc viết (ghi số đo cạnh trần) — đủ rộng để không báo oan khi bộ
+// lập kế hoạch đổi nhẹ, đủ chặt để bắt ca "tốn theo cỡ bảng".
+//
+// KHÔNG chạy trong bộ test thường (dựng ~1,5 triệu dòng mất chừng 100 giây). Chỉ chạy trên localhost.
+// ============================================================
+
+import "dotenv/config";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../src/lib/prisma";
+import { stockoutGateSql, stockoutSql } from "../src/services/ops-alerts";
+import { ledgerFreshnessSql, ledgerScopeSql } from "../src/services/order-ledger";
+import { LEDGER_FORMULA_VERSION } from "../src/lib/order-ledger";
+
+const SCHEMA = "planfence";
+const KEEP = process.argv.includes("--keep");
+
+const url = process.env.DATABASE_URL ?? "";
+if (!/@(localhost|127\.0\.0\.1)[:/]/.test(url)) {
+  console.error("plan-fence: DATABASE_URL không phải localhost — dừng (script này tạo và xóa schema).");
+  process.exit(2);
+}
+
+// ── Chủ shop giả ──
+const BIG_NO_WH = "pf-own-big"; // 40.000 đơn / 30 ngày, KHÔNG có sản phẩm kho, 1.000 dòng sàn chưa nối
+const BIG_CATALOG = "pf-own-cat"; // 44.000 sản phẩm kho (8.800 hết), 19.000 dòng nối, 750 đơn
+const OOS_SELLING = "pf-own-oos"; // 5.000 sản phẩm kho (2.700 hết) đều nối, 12.000 đơn — cổng PHẢI mở
+const BACKGROUND = "pf-own-17"; // một trong 250 chủ shop nền: 1.200 đơn, 1.000 dòng sàn chưa nối, không kho
+
+type PlanNode = {
+  "Node Type": string;
+  "Relation Name"?: string;
+  "Actual Loops"?: number;
+  "Shared Hit Blocks"?: number;
+  "Shared Read Blocks"?: number;
+  Plans?: PlanNode[];
+};
+
+async function ddl(sql: string): Promise<void> {
+  await prisma.$executeRawUnsafe(sql);
+}
+
+async function build(): Promise<void> {
+  const t0 = Date.now();
+  await ddl(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+  await ddl(`CREATE SCHEMA ${SCHEMA}`);
+  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem"]) {
+    await ddl(`CREATE TABLE ${SCHEMA}."${t}" (LIKE public."${t}" INCLUDING DEFAULTS INCLUDING INDEXES)`);
+  }
+  // Sổ thật chia mảnh theo tháng; ở đây một bảng thường cùng cột + cùng chỉ mục là đủ để tái hiện ca "mục
+  // chỉ mục chết". Tắt autovacuum để mục chết nằm lại như mảnh cũ trên production (dưới ngưỡng 20 %).
+  await ddl(
+    `CREATE TABLE ${SCHEMA}.order_ledger (LIKE public.order_ledger INCLUDING DEFAULTS INCLUDING INDEXES) WITH (autovacuum_enabled = false)`
+  );
+
+  // Gian: 250 chủ shop nền + 3 chủ shop đặc biệt (shop danh mục lớn có 2 gian).
+  await ddl(`
+    INSERT INTO ${SCHEMA}."Channel" (id, "userId", "channelName", "shopName", "externalShopId", status)
+    SELECT 'pf-ch-' || n, 'pf-own-' || n, 'SHOPEE'::public."ChannelName", 'Gian ' || n, 'pf-' || n, 'ACTIVE' FROM generate_series(1, 250) n
+    UNION ALL SELECT 'pf-ch-big', '${BIG_NO_WH}', 'SHOPEE'::public."ChannelName", 'Gian nhieu don', 'pf-big', 'ACTIVE'
+    UNION ALL SELECT 'pf-ch-cat1', '${BIG_CATALOG}', 'SHOPEE'::public."ChannelName", 'Gian danh muc 1', 'pf-cat1', 'ACTIVE'
+    UNION ALL SELECT 'pf-ch-cat2', '${BIG_CATALOG}', 'TIKTOK'::public."ChannelName", 'Gian danh muc 2', 'pf-cat2', 'ACTIVE'
+    UNION ALL SELECT 'pf-ch-oos', '${OOS_SELLING}', 'SHOPEE'::public."ChannelName", 'Gian het hang', 'pf-oos', 'ACTIVE'`);
+
+  // Sản phẩm kho: shop danh mục lớn 44.000 (cứ 5 cái 1 cái hết), shop hết hàng 5.000 (2.700 cái đầu hết).
+  await ddl(`
+    INSERT INTO ${SCHEMA}."Product" (id, "userId", "skuCode", "productName", "quantityInStock")
+    SELECT 'pf-p-cat-' || g, '${BIG_CATALOG}', 'CAT-' || g, 'x', CASE WHEN g % 5 = 0 THEN 0 ELSE 10 END
+    FROM generate_series(1, 44000) g
+    UNION ALL
+    SELECT 'pf-p-oos-' || g, '${OOS_SELLING}', 'OOS-' || g, 'x', CASE WHEN g <= 2700 THEN 0 ELSE 10 END
+    FROM generate_series(1, 5000) g`);
+
+  // Dòng sàn: 251.000 dòng CHƯA nối (nền + shop nhiều đơn) + 24.000 dòng đã nối.
+  await ddl(`
+    INSERT INTO ${SCHEMA}."ChannelProduct" (id, "channelId", "channelSku", "productName", "productId")
+    SELECT 'pf-cp-' || n || '-' || g, 'pf-ch-' || n, 'S' || g, 'x', NULL
+    FROM generate_series(1, 250) n, generate_series(1, 1000) g
+    UNION ALL SELECT 'pf-cp-big-' || g, 'pf-ch-big', 'S' || g, 'x', NULL FROM generate_series(1, 1000) g
+    UNION ALL SELECT 'pf-cp-cat-' || g, CASE WHEN g % 2 = 0 THEN 'pf-ch-cat1' ELSE 'pf-ch-cat2' END, 'S' || g, 'x', 'pf-p-cat-' || g
+    FROM generate_series(1, 19000) g
+    UNION ALL SELECT 'pf-cp-oos-' || g, 'pf-ch-oos', 'S' || g, 'x', 'pf-p-oos-' || g FROM generate_series(1, 5000) g`);
+
+  // Đơn: nền 300.000 (rải 60 ngày), shop nhiều đơn 40.000 (30 ngày), danh mục lớn 750, hết hàng 12.000.
+  await ddl(`
+    INSERT INTO ${SCHEMA}."Order" (id, "channelId", "orderCode", "customerName", "createdAt")
+    SELECT 'pf-o-' || n || '-' || g, 'pf-ch-' || n, 'PF' || n || '-' || g, 'x', (now() AT TIME ZONE 'UTC') - (g % 60) * INTERVAL '1 day'
+    FROM generate_series(1, 250) n, generate_series(1, 1200) g
+    UNION ALL SELECT 'pf-o-big-' || g, 'pf-ch-big', 'PFBIG-' || g, 'x', (now() AT TIME ZONE 'UTC') - (g % 29) * INTERVAL '1 day'
+    FROM generate_series(1, 40000) g
+    UNION ALL SELECT 'pf-o-cat-' || g, 'pf-ch-cat1', 'PFCAT-' || g, 'x', (now() AT TIME ZONE 'UTC') - (g % 29) * INTERVAL '1 day'
+    FROM generate_series(1, 750) g
+    UNION ALL SELECT 'pf-o-oos-' || g, 'pf-ch-oos', 'PFOOS-' || g, 'x', (now() AT TIME ZONE 'UTC') - (g % 29) * INTERVAL '1 day'
+    FROM generate_series(1, 12000) g`);
+
+  // Dòng hàng: nền + shop nhiều đơn không mang productId (không dùng kho); shop danh mục lớn bán hàng CÒN
+  // tồn (số không chia hết cho 5); shop hết hàng cứ 10 đơn có 1 đơn chạm hàng đã hết.
+  await ddl(`
+    INSERT INTO ${SCHEMA}."OrderItem" (id, "orderId", "channelSku", "productName", quantity, price, "productId")
+    SELECT o.id || '-' || k, o.id, 'S', 'x', 1, 1000, NULL
+    FROM ${SCHEMA}."Order" o, generate_series(1, 2) k
+    WHERE (o."channelId" LIKE 'pf-ch-%' AND o."channelId" NOT IN ('pf-ch-cat1', 'pf-ch-cat2', 'pf-ch-oos'))
+      AND (k = 1 OR right(o.id, 1) IN ('1', '2', '3', '4'))
+    UNION ALL
+    SELECT 'pf-oi-cat-' || g, 'pf-o-cat-' || g, 'S', 'x', 1, 1000, 'pf-p-cat-' || (g * 5 + 1) FROM generate_series(1, 750) g
+    UNION ALL
+    SELECT 'pf-oi-oos-' || g, 'pf-o-oos-' || g, 'S', 'x', 1, 1000,
+           'pf-p-oos-' || CASE WHEN g % 10 = 0 THEN 1 + g % 2700 ELSE 2701 + g % 2300 END
+    FROM generate_series(1, 12000) g`);
+
+  // Sổ: 300.000 dòng vào với phiên bản 0 + bẩn (như trigger tạo dòng nháp) rồi được "tính" lên phiên bản
+  // hiện tại → 300.000 mục chỉ mục chết mang phiên bản 0, không ai dọn.
+  await ddl(`
+    INSERT INTO ${SCHEMA}.order_ledger ("orderId", "createdDate", "channelId", "ownerId", "channelName", "orderCode", "createdAt",
+                                        "shippingStatus", "returnStatus", "formulaVersion", "dirtyAt")
+    SELECT 'pf-l-' || n || '-' || g, (current_date - (g % 60)), 'pf-ch-' || n, 'pf-own-' || n, 'SHOPEE'::public."ChannelName", 'PF' || n || '-' || g,
+           (now() AT TIME ZONE 'UTC') - (g % 60) * INTERVAL '1 day',
+           (enum_range(NULL::public."ShippingStatus"))[1], (enum_range(NULL::public."ReturnStatus"))[1], 0, now()
+    FROM generate_series(1, 300) n, generate_series(1, 1000) g`);
+  await ddl(`UPDATE ${SCHEMA}.order_ledger SET "formulaVersion" = ${LEDGER_FORMULA_VERSION}, "dirtyAt" = NULL`);
+
+  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem", "order_ledger"]) {
+    await ddl(`ANALYZE ${SCHEMA}."${t}"`);
+  }
+  console.log(`[plan-fence] dựng dữ liệu xong sau ${((Date.now() - t0) / 1000).toFixed(1)} giây`);
+}
+
+/** Chạy EXPLAIN (ANALYZE, BUFFERS) của một câu với search_path trỏ vào schema giả. */
+async function measure(sql: Prisma.Sql): Promise<{ pages: number; ms: number; touched: string[] }> {
+  const rows = await prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL search_path TO ${SCHEMA}, public`);
+      return tx.$queryRaw<{ "QUERY PLAN": { Plan: PlanNode; "Execution Time": number }[] }[]>(
+        Prisma.sql`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`
+      );
+    },
+    { timeout: 120_000 }
+  );
+  const top = rows[0]["QUERY PLAN"][0];
+  const touched = new Set<string>();
+  const walk = (n: PlanNode) => {
+    if (n["Relation Name"] && (n["Actual Loops"] ?? 0) > 0) touched.add(n["Relation Name"]);
+    for (const c of n.Plans ?? []) walk(c);
+  };
+  walk(top.Plan);
+  return {
+    pages: (top.Plan["Shared Hit Blocks"] ?? 0) + (top.Plan["Shared Read Blocks"] ?? 0),
+    ms: top["Execution Time"],
+    touched: [...touched].sort(),
+  };
+}
+
+async function value<T>(sql: Prisma.Sql): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`SET LOCAL search_path TO ${SCHEMA}, public`);
+    return tx.$queryRaw<T>(sql);
+  });
+}
+
+/** Câu "sổ sạch chưa" TRƯỚC 12/12/2026 — chỉ để in số so sánh, không có trần. */
+function oldFreshnessSql(ownerId: string): Prisma.Sql {
+  const where = ledgerScopeSql({ userId: ownerId }, undefined, { axis: "created" });
+  const v = Prisma.sql`${LEDGER_FORMULA_VERSION}::int`;
+  return Prisma.sql`
+    SELECT
+      (SELECT count(*) FROM "order_ledger" WHERE ${where} AND "dirtyAt" IS NOT NULL) AS dirty,
+      (SELECT count(*) FROM "order_ledger"
+        WHERE ${where} AND "dirtyAt" IS NULL AND ("formulaVersion" < ${v} OR "formulaVersion" > ${v})) AS stale`;
+}
+
+interface Check {
+  name: string;
+  sql: () => Prisma.Sql;
+  /** Trần số trang được chạm. Bỏ trống = chỉ in số (câu cũ / câu được phép nặng) để so. */
+  maxPages?: number;
+  /** Bảng KHÔNG được đọc. */
+  mustNotTouch?: string[];
+  /** Chạy câu này một lượt trước khi đo (câu tự dọn mục chỉ mục chết ở lượt đầu). */
+  warmOnce?: boolean;
+}
+
+const since = new Date(Date.now() - 30 * 86_400_000);
+const ORDER_TABLES = ["Order", "OrderItem"];
+
+// Số đo lúc viết (12/12/2026, Postgres 17.10 ở máy) ghi cạnh từng trần.
+const CHECKS: Check[] = [
+  // ── Cảnh báo cháy hàng (services/ops-alerts.ts, lát 4.2) ──
+  { name: "cháy hàng — CỔNG, shop 40.000 đơn không dùng kho", sql: () => stockoutGateSql(BIG_NO_WH), maxPages: 30, mustNotTouch: ORDER_TABLES }, // đo: 2
+  { name: "cháy hàng — CỔNG, shop nền không dùng kho", sql: () => stockoutGateSql(BACKGROUND), maxPages: 30, mustNotTouch: ORDER_TABLES }, // đo: 2
+  { name: "cháy hàng — CỔNG, shop 44.000 sản phẩm kho", sql: () => stockoutGateSql(BIG_CATALOG), maxPages: 400, mustNotTouch: ORDER_TABLES }, // đo: 37
+  { name: "cháy hàng — CỔNG, shop có hàng hết đang bán", sql: () => stockoutGateSql(OOS_SELLING), maxPages: 400, mustNotTouch: ORDER_TABLES }, // đo: 15
+  { name: "cháy hàng — câu chính, shop 40.000 đơn (cổng đã chặn; chỉ in để so)", sql: () => stockoutSql(BIG_NO_WH, since) }, // đo: 177.165
+  { name: "cháy hàng — câu chính, shop có hàng hết đang bán (được phép nặng)", sql: () => stockoutSql(OOS_SELLING, since) }, // đo: 67.103
+  // ── Sổ cái đơn (services/order-ledger.ts, lát 4.3) ──
+  { name: "sổ sạch chưa — câu CŨ, 300.000 mục chỉ mục chết (chỉ in để so)", sql: () => oldFreshnessSql(BACKGROUND) }, // đo: 18.649
+  { name: "sổ sạch chưa — câu mới, lượt đầu (tự dọn mục chết; chỉ in)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) }, // đo: 9.680
+  { name: "sổ sạch chưa — câu mới, từ lượt hai", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }), maxPages: 1500, warmOnce: true }, // đo: 476
+];
+
+async function main(): Promise<void> {
+  await build();
+
+  // Kết quả phải đúng trước đã: cổng đóng / mở đúng shop.
+  const gate = async (owner: string) => (await value<{ has: boolean }[]>(stockoutGateSql(owner)))[0]?.has === true;
+  const expectGate: [string, boolean][] = [
+    [BIG_NO_WH, false],
+    [BACKGROUND, false],
+    [BIG_CATALOG, true],
+    [OOS_SELLING, true],
+  ];
+  let failed = 0;
+  for (const [owner, want] of expectGate) {
+    const got = await gate(owner);
+    if (got !== want) {
+      failed++;
+      console.error(`✗ cổng cháy hàng của ${owner}: mong ${want}, ra ${got}`);
+    }
+  }
+  const main0 = await value<{ total: number }[]>(stockoutSql(BIG_NO_WH, since));
+  const main1 = await value<{ total: number }[]>(stockoutSql(OOS_SELLING, since));
+  const main2 = await value<{ total: number }[]>(stockoutSql(BIG_CATALOG, since));
+  if (main0.length !== 0 || main2.length !== 0 || main1.length !== 1 || !(main1[0].total > 0)) {
+    failed++;
+    console.error(`✗ câu chính cháy hàng: mong 0 / 1 gian / 0, ra ${main0.length} / ${main1.length} / ${main2.length}`);
+  }
+
+  console.log("\n  trang 8 kB |     ms | trần   | câu");
+  for (const c of CHECKS) {
+    if (c.warmOnce) await measure(c.sql());
+    const m = await measure(c.sql());
+    const over = c.maxPages != null && m.pages > c.maxPages;
+    const bad = (c.mustNotTouch ?? []).filter((t) => m.touched.includes(t));
+    if (over || bad.length > 0) failed++;
+    console.log(
+      `${over || bad.length ? "✗" : c.maxPages != null ? "✓" : " "} ${String(m.pages).padStart(9)} | ${m.ms.toFixed(1).padStart(6)} | ${String(c.maxPages ?? "—").padStart(6)} | ${c.name}` +
+        (bad.length ? `  ← ĐỌC BẢNG CẤM: ${bad.join(", ")}` : "")
+    );
+  }
+
+  if (!KEEP) await ddl(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+  else console.log(`\n[plan-fence] giữ schema "${SCHEMA}" (xóa: DROP SCHEMA ${SCHEMA} CASCADE)`);
+  await prisma.$disconnect();
+  if (failed > 0) {
+    console.error(`\n[plan-fence] ${failed} mục KHÔNG ĐẠT`);
+    process.exit(1);
+  }
+  console.log("\n[plan-fence] mọi mục có trần đều ĐẠT");
+}
+
+main().catch(async (e) => {
+  console.error("[plan-fence] lỗi:", e);
+  await prisma.$disconnect();
+  process.exit(1);
+});

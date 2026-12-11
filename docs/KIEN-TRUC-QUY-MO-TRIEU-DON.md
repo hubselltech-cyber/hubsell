@@ -311,7 +311,7 @@ Giới hạn còn lại: mốc lấy từ "thời điểm sàn cập nhật đơ
 
 ---
 
-## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã lên production `1f2fff21` 23:30 11/12, bảng đã thu gọn 23:46, xem 10.6; lát 4.2 phần một (cổng của cảnh báo cháy hàng) ở máy, chưa commit, xem 10.7)
+## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã lên production `1f2fff21` 23:30 11/12, bảng đã thu gọn 23:46, xem 10.6; lát 4.2 phần một (cổng của cảnh báo cháy hàng) lên production `d0e292a8` 00:21 12/12, xem 10.7; lát 4.3 + 4.4 ở máy, chưa commit, xem 10.8–10.10)
 
 Anh Trung 11/12 ~22:30, sau lượt đo "khách kêu tải trang chậm" (`docs/HQ-SUC-KHOE.md` mục 11/12 ~22:05): *"Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm."*
 
@@ -490,7 +490,7 @@ Chạy đúng hai câu ở (e) qua SQL Editor, từng câu một lượt. Trư�
 - Sự kiện đơn không khựng: `webhook_events` SUCCESS 23:45 42, **23:46 51**, 23:47 42, 23:48 44, 23:49 59 sự kiện / phút; không dòng nào kẹt PENDING, không FAILED; `evt.dead` 30 phút gần nhất 0 việc; số đếm `evt.order` trong `pgboss.queue` chờ 0 / đang chạy 0 / hỏng 0.
 - **Chưa:** số của cả database (tổng đọc đĩa, IOwait, `P2028`, dòng `[Đo request]`) trước / sau — đọc ở thẻ HQ "Câu lệnh đọc đĩa nhiều nhất" và trang Supabase vào giờ đỉnh 12/12; mức ổn định của bảng sau một ngày chạy thật (mô phỏng 0,2 MB, prod có thể vài MB); hai câu theo khóa (`upsertQueued`, `hasLiveJob`) chưa có lượt nào sau khi thu gọn để đọc số.
 
-### 10.7. Nhật ký lát 4.2 (phần một) — Cảnh báo cháy hàng hỏi "câu cổng" trước khi đọc bảng đơn (11/12 ~23:54 – 12/12 ~00:20; Ở MÁY, CHƯA commit)
+### 10.7. Nhật ký lát 4.2 (phần một) — Cảnh báo cháy hàng hỏi "câu cổng" trước khi đọc bảng đơn (11/12 ~23:54 – 12/12 ~00:31; commit `d0e292a8`, LÊN PRODUCTION 00:21 12/12)
 
 Anh Trung: "làm tiếp". Không đổi hành vi nào với khách, không gọi sàn, không migration, không đổi nhịp quét.
 
@@ -535,6 +535,43 @@ Anh Trung: "làm tiếp". Không đổi hành vi nào với khách, không gọi
 - Phần còn lại của dòng 4.2 trong bảng 10.3 **chưa làm**: quét theo sự kiện, lưới thưa, mốc chống quét lại `lastScanAt` còn nằm trong RAM (web và worker mỗi bên một bản; khởi động lại là quét lại).
 - Rà 12 bộ dò còn lại: mới nhìn số đọc đĩa của ba câu gộp trên `Order` (chênh phí ship, soát phí, đếm đơn): 2–6 MB / lượt — nhỏ hơn câu cháy hàng nhiều. **Chưa lần** `detectLossOrders` và các bộ dò quảng cáo.
 - Thấy thêm, chưa sửa (thuộc lát 4.3): câu đếm dòng sổ bẩn `ledgerFreshness` (`services/order-ledger.ts`) 187 lượt / giờ, 11,1 MB đọc đĩa / lượt = 2.078 MB / giờ (hạng 5 khung 23:01–00:00).
+
+**(f) Phát hành + số trên production (12/12 00:18–00:31) — anh Trung: "Commit và push"**
+
+- Commit `d0e292a8` chỉ gồm 5 tệp của việc này; biên dịch + 111 ca test đúng commit trong cây sạch trước khi push; push 00:18; `/health` = `d0e292a8` lúc 00:21.
+- Đọc `pg_stat_statements` hai mốc 00:22:43 → 00:30:50 (8 phút, **43 lượt quét — khung ngắn**): câu cổng 43 lượt, mỗi lượt 18 trang, 5,3 ms; câu chính chỉ còn **7 lượt** (16 % số lượt quét), mỗi lượt 22,7 MB đọc đĩa, 1,66 giây — đúng là các chủ shop có hàng hết đang nối. Tính trên mỗi lượt quét: **18,3 MB → 3,75 MB đọc đĩa (−80 %)**, tổng trang chạm 73,5 MB → 13 MB (−82 %).
+- **Chưa:** số giờ đỉnh; số của cả database.
+
+### 10.8. Nhật ký lát 4.3 — Câu "sổ sạch chưa" của mọi báo cáo thôi lội qua mục chỉ mục chết (12/12 ~00:25–00:40; Ở MÁY, CHƯA commit)
+
+Anh Trung: "tiếp tục làm tới xong lát 4". **Đổi nội dung lát so với bảng 10.3, có số:** bảng ghi "trả 304 trước khi tính + gộp lượt trùng + sửa nguồn gọi trùng". Rà mã web + app (một tác tử phụ đọc, em chưa tự soi lại từng dòng): không có đường nào gửi trùng cùng tham số — web mở Trang chủ / Báo cáo dòng tiền gửi 2 lượt cho **hai kỳ khác nhau** (kỳ đang xem + kỳ trước để vẽ mũi tên), cố ý; dòng `[Đo request]` chỉ in lúc request **kết thúc** và chỉ khi ≥ 5 giây, nên "10–15 dòng cùng một giây" nhiều khả năng là các request chậm cùng xong sau khi xếp hàng chờ database, không phải cùng gửi. Gộp lượt trùng vì thế không có gì để gộp → **không làm**. Thay vào đó xếp hạng `pg_stat_statements` cộng dồn từ 12/10 (21.758 GB đọc đĩa) và sửa câu của báo cáo đứng cao nhất mà không đụng mã kho.
+
+**(a) Đo production (chỉ đọc)** — `ledgerFreshness` (`services/order-ledger.ts`) chạy trước MỌI báo cáo tài chính, thuế, biên lãi quảng cáo: 130.156 lượt từ 12/10, 290 GB đọc đĩa; khung 23:01–00:00 11/12: 187 lượt, 11,1 MB / lượt. `EXPLAIN (ANALYZE, BUFFERS)` cho shop nhiều đơn nhất: **13.340 trang, 2,2 giây lúc bộ đệm nguội (44 MB từ đĩa)** — trong khi cả sổ chỉ có **2 dòng** chưa ở phiên bản công thức hiện tại. Phần đếm dòng bẩn chỉ 144 trang; toàn bộ phần còn lại là phần đếm "dòng công thức cũ": đi chỉ mục `formulaVersion` (không kèm chủ shop) bằng bitmap, nhặt 16.166 mục ở mảnh tháng 8, 967 mục ở tháng 6… đều là **mục chỉ mục chết** (mỗi đơn mới vào sổ với phiên bản 0 rồi được tính lên phiên bản 5 → để lại một mục chết mang số 0). Bitmap không đánh dấu được mục chết; autovacuum chỉ dọn khi dòng chết vượt 20 % mảnh (tháng 10: 82.927 dòng chết / 475.404 dòng sống) → mục chết của mọi chủ shop dồn lại, lượt xem báo cáo nào cũng lội qua hết.
+
+**(b) Sửa** — `ledgerFreshnessSql()`: chỉ đếm dòng công thức cũ của phạm vi khi **cả sổ** còn ít nhất một dòng như vậy (hai câu `EXISTS` đặt trong `CASE`). `EXISTS` đi chỉ mục thường: dừng ở dòng sống đầu tiên và đánh dấu được mục chết nên lượt sau bỏ qua. Kết quả không đổi: phạm vi có dòng công thức cũ thì cả sổ cũng có. Đo cùng chủ shop trên production: lượt đầu 14.042 trang (dọn), **lượt hai 459 trang, 10 ms**.
+
+**(c) Đã kiểm** — `ledger-freshness-db.test.ts` (mới, DB dev) 6 ca: so từng ca với câu cũ viết lại nguyên văn — dòng nháp bẩn, sạch, phiên bản cũ hơn / mới hơn, không lẫn giữa hai chủ shop, lọc theo kỳ + theo gian, dòng công thức cũ đang bẩn. tsc + `npm run build` sạch. 10 tệp test sổ cái / thuế / dòng tiền / biên lãi quảng cáo khác: xanh, trừ hai ca **đỏ từ trước** (đỏ cả khi bỏ thay đổi này): `order-ledger-db.test.ts` "xóa chủ shop (cascade)" và `ads-rows-ledger-db.test.ts` "TikTok: từng dòng…" — chưa tìm nguyên nhân, chưa sửa.
+
+**(d) Phải nói rõ** — lượt `EXPLAIN` câu mới của em lúc ~00:36 đã đánh dấu các mục chết đó trên production (việc mọi câu đọc bằng chỉ mục thường đều làm), nên **câu cũ trên production lúc này cũng đang rẻ** cho tới khi mục chết mới dồn lại ở mảnh tháng 11–12. Sau khi lên sẽ không có cặp số trước / sau sạch; số "trước" là 13.340 trang đo lúc 00:33.
+
+**(e) Chưa** — commit / push; chưa chạy mô phỏng quảng cáo trước / sau (thay đổi không làm đổi con số nào — đã so với câu cũ ở 6 ca — nên em không chạy; anh muốn thì em chạy trước khi push). App mobile gửi 4 lượt `finance/analytics` mỗi lần vào Trang chủ, mỗi lần app quay lại màn hình và **mỗi 60 giây** (`useAutoRefresh`), không hủy lượt cũ — sửa cần OTA, chưa làm. Thấy thêm, chưa sửa: mảnh sổ tháng 10 có **81,1 triệu lượt UPDATE trên 475 nghìn dòng** (sổ bị đánh bẩn rồi tính lại lặp đi lặp lại — chưa tìm nguồn); câu vá giá vốn đơn cũ `backfillOrderLinesByChannelProducts` (`lib/cost-price.ts`) hạng 2 cộng dồn: 20.567 lượt, 94 MB / lượt, 1.894 GB — là mã giá vốn, em không tự sửa.
+
+### 10.9. Nhật ký lát 4.4 — Hàng rào kế hoạch câu lệnh (12/12 ~00:40–00:50; Ở MÁY, CHƯA commit)
+
+- `backend/scripts/plan-fence.ts` (chạy tay: `npx tsx scripts/plan-fence.ts`, chỉ localhost): dựng schema riêng `planfence` gồm bản sao cấu trúc + chỉ mục của `Channel`, `ChannelProduct`, `Product`, `Order`, `OrderItem`, `order_ledger`; đổ ~1,5 triệu dòng giả **phân bố xấu** (shop 40.000 đơn không dùng kho; shop 44.000 sản phẩm kho ít đơn; 251.000 dòng sàn chưa nối; sổ 300.000 dòng đầy mục chỉ mục chết); chạy **đúng câu lệnh của mã thật** (import hàm dựng SQL từ `src/`) với `search_path` trỏ vào schema đó; mỗi câu có trần số trang, vượt → thoát mã 1. Dựng ~100 giây, xong tự xóa schema (`--keep` để giữ).
+- Lượt chạy đầu tái hiện đúng hai ca thật: câu chính cháy hàng của shop không dùng kho **177.165 trang** (production 204.485) so với cổng **2 trang**; câu sổ cũ **18.649 trang** so với câu mới từ lượt hai **476 trang** (production 13.340 → 459). 5 mục có trần đều đạt.
+- Không nằm trong bộ test thường (quá chậm, cần ~1 GB tạm trên DB dev). Câu định kỳ mới muốn vào hàng rào: tách phần dựng SQL thành hàm trả `Prisma.Sql`, thêm một mục vào `CHECKS`.
+- **Chưa:** mới có hai họ câu (cháy hàng, sổ sạch chưa). Các câu định kỳ khác trên bảng lớn (đối soát, kéo đơn, `stock-reconcile`…) chưa đưa vào; chưa gắn vào quy trình trước khi push.
+
+### 10.10. Chặng 1 sau đêm 11–12/12 — còn lại gì
+
+| Lát | Tình trạng | Còn lại |
+|---|---|---|
+| 4.0 | ✅ production | Đọc số giờ đỉnh |
+| 4.1 | ✅ production, bảng đã thu gọn | Số cả database |
+| 4.2 | Phần một ✅ production `d0e292a8` | Quét theo sự kiện + cột "lần bán cuối" (đụng mã kho + đổi DB — chờ anh); mốc `lastScanAt` vào database (đo: 214 lượt quét / giờ so với trần 564, hiện không trùng lặp đáng kể → em đề nghị hoãn tới khi chạy nhiều worker); bộ dò quảng cáo chưa lần từng câu |
+| 4.3 | Viết xong ở máy, chưa commit | 304 trước khi tính: không làm (không có lượt trùng để tiết kiệm); nhịp 60 giây của app; 81 triệu UPDATE trên sổ |
+| 4.4 | Viết xong ở máy, chưa commit | Thêm câu vào hàng rào dần |
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 

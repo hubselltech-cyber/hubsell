@@ -496,11 +496,24 @@ export interface LedgerFreshness {
   staleVersion: number;
 }
 
-export async function ledgerFreshness(
+/**
+ * Câu đếm của ledgerFreshness — tách ra để test đọc được kế hoạch câu lệnh.
+ *
+ * ★ 12/12/2026 (lát 4.3): số dòng CÔNG THỨC CŨ của phạm vi chỉ đếm khi cả sổ còn ít nhất một dòng như vậy.
+ * Vì sao: cột formulaVersion chỉ có chỉ mục riêng (không kèm chủ shop), nên câu đếm theo phạm vi phải đi
+ * chỉ mục đó bằng bitmap rồi mới lọc chủ shop. Mỗi đơn mới vào sổ với phiên bản 0 rồi được tính lên phiên
+ * bản hiện tại → để lại một mục chỉ mục CHẾT mang phiên bản 0; bitmap không đánh dấu được mục chết, autovacuum
+ * chỉ dọn khi dòng chết vượt 20 % mảnh → mục chết của MỌI chủ shop dồn lại và lượt xem báo cáo nào cũng lội qua
+ * hết. Đo production 00:35 12/12: cả sổ còn đúng 2 dòng chưa ở phiên bản hiện tại, vậy mà câu này chạm 13.340
+ * trang mỗi lượt (lúc bộ đệm nguội 44 MB từ đĩa, 2,2 giây); 130.156 lượt từ 12/10 = 290 GB đọc đĩa.
+ * Hai câu EXISTS đi chỉ mục thường (dừng ở dòng sống đầu tiên, đánh dấu được mục chết nên lượt sau bỏ qua):
+ * đo lại cùng chủ shop 453 trang, 10 ms. Kết quả không đổi: phạm vi có dòng công thức cũ thì cả sổ cũng có.
+ */
+export function ledgerFreshnessSql(
   scope: ChannelScope,
   range?: DateRangeFilter,
   axis: LedgerDateAxis = "created"
-): Promise<LedgerFreshness> {
+): Prisma.Sql {
   // Hai câu đếm RIÊNG để mỗi câu đi đúng chỉ mục nhỏ thay vì quét cả phạm vi ở
   // mỗi lượt xem báo cáo (shop vài trăm nghìn đơn): dòng bẩn qua chỉ mục cục bộ
   // "order_ledger_dirty_idx"; dòng công thức cũ qua "order_ledger_formulaVersion_idx"
@@ -508,12 +521,27 @@ export async function ledgerFreshness(
   // được dòng do bản MỚI hơn ghi khi vừa lùi bản.
   const where = ledgerScopeSql(scope, range, { axis });
   const v = Prisma.sql`${LEDGER_FORMULA_VERSION}::int`;
-  const rows = await prisma.$queryRaw<{ dirty: bigint; stale: bigint }[]>(Prisma.sql`
+  return Prisma.sql`
     SELECT
       (SELECT count(*) FROM "order_ledger" WHERE ${where} AND "dirtyAt" IS NOT NULL) AS dirty,
-      (SELECT count(*) FROM "order_ledger"
-        WHERE ${where} AND "dirtyAt" IS NULL AND ("formulaVersion" < ${v} OR "formulaVersion" > ${v})) AS stale
-  `);
+      CASE
+        WHEN EXISTS (SELECT 1 FROM "order_ledger" WHERE "dirtyAt" IS NULL AND "formulaVersion" < ${v})
+          OR EXISTS (SELECT 1 FROM "order_ledger" WHERE "dirtyAt" IS NULL AND "formulaVersion" > ${v})
+        THEN (SELECT count(*) FROM "order_ledger"
+               WHERE ${where} AND "dirtyAt" IS NULL AND ("formulaVersion" < ${v} OR "formulaVersion" > ${v}))
+        ELSE 0
+      END AS stale
+  `;
+}
+
+export async function ledgerFreshness(
+  scope: ChannelScope,
+  range?: DateRangeFilter,
+  axis: LedgerDateAxis = "created"
+): Promise<LedgerFreshness> {
+  const rows = await prisma.$queryRaw<{ dirty: bigint; stale: bigint }[]>(
+    ledgerFreshnessSql(scope, range, axis)
+  );
   return { dirty: Number(rows[0]?.dirty ?? 0), staleVersion: Number(rows[0]?.stale ?? 0) };
 }
 
