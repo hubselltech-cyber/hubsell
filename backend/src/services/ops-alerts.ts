@@ -197,26 +197,55 @@ async function topOrderRefs(
   });
 }
 
+/** Điều kiện "sản phẩm kho đang bán mà hết tồn khả dụng" — MỘT chỗ cho cả câu cổng lẫn câu chính. */
+const OUT_OF_STOCK = Prisma.sql`p."isActive" AND p."quantityInStock" - p."holdQuantity" <= 0`;
+/** Gian được tính cảnh báo cháy hàng — MỘT chỗ cho cả câu cổng lẫn câu chính. */
+const ALERTABLE_CHANNEL = Prisma.sql`c.status::text = 'ACTIVE' AND c."channelName"::text <> 'OFFLINE'`;
+
 /**
- * CHÁY HÀNG: SKU liên kết kho vật lý, CÓ phát sinh đơn trong 30 ngày (đang bán
- * thật) nhưng tồn khả dụng ≤ 0 → đang mất doanh thu từng giờ. Gom theo GIAN để
- * một gian nhiều SKU cháy chỉ chiếm một thẻ.
+ * CỔNG của cảnh báo cháy hàng (lát 4.2, 12/12/2026): "chủ shop này có sản phẩm kho nào hết tồn MÀ đang nối
+ * vào gian đang hoạt động không?" — hỏi câu này TRƯỚC, không có thì khỏi đụng tới bảng đơn.
+ *
+ * Vì sao: câu chính bên dưới phải gom "sản phẩm có đơn trong 30 ngày" = đọc MỌI đơn 30 ngày của chủ shop kèm
+ * dòng hàng, dù chủ shop không dùng kho. Đo production 11–12/12: shop 41 nghìn đơn / 30 ngày, không có sản
+ * phẩm kho nào → 204 nghìn trang (1,6 GB), 11,4 giây mỗi lượt để ra 0 dòng; chỉ 37 / 282 chủ shop có hàng
+ * hết đang nối gian, họ chiếm 14 % số đơn 30 ngày. Câu này là câu đọc đĩa nhiều nhất còn lại sau lát 4.1
+ * (3,9 GB / giờ, 7 % tổng đọc đĩa của database).
+ *
+ * Hai bước, CASE ép thứ tự (đo trên production cho cả 282 chủ shop: 10,7 nghìn trang một vòng):
+ *  1) Có sản phẩm kho nào hết tồn không — đi chỉ mục Product(userId), dừng ở dòng đầu. Chủ shop không dùng
+ *     kho (đa số) dừng ở đây sau vài trang, KHÔNG phải lội qua danh mục sàn chưa nối của họ.
+ *  2) Có cái nào trong số đó đang nối gian hoạt động không — cùng phép nối gian → dòng sàn → sản phẩm kho của
+ *     câu chính, dừng ở dòng đầu.
+ * Bước 1 thêm điều kiện sản phẩm thuộc chính chủ shop; mã nối kho chỉ nối trong cùng chủ shop (production
+ * 12/12: 0 dòng nối chéo chủ) nên không đổi kết quả.
  */
-export async function detectStockouts(ownerId: string): Promise<DetectedAlert[]> {
-  // ★ 03/11/2026 — GỐC WEB CHẾT VÌ KHÁCH NHIỀU SKU: bản cũ tải MỌI SKU đã nối kèm sản phẩm kho vào RAM rồi
-  // lọc, chạy ngay trong GET /command-center/state (mở Tổng quan). Khách 57.877 dòng / 43.912 sản phẩm: đo
-  // lại trên DB dev RSS tăng 206 MB một lượt, cộng nền ~330 MB là vượt trần 512 MB; mốc chống quét lại nằm
-  // trong RAM nên web lên lại là quét lại, thành vòng chết. Nay gom hẳn trong DB, web chỉ nhận mỗi gian một dòng.
-  const rows = await prisma.$queryRaw<
-    { channelId: string; shopName: string; channelName: string; total: number; head: string[] }[]
-  >(Prisma.sql`
+export function stockoutGateSql(ownerId: string): Prisma.Sql {
+  return Prisma.sql`
+    SELECT CASE
+      WHEN NOT EXISTS (
+        SELECT 1 FROM "Product" p WHERE p."userId" = ${ownerId} AND ${OUT_OF_STOCK}
+      ) THEN false
+      ELSE EXISTS (
+        SELECT 1
+        FROM "ChannelProduct" cp
+        JOIN "Channel" c ON c.id = cp."channelId"
+        JOIN "Product" p ON p.id = cp."productId"
+        WHERE c."userId" = ${ownerId} AND ${ALERTABLE_CHANNEL} AND ${OUT_OF_STOCK}
+      )
+    END AS has`;
+}
+
+/** Câu chính của cảnh báo cháy hàng: mỗi gian một dòng (số SKU + 3 mã đầu). Không đổi từ 03/11/2026. */
+export function stockoutSql(ownerId: string, since: Date): Prisma.Sql {
+  return Prisma.sql`
     WITH selling AS (
       SELECT DISTINCT oi."productId" AS id
       FROM "OrderItem" oi
       JOIN "Order" o ON o.id = oi."orderId"
       JOIN "Channel" oc ON oc.id = o."channelId"
       WHERE oc."userId" = ${ownerId}
-        AND o."createdAt" >= ${daysAgo(SELLING_WINDOW_DAYS)}::timestamp
+        AND o."createdAt" >= ${since}::timestamp
         AND oi."productId" IS NOT NULL
     )
     SELECT c.id AS "channelId", c."shopName", c."channelName"::text AS "channelName",
@@ -227,11 +256,34 @@ export async function detectStockouts(ownerId: string): Promise<DetectedAlert[]>
     JOIN "Product" p ON p.id = cp."productId"
     JOIN selling s ON s.id = p.id
     WHERE c."userId" = ${ownerId}
-      AND c.status::text = 'ACTIVE'
-      AND c."channelName"::text <> 'OFFLINE'
-      AND p."isActive"
-      AND p."quantityInStock" - p."holdQuantity" <= 0
-    GROUP BY c.id, c."shopName", c."channelName"`);
+      AND ${ALERTABLE_CHANNEL}
+      AND ${OUT_OF_STOCK}
+    GROUP BY c.id, c."shopName", c."channelName"`;
+}
+
+/** Tắt gấp câu cổng (về đúng cách chạy trước 12/12/2026): OPS_STOCKOUT_GATE_OFF=1. */
+export function stockoutGateEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.OPS_STOCKOUT_GATE_OFF ?? "").trim() !== "1";
+}
+
+/**
+ * CHÁY HÀNG: SKU liên kết kho vật lý, CÓ phát sinh đơn trong 30 ngày (đang bán
+ * thật) nhưng tồn khả dụng ≤ 0 → đang mất doanh thu từng giờ. Gom theo GIAN để
+ * một gian nhiều SKU cháy chỉ chiếm một thẻ.
+ */
+export async function detectStockouts(ownerId: string): Promise<DetectedAlert[]> {
+  // ★ 03/11/2026 — GỐC WEB CHẾT VÌ KHÁCH NHIỀU SKU: bản cũ tải MỌI SKU đã nối kèm sản phẩm kho vào RAM rồi
+  // lọc, chạy ngay trong GET /command-center/state (mở Tổng quan). Khách 57.877 dòng / 43.912 sản phẩm: đo
+  // lại trên DB dev RSS tăng 206 MB một lượt, cộng nền ~330 MB là vượt trần 512 MB; mốc chống quét lại nằm
+  // trong RAM nên web lên lại là quét lại, thành vòng chết. Nay gom hẳn trong DB, web chỉ nhận mỗi gian một dòng.
+  // ★ 12/12/2026 (lát 4.2) — hỏi câu cổng trước: không có hàng hết đang nối gian thì không đọc bảng đơn.
+  if (stockoutGateEnabled()) {
+    const gate = await prisma.$queryRaw<{ has: boolean }[]>(stockoutGateSql(ownerId));
+    if (gate[0]?.has !== true) return [];
+  }
+  const rows = await prisma.$queryRaw<
+    { channelId: string; shopName: string; channelName: string; total: number; head: string[] }[]
+  >(stockoutSql(ownerId, daysAgo(SELLING_WINDOW_DAYS)));
   const byChannel = new Map(
     rows.map((r) => [
       r.channelId,

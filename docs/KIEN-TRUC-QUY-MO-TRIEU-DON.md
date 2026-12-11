@@ -311,7 +311,7 @@ Giới hạn còn lại: mốc lấy từ "thời điểm sàn cập nhật đơ
 
 ---
 
-## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã lên production `1f2fff21` 23:30 11/12, bảng đã thu gọn 23:46, xem 10.6)
+## 10. Kế hoạch làm tiếp (lập 11/12/2026 — anh Trung DUYỆT thứ tự cùng ngày: "Duyệt, làm 4.0"; lát 4.0 đã lên production `d7707d0d` 22:56 11/12, xem 10.5; lát 4.1 đã lên production `1f2fff21` 23:30 11/12, bảng đã thu gọn 23:46, xem 10.6; lát 4.2 phần một (cổng của cảnh báo cháy hàng) ở máy, chưa commit, xem 10.7)
 
 Anh Trung 11/12 ~22:30, sau lượt đo "khách kêu tải trang chậm" (`docs/HQ-SUC-KHOE.md` mục 11/12 ~22:05): *"Kế hoạch quy mô triệu đơn, em cho anh kế hoạch tiếp tục để chúng ta tiếp tục làm."*
 
@@ -489,6 +489,52 @@ Chạy đúng hai câu ở (e) qua SQL Editor, từng câu một lượt. Trư�
 - `DELETE … WHERE state = 'completed'` xong trong chưa tới 10 giây; `VACUUM (FULL, ANALYZE)` xong lúc **23:46:54**, trả kết quả trong chưa tới 2 giây (không đo được chính xác thời gian giữ khóa). Đủ 8 chỉ mục sau khi dựng lại.
 - Sự kiện đơn không khựng: `webhook_events` SUCCESS 23:45 42, **23:46 51**, 23:47 42, 23:48 44, 23:49 59 sự kiện / phút; không dòng nào kẹt PENDING, không FAILED; `evt.dead` 30 phút gần nhất 0 việc; số đếm `evt.order` trong `pgboss.queue` chờ 0 / đang chạy 0 / hỏng 0.
 - **Chưa:** số của cả database (tổng đọc đĩa, IOwait, `P2028`, dòng `[Đo request]`) trước / sau — đọc ở thẻ HQ "Câu lệnh đọc đĩa nhiều nhất" và trang Supabase vào giờ đỉnh 12/12; mức ổn định của bảng sau một ngày chạy thật (mô phỏng 0,2 MB, prod có thể vài MB); hai câu theo khóa (`upsertQueued`, `hasLiveJob`) chưa có lượt nào sau khi thu gọn để đọc số.
+
+### 10.7. Nhật ký lát 4.2 (phần một) — Cảnh báo cháy hàng hỏi "câu cổng" trước khi đọc bảng đơn (11/12 ~23:54 – 12/12 ~00:20; Ở MÁY, CHƯA commit)
+
+Anh Trung: "làm tiếp". Không đổi hành vi nào với khách, không gọi sàn, không migration, không đổi nhịp quét.
+
+**(a) Đo trên production (chỉ đọc, 23:54 11/12 – 00:11 12/12)**
+
+- Sau lát 4.1, câu của `detectStockouts` là câu đọc đĩa nhiều nhất còn lại: khung 23:01–00:00 cả database đọc 53.499 MB, câu này **214 lượt, 3.916 MB (7,3 %)**, 18,3 MB đọc đĩa / lượt, 1.834 ms / lượt. Từ lần đặt lại thống kê: 131.390 lượt, mỗi lượt 13,0 MB đọc đĩa + 60,5 MB đọc từ bộ đệm, chậm nhất 70,7 giây, **trung bình 0,24 dòng trả về mỗi lượt** — gần như lần nào cũng ra rỗng.
+- Vì sao rỗng mà đắt: câu phải gom "sản phẩm có đơn trong 30 ngày" = đọc mọi đơn 30 ngày của chủ shop kèm dòng hàng, **dù chủ shop không dùng kho**. 282 chủ shop có gian đang hoạt động; 235 có đơn trong 30 ngày (353.230 đơn); chỉ 62 có sản phẩm kho, 51 có sản phẩm kho hết tồn, **37 có hàng hết đang nối gian hoạt động — họ chiếm 49.563 đơn = 14 %**. Năm chủ shop nhiều đơn nhất (41.466 / 21.692 / 14.883 / 14.633 / 12.703 đơn) đều không có sản phẩm kho nào.
+- Cỡ bảng: `Order` 1.546.774 dòng (heap 893 MB), `OrderItem` 2.178.429 dòng (heap 1.090 MB), `ChannelProduct` 421.972 dòng trong đó **330.076 dòng chưa nối kho (78 %)**, `Product` 83.203 dòng.
+- Thẻ cháy hàng đang mở: 35 thẻ của 19 chủ shop; 7 ngày qua chỉ 3 thẻ mới / tái phát.
+
+**(b) So ba cách trên production bằng `EXPLAIN (ANALYZE, BUFFERS)` (số trang 8 kB chạm tới)**
+
+| Chủ shop | Câu hiện tại | Viết lại "đi từ sản phẩm kho trước" | Cổng hai bước (chọn) |
+|---|---|---|---|
+| 41.466 đơn / 30 ngày, không có sản phẩm kho | 204.485 trang (1,6 GB; 175 MB từ đĩa), 11,4 giây, 0 dòng | 3 trang, 1,3 ms | **3 trang, 1,4 ms** — xong, không chạy câu chính |
+| 12.267 đơn, 2.711 sản phẩm hết (2.608 đang nối) | 66.524 trang, 11,3 giây, 4 dòng | 69.798 trang, 12,9 giây (như cũ) | 103 trang, 20 ms rồi chạy câu chính như cũ |
+| 755 đơn, 43.912 sản phẩm kho (9.378 hết), 18.988 dòng nối | 5.997 trang, 1,1 giây, 0 dòng | **16.039 trang, 2,0 giây — tệ hơn 2,7 lần** | 45 trang, 5,7 ms rồi chạy câu chính như cũ |
+
+- Viết lại cả câu theo hướng "sản phẩm kho trước" cho kết quả giống hệt (so md5 hai chủ shop) nhưng ép shop danh mục lớn, ít đơn đọc cả danh mục → loại. Mỗi hướng có ca xấu riêng, nên **giữ nguyên câu chính** để bộ lập kế hoạch tự chọn như hiện nay, chỉ thêm cổng phía trước.
+- Cổng một bước (`EXISTS` sản phẩm hết có dòng nối): bộ lập kế hoạch đi từ gian → lội hết dòng sàn kể cả dòng chưa nối. Cả 282 chủ shop một vòng: 145.545 trang, 7,9 giây.
+- **Cổng hai bước, `CASE` ép thứ tự**: (1) có sản phẩm kho nào hết tồn không — chỉ mục `Product(userId)`, dừng ở dòng đầu; (2) nếu có, có cái nào đang nối gian hoạt động không. Cả 282 chủ shop một vòng: **10.682 trang, 1,7 giây**; bước 2 chỉ chạy cho 40 chủ shop.
+- Câu hiện tại một vòng ước ~2,6 triệu trang (282 × 73,5 MB / lượt). Sau khi thêm cổng: 10,7 nghìn trang + câu chính của 37 chủ shop. **Ước còn khoảng 14–15 % — là ước theo tỉ lệ đơn, chưa đo.**
+
+**(c) Đã viết (ở máy)**
+
+- `backend/src/services/ops-alerts.ts`: tách `stockoutGateSql()` (câu cổng) và `stockoutSql()` (câu chính, nguyên văn câu 03/11); `detectStockouts` hỏi cổng trước, cổng đóng thì trả rỗng luôn. Hai điều kiện "hết tồn" và "gian được tính" khai MỘT chỗ dùng chung cho cả hai câu. Tắt gấp: `OPS_STOCKOUT_GATE_OFF=1` ở web + worker (`.env.example` đã thêm).
+- Điều kiện thêm so với câu cũ: bước 1 đòi sản phẩm kho thuộc chính chủ shop. Mã nối kho chỉ nối trong cùng chủ shop; đếm production 12/12: **0 dòng nối chéo chủ** → không đổi kết quả.
+- Không đụng mã kho, không đụng nhịp quét 30 phút, không đụng 12 bộ dò còn lại.
+
+**(d) Đã kiểm**
+
+- `backend tsc --noEmit` + `npm run build` sạch.
+- `ops-alerts-stock-db.test.ts` (chạy trên database dev) thêm 4 ca, cả tệp 8 ca xanh: cổng mở / đóng đúng ba loại chủ shop (có hàng hết đang nối; không có sản phẩm kho; có hàng hết nhưng chỉ nối gian đã ngắt / gian quầy); kế hoạch của câu cổng **không có nút nào đọc `Order` / `OrderItem`**, và chủ shop không có hàng hết thì bước 2 không chạy (đọc `Actual Loops` trong `EXPLAIN FORMAT JSON`); cổng đóng → đúng một câu lệnh; bật / tắt cổng cho cùng kết quả.
+- 108 ca của 5 tệp có đụng `ops-alerts` + hàng rào `no-module-state` xanh.
+- Tệp test này trước đó **đang hỏng khi chạy riêng** (thiếu dòng nạp `.env`, cả 4 ca cũ bị bỏ qua) — đã thêm dòng nạp.
+
+**(e) Chưa**
+
+- Chưa commit, chưa lên production → **chưa có số trước / sau thật**. Sau khi lên: đọc ở thẻ HQ "Câu lệnh đọc đĩa nhiều nhất" (dòng `WITH selling AS`).
+- Chưa đo trên prod với kế hoạch dùng chung của câu lệnh chuẩn bị sẵn (Prisma); đã đo dạng lồng theo từng chủ shop (tương đương) và dạng chữ cho ba chủ shop.
+- 37 chủ shop có hàng hết đang nối vẫn đọc toàn bộ đơn 30 ngày của họ mỗi lượt (shop 12.267 đơn: 66 nghìn trang, 11 giây). Gỡ phần này cần đổi cách biết "sản phẩm còn bán" (cột mốc lần bán cuối trên sản phẩm kho, ghi ở đường nhận đơn) — đụng mã kho + đổi database → chưa làm, chờ anh.
+- Phần còn lại của dòng 4.2 trong bảng 10.3 **chưa làm**: quét theo sự kiện, lưới thưa, mốc chống quét lại `lastScanAt` còn nằm trong RAM (web và worker mỗi bên một bản; khởi động lại là quét lại).
+- Rà 12 bộ dò còn lại: mới nhìn số đọc đĩa của ba câu gộp trên `Order` (chênh phí ship, soát phí, đếm đơn): 2–6 MB / lượt — nhỏ hơn câu cháy hàng nhiều. **Chưa lần** `detectLossOrders` và các bộ dò quảng cáo.
+- Thấy thêm, chưa sửa (thuộc lát 4.3): câu đếm dòng sổ bẩn `ledgerFreshness` (`services/order-ledger.ts`) 187 lượt / giờ, 11,1 MB đọc đĩa / lượt = 2.078 MB / giờ (hạng 5 khung 23:01–00:00).
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 

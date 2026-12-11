@@ -6,6 +6,15 @@
 
 ---
 
+## Phiên 11/12 ~23:54 – 12/12 ~00:20 — Anh: "làm tiếp" — lát 4.2 phần một: cảnh báo cháy hàng hỏi "câu cổng" trước khi đọc bảng đơn — Ở MÁY, CHƯA commit
+
+- **Đo prod (chỉ đọc)**: câu của `detectStockouts` là câu đọc đĩa nhiều nhất còn lại sau lát 4.1 — khung 23:01–00:00: 214 lượt, 3.916 MB = 7,3 % tổng đọc đĩa, 1,8 giây / lượt, trung bình 0,24 dòng trả về. Nó đọc mọi đơn 30 ngày của chủ shop dù chủ shop không dùng kho: shop 41.466 đơn, không có sản phẩm kho → 204 nghìn trang (1,6 GB), 11,4 giây, ra 0 dòng. Chỉ 37 / 282 chủ shop có hàng hết đang nối gian (14 % số đơn 30 ngày).
+- **So ba cách trên prod** (`EXPLAIN ANALYZE`): viết lại "sản phẩm kho trước" làm shop danh mục 44 nghìn sản phẩm tệ hơn 2,7 lần → loại; cổng một bước 145 nghìn trang / vòng; **cổng hai bước 10,7 nghìn trang / vòng cho cả 282 chủ shop** → chọn. Câu chính giữ nguyên văn.
+- **Mã**: `services/ops-alerts.ts` (`stockoutGateSql`, `stockoutSql`, `detectStockouts` hỏi cổng trước); tắt gấp `OPS_STOCKOUT_GATE_OFF=1`; `.env.example`. Không migration, không đụng mã kho, không đổi nhịp quét.
+- **Kiểm**: tsc + `npm run build` sạch; `ops-alerts-stock-db.test.ts` 8 ca xanh (4 ca mới; tệp này trước đó hỏng khi chạy riêng vì thiếu nạp `.env` — đã sửa); 108 ca của 5 tệp liên quan xanh.
+- **Chưa**: commit / push; số trước / sau thật trên prod (ước còn 14–15 %, chưa đo); 37 chủ shop có hàng hết vẫn đọc hết đơn 30 ngày; quét theo sự kiện + mốc `lastScanAt` vào database + rà nốt `detectLossOrders` và bộ dò quảng cáo — chưa làm. Nhật ký: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.7.
+- Chờ anh: commit + push.
+
 ## Phiên 11/12 (~23:05–23:50) — Anh: "Làm tiếp" → "Chốt, commit và push" → "Làm luôn" — lát 4.1 Hàng đợi: việc đã xong rời bảng nóng: commit `1f2fff21`, LÊN PRODUCTION 23:30, BẢNG ĐÃ THU GỌN 23:46
 - Nhật ký đầy đủ: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` **mục 10.6**; dòng "Giữ việc đã xong" ở `docs/HANG-DOI-BEN.md` mục 3.6.
 - **Đo prod (chỉ đọc, 23:05–23:10)**: bảng riêng `evt.order` 130 MB, 173.921 dòng đều đã xong; câu đếm mỗi phút của pg-boss đọc đĩa **107,6 MB mỗi lượt** (= cả bảng), 10 % toàn bộ đọc đĩa của database trong khung đo 7 phút, ~155 GB / ngày. Câu "23 MB / lượt" là `upsertQueued` trong giao dịch nhận webhook (chậm nhất 95 giây) — cũng quét cả bảng, cùng gốc.
