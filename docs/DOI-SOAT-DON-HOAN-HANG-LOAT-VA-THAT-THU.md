@@ -633,3 +633,107 @@ Anh: "Commit…" rồi "Push đi" → commit `64563bc2`, push `3c223147..64563bc
 ### 19.5 Khi lên prod
 
 Migration chỉ thêm một cột nullable (khóa ACCESS EXCLUSIVE chớp mắt trên `Order`, có thử lại 40 lần × 3 giây). Thứ tự an toàn: web bản mới lên trước hay sau backend đều được — web cũ gặp nguồn `"carrier"` chỉ ghi nhầm chữ "Kho nhận" trong vài phút lệch bản; app bản cũ không đọc trường này.
+
+## 20. Anh hỏi 12/12/2026: đơn TikTok `587293641962128754` hiện "Ship báo đã hoàn" — dựa vào đâu? — kiểm 12/12; sửa ở mục 21 (code local 13/12)
+
+**Trả lời.** Không dựa vào hành trình hãng. Nhãn đến từ `Order.returnDeliveredAt`, mà mốc đó được ghi vì yêu cầu trả hàng trên TikTok sang `RETURN_OR_REFUND_REQUEST_COMPLETE` (`tiktok/returns-sync.ts` `isTiktokReturnDelivered`). Với đơn này căn cứ đó SAI: TikTok tự đóng yêu cầu vì hết hạn, không có mốc nào nói kiện đã về shop.
+
+### 20.1 Số thật (SQL chỉ đọc trên prod + `scripts/tiktok-return-leg-probe.ts` chạy trên Shell worker 23:40 12/12, 3 lệnh gọi sàn)
+
+- Hubsell lưu: `returnStatus = AWAITING`, `returnSolution = RETURN_REFUND`, `platformReturnStatus = RETURN_OR_REFUND_REQUEST_COMPLETE`, `returnDeliveredAt = 13:32:14 10/12` (giờ VN), `returnCarrierReturnedAt` trống, `returnComplaintDueAt` trống.
+- `returns/search`: một yêu cầu `RETURN_AND_REFUND`, `shipment_type = BUYER_ARRANGE`, `return_method = BUYER_SHIPPED`, hãng J&T Express, `seller_next_action_response` rỗng, `update_time = 13:32:14 10/12`. **`return_tracking_number = 862768044278` trùng mã vận đơn chiều đi của đơn.**
+- Nhật ký `records` (5 sự kiện, giờ VN):
+  - 25/11 11:36:32 `ORDER_RETURN` (BUYER) — khách gửi yêu cầu trả hàng, ghi chú "Thay đổi màu sắc";
+  - 26/11 11:36:34 `SELLER_REJECT_APPLICATION_TIMEOUT_RETURN` (SYSTEM) — sàn tự duyệt vì người bán không xem xét trong hạn;
+  - 26/11 13:32:03 `BUYER_SHIPPED` (BUYER) — khách khai đã gửi kiện;
+  - 10/12 13:32:04 `SELLER_REJECT_RECEIVE_TIMEOUT` (SYSTEM) — đúng 14 ngày sau, sàn tự duyệt hoàn tiền vì người bán không phản hồi;
+  - 10/12 13:32:07 `REFUND_SUCCESS` (SYSTEM).
+- Hành trình đơn (`orders/{id}/tracking`): 12 mốc, mốc cuối 24/11 15:24 "Your package has been delivered"; không có mốc chiều hoàn nào.
+
+### 20.2 Kết luận
+
+- Giả định trong mã "yêu cầu TRẢ HÀNG chỉ sang SUCCESS / COMPLETE sau khi kiện đã về seller" (đối chiếu một ca 16/09) **không đúng cho ca sàn tự đóng khi hết hạn "khách gửi + 14 ngày"**. Dấu phân biệt trong nhật ký: sự kiện `SELLER_REJECT_RECEIVE_TIMEOUT` ngay trước `REFUND_SUCCESS`. Trên `returns/search` (lượt quét thường đọc) không có trường nào nói khác đi — chỉ suy được gián tiếp: đơn chưa từng có mốc 48 giờ kiểm hàng (mục 18) trước khi sang COMPLETE.
+- Hệ quả ngoài nhãn: `returnGoodsRecovered` (`lib/pnl-formula.ts`) coi `RETURN_REFUND` + `returnDeliveredAt` là hàng đã về → **Lãi/Lỗ đang thu hồi giá vốn cho đơn này** dù kho chưa cầm kiện. Đúng ra là "đang chờ hàng về: shop vẫn gánh".
+- CHƯA biết: kiện có thật sự được gửi không (mã hoàn trùng mã chiều đi — chưa rõ là bình thường với `BUYER_ARRANGE` hay khách khai mã cũ); bao nhiêu đơn khác cùng ca trên prod (chưa đếm — câu đếm phải đi qua chỉ mục, không quét cả `Order`); Shopee / Lazada có ca tương tự không.
+
+### 20.3 Hướng sửa — đã code local 13/12, xem mục 21
+
+- Khi yêu cầu sang COMPLETE mà đơn CHƯA có mốc kiện về: hỏi `returns/{id}/records` một lần (1 lệnh gọi cho mỗi đơn rơi vào ca này), thấy `SELLER_REJECT_RECEIVE_TIMEOUT` thì không ghi `returnDeliveredAt`; dòng hiện "Sàn đã hoàn tiền cho khách · chưa có mốc kiện về".
+- Đụng `returnDeliveredAt` = đụng Lãi/Lỗ + sổ cái → phải đếm số đơn dính và mô phỏng quảng cáo trước / sau trước khi push.
+
+### 20.4 Đếm đơn dính (đêm 12/12/2026 ~23:50 → 00:00 13/12, anh Trung: "Đếm đơn dính trước") — SQL chỉ đọc + 15 đơn mẫu qua `tiktok-return-leg-probe.ts` (~39 lệnh gọi sàn, 6 gian)
+
+**Tập gốc** (đi qua `Order_return_complaint_due_idx` + `Order_return_awaiting_idx`, đã EXPLAIN trước): đơn TikTok `returnStatus = AWAITING`, `returnSolution = RETURN_REFUND`, có `returnDeliveredAt`.
+
+| Nhóm | Số đơn |
+|---|---|
+| Tổng (198 gian, mốc cũ nhất 18/09) | 18.565 |
+| Yêu cầu còn mở `BUYER_SHIPPED_ITEM`, mốc theo hạn 48 giờ (mục 18) | 875 |
+| Yêu cầu đã đóng (`_COMPLETE` 17.686 + `_SUCCESS` 4) | 17.690 |
+| · đã đóng, từng có hạn 48 giờ | 3.936 |
+| · đã đóng, CHƯA từng có hạn 48 giờ (mốc ghi lúc sàn đóng) | 13.754 (từ 26/11: 2.064) |
+| · · trong đó không có mã vận đơn hoàn | 74 |
+| · · trong đó mã vận đơn hoàn trùng mã chiều đi | 4 (4 gian) |
+| · · trong đó mốc cách lúc khách yêu cầu ≥ 14 ngày | 359 (từ 26/11: 105) |
+
+**Đối chiếu nhật ký `records` của 15 đơn mẫu → ba ca khác nhau, không phải một:**
+
+- **Ca A — sàn tự đóng vì hết hạn, không có mốc kiện về** (`SELLER_REJECT_RECEIVE_TIMEOUT`): chỉ đơn anh hỏi. Trong 4 đơn "mã hoàn trùng mã đi" (đều `BUYER_ARRANGE`): 1 ca A, 2 đơn người bán bấm đã nhận (`SELLER_CONFIRM_RECEIVE` — kiện về thật, gian không quét), 1 đơn người bán từ chối nhận rồi sàn xử cho khách (`ARBITRATION_SUPPORT_BUYER_CONFIRM_RECEIVE`). **Không đếm được ca A từ database:** phép lọc "≥ 14 ngày, chưa từng có hạn 48 giờ" em thử thì 6 / 6 đơn mẫu (2 gian) đều KHÔNG phải ca A mà là ca C.
+- **Ca B — người bán hoàn tiền thẳng, không có kiện nào về** (`DIRECT_REFUND` role SELLER → `REFUND_SUCCESS`, yêu cầu vẫn là `RETURN_AND_REFUND`, không có mã vận đơn hoàn): 4 / 4 đơn mẫu của nhóm 74 đơn (mới soi MỘT gian). Hubsell đang ghi mốc kiện về, hiện "Ship báo đã hoàn", cắm Chờ hàng về vĩnh viễn và **thu hồi giá vốn** — trong khi khách giữ hàng (đúng luật 02/10 phải mất nguyên giá vốn như `REFUND_ONLY`). Đây là ca sai rõ nhất và đếm được: **74 đơn** đang Chờ hàng về (chưa tính đơn quét bù lịch sử có mốc mà `returnStatus = NONE` — không có chỉ mục để đếm).
+- **Ca C — sàn tự gom kiện (`shipment_type = PLATFORM`, PICKUP / DROP_OFF), hoàn tiền ngay lúc khách giao kiện:** `BUYER_SHIPPED` → `REFUND_SUCCESS` (cách vài giây) → 3–5 ngày sau `SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT` → yêu cầu sang `_COMPLETE` đúng **12 ngày sau lúc hoàn tiền** (7 / 7 đơn mẫu khớp tới giây). Trong 12 ngày đó trạng thái sàn vẫn là `BUYER_SHIPPED_ITEM` và dấu hạn 48 giờ của mục 18 KHÔNG bật → Hubsell hiện "Đang hoàn về" tới ngày 12 rồi mới ghi mốc, mốc = lúc sàn đóng chứ không phải lúc kiện về. Em hiểu tên sự kiện `…_DELIVERED_TIMEOUT` là "kiện đã giao về, hết hạn người bán từ chối" — CHƯA đối chiếu với hành trình hãng. Nếu đúng: nhãn của ca này đúng về nội dung nhưng trễ khoảng 7–9 ngày, mốc giờ sai. Hiện có 2.340 đơn `BUYER_SHIPPED_ITEM` chưa có mốc — không biết bao nhiêu trong đó kiện đã về.
+
+**Chưa làm / chưa biết:** đếm chính xác ca A (cần hỏi `records` từng đơn: 359 đơn ≥ 14 ngày ≈ 370 lệnh gọi, hoặc cả 13.754 đơn); ca B ở các gian khác; tiền giá vốn đang thu hồi oan của 74 đơn; đơn quét bù lịch sử; Shopee / Lazada. Log tạm trên worker đã xóa.
+
+## 21. Sửa ba ca "yêu cầu trả hàng đóng ≠ kiện đã về" (13/12/2026 ~00:00–00:30, anh Trung: "Sửa hết các ca chưa đúng") — PUSH Ở CHẾ ĐỘ CHẠY BÓNG (anh: "Push chạy bóng và đặt lịch soi lại"), CHƯA BẬT, chưa sửa dữ liệu cũ
+
+### 21.1 Dữ liệu thật lấy thêm trước khi sửa (SQL chỉ đọc + probe trên Shell worker, ~12 lệnh gọi sàn, log tạm đã xóa)
+
+- **Đính chính ca C của mục 20.4.** Em viết "dấu hạn 48 giờ không bật → mốc trễ 7–9 ngày" như một lỗi của lượt quét đang chạy — SAI. Từ 26/11 có 5.456 yêu cầu đã đóng trên đơn Chờ hàng về: **3.391 đơn đã có mốc 48 giờ đúng lúc kiện về** (cách dò của mục 18 chạy tốt); 2.065 đơn mốc ghi lúc sàn đóng, trong đó **1.828 đơn thuộc gian nối Hubsell SAU ngày khách mở yêu cầu** (Hubsell thấy yêu cầu lần đầu khi nó đã đóng), 11 đơn yêu cầu mở trước 21/11, còn 226 đơn (25 không có mã vận đơn hoàn, 192 đóng trong < 3 ngày, 8 đóng sau ≥ 12 ngày). Tức ca C chủ yếu là "lần đầu thấy đã đóng" ở gian mới nối, không phải lỗi dò.
+- **Mốc kiện về suy được từ nhật ký — đã đối chiếu với mốc 48 giờ đã lưu** (gian `cmw5zjwem0xj5kx3r493hhm77`, 3 đơn): `587545567833588832` mốc đã lưu 07/12 15:08:19, sự kiện `SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT` 09/12 15:08:19 — **đúng +48 giờ tới giây**; `587497373472622188` mốc 07/12 15:08:19, `SELLER_CONFIRM_RECEIVE` 07/12 18:09:53; `587541539433711080` mốc 07/12 17:57:19, `SELLER_CONFIRM_RECEIVE` 07/12 18:09:12 (người bán bấm nhận sau lúc kiện về 3 giờ / 12 phút).
+- **Ca B không nhận ra được từ `returns/search`:** 2 đơn `DIRECT_REFUND` cùng gian — `587412482890892513` không có hãng / mã / `shipment_type`; `587457791331959899` lại có `return_method = PLATFORM_SHIPPED`, hãng Viettel Post, `DROP_OFF`, chỉ thiếu mã vận đơn. Chỉ nhật ký `records` phân biệt chắc.
+- Trạng thái đơn TikTok Chờ hàng về + trả hàng trên prod: `CANCELLED_AFTER_SHIP` 5.505; `BUYER_SHIPPED_ITEM` 2.340 chưa mốc + 875 có mốc; `AWAITING_BUYER_SHIP` 861; `PENDING` 18; **0 đơn đã đóng mà chưa có mốc** (cần cho luật "đã đóng + không mốc = đã quyết" ở 21.2 không đụng đơn cũ).
+
+### 21.2 Thiết kế
+
+- **Hỏi `GET returns/{return_id}/records` MỘT lần, đúng lúc yêu cầu trả hàng vừa đóng** (`tiktokReturnClosureToAsk`): yêu cầu mới nhất còn sống là trả hàng, trạng thái sàn `_COMPLETE` / `_SUCCESS`, trạng thái ĐÃ LƯU chưa phải "đã đóng", đơn chưa có `returnDeliveredAt`, kho chưa cầm kiện. Đơn đã có mốc 48 giờ không hỏi. Áp cho cả ba đường ghi (quét cửa sổ, webhook theo mã đơn, quét bù lịch sử) vì cùng đi qua `applyTiktokReturnGroups`.
+- **Phân loại** (`classifyTiktokReturnClosure`, hàm thuần, theo thứ tự):
+  1. có `SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT` hoặc `SELLER_CONFIRM_RECEIVE` → **kiện về thật**, mốc = (giờ sự kiện hết hạn − 48 giờ) hoặc giờ người bán bấm nhận, lấy mốc sớm hơn;
+  2. có `DIRECT_REFUND` mà KHÔNG có `BUYER_SHIPPED` → **khách giữ hàng**: ghi `returnSolution = REFUND_ONLY` → đi đúng đường "chỉ hoàn tiền" sẵn có (hạ cờ Chờ hàng về, không mốc, số lượng trả về 0, Lãi/Lỗ mất nguyên giá vốn);
+  3. `DIRECT_REFUND` sau khi khách đã gửi, hoặc `SELLER_REJECT_RECEIVE_TIMEOUT` → **không có căn cứ kiện về**: KHÔNG ghi mốc, đơn giữ Chờ hàng về tới khi kho quét;
+  4. còn lại (trọng tài, sự kiện lạ, nhật ký rỗng) → ghi `update_time` như trước — thà giữ cách cũ còn hơn đoán.
+- **Không thêm cột, không migration.** Quyết định lúc đóng nằm ngay trong `returnSolution` / `returnDeliveredAt`; lượt sau thấy trạng thái đã lưu là "đã đóng" thì không hỏi lại và không ghi đè (đã đóng + không mốc + kho chưa cầm = không ghi bù bằng `update_time`; đã đóng + `REFUND_ONLY` = không lật về "hàng về"). Kho quét nhận thì luật cũ chạy như trước.
+- **Lỗi / trần:** đọc nhật ký lỗi mà yêu cầu vừa đổi trong 24 giờ → bỏ qua cả đơn lượt này, lượt sau hỏi lại (quét bù không đóng mốc `returnLookupAt` cho đơn đó); cũ hơn 24 giờ → ghi như cũ. Sàn báo quá tải / cổng hoãn → ném ra cho tầng gọi như các lệnh khác. Trần **60 lần hỏi mỗi lượt mỗi gian** (`TIKTOK_RETURN_CLOSURE_MAX_PER_SWEEP`, số TỰ CHỌN), đơn thừa để lượt sau; quét bù hết trần thì dừng lượt.
+- **Công tắc `TIKTOK_RETURN_CLOSURE_CHECK`:** không đặt = **CHẠY BÓNG (mặc định)** — có hỏi, ghi log quyết định, dữ liệu ghi y như trước 13/12 · `on` / `1` = bật thật · `0` / `off` = tắt hẳn, không hỏi. Bật / tắt chỉ cần đặt env, không deploy mã.
+- **Chạy bóng không đổi gì ở việc ghi:** hết trần / sàn lỗi / sàn quá tải → thôi hỏi, đơn vẫn ghi ngay như cũ (không hoãn đơn, không ném lỗi ra tầng gọi). Mỗi quyết định in một dòng `[TikTok][closure-shadow] don <mã> yeu cau <id>: <loại>`; loại `ARRIVED` in kèm mốc theo nhật ký + mốc cách cũ; loại `UNKNOWN` in kèm chuỗi tên sự kiện.
+
+### 21.3 Số lệnh gọi sàn thêm
+
+- 1 lệnh `records` cho mỗi yêu cầu trả hàng vừa đóng mà đơn chưa có mốc. Theo số prod 26/11 → 12/12 (17 ngày, chỉ tính đơn Chờ hàng về): 2.065 yêu cầu ≈ **120 lệnh / ngày toàn hệ thống**, trong đó gian đã nối từ trước chỉ ≈ 13 lệnh / ngày (226 đơn); phần còn lại dồn vào tuần đầu của gian mới nối, đã có trần 60 / lượt / gian.
+- CHƯA đếm: đơn quét bù lịch sử (`returnStatus = NONE`) — mỗi đơn có yêu cầu trả hàng đã đóng thêm 1 lệnh, một lần.
+
+### 21.4 Tệp + kiểm
+
+- `backend/src/integrations/tiktok/client.ts` — `getReturnRecords`, `TikTokReturnRecord`.
+- `backend/src/integrations/tiktok/returns-sync.ts` — `classifyTiktokReturnClosure`, `tiktokReturnClosureToAsk`, `tiktokReturnClosureMode`, `planTiktokReturnUpdate` nhận `closures` / `recheckClosed`, `applyTiktokReturnGroups` hỏi records + trần + chạy bóng, `recheckTiktokClosedReturns` (xét lại đơn cũ).
+- `backend/src/workers/order-auto-sync.ts` — thêm số đọc nhật ký vào hai dòng log.
+- `backend/scripts/tiktok-return-closure-recheck.ts` — xét lại đơn CŨ: `--dem` (đếm theo gian, 0 lệnh gọi sàn) · `<channelId> [--nhom khong-ma|tu-14-ngay|tat-ca] [--limit N]` · `<channelId> --don <mã,…>`; **mặc định chỉ xem**, in từng đơn sẽ đổi gì + giá vốn thôi được thu hồi; `--apply` mới ghi. Mỗi lô 20 đơn = 1 lệnh `returns/search` + tối đa 20 lệnh `records`.
+- Test: `tiktok-returns-sync.test.ts` thêm 16 ca thuần (nhật ký dùng đúng số payload thật của 4 đơn); `tiktok-returns-closure-db.test.ts` (mới, 9 ca trên DB dev: hỏi đúng một lần, lượt sau không hỏi lại / không lật quyết định, sàn lỗi, trần, quét bù, công tắc tắt, **chạy bóng ghi y như cũ kể cả khi sàn lỗi / hết trần**, xét lại đơn cũ chỉ xem / có ghi); hai tệp test DB cũ giả `getReturnRecords` rỗng (= ghi như cũ) nên kỳ vọng cũ giữ nguyên.
+- Đã chạy local: `tsc` + `npm run build` backend sạch; `vitest run return tiktok` — 51 tệp, 653 ca xanh. Script chạy thử trên DB dev (`--dem`, ba nhóm trên một gian TikTok dev — 0 ứng viên nên CHƯA đi hết đường in từng đơn; phần xét lại đã qua test DB).
+
+### 21.5 Chưa làm / giới hạn — ⏳ chờ anh
+
+- **Chưa bật thật** — đang chạy bóng, xem 21.6.
+- **Chưa mô phỏng quảng cáo trước / sau** — bắt buộc trước khi push vì đơn "không có căn cứ kiện về" / "khách giữ hàng" thôi được thu hồi giá vốn → lãi các đơn đó giảm (đúng), điểm hòa vốn chiến dịch có thể nhích.
+- **Dữ liệu cũ chưa sửa:** 74 đơn không mã vận đơn hoàn + 359 đơn ≥ 14 ngày (≈ 433 lệnh `records` + ~25 lệnh `returns/search`), hoặc cả 13.754 đơn. Script phải lên prod mới chạy được; chạy chỉ xem trước, `--apply` chờ anh duyệt.
+- **Nhãn trên app cho đơn "sàn tự đóng, không rõ kiện":** sau khi sửa đơn hiện lại **"Đang hoàn về"** (có mã vận đơn hoàn, sàn chưa báo về) — không còn báo oan "Ship báo đã hoàn", nhưng cũng chưa nói được "sàn đã hoàn tiền cho khách, không có mốc kiện về". Thêm nhãn riêng là đụng web + app + bộ lọc — em chưa làm, chờ anh chốt.
+- Luật 3 nhánh "`DIRECT_REFUND` sau khi khách đã gửi" chưa có đơn mẫu thật (em chọn hướng an toàn: không ghi mốc, không hạ cờ). `…_DELIVERED_TIMEOUT − 48 giờ` mới khớp tới giây trên 1 đơn có mốc đã lưu.
+- Ca hiếm chưa xử lý: đơn có HAI yêu cầu trả hàng, yêu cầu đầu đã đóng không mốc, yêu cầu thứ hai mở rồi đóng trọn giữa hai lượt quét → không hỏi nhật ký yêu cầu thứ hai, không ghi mốc.
+- Gian mới nối vẫn bị cắm Chờ hàng về cho kiện đã nhận từ trước khi dùng Hubsell (1.828 đơn từ 26/11) — giờ mốc sẽ đúng giờ kiện về, còn việc có nên cắm cờ hay không em chưa đụng.
+- Shopee / Lazada chưa kiểm ca tương tự.
+
+### 21.6 Chạy bóng trên prod (anh Trung 13/12 ~00:25: "Push chạy bóng và đặt lịch soi lại")
+
+- **Bao lâu:** đo theo số quyết định, không theo đồng hồ — dừng khi log có khoảng 100 dòng `[closure-shadow]` và không có lỗi gọi sàn, tối đa 3 ngày (mốc 100 và 3 ngày là số em TỰ CHỌN; căn cứ: ≈ 120 yêu cầu cần hỏi / ngày, nhưng chỉ ≈ 13 / ngày đến từ gian đã nối từ trước). Không kéo dài vì mỗi ngày chạy bóng là ≈ 120 đơn nữa bị ghi mốc theo cách cũ, sau phải xét lại bằng script.
+- **Soi gì:** (1) lệnh `records` có chạy ổn không (dòng `LOI doc nhat ky`); (2) số lệnh / ngày có đúng cỡ 120 không; (3) tỷ lệ từng loại, nhất là `UNKNOWN` — đọc chuỗi sự kiện xem có mẫu nào đáng thêm luật; (4) với `ARRIVED`: mốc theo nhật ký lệch mốc cách cũ bao nhiêu.
+- **Chạy bóng KHÔNG bắt được ca "sàn tự đóng vì hết hạn"** (quá hiếm) — ca đó + ca hoàn tiền thẳng kiểm bằng `scripts/tiktok-return-closure-recheck.ts` chỉ xem trên 74 + 359 đơn cũ.
+- **Trước khi bật** (`TIKTOK_RETURN_CLOSURE_CHECK=on` trên CẢ web lẫn worker — webhook đơn hoàn chạy ở web): soi log đạt + chạy script chỉ xem lấy danh sách đơn cũ sẽ đổi + **mô phỏng quảng cáo trước / sau** + anh duyệt.

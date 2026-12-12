@@ -34,6 +34,19 @@
 // có mốc "đã giao về shop". Dấu hiệu duy nhất: seller_next_action_response
 // SELLER_RESPOND_RECEIVE_PACKAGE đổi hạn — xem tiktokReturnParcelArrivedAt.
 //
+// YÊU CẦU TRẢ HÀNG ĐÓNG ≠ KIỆN ĐÃ VỀ (13/12/2026, đơn 587293641962128754, docs/DOI-SOAT-DON-
+// HOAN-HANG-LOAT-VA-THAT-THU.md mục 20–21): giả định 16/09 ở trên SAI cho ba ca — nhật ký
+// records của 20 đơn thật:
+//   · người bán hoàn tiền thẳng (DIRECT_REFUND, "không yêu cầu trả hàng") → không kiện nào về;
+//   · khách tự gửi, sàn tự đóng khi hết hạn 14 ngày (SELLER_REJECT_RECEIVE_TIMEOUT) → sàn
+//     không biết kiện đã về hay chưa;
+//   · kiện về thật (SELLER_CONFIRM_RECEIVE / SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT) nhưng
+//     Hubsell thấy yêu cầu lần đầu khi nó đã đóng → mốc bị ghi bằng update_time (trễ tới 12 ngày).
+// returns/search không có trường nào tách được ba ca → lúc yêu cầu VỪA ĐÓNG mà đơn chưa có mốc
+// kiện về và kho chưa cầm kiện, hỏi records MỘT lần (classifyTiktokReturnClosure). Không thêm
+// cột: quyết định lúc đóng nằm ngay trong returnSolution / returnDeliveredAt, các lượt quét
+// sau thấy trạng thái đã lưu là "đã đóng" thì không hỏi lại và không ghi đè.
+//
 // An toàn dữ liệu: trục returnStatus CHỈ đổi NONE ↔ AWAITING; đơn kho đã xử
 // lý (RECEIVED trở đi) tuyệt đối không đụng. Hủy đơn (cancellations) nằm trên
 // trục shippingStatus qua đồng bộ đơn, không phải trục hoàn.
@@ -46,7 +59,9 @@ import { notify } from "../../services/notifications";
 import { PLATFORM_RETURN_DONE_STATUSES } from "../invoice/adjust-order";
 import { autoAdjustOnPlatformReturn } from "../../services/invoice-requests";
 import { findOrdersPendingReturnLookup, markReturnLookupDone } from "../return-lookup";
-import { searchReturns, type TikTokReturnOrder } from "./client";
+import { getReturnRecords, searchReturns, type TikTokReturnOrder, type TikTokReturnRecord } from "./client";
+import { TiktokRateLimitError } from "./rate-limit";
+import { GatewayDeferError } from "../../services/marketplace-gateway";
 import { getValidAccessToken } from "./service";
 import type { SyncCompleteness } from "../sync-contract";
 import { expandReturnKeys, needsReturnKeyExpand, returnedQtyOf } from "../order-line-keys";
@@ -159,6 +174,64 @@ export function tiktokReturnSellerDue(
   return matches ? new Date(deadline * 1000) : null;
 }
 
+// ───────── Yêu cầu trả hàng ĐÓNG mà đơn chưa có mốc kiện về (13/12/2026) ─────────
+
+/** Sàn đóng yêu cầu trả hàng theo cách nào — đọc từ nhật ký records của yêu cầu. */
+export type TiktokReturnClosure =
+  /** Người bán hoàn tiền thẳng, khách chưa gửi gì: khách giữ hàng, không kiện nào về. */
+  | { kind: "KEPT_BY_BUYER" }
+  /** Kiện về thật: hãng giao về shop ("carrier") hoặc người bán bấm đã nhận ("seller"). */
+  | { kind: "ARRIVED"; at: Date; by: "carrier" | "seller" }
+  /** Sàn hoàn tiền / tự đóng mà không có căn cứ kiện đã về — chỉ kho quét mới xác nhận được. */
+  | { kind: "NO_ARRIVAL" }
+  /** Nhật ký không thuộc mẫu nào đã đối chiếu (trọng tài, sự kiện lạ…) → giữ cách ghi cũ. */
+  | { kind: "UNKNOWN" };
+
+const recordMs = (r: TikTokReturnRecord): number => {
+  const n = Number(r.create_time ?? 0);
+  if (!(n > 0)) return 0;
+  return n > 1e12 ? n : n * 1000;
+};
+
+/**
+ * Phân loại cách sàn đóng một yêu cầu TRẢ HÀNG từ nhật ký records — hàm thuần.
+ *
+ * Căn cứ (payload thật 12–13/12/2026, 20 đơn / 8 gian, docs mục 20–21):
+ *   · SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT (SYSTEM): hết hạn 48 giờ kiểm hàng SAU KHI hãng
+ *     giao kiện về shop → kiện về lúc sự kiện − 48 giờ (1 / 1 đơn có mốc 48 giờ đã lưu khớp
+ *     tới giây; 10 / 10 đơn mang sự kiện này đều là kiện sàn tự gom);
+ *   · SELLER_CONFIRM_RECEIVE (SELLER): người bán bấm đã nhận → mốc = giờ bấm (2 đơn có mốc
+ *     48 giờ: bấm sau lúc kiện về 12 phút và 3 giờ);
+ *   · DIRECT_REFUND (SELLER, "hoàn tiền mà không yêu cầu trả hàng") khi khách CHƯA gửi kiện
+ *     → khách giữ hàng (4 / 4); khách đã gửi rồi mới hoàn thẳng → kiện có thể còn về, chưa có căn cứ;
+ *   · SELLER_REJECT_RECEIVE_TIMEOUT (SYSTEM, không có chữ DELIVERED): khách tự gửi, hết hạn
+ *     "khách gửi + 14 ngày" sàn tự hoàn tiền — sàn không theo dõi kiện này (1 / 1).
+ * Còn lại → UNKNOWN: thà giữ cách ghi cũ còn hơn đoán.
+ */
+export function classifyTiktokReturnClosure(records: TikTokReturnRecord[]): TiktokReturnClosure {
+  const of = (name: string) => records.filter((r) => (r.event ?? "").trim().toUpperCase() === name);
+  const delivered = of("SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT");
+  const confirmed = of("SELLER_CONFIRM_RECEIVE");
+  if (delivered.length > 0 || confirmed.length > 0) {
+    const marks: { at: number; by: "carrier" | "seller" }[] = [];
+    for (const r of delivered) {
+      const t = recordMs(r);
+      if (t > 0) marks.push({ at: t - RECEIVE_PACKAGE_WINDOW_SEC * 1000, by: "carrier" });
+    }
+    for (const r of confirmed) {
+      const t = recordMs(r);
+      if (t > 0) marks.push({ at: t, by: "seller" });
+    }
+    if (marks.length === 0) return { kind: "UNKNOWN" };
+    const first = marks.reduce((a, b) => (b.at < a.at ? b : a));
+    return { kind: "ARRIVED", at: new Date(first.at), by: first.by };
+  }
+  const shipped = of("BUYER_SHIPPED").length > 0;
+  if (of("DIRECT_REFUND").length > 0) return shipped ? { kind: "NO_ARRIVAL" } : { kind: "KEPT_BY_BUYER" };
+  if (of("SELLER_REJECT_RECEIVE_TIMEOUT").length > 0) return { kind: "NO_ARRIVAL" };
+  return { kind: "UNKNOWN" };
+}
+
 /** Trạng thái hoàn hiện tại của đơn — phần planner cần nhìn (mirror Lazada). */
 export interface TiktokReturnFlagState {
   returnStatus: ReturnStatus;
@@ -211,6 +284,17 @@ export interface PlanTiktokReturnOptions {
    * chưa về tay" oan cho đơn đã xong cả tháng).
    */
   historical?: boolean;
+  /**
+   * Cách sàn đóng yêu cầu, theo return_id — nơi gọi hỏi records cho yêu cầu mà
+   * tiktokReturnClosureToAsk chỉ ra. Không có mục cho một yêu cầu = không hỏi → ghi như cũ.
+   */
+  closures?: ReadonlyMap<string, TiktokReturnClosure>;
+  /**
+   * XÉT LẠI đơn cũ (scripts/tiktok-return-closure-recheck.ts): yêu cầu đã đóng từ trước và
+   * mốc kiện về đã ghi theo cách cũ → cho phép sửa lại theo `closures`. Lượt quét thường
+   * KHÔNG bật: ở đó trạng thái đã lưu "đã đóng" nghĩa là đã quyết, không ghi đè.
+   */
+  recheckClosed?: boolean;
 }
 
 const toMs = (sec: number | undefined) => (sec && sec > 0 ? sec * 1000 : 0);
@@ -259,15 +343,35 @@ export function planTiktokReturnUpdate(
     return plan;
   }
 
-  // Có bất kỳ yêu cầu TRẢ HÀNG còn sống → hàng sẽ về; chỉ toàn REFUND → khách giữ.
-  const hasReturn = alive.some((ro) => tiktokReturnSolutionOf(ro) === ReturnSolution.RETURN_REFUND);
-  const solution = hasReturn ? ReturnSolution.RETURN_REFUND : ReturnSolution.REFUND_ONLY;
-  const refundOnly = solution === ReturnSolution.REFUND_ONLY;
-  plan.keptByBuyer = alive.some((ro) => isTiktokBuyerKeepsItem(ro));
-
-  const refund = alive.reduce((s, ro) => s + tiktokRefundOf(ro), 0);
   const newest = newestOf(alive);
   const status = (newest.return_status ?? "").toUpperCase() || null;
+  const closure = opts.closures?.get(String(newest.return_id));
+  /** Yêu cầu đã đóng từ lượt trước → cách đóng đã quyết lúc đó (xem đầu tệp, 13/12/2026). */
+  const wasDone = opts.recheckClosed !== true && isTiktokReturnDelivered(order.platformReturnStatus);
+  // Lúc đóng đã chốt "khách giữ hàng" (người bán hoàn tiền thẳng) → các lượt sau giữ nguyên,
+  // không lật về "hàng về" chỉ vì return_type vẫn là RETURN_AND_REFUND.
+  const keptAtClosure =
+    wasDone &&
+    !closure &&
+    order.returnSolution === ReturnSolution.REFUND_ONLY &&
+    isTiktokReturnDelivered(status) &&
+    tiktokReturnSolutionOf(newest) === ReturnSolution.RETURN_REFUND;
+  const solutionOf = (ro: TikTokReturnOrder): ReturnSolution | null => {
+    const base = tiktokReturnSolutionOf(ro);
+    if (base !== ReturnSolution.RETURN_REFUND || ro !== newest) return base;
+    if (closure?.kind === "KEPT_BY_BUYER" || keptAtClosure) return ReturnSolution.REFUND_ONLY;
+    return base;
+  };
+
+  // Có bất kỳ yêu cầu TRẢ HÀNG còn sống → hàng sẽ về; chỉ toàn REFUND → khách giữ.
+  const hasReturn = alive.some((ro) => solutionOf(ro) === ReturnSolution.RETURN_REFUND);
+  const solution = hasReturn ? ReturnSolution.RETURN_REFUND : ReturnSolution.REFUND_ONLY;
+  const refundOnly = solution === ReturnSolution.REFUND_ONLY;
+  plan.keptByBuyer = alive.some(
+    (ro) => isTiktokBuyerKeepsItem(ro) || tiktokReturnSolutionOf(ro) !== solutionOf(ro)
+  );
+
+  const refund = alive.reduce((s, ro) => s + tiktokRefundOf(ro), 0);
   const tracking =
     [...alive]
       .sort((a, b) => toMs(b.update_time) - toMs(a.update_time))
@@ -303,15 +407,40 @@ export function planTiktokReturnUpdate(
   //   · yêu cầu còn BUYER_SHIPPED_ITEM nhưng sàn đã mở hạn 48 giờ kiểm hàng = hãng vừa
   //     giao kiện về shop (tiktokReturnParcelArrivedAt) — sớm hơn căn cứ trên ~2 ngày,
   //     đúng lúc kho cần biết để quét nhận.
+  //
+  // Yêu cầu ĐÓNG mà chưa có mốc (13/12/2026): đóng chưa chắc là kiện đã về — nơi gọi hỏi
+  // records một lần (`closures`). Kiện về thật → mốc đúng giờ về; không có căn cứ → KHÔNG ghi
+  // (kho quét mới xác nhận); không hỏi được / không phân loại được → ghi update_time như cũ.
+  const inHand = order.returnStatus !== ReturnStatus.NONE && order.returnStatus !== ReturnStatus.AWAITING;
   if (!refundOnly && !order.returnDeliveredAt) {
-    const arrivedAt = isTiktokReturnDelivered(status)
-      ? new Date(toMs(newest.update_time) || nowMs)
-      : tiktokReturnSolutionOf(newest) === ReturnSolution.RETURN_REFUND
-        ? tiktokReturnParcelArrivedAt(newest)
-        : null;
+    let arrivedAt: Date | null = null;
+    if (isTiktokReturnDelivered(status)) {
+      if (closure?.kind === "ARRIVED") arrivedAt = new Date(Math.min(closure.at.getTime(), nowMs));
+      else if (closure?.kind === "NO_ARRIVAL") arrivedAt = null;
+      // Lượt trước đã thấy yêu cầu đóng và cố ý để trống mốc → không ghi lại bằng update_time.
+      else if (!closure && wasDone && !inHand) arrivedAt = null;
+      else arrivedAt = new Date(toMs(newest.update_time) || nowMs);
+    } else if (solutionOf(newest) === ReturnSolution.RETURN_REFUND) {
+      arrivedAt = tiktokReturnParcelArrivedAt(newest);
+    }
     if (arrivedAt) {
       plan.data.returnDeliveredAt = arrivedAt;
       plan.delivered = true;
+    }
+  } else if (
+    !refundOnly &&
+    order.returnDeliveredAt &&
+    opts.recheckClosed === true &&
+    closure &&
+    !inHand &&
+    isTiktokReturnDelivered(status)
+  ) {
+    // XÉT LẠI đơn cũ: mốc đã ghi bằng update_time lúc yêu cầu đóng.
+    if (closure.kind === "NO_ARRIVAL") {
+      plan.data.returnDeliveredAt = null;
+    } else if (closure.kind === "ARRIVED") {
+      const at = Math.min(closure.at.getTime(), nowMs);
+      if (Math.abs(at - order.returnDeliveredAt.getTime()) >= 60_000) plan.data.returnDeliveredAt = new Date(at);
     }
   }
   // Khách giữ hàng mà trước đây đã lỡ ghi mốc kiện về (bản chưa đọc cờ
@@ -325,7 +454,7 @@ export function planTiktokReturnUpdate(
   // đóng rồi thì sàn thôi trả trường này → giữ hạn đã lưu. Khách giữ hàng → xóa.
   if (refundOnly) {
     Object.assign(plan.data, complaintDuePatch(null, order));
-  } else if (tiktokReturnSolutionOf(newest) === ReturnSolution.RETURN_REFUND) {
+  } else if (solutionOf(newest) === ReturnSolution.RETURN_REFUND) {
     const due = tiktokReturnSellerDue(newest, plan.data.returnDeliveredAt ?? order.returnDeliveredAt ?? null);
     Object.assign(plan.data, complaintDuePatch(due ? { dueAt: due, provisional: false } : "keep", order));
   }
@@ -334,7 +463,7 @@ export function planTiktokReturnUpdate(
   const bySkuId = new Map<string, number>();
   if (!refundOnly) {
     for (const ro of alive) {
-      if (tiktokReturnSolutionOf(ro) !== ReturnSolution.RETURN_REFUND) continue;
+      if (solutionOf(ro) !== ReturnSolution.RETURN_REFUND) continue;
       for (const li of ro.return_line_items ?? []) {
         const sku = li.seller_sku?.trim() || li.sku_id?.trim() || "";
         if (!sku) continue;
@@ -349,6 +478,69 @@ export function planTiktokReturnUpdate(
   return plan;
 }
 
+/**
+ * Yêu cầu cần hỏi records để biết sàn đóng nó theo cách nào — null = không cần hỏi. Hàm thuần.
+ *
+ * TIẾT CHẾ lệnh gọi sàn — chỉ hỏi khi câu trả lời đổi được điều sẽ ghi:
+ *   · yêu cầu mới nhất còn sống là TRẢ HÀNG và sàn vừa đóng nó (trạng thái ĐÃ LƯU chưa phải
+ *     "đã đóng" → mỗi yêu cầu hỏi đúng một lần);
+ *   · đơn chưa có mốc kiện về (kiện về lúc Hubsell đang theo dõi thì mốc 48 giờ đã ghi rồi —
+ *     prod từ 26/11: 3.391 / 5.456 yêu cầu đóng thuộc diện này, không hỏi);
+ *   · kho chưa cầm kiện (kho quét rồi thì kho là căn cứ).
+ * `recheck` = xét lại đơn cũ: bỏ hai điều kiện "vừa đóng" + "chưa có mốc", thay bằng "mốc đã
+ * ghi lúc đóng" (đơn chưa từng có hạn 48 giờ — có hạn tức hãng đã báo kiện về).
+ */
+export function tiktokReturnClosureToAsk(
+  group: TikTokReturnOrder[],
+  order: TiktokReturnFlagState,
+  opts: { recheck?: boolean } = {}
+): TikTokReturnOrder | null {
+  const alive = group.filter((ro) => tiktokReturnSolutionOf(ro) !== null && !isDeadTiktokReturn(ro));
+  if (alive.length === 0) return null;
+  const newest = [...alive].sort((a, b) => toMs(b.update_time) - toMs(a.update_time))[0];
+  if (!newest.return_id) return null;
+  if (tiktokReturnSolutionOf(newest) !== ReturnSolution.RETURN_REFUND) return null;
+  if (!isTiktokReturnDelivered(newest.return_status)) return null;
+  if (order.returnStatus !== ReturnStatus.NONE && order.returnStatus !== ReturnStatus.AWAITING) return null;
+  if (opts.recheck) {
+    if (order.returnSolution !== ReturnSolution.RETURN_REFUND) return null;
+    if (!order.returnDeliveredAt || order.returnComplaintDueAt) return null;
+    return newest;
+  }
+  if (isTiktokReturnDelivered(order.platformReturnStatus)) return null;
+  if (order.returnDeliveredAt) return null;
+  return newest;
+}
+
+/**
+ * Công tắc hỏi records lúc yêu cầu trả hàng đóng — env TIKTOK_RETURN_CLOSURE_CHECK:
+ *   · "on" / "1"   = BẬT: ghi theo nhật ký;
+ *   · "0" / "off"  = tắt hẳn (không hỏi, ghi như trước 13/12/2026);
+ *   · còn lại / không đặt = CHẠY BÓNG: có hỏi + ghi log quyết định (tìm "[closure-shadow]")
+ *     nhưng dữ liệu ghi Y NHƯ CŨ — không đổi mốc kiện về, không đổi Lãi/Lỗ.
+ * Mặc định là chạy bóng (anh Trung 13/12/2026: "Push chạy bóng"): chỉ bật sau khi đã soi log
+ * + mô phỏng quảng cáo trước / sau. Bật = đặt env, không cần deploy mã.
+ */
+export function tiktokReturnClosureMode(): "off" | "shadow" | "on" {
+  const v = (process.env.TIKTOK_RETURN_CLOSURE_CHECK ?? "").trim().toLowerCase();
+  if (v === "0" || v === "off") return "off";
+  if (v === "on" || v === "1") return "on";
+  return "shadow";
+}
+
+/**
+ * Trần số lần hỏi records mỗi lượt ghi của một gian (env TIKTOK_RETURN_CLOSURE_MAX_PER_SWEEP).
+ * 60 là số TỰ CHỌN: prod 26/11–12/12 có ~120 yêu cầu / ngày cần hỏi trên TOÀN hệ thống; chỉ
+ * gian mới nối mới dồn (gian nhiều nhất 725 yêu cầu trong tuần đầu) — phần vượt trần để lượt sau.
+ */
+function closureCheckBudget(): number {
+  const v = Math.trunc(Number(process.env.TIKTOK_RETURN_CLOSURE_MAX_PER_SWEEP));
+  return Number.isFinite(v) && v >= 0 ? v : 60;
+}
+
+/** Hỏi records lỗi mà yêu cầu vừa đổi trong khoảng này → để lượt sau hỏi lại; cũ hơn → ghi như cũ. */
+const CLOSURE_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 export interface SyncTiktokReturnsResult extends SyncCompleteness {
   scanned: number;
   flagged: number;
@@ -360,6 +552,12 @@ export interface SyncTiktokReturnsResult extends SyncCompleteness {
   ordersNotFound: number;
   /** Số đơn có yêu cầu trả / đổi hàng mà sàn cho khách giữ hàng. */
   keptByBuyer: number;
+  /** Số yêu cầu vừa đóng đã hỏi records (1 lệnh gọi sàn mỗi yêu cầu). */
+  closureChecked: number;
+  /** Trong đó: sàn đóng mà không có căn cứ kiện về → không ghi mốc. */
+  closureNoArrival: number;
+  /** Đơn để lượt sau: vượt trần hỏi của lượt, hoặc hỏi lỗi khi yêu cầu vừa đóng. */
+  closurePending: number;
 }
 
 export interface SyncTiktokReturnsOptions {
@@ -413,7 +611,31 @@ function emptyReturnsResult(): SyncTiktokReturnsResult {
     itemsUpdated: 0,
     ordersNotFound: 0,
     keptByBuyer: 0,
+    closureChecked: 0,
+    closureNoArrival: 0,
+    closurePending: 0,
   };
+}
+
+/** Quyết định cho một đơn — lượt xét lại đơn cũ dùng để in báo cáo. */
+export interface TiktokReturnApplyPreview {
+  orderId: string;
+  orderCode: string;
+  returnId: string | null;
+  closure: TiktokReturnClosure | null;
+  plan: TiktokReturnUpdatePlan;
+}
+
+interface ApplyTiktokReturnOptions extends Omit<PlanTiktokReturnOptions, "closures"> {
+  /** Nhận quyết định của từng đơn (để in báo cáo) — không đổi việc ghi. */
+  observe?: (row: TiktokReturnApplyPreview) => void;
+  /** CHỈ XEM: không ghi đơn, không lập điều chỉnh hóa đơn, không gửi chuông. */
+  dryRun?: boolean;
+  /**
+   * Số lần hỏi records còn lại của CẢ lượt — nơi gọi chia lô (quét bù theo mã đơn) truyền
+   * cùng một đối tượng cho mọi lô. Không truyền = một trần riêng cho lần gọi này.
+   */
+  closureBudget?: { left: number };
 }
 
 /**
@@ -425,9 +647,13 @@ async function applyTiktokReturnGroups(
   channel: Channel,
   byOrder: Map<string, TikTokReturnOrder[]>,
   result: SyncTiktokReturnsResult,
-  opts: PlanTiktokReturnOptions = {}
-): Promise<void> {
+  opts: ApplyTiktokReturnOptions = {}
+): Promise<{ pendingOrderIds: string[] }> {
   const nowMs = Date.now();
+  const pendingOrderIds: string[] = [];
+  const closureMode = opts.recheckClosed ? "on" : tiktokReturnClosureMode();
+  const closureBudget = opts.closureBudget ?? { left: closureCheckBudget() };
+  let closureAuth: { accessToken: string; shopCipher: string } | null = null;
   const codes = [...byOrder.keys()];
   for (let i = 0; i < codes.length; i += ORDER_LOAD_CHUNK) {
     const chunk = codes.slice(i, i + ORDER_LOAD_CHUNK);
@@ -439,22 +665,95 @@ async function applyTiktokReturnGroups(
 
     for (const order of orders) {
       const group = byOrder.get(order.orderCode) ?? [];
-      const plan = planTiktokReturnUpdate(
-        group,
-        {
-          returnStatus: order.returnStatus,
-          returnRequestedAt: order.returnRequestedAt,
-          returnTrackingCode: order.returnTrackingCode,
-          returnSolution: order.returnSolution,
-          platformRefundAmount: Number(order.platformRefundAmount),
-          platformReturnStatus: order.platformReturnStatus,
-          returnDeliveredAt: order.returnDeliveredAt,
-          returnComplaintDueAt: order.returnComplaintDueAt,
-          returnComplaintDueProvisional: order.returnComplaintDueProvisional,
-        },
-        nowMs,
-        opts
-      );
+      const state: TiktokReturnFlagState = {
+        returnStatus: order.returnStatus,
+        returnRequestedAt: order.returnRequestedAt,
+        returnTrackingCode: order.returnTrackingCode,
+        returnSolution: order.returnSolution,
+        platformRefundAmount: Number(order.platformRefundAmount),
+        platformReturnStatus: order.platformReturnStatus,
+        returnDeliveredAt: order.returnDeliveredAt,
+        returnComplaintDueAt: order.returnComplaintDueAt,
+        returnComplaintDueProvisional: order.returnComplaintDueProvisional,
+      };
+
+      // Yêu cầu trả hàng vừa đóng mà đơn chưa có mốc kiện về → hỏi records một lần (đầu tệp).
+      let closure: TiktokReturnClosure | null = null;
+      const ask =
+        closureMode === "off" ? null : tiktokReturnClosureToAsk(group, state, { recheck: opts.recheckClosed === true });
+      if (ask && closureMode === "shadow") {
+        // CHẠY BÓNG: hỏi + ghi log, KHÔNG đổi gì ở việc ghi. Hết trần / sàn lỗi → thôi hỏi,
+        // đơn vẫn ghi ngay như cũ (không hoãn, không ném lỗi ra ngoài).
+        if (closureBudget.left > 0) {
+          closureBudget.left--;
+          try {
+            closureAuth ??= await getValidAccessToken(channel);
+            const records = await getReturnRecords({ ...closureAuth, returnId: String(ask.return_id) });
+            const seen = classifyTiktokReturnClosure(records);
+            result.closureChecked++;
+            if (seen.kind === "NO_ARRIVAL") result.closureNoArrival++;
+            const detail =
+              seen.kind === "ARRIVED"
+                ? ` luc ${seen.at.toISOString()} (${seen.by}); cach ghi cu = ${new Date(toMs(ask.update_time) || nowMs).toISOString()}`
+                : seen.kind === "UNKNOWN"
+                  ? ` su kien: ${records.map((r) => r.event ?? "?").join(" > ") || "(rong)"}`
+                  : "";
+            console.log(
+              `[TikTok][closure-shadow] don ${order.orderCode} yeu cau ${ask.return_id}: ${seen.kind}${detail}`
+            );
+          } catch (err) {
+            // Sàn quá tải / cổng hoãn → thôi hỏi tới hết lượt này.
+            if (err instanceof TiktokRateLimitError || err instanceof GatewayDeferError) closureBudget.left = 0;
+            console.warn(
+              `[TikTok][closure-shadow] don ${order.orderCode} yeu cau ${ask.return_id}: LOI doc nhat ky —`,
+              err instanceof Error ? err.message : err
+            );
+          }
+        }
+      } else if (ask) {
+        if (closureBudget.left <= 0) {
+          result.closurePending++;
+          pendingOrderIds.push(order.id);
+          continue;
+        }
+        closureBudget.left--;
+        try {
+          closureAuth ??= await getValidAccessToken(channel);
+          closure = classifyTiktokReturnClosure(
+            await getReturnRecords({ ...closureAuth, returnId: String(ask.return_id) })
+          );
+          result.closureChecked++;
+          if (closure.kind === "NO_ARRIVAL") result.closureNoArrival++;
+        } catch (err) {
+          // Sàn quá tải / cổng hoãn: để tầng gọi xếp lại cả việc — đơn đã ghi ở trên giữ nguyên.
+          if (err instanceof TiktokRateLimitError || err instanceof GatewayDeferError) throw err;
+          const fresh = nowMs - toMs(ask.update_time) < CLOSURE_RETRY_WINDOW_MS;
+          console.warn(
+            `[TikTok] Đơn ${order.orderCode} gian "${channel.shopName}": không đọc được nhật ký yêu cầu hoàn ${ask.return_id} — ${fresh || opts.recheckClosed ? "để lượt sau" : "ghi như cũ"}:`,
+            err instanceof Error ? err.message : err
+          );
+          if (fresh || opts.recheckClosed) {
+            result.closurePending++;
+            pendingOrderIds.push(order.id);
+            continue;
+          }
+        }
+      }
+      // Lượt xét lại đơn cũ chỉ đụng đúng đơn đã hỏi được nhật ký — đơn khác trong lô để nguyên.
+      const recheckThis = opts.recheckClosed === true && !!ask && !!closure;
+      const plan = planTiktokReturnUpdate(group, state, nowMs, {
+        historical: opts.historical,
+        recheckClosed: recheckThis,
+        closures: ask && closure ? new Map([[String(ask.return_id), closure]]) : undefined,
+      });
+      opts.observe?.({
+        orderId: order.id,
+        orderCode: order.orderCode,
+        returnId: ask ? String(ask.return_id) : null,
+        closure,
+        plan,
+      });
+      if (opts.dryRun || (opts.recheckClosed === true && !recheckThis)) continue;
       if (plan.flagged) result.flagged++;
       if (plan.unflagged) result.unflagged++;
       if (plan.trackingSaved) result.trackingSaved++;
@@ -518,6 +817,7 @@ async function applyTiktokReturnGroups(
       }
     }
   }
+  return { pendingOrderIds };
 }
 
 /**
@@ -629,6 +929,8 @@ export async function backfillTiktokReturnsByOrder(
 
   const { accessToken, shopCipher } = await getValidAccessToken(channel);
   const batchSize = lookupBatchSize();
+  /** Một trần hỏi records cho CẢ lượt quét bù của gian (không phải mỗi lô). */
+  const closureBudget = { left: closureCheckBudget() };
 
   for (let i = 0; i < candidates.length; i += batchSize) {
     if (i > 0) await new Promise((r) => setTimeout(r, LOOKUP_PAUSE_MS));
@@ -671,11 +973,23 @@ export async function backfillTiktokReturnsByOrder(
     const byOrder = groupReturnsByOrder(byId.values());
     result.scanned += byId.size;
     result.withReturns += byOrder.size;
-    await applyTiktokReturnGroups(channel, byOrder, result, { historical: true });
+    const { pendingOrderIds } = await applyTiktokReturnGroups(channel, byOrder, result, {
+      historical: true,
+      closureBudget,
+    });
 
-    // Đóng mốc cả lô: đơn sàn không có yêu cầu hoàn nào cũng không hỏi lại.
-    await markReturnLookupDone(batch.map((o) => o.id));
-    result.looked += batch.length;
+    // Đóng mốc cả lô: đơn sàn không có yêu cầu hoàn nào cũng không hỏi lại. Trừ đơn còn chờ
+    // đọc nhật ký lúc yêu cầu đóng (vượt trần / sàn lỗi) — lượt sau hỏi lại.
+    const pending = new Set(pendingOrderIds);
+    const done = batch.filter((o) => !pending.has(o.id));
+    await markReturnLookupDone(done.map((o) => o.id));
+    result.looked += done.length;
+    if (pending.size > 0) {
+      // Còn đơn chưa đọc được nhật ký → lượt sau làm tiếp; hết trần thì dừng luôn, khỏi tốn
+      // lệnh returns/search cho những lô chắc chắn phải hỏi lại.
+      result.more = true;
+      if (closureBudget.left <= 0) break;
+    }
   }
 
   return result;
@@ -733,5 +1047,72 @@ export async function syncTiktokReturnsForOrders(
   const byOrder = groupReturnsByOrder(byId.values());
   result.withReturns = byOrder.size;
   await applyTiktokReturnGroups(channel, byOrder, result);
+  return result;
+}
+
+// ============================================================
+// XÉT LẠI ĐƠN CŨ: yêu cầu trả hàng đã đóng, mốc kiện về ghi theo cách cũ (13/12/2026)
+// ============================================================
+
+export interface RecheckTiktokClosedReturnsResult extends SyncTiktokReturnsResult {
+  /** Quyết định của từng đơn tìm thấy (kể cả đơn không cần hỏi / không đổi gì). */
+  rows: TiktokReturnApplyPreview[];
+}
+
+/**
+ * Hỏi lại sàn cho các đơn đã ghi "kiện đã về" chỉ vì yêu cầu trả hàng đóng (trước 13/12/2026)
+ * rồi sửa theo nhật ký records: người bán hoàn tiền thẳng → khách giữ hàng (hạ cờ Chờ hàng
+ * về, gỡ mốc, Lãi/Lỗ thôi thu hồi giá vốn); sàn tự đóng không căn cứ → gỡ mốc; kiện về thật
+ * → sửa mốc về đúng giờ về. Đơn kho đã cầm kiện và đơn từng có hạn 48 giờ KHÔNG bị đụng.
+ *
+ * Mặc định CHỈ XEM (không ghi). Mỗi đơn hỏi tốn 1 lệnh records + phần chia của 1 lệnh
+ * returns/search mỗi lô; không áp trần mỗi lượt (nơi gọi tự giới hạn số đơn). Đơn đọc nhật
+ * ký lỗi nằm ở `closurePending` — chạy lại để làm tiếp. Dùng bởi
+ * scripts/tiktok-return-closure-recheck.ts.
+ */
+export async function recheckTiktokClosedReturns(
+  channel: Channel,
+  orderCodes: string[],
+  opts: { apply?: boolean } = {}
+): Promise<RecheckTiktokClosedReturnsResult> {
+  const result: RecheckTiktokClosedReturnsResult = { ...emptyReturnsResult(), rows: [] };
+  const codes = [...new Set(orderCodes.map((c) => String(c).trim()).filter(Boolean))];
+  if (codes.length === 0) return result;
+
+  const { accessToken, shopCipher } = await getValidAccessToken(channel);
+  const batchSize = lookupBatchSize();
+  for (let i = 0; i < codes.length; i += batchSize) {
+    if (i > 0) await new Promise((r) => setTimeout(r, LOOKUP_PAUSE_MS));
+    const wanted = new Set(codes.slice(i, i + batchSize));
+    const byId = new Map<string, TikTokReturnOrder>();
+    let pageToken: string | undefined;
+    let pages = 0;
+    do {
+      const page = await searchReturns({ accessToken, shopCipher, orderIds: [...wanted], pageSize: 50, pageToken });
+      pages++;
+      for (const ro of page.return_orders) {
+        if (!wanted.has(String(ro.order_id ?? "").trim())) {
+          throw new Error(
+            `returns/search trả yêu cầu hoàn của đơn ${ro.order_id ?? "?"} không nằm trong order_ids đã hỏi`
+          );
+        }
+        byId.set(String(ro.return_id), ro);
+      }
+      pageToken = page.next_page_token || undefined;
+    } while (pageToken && pages < MAX_PAGES);
+    result.pages += pages;
+    if (pageToken) {
+      // Chưa đọc hết yêu cầu hoàn của lô → không xét nửa chừng.
+      result.truncated = true;
+      continue;
+    }
+    result.scanned += byId.size;
+    await applyTiktokReturnGroups(channel, groupReturnsByOrder(byId.values()), result, {
+      recheckClosed: true,
+      closureBudget: { left: Number.POSITIVE_INFINITY },
+      dryRun: opts.apply !== true,
+      observe: (row) => result.rows.push(row),
+    });
+  }
   return result;
 }

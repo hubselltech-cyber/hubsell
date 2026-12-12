@@ -66,7 +66,11 @@ import {
   syncTiktokUnsettledEstimates,
 } from "../integrations/tiktok/service";
 import { backfillTiktokPriceDetails } from "../integrations/tiktok/price-detail";
-import { backfillTiktokReturnsByOrder, syncTiktokReturns } from "../integrations/tiktok/returns-sync";
+import {
+  backfillTiktokReturnsByOrder,
+  syncTiktokReturns,
+  tiktokReturnClosureMode,
+} from "../integrations/tiktok/returns-sync";
 import { syncTiktokCancelRequests } from "../integrations/tiktok/cancel-requests";
 
 /** Cửa sổ quét yêu cầu hủy TikTok (ngày) — sàn tự chấp nhận sau 48 h nên 3 ngày là dư. */
@@ -556,6 +560,12 @@ async function runFastTier(
           `[Auto-sync] Đơn hoàn TikTok "${channel.shopName}": +${ret.flagged} chờ về tay, ${ret.unflagged} hạ cờ, ${ret.itemsUpdated} dòng SKU trả (${ret.scanned} yêu cầu)`
         );
       }
+      // Yêu cầu trả hàng vừa đóng: đọc nhật ký một lần để biết kiện có về thật không (13/12/2026).
+      if (ret.closureChecked > 0 || ret.closurePending > 0) {
+        console.log(
+          `[Auto-sync] Đơn hoàn TikTok "${channel.shopName}": đọc nhật ký ${ret.closureChecked} yêu cầu vừa đóng — ${ret.closureNoArrival} không có căn cứ kiện về, ${ret.keptByBuyer} khách giữ hàng, ${ret.closurePending} để lượt sau${tiktokReturnClosureMode() === "shadow" ? " — CHẠY BÓNG, dữ liệu vẫn ghi như cũ" : ""}`
+        );
+      }
     } catch (err) {
       console.error(
         `[Auto-sync] Lỗi đồng bộ đơn hoàn TikTok "${channel.shopName}":`,
@@ -796,7 +806,7 @@ async function runHourlyTier(
       const b = await backfillTiktokReturnsByOrder(channel);
       if (b.looked > 0 || b.more) {
         console.log(
-          `[Auto-sync] Quét bù đơn hoàn TikTok "${channel.shopName}": hỏi sàn ${b.looked} đơn, ${b.withReturns} đơn có yêu cầu hoàn (${b.scanned} yêu cầu) — ${b.delivered} ghi kiện đã về, ${b.keptByBuyer} sàn cho khách giữ hàng, ${b.unflagged} hạ cờ, ${b.itemsUpdated} dòng SKU trả${b.more ? "; còn đơn chờ lượt sau" : ""}`
+          `[Auto-sync] Quét bù đơn hoàn TikTok "${channel.shopName}": hỏi sàn ${b.looked} đơn, ${b.withReturns} đơn có yêu cầu hoàn (${b.scanned} yêu cầu) — ${b.delivered} ghi kiện đã về, ${b.keptByBuyer} sàn cho khách giữ hàng, ${b.unflagged} hạ cờ, ${b.itemsUpdated} dòng SKU trả, đọc nhật ký ${b.closureChecked} yêu cầu đã đóng (${b.closureNoArrival} không có căn cứ kiện về, ${b.closurePending} để lượt sau)${b.more ? "; còn đơn chờ lượt sau" : ""}`
         );
       }
     } catch (err) {

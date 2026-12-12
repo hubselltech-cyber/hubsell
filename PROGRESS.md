@@ -6,6 +6,26 @@
 
 ---
 
+## Phiên 13/12 (~00:00–00:30) — Anh: "Sửa hết các ca chưa đúng" (yêu cầu trả hàng TikTok đóng ≠ kiện đã về) — PUSH Ở CHẾ ĐỘ CHẠY BÓNG (anh ~00:25: "Push chạy bóng và đặt lịch soi lại"), CHƯA BẬT, chưa sửa dữ liệu cũ
+
+- Lấy thêm số thật trước khi sửa (~12 lệnh gọi sàn, log tạm đã xóa). **Đính chính ca C phiên trước:** cách dò hạn 48 giờ vẫn chạy tốt (3.391 / 5.456 yêu cầu đóng từ 26/11 đã có mốc đúng lúc kiện về); mốc trễ chủ yếu là gian nối Hubsell sau ngày khách mở yêu cầu (1.828 / 2.065). `…_DELIVERED_TIMEOUT` = lúc kiện về + 48 giờ, khớp tới giây với 1 đơn có mốc đã lưu.
+- Mã: lúc yêu cầu trả hàng VỪA ĐÓNG mà đơn chưa có mốc kiện về + kho chưa cầm kiện → hỏi `returns/{id}/records` một lần rồi mới ghi. Kiện về thật → mốc đúng giờ về; người bán hoàn tiền thẳng (`DIRECT_REFUND`, khách chưa gửi) → khách giữ hàng (`REFUND_ONLY`: hạ cờ, không mốc, mất nguyên giá vốn); sàn tự đóng hết hạn (`SELLER_REJECT_RECEIVE_TIMEOUT`) → không ghi mốc, giữ Chờ hàng về; không phân loại được → ghi như cũ. Không migration. Env `TIKTOK_RETURN_CLOSURE_CHECK`: không đặt = CHẠY BÓNG (mặc định — có hỏi + ghi log `[closure-shadow]`, dữ liệu ghi y như cũ), `on` = bật thật, `0` = tắt hẳn; `TIKTOK_RETURN_CLOSURE_MAX_PER_SWEEP` (60, tự chọn).
+- Lệnh gọi sàn thêm: ≈ 120 lệnh `records` / ngày toàn hệ thống theo số 26/11–12/12 (gian đã nối từ trước ≈ 13 / ngày), chưa tính đơn quét bù lịch sử.
+- Script xét lại đơn cũ `backend/scripts/tiktok-return-closure-recheck.ts` — mặc định chỉ xem, `--apply` mới ghi; CHƯA chạy trên prod (phải push trước).
+- Kiểm local: tsc + `npm run build` backend sạch; `vitest run return tiktok` 51 tệp / 653 ca xanh (16 ca thuần + 9 ca DB mới, có ca chứng minh chạy bóng ghi y như cũ kể cả khi sàn lỗi / hết trần).
+- Chạy bóng: dừng khi log có khoảng 100 quyết định và không lỗi gọi sàn, tối đa 3 ngày (số tự chọn). Bật thật = đặt `TIKTOK_RETURN_CLOSURE_CHECK=on` trên cả web lẫn worker.
+- CHƯA: bật thật; **mô phỏng quảng cáo trước / sau** (bắt buộc trước khi bật); chạy script chỉ xem trên prod; sửa 74 + 359 đơn cũ; nhãn riêng trên app cho đơn "sàn đã hoàn tiền, không rõ kiện" (sau sửa đơn hiện lại "Đang hoàn về"); Shopee / Lazada. ⏳ Chờ anh duyệt.
+- Nhật ký: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 21 (chạy bóng ở 21.6).
+
+## Phiên 12/12 (~23:20–23:50) — Anh hỏi đơn TikTok `587293641962128754` hiện "Ship báo đã hoàn" dựa vào đâu — CHỈ KIỂM, chưa sửa mã
+
+- Căn cứ của nhãn: `returnDeliveredAt`, ghi vì yêu cầu trả hàng trên TikTok sang `RETURN_OR_REFUND_REQUEST_COMPLETE` — không phải hành trình hãng.
+- Đã kiểm prod (SQL chỉ đọc + `tiktok-return-leg-probe.ts` trên Shell worker 23:40, 3 lệnh gọi sàn): nhật ký yêu cầu có `BUYER_SHIPPED` 26/11 13:32 → `SELLER_REJECT_RECEIVE_TIMEOUT` 10/12 13:32 (đúng 14 ngày) → `REFUND_SUCCESS`. Sàn tự đóng vì hết hạn; không có mốc kiện về shop; hành trình đơn dừng ở "đã giao" 24/11. Mã vận đơn hoàn trùng mã chiều đi.
+- Tức nhãn báo oan cho ca này, và Lãi/Lỗ đang thu hồi giá vốn của đơn dù kho chưa cầm kiện (`returnGoodsRecovered`).
+- CHƯA: đếm số đơn cùng ca trên prod; kiểm Shopee / Lazada; sửa mã. ⏳ Chờ anh chốt hướng sửa (hỏi `records` một lần khi sang COMPLETE mà chưa có mốc kiện về) — đụng `returnDeliveredAt` nên phải mô phỏng quảng cáo trước khi push.
+- **Đếm đơn dính (đêm 12/12 ~23:50 → 00:00 13/12, anh: "Đếm đơn dính trước"):** 18.565 đơn TikTok Chờ hàng về có mốc kiện về (198 gian); 13.754 đơn mốc ghi lúc sàn đóng yêu cầu, chưa từng có hạn 48 giờ. Soi nhật ký 15 đơn mẫu (~39 lệnh gọi sàn) → BA ca: (A) sàn tự đóng do hết hạn — chỉ đơn anh hỏi, KHÔNG đếm được từ database (phép lọc ≥ 14 ngày sai 6 / 6); (B) người bán hoàn tiền thẳng `DIRECT_REFUND`, không kiện nào về mà vẫn ghi mốc + thu hồi giá vốn — 74 đơn, mẫu 4 / 4 ở một gian; (C) sàn tự gom kiện, hoàn tiền lúc khách giao, yêu cầu đóng đúng 12 ngày sau → mốc trễ 7–9 ngày, trong lúc đó hiện "Đang hoàn về". CHƯA sửa mã; ⏳ anh chốt làm ca nào trước.
+- Nhật ký: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 20 (số đếm ở 20.4). Log tạm trên worker đã xóa.
+
 ## Phiên 12/12 (~21:05–21:45) — Anh: ân hạn hết gói 7 ngày là nhiều (84 ngày / năm với khách mua tháng) → chốt "2 ngày và không trừ ngày ân hạn" — MÃ + BA TRANG PHÁP LÝ XONG Ở MÁY, CHƯA commit
 
 - Kiểm phép tính với mã: khách trả sau khi hết hạn thì kỳ mới tính từ ngày thu tiền (`recordPackagePaymentTx`) → mỗi ngày ân hạn là ngày miễn phí; 2 ngày còn hở 24 ngày / năm. Em nêu cách bịt hẳn (trừ ngày ân hạn vào kỳ mới), anh chốt KHÔNG làm — ⛔ đừng đề xuất lại.

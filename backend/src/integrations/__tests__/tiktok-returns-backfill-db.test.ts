@@ -27,6 +27,9 @@ vi.mock("../tiktok/client", async (importOriginal) => {
   const real = await importOriginal<typeof import("../tiktok/client")>();
   return {
     ...real,
+    // Nhật ký records rỗng → không phân loại được → ghi mốc như trước 13/12/2026 (ca riêng:
+    // tiktok-returns-closure-db.test.ts).
+    getReturnRecords: async () => [],
     searchReturns: async (p: { orderIds?: string[] }) => {
       api.calls.push(p.orderIds ?? []);
       if (api.fail) throw new Error("giả lập: sàn lỗi");

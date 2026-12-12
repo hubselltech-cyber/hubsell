@@ -12,14 +12,18 @@
 import { describe, expect, it } from "vitest";
 import { ReturnSolution, ReturnStatus } from "@prisma/client";
 import {
+  classifyTiktokReturnClosure,
   isDeadTiktokReturn,
   isTiktokBuyerKeepsItem,
   planTiktokReturnUpdate,
+  tiktokReturnClosureMode,
+  tiktokReturnClosureToAsk,
+  type TiktokReturnClosure,
   tiktokReturnParcelArrivedAt,
   tiktokReturnSellerDue,
   tiktokReturnSolutionOf,
 } from "../tiktok/returns-sync";
-import type { TikTokReturnOrder } from "../tiktok/client";
+import type { TikTokReturnOrder, TikTokReturnRecord } from "../tiktok/client";
 
 const NOW = 1_760_000_000_000;
 
@@ -472,5 +476,241 @@ describe("tiktokReturnSellerDue — hạn 48 giờ kiểm hàng là hạn khiế
       NOW
     );
     expect(plan.data.returnComplaintDueAt).toBeNull();
+  });
+});
+
+// ---------- Yêu cầu trả hàng ĐÓNG ≠ kiện đã về (13/12/2026) ----------
+// Nhật ký records THẬT (scripts/tiktok-return-leg-probe.ts chạy trên prod đêm 12/12/2026,
+// docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md mục 20–21), giờ Việt Nam:
+//   · 587293641962128754 — khách tự gửi, sàn tự đóng khi hết hạn 14 ngày;
+//   · 587412482890892513 — người bán hoàn tiền thẳng, không yêu cầu trả hàng;
+//   · 587545567833588832 — sàn gom kiện, mốc 48 giờ đã lưu 07/12 15:08:19, hết hạn kiểm 09/12 15:08:19;
+//   · 587541539433711080 — người bán bấm đã nhận 07/12 18:09:12.
+const vnSec = (s: string) => Date.parse(`${s}+07:00`) / 1000;
+const rec = (at: string, event: string, role = "SYSTEM"): TikTokReturnRecord => ({ create_time: vnSec(at), event, role });
+
+const REC_TIMEOUT = [
+  rec("2026-11-25T11:36:32", "ORDER_RETURN", "BUYER"),
+  rec("2026-11-26T11:36:34", "SELLER_REJECT_APPLICATION_TIMEOUT_RETURN"),
+  rec("2026-11-26T13:32:03", "BUYER_SHIPPED", "BUYER"),
+  rec("2026-12-10T13:32:04", "SELLER_REJECT_RECEIVE_TIMEOUT"),
+  rec("2026-12-10T13:32:07", "REFUND_SUCCESS"),
+];
+const REC_DIRECT = [
+  rec("2026-12-10T15:19:34", "ORDER_RETURN", "BUYER"),
+  rec("2026-12-10T15:19:39", "SELLER_AGGREE_RETURN", "SELLER"),
+  rec("2026-12-10T15:32:36", "DIRECT_REFUND", "SELLER"),
+  rec("2026-12-10T15:32:39", "REFUND_SUCCESS"),
+];
+const REC_DELIVERED = [
+  rec("2026-12-04T21:47:45", "ORDER_RETURN", "BUYER"),
+  rec("2026-12-04T21:47:46", "SELLER_AGGREE_RETURN", "SELLER"),
+  rec("2026-12-05T13:14:38", "BUYER_SHIPPED", "BUYER"),
+  rec("2026-12-05T13:14:42", "REFUND_SUCCESS"),
+  rec("2026-12-09T15:08:19", "SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT"),
+];
+const REC_CONFIRMED = [
+  rec("2026-12-05T18:43:18", "BUYER_SHIPPED", "BUYER"),
+  rec("2026-12-05T18:43:23", "REFUND_SUCCESS"),
+  rec("2026-12-07T18:09:12", "SELLER_CONFIRM_RECEIVE", "SELLER"),
+];
+
+describe("classifyTiktokReturnClosure — sàn đóng yêu cầu trả hàng theo cách nào", () => {
+  it("hết hạn 48 giờ kiểm hàng sau khi hãng giao kiện về → kiện về lúc sự kiện − 48 giờ (khớp mốc đã lưu)", () => {
+    const c = classifyTiktokReturnClosure(REC_DELIVERED);
+    expect(c).toEqual({ kind: "ARRIVED", at: new Date("2026-12-07T15:08:19+07:00"), by: "carrier" });
+  });
+
+  it("người bán bấm đã nhận → mốc = giờ bấm", () => {
+    expect(classifyTiktokReturnClosure(REC_CONFIRMED)).toEqual({
+      kind: "ARRIVED",
+      at: new Date("2026-12-07T18:09:12+07:00"),
+      by: "seller",
+    });
+  });
+
+  it("người bán hoàn tiền thẳng khi khách chưa gửi → khách giữ hàng", () => {
+    expect(classifyTiktokReturnClosure(REC_DIRECT)).toEqual({ kind: "KEPT_BY_BUYER" });
+  });
+
+  it("hoàn tiền thẳng SAU khi khách đã gửi kiện → chưa có căn cứ kiện về, KHÔNG coi là khách giữ hàng", () => {
+    const records = [rec("2026-12-01T09:00:00", "BUYER_SHIPPED", "BUYER"), rec("2026-12-02T09:00:00", "DIRECT_REFUND", "SELLER")];
+    expect(classifyTiktokReturnClosure(records)).toEqual({ kind: "NO_ARRIVAL" });
+  });
+
+  it("khách tự gửi, sàn tự đóng khi hết hạn 14 ngày → không có căn cứ kiện về", () => {
+    expect(classifyTiktokReturnClosure(REC_TIMEOUT)).toEqual({ kind: "NO_ARRIVAL" });
+  });
+
+  it("trọng tài / sự kiện lạ / nhật ký rỗng / sự kiện kiện về không có giờ → UNKNOWN (giữ cách ghi cũ)", () => {
+    const arbitration = [
+      rec("2026-11-07T14:49:49", "BUYER_SHIPPED", "BUYER"),
+      rec("2026-11-07T15:57:54", "SELLER_REJECT_RECEIVE", "SELLER"),
+      rec("2026-11-08T17:18:58", "ARBITRATION_SUPPORT_BUYER_CONFIRM_RECEIVE"),
+      rec("2026-11-08T17:19:02", "REFUND_SUCCESS"),
+    ];
+    expect(classifyTiktokReturnClosure(arbitration)).toEqual({ kind: "UNKNOWN" });
+    expect(classifyTiktokReturnClosure([])).toEqual({ kind: "UNKNOWN" });
+    expect(classifyTiktokReturnClosure([{ event: "SELLER_CONFIRM_RECEIVE" }])).toEqual({ kind: "UNKNOWN" });
+  });
+
+  it("vừa có hãng báo giao vừa có người bán bấm nhận → lấy mốc sớm hơn", () => {
+    const c = classifyTiktokReturnClosure([...REC_CONFIRMED, rec("2026-12-09T17:57:19", "SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT")]);
+    expect(c).toEqual({ kind: "ARRIVED", at: new Date("2026-12-07T17:57:19+07:00"), by: "carrier" });
+  });
+});
+
+describe("yêu cầu trả hàng vừa đóng — hỏi records một lần rồi mới ghi mốc", () => {
+  const DONE = ro({ return_status: "RETURN_OR_REFUND_REQUEST_COMPLETE", update_time: vnSec("2026-12-10T13:32:14") });
+  const WAITING = {
+    ...NONE,
+    returnStatus: ReturnStatus.AWAITING,
+    returnRequestedAt: new Date(1_759_990_000 * 1000),
+    returnTrackingCode: "RT123",
+    returnSolution: ReturnSolution.RETURN_REFUND,
+    platformRefundAmount: 150000,
+    platformReturnStatus: "BUYER_SHIPPED_ITEM",
+  };
+  const withClosure = (c: TiktokReturnClosure) => ({ closures: new Map([["R1", c]]) });
+
+  it("chọn đúng yêu cầu cần hỏi: vừa đóng, chưa có mốc, kho chưa cầm kiện", () => {
+    expect(tiktokReturnClosureToAsk([DONE], WAITING)?.return_id).toBe("R1");
+    expect(tiktokReturnClosureToAsk([DONE], NONE)?.return_id).toBe("R1"); // lần đầu thấy đã là đóng
+    // Không hỏi: chưa đóng · đã có mốc 48 giờ · kho đã quét · lượt trước đã thấy đóng · chỉ hoàn tiền · khách giữ hàng theo cờ sàn · yêu cầu chết
+    expect(tiktokReturnClosureToAsk([ro({ return_status: "BUYER_SHIPPED_ITEM" })], WAITING)).toBeNull();
+    expect(tiktokReturnClosureToAsk([DONE], { ...WAITING, returnDeliveredAt: new Date(1) })).toBeNull();
+    expect(tiktokReturnClosureToAsk([DONE], { ...WAITING, returnStatus: ReturnStatus.RECEIVED })).toBeNull();
+    expect(
+      tiktokReturnClosureToAsk([DONE], { ...WAITING, platformReturnStatus: "RETURN_OR_REFUND_REQUEST_COMPLETE" })
+    ).toBeNull();
+    expect(tiktokReturnClosureToAsk([{ ...DONE, return_type: "REFUND" }], NONE)).toBeNull();
+    expect(tiktokReturnClosureToAsk([{ ...DONE, can_buyer_keep_item: true }], NONE)).toBeNull();
+    expect(tiktokReturnClosureToAsk([ro({ return_status: "RETURN_OR_REFUND_REQUEST_CANCEL" })], WAITING)).toBeNull();
+  });
+
+  it("sàn tự đóng vì hết hạn → KHÔNG ghi mốc kiện về, đơn vẫn Chờ hàng về; lượt sau không ghi bù bằng update_time", () => {
+    const plan = planTiktokReturnUpdate([DONE], WAITING, NOW, withClosure({ kind: "NO_ARRIVAL" }));
+    expect(plan.delivered).toBe(false);
+    expect(plan.data.returnDeliveredAt).toBeUndefined();
+    expect(plan.data.returnStatus).toBeUndefined();
+    expect(plan.unflagged).toBe(false);
+    expect(plan.data.platformReturnStatus).toBe("RETURN_OR_REFUND_REQUEST_COMPLETE");
+
+    // Lượt quét sau: trạng thái đã lưu là "đã đóng", không hỏi lại, không có closures.
+    const stored = { ...WAITING, platformReturnStatus: "RETURN_OR_REFUND_REQUEST_COMPLETE" };
+    const next = planTiktokReturnUpdate([DONE], stored, NOW);
+    expect(Object.keys(next.data)).toHaveLength(0);
+    expect(next.delivered).toBe(false);
+  });
+
+  it("đơn lần đầu thấy đã đóng vì hết hạn (lượt thường) → cắm Chờ hàng về, không mốc; quét bù lịch sử → không cắm, không mốc", () => {
+    const live = planTiktokReturnUpdate([DONE], NONE, NOW, withClosure({ kind: "NO_ARRIVAL" }));
+    expect(live.flagged).toBe(true);
+    expect(live.data.returnDeliveredAt).toBeUndefined();
+    const old = planTiktokReturnUpdate([DONE], NONE, NOW, { ...withClosure({ kind: "NO_ARRIVAL" }), historical: true });
+    expect(old.flagged).toBe(false);
+    expect(old.data.returnSolution).toBe(ReturnSolution.RETURN_REFUND);
+    expect(old.data.returnDeliveredAt).toBeUndefined();
+  });
+
+  it("người bán hoàn tiền thẳng → khách giữ hàng: hạ cờ Chờ hàng về, giải pháp REFUND_ONLY, không mốc, SKU trả về 0", () => {
+    const plan = planTiktokReturnUpdate([DONE], WAITING, NOW, withClosure({ kind: "KEPT_BY_BUYER" }));
+    expect(plan.keptByBuyer).toBe(true);
+    expect(plan.unflagged).toBe(true);
+    expect(plan.data.returnStatus).toBe(ReturnStatus.NONE);
+    expect(plan.data.returnSolution).toBe(ReturnSolution.REFUND_ONLY);
+    expect(plan.data.returnDeliveredAt).toBeUndefined();
+    expect(plan.delivered).toBe(false);
+    expect(plan.itemReturns?.size).toBe(0);
+  });
+
+  it("đã chốt khách giữ hàng lúc đóng → lượt sau KHÔNG lật về 'hàng về' dù return_type vẫn là trả hàng", () => {
+    const stored = {
+      ...NONE,
+      returnSolution: ReturnSolution.REFUND_ONLY,
+      platformRefundAmount: 150000,
+      platformReturnStatus: "RETURN_OR_REFUND_REQUEST_COMPLETE",
+    };
+    expect(tiktokReturnClosureToAsk([DONE], stored)).toBeNull();
+    const next = planTiktokReturnUpdate([DONE], stored, NOW);
+    expect(Object.keys(next.data)).toHaveLength(0);
+    expect(next.flagged).toBe(false);
+    expect(next.delivered).toBe(false);
+  });
+
+  it("kiện về thật mà Hubsell chưa từng thấy mốc 48 giờ → ghi đúng giờ kiện về, không phải giờ sàn đóng", () => {
+    const at = new Date("2026-12-07T15:08:19+07:00");
+    const plan = planTiktokReturnUpdate([DONE], WAITING, Date.parse("2026-12-12T00:00:00+07:00"), withClosure({ kind: "ARRIVED", at, by: "carrier" }));
+    expect(plan.delivered).toBe(true);
+    expect(plan.data.returnDeliveredAt?.toISOString()).toBe(at.toISOString());
+  });
+
+  it("nhật ký không phân loại được / không hỏi (kho đã cầm kiện, công tắc tắt) → ghi update_time như trước", () => {
+    const unknown = planTiktokReturnUpdate([DONE], WAITING, NOW, withClosure({ kind: "UNKNOWN" }));
+    expect(unknown.data.returnDeliveredAt?.getTime()).toBe(vnSec("2026-12-10T13:32:14") * 1000);
+    const inHand = planTiktokReturnUpdate([DONE], { ...WAITING, returnStatus: ReturnStatus.RECEIVED }, NOW);
+    expect(inHand.data.returnDeliveredAt?.getTime()).toBe(vnSec("2026-12-10T13:32:14") * 1000);
+    // Kho quét SAU khi yêu cầu đã đóng không mốc → vẫn ghi mốc sàn như trước (kho là căn cứ).
+    const scannedLater = planTiktokReturnUpdate(
+      [DONE],
+      { ...WAITING, returnStatus: ReturnStatus.RECEIVED, platformReturnStatus: "RETURN_OR_REFUND_REQUEST_COMPLETE" },
+      NOW
+    );
+    expect(scannedLater.delivered).toBe(true);
+  });
+
+  it("xét lại đơn cũ: gỡ mốc ghi oan / sửa mốc về đúng giờ / hạ cờ khách giữ hàng; không có nhật ký thì không đụng", () => {
+    const old = {
+      ...WAITING,
+      platformReturnStatus: "RETURN_OR_REFUND_REQUEST_COMPLETE",
+      returnDeliveredAt: new Date("2026-12-10T13:32:14+07:00"),
+    };
+    expect(tiktokReturnClosureToAsk([DONE], old)).toBeNull(); // lượt thường không hỏi lại
+    expect(tiktokReturnClosureToAsk([DONE], old, { recheck: true })?.return_id).toBe("R1");
+    // Đơn từng có hạn 48 giờ (hãng đã báo kiện về) hoặc kho đã cầm kiện → không xét lại.
+    expect(tiktokReturnClosureToAsk([DONE], { ...old, returnComplaintDueAt: new Date(2) }, { recheck: true })).toBeNull();
+    expect(tiktokReturnClosureToAsk([DONE], { ...old, returnStatus: ReturnStatus.RECEIVED }, { recheck: true })).toBeNull();
+
+    const cleared = planTiktokReturnUpdate([DONE], old, NOW, { ...withClosure({ kind: "NO_ARRIVAL" }), recheckClosed: true });
+    expect(cleared.data.returnDeliveredAt).toBeNull();
+    expect(cleared.data.returnStatus).toBeUndefined();
+
+    const at = new Date("2026-12-07T15:08:19+07:00");
+    const moved = planTiktokReturnUpdate([DONE], old, Date.parse("2026-12-12T00:00:00+07:00"), {
+      ...withClosure({ kind: "ARRIVED", at, by: "carrier" }),
+      recheckClosed: true,
+    });
+    expect(moved.data.returnDeliveredAt?.toISOString()).toBe(at.toISOString());
+
+    const kept = planTiktokReturnUpdate([DONE], old, NOW, { ...withClosure({ kind: "KEPT_BY_BUYER" }), recheckClosed: true });
+    expect(kept.data.returnDeliveredAt).toBeNull();
+    expect(kept.data.returnStatus).toBe(ReturnStatus.NONE);
+    expect(kept.data.returnSolution).toBe(ReturnSolution.REFUND_ONLY);
+
+    const untouched = planTiktokReturnUpdate([DONE], old, NOW, { ...withClosure({ kind: "UNKNOWN" }), recheckClosed: true });
+    expect(Object.keys(untouched.data)).toHaveLength(0);
+  });
+
+  it("công tắc env: mặc định CHẠY BÓNG; on / 1 = bật; 0 / off = tắt", () => {
+    const prev = process.env.TIKTOK_RETURN_CLOSURE_CHECK;
+    try {
+      delete process.env.TIKTOK_RETURN_CLOSURE_CHECK;
+      expect(tiktokReturnClosureMode()).toBe("shadow");
+      for (const v of ["on", "ON", "1"]) {
+        process.env.TIKTOK_RETURN_CLOSURE_CHECK = v;
+        expect(tiktokReturnClosureMode()).toBe("on");
+      }
+      for (const v of ["0", "off"]) {
+        process.env.TIKTOK_RETURN_CLOSURE_CHECK = v;
+        expect(tiktokReturnClosureMode()).toBe("off");
+      }
+      process.env.TIKTOK_RETURN_CLOSURE_CHECK = "shadow";
+      expect(tiktokReturnClosureMode()).toBe("shadow");
+      process.env.TIKTOK_RETURN_CLOSURE_CHECK = "gi-do-la";
+      expect(tiktokReturnClosureMode()).toBe("shadow");
+    } finally {
+      if (prev === undefined) delete process.env.TIKTOK_RETURN_CLOSURE_CHECK;
+      else process.env.TIKTOK_RETURN_CLOSURE_CHECK = prev;
+    }
   });
 });

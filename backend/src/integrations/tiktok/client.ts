@@ -999,6 +999,40 @@ export async function searchReturns(
   return { return_orders: d.return_orders ?? [], next_page_token: d.next_page_token };
 }
 
+/**
+ * Một dòng nhật ký của yêu cầu hoàn (GET returns/{return_id}/records). Tên `event` là mã
+ * của sàn, không đổi theo ngôn ngữ — payload thật 12/12/2026 (docs/DOI-SOAT-DON-HOAN-HANG-
+ * LOAT-VA-THAT-THU.md mục 20): ORDER_RETURN, SELLER_AGGREE_RETURN, BUYER_SHIPPED,
+ * REFUND_SUCCESS, DIRECT_REFUND, SELLER_CONFIRM_RECEIVE, SELLER_REJECT_RECEIVE_TIMEOUT,
+ * SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT… `create_time` là Unix giây.
+ */
+export interface TikTokReturnRecord {
+  create_time?: number;
+  event?: string;
+  /** BUYER | SELLER | SYSTEM */
+  role?: string;
+  description?: string;
+  note?: string;
+  [k: string]: unknown;
+}
+
+/** Nhật ký sự kiện của MỘT yêu cầu hoàn — 1 lệnh gọi sàn. */
+export async function getReturnRecords(
+  params: { accessToken: string; shopCipher: string; returnId: string },
+  cfg: TikTokConfig = getTikTokConfig()
+): Promise<TikTokReturnRecord[]> {
+  const d = await callApi<{ records?: TikTokReturnRecord[] }>(
+    {
+      path: `/return_refund/202309/returns/${encodeURIComponent(params.returnId)}/records`,
+      accessToken: params.accessToken,
+      shopCipher: params.shopCipher,
+      query: { locale: "vi-VN" },
+    },
+    cfg
+  );
+  return d.records ?? [];
+}
+
 // ============================================================
 // YÊU CẦU HỦY ĐƠN (Return & Refund API 202309 — cancellations)
 //
