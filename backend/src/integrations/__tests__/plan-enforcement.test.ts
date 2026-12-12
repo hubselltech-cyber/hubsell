@@ -3,7 +3,8 @@
 //   · Chưa có thuê bao → không giới hạn, không bao giờ khóa.
 //   · Trần đơn bậc thang: <80% ok → 80% warn → 100% over (mở ân hạn 7 ngày,
 //     ghi overQuotaSince) → 120% HOẶC quá ân hạn = locked; sang tháng tự reset.
-//   · Gói hết hạn: trong ân hạn 7 ngày chỉ cảnh báo, quá ân hạn khóa (EXPIRED).
+//   · Gói hết hạn: trong ân hạn (2 ngày từ mốc hiệu lực 01/01/2027, trước đó 7 ngày) chỉ cảnh
+//     báo, quá ân hạn khóa (EXPIRED). Ca dưới dùng 1 ngày / 8 ngày — đúng ở cả hai mức.
 //   · Chặn cứng: assertChannelSlot chỉ đếm gian ACTIVE (ngắt kết nối = trống
 //     chỗ), assertStaffSlot đếm nhân viên hiện có; đủ chỗ thì không ném.
 // ============================================================
@@ -14,6 +15,8 @@ import {
   PlanLimitError,
   assertChannelSlot,
   assertStaffSlot,
+  expiredGraceDaysFor,
+  expiredLockDeadline,
   getOwnerPlanState,
   invalidatePlanState,
 } from "../../services/plan-enforcement";
@@ -169,15 +172,18 @@ describe("getOwnerPlanState — trần đơn bậc thang", () => {
 });
 
 describe("getOwnerPlanState — gói hết hạn", () => {
-  it("hết hạn 2 ngày (trong ân hạn 7 ngày): cảnh báo nhưng CHƯA khóa", async () => {
+  it("hết hạn 1 ngày (trong ân hạn): cảnh báo nhưng CHƯA khóa, mốc khóa = kỳ hạn + số ngày ân hạn của kỳ đó", async () => {
+    const periodEnd = new Date(Date.now() - 1 * DAY_MS);
     await prisma.subscription.update({
       where: { userId: ownerId },
-      data: { currentPeriodEnd: new Date(Date.now() - 2 * DAY_MS) },
+      data: { currentPeriodEnd: periodEnd },
     });
     const st = await freshState();
     expect(st.subscription?.status).toBe("EXPIRED");
     expect(st.expiry.expired).toBe(true);
     expect(st.locked).toBe(false);
+    expect(st.expiry.graceDays).toBe(expiredGraceDaysFor(periodEnd));
+    expect(st.expiry.lockDeadline?.getTime()).toBe(expiredLockDeadline(periodEnd).getTime());
   });
 
   it("hết hạn 8 ngày (quá ân hạn): khóa vì EXPIRED", async () => {

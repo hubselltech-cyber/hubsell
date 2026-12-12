@@ -4,6 +4,9 @@
 > việc cập nhật đơn hàng, tốn hạ tầng mà chẳng được gì"*. Tài liệu này là nguồn
 > sự thật của cơ chế; mã ở `backend/src/services/plan-hibernation.ts` và
 > `backend/src/workers/plan-hibernate.ts`.
+>
+> **12/12/2026 — ân hạn 7 → 2 ngày** cho kỳ hạn kết thúc từ 01/01/2027 (mục 9). Các chỗ ghi
+> "7 ngày" bên dưới là luật lúc viết; kỳ kết thúc trước mốc vẫn theo 7 ngày.
 
 ## 1. Vì sao đổi luật
 
@@ -20,7 +23,7 @@ tồn 6h. Ở mốc thiết kế 50.000 khách, gian "ma" có thể nhiều hơn
 | Tình huống | Tầng giá trị gia tăng | Đồng bộ đơn / tồn kho |
 |---|---|---|
 | Vượt trần đơn quá ân hạn (lý do `ORDERS`) | Khóa | **Vẫn đồng bộ** (luật 22/08 giữ) |
-| Hết gói quá ân hạn `EXPIRED_GRACE_DAYS` = 7 ngày (lý do `EXPIRED`) | Khóa | **Ngủ đông** |
+| Hết gói quá ân hạn (lý do `EXPIRED`) — 2 ngày từ 01/01/2027, trước đó 7 ngày (mục 9) | Khóa | **Ngủ đông** |
 
 Ngủ đông = cột `Channel.hibernatedAt` khác NULL trên mọi gian sàn (Shopee, Lazada,
 TikTok; gian OFFLINE không đụng) của chủ shop đó:
@@ -61,7 +64,8 @@ truy vấn chỉ là dây an toàn thứ hai. Không để NULL vì `nextFastSyn
 - Nhịp **6 giờ**, lượt đầu 5 phút sau khi bật — **số tự chọn** (ân hạn tính theo
   ngày, không cần dày). Tắt bằng env `PLAN_HIBERNATE_OFF=1` (đường lui: gian đã
   ngủ vẫn ngủ; muốn thức hết thì chạy SQL mục 6).
-- Điều kiện (`hibernationCandidatesWhere`): `subscriptions.currentPeriodEnd < now − 7 ngày`
+- Điều kiện (`hibernationCandidatesWhere`): kỳ hạn quá ân hạn — `pastExpiredGraceWhere`, mục 9
+  (lúc viết: `subscriptions.currentPeriodEnd < now − 7 ngày`)
   (chỉ mục sẵn trên `currentPeriodEnd`), chủ không phải tài khoản điều hành nền
   tảng, và còn ít nhất một gian sàn `ACTIVE` chưa có cờ. Không lọc theo `status`
   thuê bao: `CANCELLED`/`EXPIRED` có kỳ hạn cũng ngủ — cùng cách suy `expired` của
@@ -153,3 +157,85 @@ where "hibernatedAt" is not null;
   `hubsell-data-retention`, đừng tự mở lại).
 - Test tích hợp trên database cho `hibernateExpiredOwners` / `wakeHibernatedChannelsTx`
   (hiện chỉ test hàm thuần, 11 ca `plan-hibernation.test.ts`).
+
+## 9. 12/12/2026 — ân hạn hết gói 7 → 2 ngày (anh Trung chốt)
+
+**Vì sao.** Khách mua từng tháng trả trễ thì kỳ mới tính **từ ngày thu tiền**
+(`recordPackagePaymentTx`: chỉ nối tiếp khi kỳ cũ còn hạn), nên mỗi ngày ân hạn là một ngày
+miễn phí: 7 × 12 = 84 ngày / năm → khó bán gói năm. Em nêu thêm cách bịt hẳn (trừ ngày ân
+hạn vào kỳ mới); anh chốt: **"2 ngày và không trừ ngày ân hạn. 24 ngày vẫn chấp nhận được"**
+— ⛔ đừng đề xuất lại việc trừ ngày ân hạn / nối kỳ lùi về ngày hết hạn.
+
+**Mã (ở máy, chưa commit).** `backend/src/services/plan-enforcement.ts`:
+
+- `EXPIRED_GRACE_DAYS = 2`, `EXPIRED_GRACE_DAYS_LEGACY = 7`,
+  `EXPIRED_GRACE_CHANGE_AT = 00:00 01/01/2027 giờ Việt Nam`.
+- `expiredGraceDaysFor(periodEnd)`: kỳ hạn **kết thúc từ mốc trở đi** → 2 ngày; kết thúc trước
+  mốc → vẫn 7 ngày. `expiredLockDeadline(periodEnd)` = mốc khóa trên màn khách.
+- `pastExpiredGraceWhere(now)`: MỘT điều kiện Prisma cho cả worker ngủ đông
+  (`hibernationCandidatesWhere`) lẫn CRM rời bỏ (`careChurnCandidatesWhere` + dây an toàn
+  trong `churnExpiredOwners`); test quét từng giờ quanh mốc xác nhận nó khớp `expiredLockDeadline`.
+  `hibernationCutoff` đã gỡ.
+- `/api/subscription/me` trả thêm `expiry.graceDays`; app mobile dùng cho câu nhắc trước hạn
+  (`plan-ui.ts`, trước ghi cứng "Sau đó 7 ngày" — **cần OTA**, bản app cũ vẫn in 7).
+- Chuông lúc đặt cờ + nhật ký CRM ghi đúng số ngày của kỳ đó. Chữ HQ: "quá 2 ngày ân hạn".
+- KHÔNG đổi: ân hạn vượt trần đơn (`ORDER_GRACE_DAYS` = 7, dùng thử / thuê bao chưa trả tiền),
+  hạn trả phí vượt 1 ngày, luật tính kỳ mới, nhịp worker 6 giờ.
+
+**Vì sao có mốc hiệu lực.** (1) Điều khoản mục 7, Chính sách thanh toán mục 3, Quy chế mục 13 và hồ
+sơ Bộ Công Thương khoản 16 đang ghi "ân hạn 7 ngày"; Điều khoản mục 15 buộc báo trước tối
+thiểu 15 ngày. (2) Khách đang ở ngày 3–7 của ân hạn đã nhận chuông ghi rõ ngày khóa. Mốc
+01/01/2027 là **mặc định em tự chọn** (12/12 + 15 ngày = sớm nhất 27/12, làm tròn sang đầu
+năm) → Điều khoản mới phải đăng **trước 17/12/2026**; không kịp thì lùi hằng số. Lượt khóa
+đầu tiên theo mức 2 ngày: 03/01/2027.
+
+**Hệ quả đã nêu với anh.** Ba việc cùng dời về ngày thứ 2 (khóa tính năng nâng cao, ngủ đông,
+CRM "Đã rời bỏ"); dùng thử thực tế 14 + 2 = 16 ngày (trước 21); khách chuyển khoản tay tối
+thứ Sáu có thể ngủ đông trước khi HQ ghi nhận (thức lại ngay khi ghi nhận, tự kéo bù đơn).
+Worker chạy 6 giờ một lượt nên ngủ đông thật rơi vào 2 ngày → 2 ngày 6 giờ sau hạn.
+
+**Câu chữ pháp lý — anh duyệt 12/12 tối ("Duyệt, sửa landing", gồm cả mốc 01/01/2027); ĐÃ SỬA
+ở máy, chưa commit / push** (`hubsell-landing` là kho git riêng): ba trang dưới + `updatedAt`
+cả ba = 12/12/2026 + `TERMS_VERSION = "2026-12-12"` ở `backend/src/lib/legal.ts`. Đã mở landing
+local soi ba trang: đúng câu, đúng ngày cập nhật, không còn "ân hạn 7 ngày rồi", không lỗi
+console. ⚠️ Ngày in trên trang là 12/12 — push muộn hơn thì đổi lại cho khớp ngày đăng thật, và
+phải đăng trước 17/12 thì mốc 01/01/2027 mới đủ 15 ngày báo trước.
+
+- `/terms` mục 7 (dòng 150): "Hết hạn gói: trong thời gian ân hạn 2 ngày kể từ ngày hết hạn,
+  Hubsell vẫn đồng bộ đơn hàng, tồn kho và giữ đủ tính năng. Quá ân hạn mà chưa gia hạn, các
+  tính năng nâng cao tạm khóa và việc đồng bộ đơn hàng, tồn kho tạm ngừng cho đến khi gia hạn;
+  khi gia hạn, đồng bộ nối lại ngay và đơn phát sinh trong lúc tạm ngừng được kéo bù (tối đa 90
+  ngày). Dữ liệu của bạn không bị xóa vì hết hạn gói. Kỳ hạn kết thúc trước ngày 01/01/2027
+  vẫn áp dụng thời gian ân hạn 7 ngày."
+- `/payment` mục 3 (dòng 82): "Không tự động gia hạn: hết kỳ mà chưa có thanh toán mới, tài khoản
+  chuyển sang ân hạn 2 ngày (kỳ hạn kết thúc trước 01/01/2027: 7 ngày) rồi tạm khóa tính năng
+  nâng cao và tạm ngừng đồng bộ theo Điều khoản dịch vụ; dữ liệu không bị xóa."
+- `/quy-che` mục 13 (dòng 373): "(ii) hết hạn gói mà không gia hạn: ân hạn 2 ngày (kỳ hạn kết
+  thúc trước 01/01/2027: 7 ngày) rồi tạm khóa tính năng nâng cao và tạm ngừng đồng bộ đơn, tồn
+  kho cho đến khi gia hạn, dữ liệu không bị xóa;"
+- Hai câu trên sửa luôn điểm đã lệch từ 15/10: trang đang đăng chưa nói đồng bộ tạm ngừng sau
+  ân hạn (Quy chế còn ghi "đồng bộ đơn và tồn kho vẫn chạy").
+
+**Kiểm.** `tsc` backend / frontend / mobile sạch, `npm run build` backend sạch; 81 ca ở 6 tệp
+(`plan-hibernation`, `care-auto-status`, `care-auto-status-db`, `plan-enforcement`,
+`plan-overage`, `plan-chime-dedupe`) xanh trên DB dev. Ca DB dùng 1 ngày / 8 ngày để đúng ở cả
+hai mức; ca mốc hiệu lực dùng ngày cố định nên không hỏng khi qua 01/01/2027.
+
+**Thông báo cho khách — em soạn, CHƯA gửi, chờ anh duyệt câu chữ + kênh.** Điều khoản mục 15
+cho phép báo qua email hoặc trong ứng dụng. Em đề nghị chuông trong ứng dụng (thư đang bị giới
+hạn 25 thư / ngày và đợt thư Bán tại quầy chạy tới 31/12); chưa có sẵn lệnh phát chuông cho
+mọi chủ shop — cần viết script một lần khi anh gật.
+
+> **Tiêu đề:** Cập nhật Điều khoản dịch vụ: thời gian ân hạn khi hết hạn gói
+>
+> **Nội dung:** Từ ngày 01/01/2027, thời gian ân hạn sau khi gói hết hạn là 2 ngày (trước đây
+> 7 ngày). Quá ân hạn mà chưa gia hạn, các tính năng nâng cao tạm khóa và việc đồng bộ đơn hàng,
+> tồn kho tạm ngừng; gia hạn là nối lại ngay và tự kéo bù đơn. Dữ liệu của bạn không bị xóa. Kỳ
+> hạn kết thúc trước 01/01/2027 vẫn được ân hạn 7 ngày. Chi tiết tại hubsell.vn/terms, mục 7.
+> — Hiếu, Hubsell
+
+**Chưa.** Chưa đo production (bao nhiêu khách đang trong ân hạn, khách thật trả trễ mấy ngày);
+chưa đo kế hoạch câu lệnh có `OR` trên `subscriptions` (bảng một dòng mỗi chủ shop, worker 6
+giờ một lượt); chưa soi màn web HQ / app; chưa gửi thông báo khách; chưa cập nhật hồ sơ Bộ Công
+Thương khoản 16 (việc của anh trên cổng); chưa OTA; chưa commit / push cả hai kho.
+**Sau 08/01/2027:** gỡ `EXPIRED_GRACE_DAYS_LEGACY`, `EXPIRED_GRACE_CHANGE_AT`, nhánh `OR`.

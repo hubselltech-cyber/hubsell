@@ -7932,7 +7932,8 @@ export interface MySubscriptionResponse {
     /** Hết ân hạn (khóa) sau mốc này — null khi chưa chạm 100%. */
     graceDeadline: string | null;
   };
-  expiry: { expired: boolean; lockDeadline: string | null; locked: boolean };
+  /** graceDays: số ngày ân hạn của kỳ đang chạy (2; kỳ kết thúc trước 01/01/2027 còn 7). */
+  expiry: { expired: boolean; lockDeadline: string | null; locked: boolean; graceDays?: number };
   locked: boolean;
   lockedReason: "ORDERS" | "EXPIRED" | "OVERAGE_UNPAID" | null;
   /**

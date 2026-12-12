@@ -2750,7 +2750,7 @@ cần một lát riêng. Các test còn lại của pack-video + luật + thông
 
 ### 35.2 Cổng mở cho ai (em chọn theo đề nghị Q1 / Q4 ở mục 30.5 — anh chưa nói khác)
 
-- `PACK_VIDEO_GATE` (env trên WEB, mặc định `all`): **mọi chủ shop còn hạn gói** — kể cả dùng thử, kể cả đang trong 7 ngày ân hạn, kể cả
+- `PACK_VIDEO_GATE` (env trên WEB, mặc định `all`): **mọi chủ shop còn hạn gói** — kể cả dùng thử, kể cả đang trong ân hạn (2 ngày từ 01/01/2027, trước đó 7), kể cả
   tài khoản cũ chưa có thuê bao — và nhân viên của họ theo quyền có sẵn. Gói hết hạn quá ân hạn → khóa (cùng nguồn `getOwnerPlanState`
   với các tính năng nâng cao khác). `pilot` = quay về chỉ tài khoản thí điểm; `off` = tắt gấp với mọi người. Đổi biến là xong, không cần ra bản.
 - **Bước đồng ý lần đầu** (`services/pack-video/consent.ts`, `POST /api/pack-videos/consent`): chủ shop bấm "Đồng ý và bắt đầu" một

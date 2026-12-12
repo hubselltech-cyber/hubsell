@@ -110,7 +110,7 @@ export function planBannerOf(data: MyPlanResponse | null): PlanBannerContent | n
       key: `expiring:${subscription.currentPeriodEnd}`,
       tone: "amber",
       lead: `Kỳ dịch vụ hiện tại kết thúc ngày ${fmtDate(subscription.currentPeriodEnd)}`,
-      detail: "Sau đó 7 ngày tính năng nâng cao tạm khóa và đồng bộ đơn hàng, tồn kho tạm ngừng; dữ liệu đã có vẫn giữ nguyên.",
+      detail: `Sau đó ${expiry.graceDays ?? 2} ngày tính năng nâng cao tạm khóa và đồng bộ đơn hàng, tồn kho tạm ngừng; dữ liệu đã có vẫn giữ nguyên.`,
       dismissible: true,
     };
   }

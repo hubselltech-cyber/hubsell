@@ -9,8 +9,9 @@
 //   kể từ lúc chạm 100%) thì KHÓA TẦNG GIÁ TRỊ GIA TĂNG (tài chính/trợ lý/
 //   quảng cáo… hiện màn mời nâng gói). Đơn + tồn kho vẫn SYNC NGẦM khi vượt
 //   trần đơn — nâng gói là dữ liệu hiện lại nguyên vẹn.
-// - Gói HẾT HẠN (kể cả hết dùng thử): cùng cơ chế mềm — ân hạn 7 ngày rồi
-//   khóa tầng giá trị gia tăng; thanh toán/gia hạn là mở lại ngay.
+// - Gói HẾT HẠN (kể cả hết dùng thử): cùng cơ chế mềm — ân hạn 2 ngày (12/12/2026,
+//   trước đó 7 ngày — xem EXPIRED_GRACE_DAYS) rồi khóa tầng giá trị gia tăng;
+//   thanh toán/gia hạn là mở lại ngay.
 //   ⚠️ 15/10/2026 anh Trung đổi luật: hết hạn quá ân hạn thì gian NGỦ ĐÔNG
 //   (services/plan-hibernation.ts) — ngừng quét đơn/đối soát/ads/tồn, webhook
 //   nhận rồi bỏ, chỉ còn làm mới token; gia hạn thức lại + mốc nước vét bù ≤90
@@ -31,7 +32,7 @@
 // ============================================================
 
 import type { NextFunction, Response } from "express";
-import { ChannelName } from "@prisma/client";
+import { ChannelName, type Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { notify } from "./notifications";
 import { mailHq } from "./hq-mail";
@@ -54,8 +55,56 @@ export const ORDER_WARN_RATIO = 0.8;
 export const ORDER_HARD_RATIO = 1.2;
 /** Hoặc quá số ngày này kể từ lúc chạm 100% trần đơn. */
 export const ORDER_GRACE_DAYS = 7;
-/** Gói hết hạn được ân hạn số ngày này trước khi khóa tầng giá trị gia tăng. */
-export const EXPIRED_GRACE_DAYS = 7;
+/**
+ * Gói hết hạn được ân hạn số ngày này trước khi khóa tầng giá trị gia tăng + ngủ đông gian
+ * + CRM chuyển "Đã rời bỏ" (ba việc cùng một mốc).
+ *
+ * 12/12/2026 anh Trung chốt 7 → 2 ngày: khách mua từng tháng trả trễ thì kỳ mới tính từ ngày
+ * thu tiền (recordPackagePaymentTx), nên 7 ngày ân hạn = tới 84 ngày miễn phí / năm, khó bán
+ * gói năm. Anh chốt KHÔNG trừ ngày ân hạn vào kỳ mới — 2 × 12 = 24 ngày / năm chấp nhận được.
+ */
+export const EXPIRED_GRACE_DAYS = 2;
+/** Mức cũ — còn áp cho kỳ hạn kết thúc TRƯỚC `EXPIRED_GRACE_CHANGE_AT`. */
+export const EXPIRED_GRACE_DAYS_LEGACY = 7;
+/**
+ * Mốc hiệu lực của mức 2 ngày: chỉ kỳ hạn KẾT THÚC từ mốc này trở đi mới theo 2 ngày.
+ * Vì sao phải có mốc: (1) Điều khoản dịch vụ mục 7 + Chính sách thanh toán mục 3 + Quy chế đang ghi
+ * "ân hạn 7 ngày", và mục 15 Điều khoản buộc báo trước tối thiểu 15 ngày; (2) khách đang ở
+ * ngày 3–7 của ân hạn đã nhận chuông ghi rõ ngày khóa — không cắt ngang.
+ * 01/01/2027: em đề xuất, anh Trung duyệt 12/12 (12/12 + 15 ngày báo trước = sớm nhất 27/12, làm tròn sang
+ * đầu năm) — Điều khoản mới phải đăng trước 17/12/2026; không kịp thì lùi hằng số này.
+ * Sau 08/01/2027 nhánh 7 ngày không còn ai khớp → gỡ `EXPIRED_GRACE_DAYS_LEGACY`, mốc này và
+ * nhánh OR trong `pastExpiredGraceWhere`.
+ */
+export const EXPIRED_GRACE_CHANGE_AT = new Date("2027-01-01T00:00:00+07:00");
+
+const GRACE_DAY_MS = 86_400_000;
+
+/** Số ngày ân hạn của một kỳ hạn kết thúc lúc `periodEnd`. */
+export function expiredGraceDaysFor(periodEnd: Date): number {
+  return periodEnd.getTime() >= EXPIRED_GRACE_CHANGE_AT.getTime() ? EXPIRED_GRACE_DAYS : EXPIRED_GRACE_DAYS_LEGACY;
+}
+
+/** Mốc khóa của kỳ hạn kết thúc lúc `periodEnd`: QUÁ mốc này (>) mới khóa / ngủ đông. */
+export function expiredLockDeadline(periodEnd: Date): Date {
+  return new Date(periodEnd.getTime() + expiredGraceDaysFor(periodEnd) * GRACE_DAY_MS);
+}
+
+/**
+ * Điều kiện Prisma "kỳ hạn đã quá ân hạn" — MỘT định nghĩa cho worker ngủ đông và CRM rời bỏ,
+ * khớp `expiredLockDeadline` (cùng dấu so sánh chặt). Kỳ kết thúc trước mốc hiệu lực: quá 7
+ * ngày; từ mốc trở đi: quá 2 ngày.
+ */
+export function pastExpiredGraceWhere(now: Date) {
+  const legacyCutoff = new Date(now.getTime() - EXPIRED_GRACE_DAYS_LEGACY * GRACE_DAY_MS);
+  const cutoff = new Date(now.getTime() - EXPIRED_GRACE_DAYS * GRACE_DAY_MS);
+  return {
+    OR: [
+      { currentPeriodEnd: { lt: legacyCutoff } },
+      { currentPeriodEnd: { gte: EXPIRED_GRACE_CHANGE_AT, lt: cutoff } },
+    ],
+  } satisfies Prisma.SubscriptionWhereInput;
+}
 
 /** Cache trạng thái theo chủ shop — tránh COUNT đơn mỗi request. */
 const CACHE_TTL_MS = 60 * 1000;
@@ -137,6 +186,8 @@ export interface OwnerPlanState {
     /** Quá mốc này thì khóa vì hết hạn — null khi còn hạn / vô thời hạn. */
     lockDeadline: Date | null;
     locked: boolean;
+    /** Số ngày ân hạn của kỳ hạn đang chạy (2; kỳ kết thúc trước mốc hiệu lực còn 7) — app dùng để viết câu nhắc trước hạn. */
+    graceDays: number;
   };
   /**
    * PHÍ VƯỢT "tính thẳng" (11/11/2026, services/plan-overage.ts). `billable` = kỳ đang
@@ -350,7 +401,7 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
         state: "ok",
         graceDeadline: null,
       },
-      expiry: { expired: false, lockDeadline: null, locked: false },
+      expiry: { expired: false, lockDeadline: null, locked: false, graceDays: EXPIRED_GRACE_DAYS },
       overage: {
         billable: false,
         unitPrice: null,
@@ -379,9 +430,8 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
     ? Math.ceil((periodEnd.getTime() - now.getTime()) / DAY_MS)
     : null;
   const expired = status !== "ACTIVE" && periodEnd !== null;
-  const expiryLockDeadline = expired
-    ? new Date(periodEnd!.getTime() + EXPIRED_GRACE_DAYS * DAY_MS)
-    : null;
+  const expiryLockDeadline = expired ? expiredLockDeadline(periodEnd!) : null;
+  const expiryGraceDays = periodEnd ? expiredGraceDaysFor(periodEnd) : EXPIRED_GRACE_DAYS;
   const expiryLocked = expiryLockDeadline !== null && now.getTime() > expiryLockDeadline.getTime();
 
   // ---- Gói TÍNH THEO ĐƠN (Enterprise tự phục vụ, 11/11/2026): trần = số đơn khách
@@ -642,7 +692,7 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
       state: orderState,
       graceDeadline,
     },
-    expiry: { expired, lockDeadline: expiryLockDeadline, locked: expiryLocked },
+    expiry: { expired, lockDeadline: expiryLockDeadline, locked: expiryLocked, graceDays: expiryGraceDays },
     overage: {
       billable,
       unitPrice,

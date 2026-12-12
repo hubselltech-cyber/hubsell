@@ -109,8 +109,11 @@ export interface MyPlanResponse {
     /** Hết ân hạn trần đơn sau mốc này — null khi chưa chạm 100%. */
     graceDeadline: string | null;
   };
-  /** Gói hết hạn: ân hạn 7 ngày (lockDeadline) rồi khóa tầng nâng cao. */
-  expiry: { expired: boolean; lockDeadline: string | null; locked: boolean };
+  /**
+   * Gói hết hạn: ân hạn `graceDays` ngày (lockDeadline) rồi khóa tầng nâng cao + ngừng đồng bộ.
+   * 12/12/2026: 2 ngày; kỳ kết thúc trước 01/01/2027 còn 7. Máy chủ cũ không trả `graceDays`.
+   */
+  expiry: { expired: boolean; lockDeadline: string | null; locked: boolean; graceDays?: number };
   locked: boolean;
   lockedReason: "ORDERS" | "EXPIRED" | null;
 }

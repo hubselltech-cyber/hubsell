@@ -301,7 +301,8 @@ tháng thì cứ vượt đơn là phải trả ngay khi hết chu kỳ tháng).
   lịch; khách hết gói 06/11 (Nguyễn Văn Hiển, 53.790 ₫ theo luật cũ) sẽ KHÔNG có phiếu; khách còn lại ra phiếu vào ngày
   hết chu kỳ của riêng họ. Đã đo prod 29/11 21:05 — xem "Kiểm prod" bên dưới.
 - **Hết hạn gói mà không gia hạn:** ân hạn 7 ngày rồi mới khóa + ngủ đông — GIỮ như cũ (em đã hỏi, anh chưa trả lời câu
-  này). Riêng phần vượt chưa trả thì khóa sau 1 ngày theo luật trên.
+  này). → 12/12/2026 anh chốt **2 ngày** cho kỳ kết thúc từ 01/01/2027, không trừ ngày ân hạn vào kỳ mới
+  (`GOI-NGU-DONG-GIAN-HET-HAN.md` mục 9). Riêng phần vượt chưa trả thì khóa sau 1 ngày theo luật trên.
 - Dùng thử / thuê bao không có kỳ trả tiền nào đang phủ: vẫn đếm theo tháng dương lịch + luật khóa mềm 120 % / 7 ngày.
 
 **Mã (commit `53601b5e`):**

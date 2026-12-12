@@ -108,7 +108,7 @@ export function CareDialog({
           </div>
           <p className="text-xs text-muted-foreground">
             Hệ thống tự chuyển theo thuê bao: thanh toán → &ldquo;Đang dùng ổn định&rdquo;;
-            hết gói quá 7 ngày ân hạn → &ldquo;Đã rời bỏ&rdquo;. Trạng thái anh/chị đặt tay sau
+            hết gói quá 2 ngày ân hạn → &ldquo;Đã rời bỏ&rdquo;. Trạng thái anh/chị đặt tay sau
             khi hết gói được giữ nguyên.
             {customer.care && CARE_AUTO_SOURCE_LABEL[customer.care.statusSource] && (
               <>

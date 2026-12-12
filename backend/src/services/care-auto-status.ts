@@ -12,10 +12,11 @@
 //      ACTIVE, nguồn AUTO_PAYMENT — ghi TRONG giao dịch recordPackagePaymentTx,
 //      cùng lúc gia hạn thuê bao + đánh thức gian. Đổi gói 0đ / gói tặng KHÔNG
 //      tính là thanh toán. Thanh toán luôn thắng (kể cả đang CHURNED → ACTIVE).
-//   2. HẾT GÓI QUÁ ÂN HẠN (currentPeriodEnd < now − EXPIRED_GRACE_DAYS, cùng mốc
+//   2. HẾT GÓI QUÁ ÂN HẠN (pastExpiredGraceWhere ở plan-enforcement.ts, cùng mốc
 //      ngủ đông gian — dùng thử hay gói trả tiền đều thế) → CHURNED, nguồn
-//      AUTO_EXPIRED — worker plan-hibernate mỗi 6 giờ. Trong 7 ngày ân hạn
-//      trạng thái giữ nguyên để Sale còn cửa gọi.
+//      AUTO_EXPIRED — worker plan-hibernate mỗi 6 giờ. Trong ân hạn (2 ngày từ
+//      12/12/2026; kỳ kết thúc trước mốc hiệu lực còn 7 ngày) trạng thái giữ
+//      nguyên để Sale còn cửa gọi.
 //
 // Luật ưu tiên: quyết định TAY đặt SAU khi kỳ hạn kết thúc thắng luật 2 (Sale
 // đang kéo khách rời bỏ về "Đang tư vấn" thì worker không đè lại). Đã CHURNED
@@ -26,8 +27,7 @@
 
 import { PlatformCareStatus, PlatformCareStatusSource, type Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
-import { EXPIRED_GRACE_DAYS } from "./plan-enforcement";
-import { hibernationCutoff } from "./plan-hibernation";
+import { expiredGraceDaysFor, pastExpiredGraceWhere } from "./plan-enforcement";
 
 /** Tên người thao tác ghi vào Nhật ký thao tác khi hệ thống tự chuyển. */
 export const CARE_AUTO_ACTOR_NAME = "Hệ thống (tự chuyển theo thuê bao)";
@@ -79,8 +79,8 @@ export function shouldAutoChurn(profile: CareStatusSnapshot | null, periodEnd: D
 }
 
 /**
- * Thuê bao ứng viên rời bỏ: kỳ hạn kết thúc trước mốc ân hạn (cùng
- * hibernationCutoff — không lọc status thuê bao, giống ngủ đông), chủ không phải
+ * Thuê bao ứng viên rời bỏ: kỳ hạn đã quá ân hạn (cùng pastExpiredGraceWhere
+ * với ngủ đông — không lọc status thuê bao), chủ không phải
  * tài khoản điều hành, và hồ sơ chăm sóc chưa CHURNED (hoặc chưa có). Tập này
  * tự co: mỗi chủ chỉ khớp tới khi được chuyển CHURNED; chỉ dòng Sale giữ tay
  * sau hết gói còn nằm lại (lọc tiếp bằng shouldAutoChurn trong JS).
@@ -88,7 +88,7 @@ export function shouldAutoChurn(profile: CareStatusSnapshot | null, periodEnd: D
  */
 export function careChurnCandidatesWhere(now: Date): Prisma.SubscriptionWhereInput {
   return {
-    currentPeriodEnd: { lt: hibernationCutoff(now) },
+    ...pastExpiredGraceWhere(now),
     user: {
       isPlatformAdmin: false,
       OR: [{ careProfile: null }, { careProfile: { status: { not: PlatformCareStatus.CHURNED } } }],
@@ -170,7 +170,7 @@ export async function churnExpiredOwners(
   pageSize = 200
 ): Promise<CareChurnRunResult> {
   const where = careChurnCandidatesWhere(now);
-  const cutoff = hibernationCutoff(now);
+  const pastGrace = pastExpiredGraceWhere(now);
   const result: CareChurnRunResult = { scanned: 0, churned: 0, keptManual: 0 };
   let cursor: string | undefined;
 
@@ -226,7 +226,7 @@ export async function churnExpiredOwners(
               where: {
                 userId: { in: toUpdate.map((s) => s.userId) },
                 status: { not: PlatformCareStatus.CHURNED },
-                user: { subscription: { currentPeriodEnd: { lt: cutoff } } },
+                user: { subscription: pastGrace },
               },
               data,
             })
@@ -244,7 +244,7 @@ export async function churnExpiredOwners(
               from: s.user.careProfile?.status ?? null,
               isTrial: s.isTrial,
               periodEnd: s.currentPeriodEnd!.toISOString(),
-              graceDays: EXPIRED_GRACE_DAYS,
+              graceDays: expiredGraceDaysFor(s.currentPeriodEnd!),
             },
           })),
         });

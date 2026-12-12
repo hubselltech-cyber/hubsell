@@ -8,27 +8,80 @@ import {
   awakeChannelsWhere,
   hibernateChannelData,
   hibernationCandidatesWhere,
-  hibernationCutoff,
   isHibernated,
   wakeChannelData,
 } from "../plan-hibernation";
-import { EXPIRED_GRACE_DAYS } from "../plan-enforcement";
+import {
+  EXPIRED_GRACE_CHANGE_AT,
+  EXPIRED_GRACE_DAYS,
+  EXPIRED_GRACE_DAYS_LEGACY,
+  expiredGraceDaysFor,
+  expiredLockDeadline,
+  pastExpiredGraceWhere,
+} from "../plan-enforcement";
 import { WATERMARK_FLOOR_DAYS, planOrderWindow } from "../order-watermark";
 
 const DAY_MS = 86_400_000;
 const now = new Date("2026-10-15T10:00:00.000Z");
 
-describe("hibernationCutoff — cùng mốc với khóa tầng giá trị gia tăng", () => {
-  it("lùi đúng EXPIRED_GRACE_DAYS (7) ngày", () => {
-    expect(hibernationCutoff(now).getTime()).toBe(now.getTime() - EXPIRED_GRACE_DAYS * DAY_MS);
-    expect(EXPIRED_GRACE_DAYS).toBe(7);
+// Khớp một kỳ hạn với điều kiện Prisma của pastExpiredGraceWhere — chạy lại đúng phép so
+// sánh `lt` / `gte` trong JS để soi biên mà không cần DB.
+function matchesPastGrace(periodEnd: Date, at: Date): boolean {
+  const t = periodEnd.getTime();
+  return pastExpiredGraceWhere(at).OR.some((c) => {
+    const f = c.currentPeriodEnd as { lt: Date; gte?: Date };
+    return t < f.lt.getTime() && (f.gte === undefined || t >= f.gte.getTime());
+  });
+}
+
+describe("ân hạn hết gói — 2 ngày từ mốc hiệu lực, trước mốc còn 7 ngày (12/12/2026)", () => {
+  it("hằng số: 2 ngày, mức cũ 7 ngày, mốc hiệu lực 00:00 01/01/2027 giờ Việt Nam", () => {
+    expect(EXPIRED_GRACE_DAYS).toBe(2);
+    expect(EXPIRED_GRACE_DAYS_LEGACY).toBe(7);
+    expect(EXPIRED_GRACE_CHANGE_AT.toISOString()).toBe("2026-12-31T17:00:00.000Z");
   });
 
-  it("kỳ hạn kết thúc đúng 7 ngày trước thì CHƯA ngủ (lt, không lte) — khớp expiryLocked dùng '>'", () => {
-    const periodEnd = new Date(now.getTime() - 7 * DAY_MS);
-    expect(periodEnd.getTime() < hibernationCutoff(now).getTime()).toBe(false);
-    const older = new Date(periodEnd.getTime() - 1);
-    expect(older.getTime() < hibernationCutoff(now).getTime()).toBe(true);
+  it("expiredGraceDaysFor: kỳ kết thúc trước mốc → 7; đúng mốc và sau mốc → 2", () => {
+    expect(expiredGraceDaysFor(new Date(EXPIRED_GRACE_CHANGE_AT.getTime() - 1))).toBe(7);
+    expect(expiredGraceDaysFor(EXPIRED_GRACE_CHANGE_AT)).toBe(2);
+    expect(expiredGraceDaysFor(new Date("2027-03-15T03:00:00.000Z"))).toBe(2);
+    expect(expiredGraceDaysFor(now)).toBe(7); // 15/10/2026
+  });
+
+  it("expiredLockDeadline = kỳ hạn + số ngày ân hạn của chính kỳ đó", () => {
+    const after = new Date("2027-02-10T05:00:00.000Z");
+    expect(expiredLockDeadline(after).getTime()).toBe(after.getTime() + 2 * DAY_MS);
+    expect(expiredLockDeadline(now).getTime()).toBe(now.getTime() + 7 * DAY_MS);
+  });
+
+  it("kỳ kết thúc SAU mốc: đúng 2 ngày thì CHƯA ngủ (so sánh chặt, khớp expiryLocked dùng '>'), quá 1 ms là ngủ", () => {
+    const periodEnd = new Date("2027-02-10T05:00:00.000Z");
+    const deadline = expiredLockDeadline(periodEnd);
+    expect(matchesPastGrace(periodEnd, new Date(deadline.getTime() - DAY_MS))).toBe(false); // mới 1 ngày
+    expect(matchesPastGrace(periodEnd, deadline)).toBe(false);
+    expect(matchesPastGrace(periodEnd, new Date(deadline.getTime() + 1))).toBe(true);
+  });
+
+  it("kỳ kết thúc TRƯỚC mốc: quá 2 ngày vẫn CHƯA ngủ, phải quá 7 ngày — kể cả khi 'bây giờ' đã sau mốc", () => {
+    const periodEnd = new Date("2026-12-30T05:00:00.000Z");
+    expect(matchesPastGrace(periodEnd, new Date(periodEnd.getTime() + 4 * DAY_MS))).toBe(false); // 03/01/2027
+    expect(matchesPastGrace(periodEnd, new Date(periodEnd.getTime() + 7 * DAY_MS))).toBe(false);
+    expect(matchesPastGrace(periodEnd, new Date(periodEnd.getTime() + 7 * DAY_MS + 1))).toBe(true);
+  });
+
+  it("điều kiện Prisma và mốc khóa trên màn khách là MỘT phép tính — quét từng giờ quanh mốc hiệu lực", () => {
+    const HOUR = 3_600_000;
+    for (let endH = -24 * 9; endH <= 24 * 9; endH += 7) {
+      const periodEnd = new Date(EXPIRED_GRACE_CHANGE_AT.getTime() + endH * HOUR);
+      for (let ageH = 0; ageH <= 24 * 9; ageH += 5) {
+        const at = new Date(periodEnd.getTime() + ageH * HOUR);
+        expect(matchesPastGrace(periodEnd, at)).toBe(at.getTime() > expiredLockDeadline(periodEnd).getTime());
+      }
+    }
+  });
+
+  it("chưa hết hạn thì không bao giờ khớp", () => {
+    expect(matchesPastGrace(new Date("2027-05-01T00:00:00.000Z"), new Date("2027-04-30T00:00:00.000Z"))).toBe(false);
   });
 });
 
@@ -86,7 +139,7 @@ describe("điều kiện lọc", () => {
 
   it("hibernationCandidatesWhere: kỳ hạn < mốc, chủ không phải điều hành nền tảng, còn gian thức", () => {
     const w = hibernationCandidatesWhere(now);
-    expect(w.currentPeriodEnd).toEqual({ lt: hibernationCutoff(now) });
+    expect(w.OR).toEqual(pastExpiredGraceWhere(now).OR);
     expect(w.user).toMatchObject({ isPlatformAdmin: false });
     expect((w.user as { channels: unknown }).channels).toEqual({
       some: {

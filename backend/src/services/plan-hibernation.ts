@@ -10,7 +10,8 @@
 // nhanh (tới 60'), tầng giờ đối soát, webhook ghi đơn, đẩy tồn, ghi sổ cái.
 // Ở mốc 50.000 khách thì gian "ma" có thể nhiều hơn gian trả tiền.
 //
-// Nay: chủ shop hết gói quá EXPIRED_GRACE_DAYS (cùng mốc khóa tầng giá trị
+// Nay: chủ shop hết gói quá ân hạn (pastExpiredGraceWhere — 2 ngày từ 12/12/2026, kỳ kết
+// thúc trước mốc hiệu lực còn 7 ngày; cùng mốc khóa tầng giá trị
 // gia tăng, lý do EXPIRED — vượt trần đơn KHÔNG ngủ đông) → mọi gian sàn của
 // chủ đó được đặt Channel.hibernatedAt:
 //   · worker quét đơn / đối soát / ads / đối soát tồn / đẩy tồn BỎ QUA gian;
@@ -36,7 +37,7 @@
 import { ChannelName, type Prisma } from "@prisma/client";
 import type { Response } from "express";
 import { prisma } from "../lib/prisma";
-import { EXPIRED_GRACE_DAYS } from "./plan-enforcement";
+import { expiredGraceDaysFor, pastExpiredGraceWhere } from "./plan-enforcement";
 import { WATERMARK_FLOOR_DAYS } from "./order-watermark";
 import { notify } from "./notifications";
 
@@ -52,14 +53,7 @@ export const WAKE_CATCHUP_MAX_DAYS = WATERMARK_FLOOR_DAYS;
 /** Ghi chú trả về cho hàng đợi webhook: việc xong, không thử lại. */
 export const HIBERNATED_SKIP_NOTE = "gian đang ngủ đông (gói hết hạn quá ân hạn) — không đồng bộ";
 
-const DAY_MS = 86_400_000;
-
 // ---------- Hàm thuần (export cho vitest) ----------
-
-/** Kỳ hạn kết thúc TRƯỚC mốc này là đã quá ân hạn → ngủ đông. */
-export function hibernationCutoff(now: Date, graceDays: number = EXPIRED_GRACE_DAYS): Date {
-  return new Date(now.getTime() - graceDays * DAY_MS);
-}
 
 export function isHibernated(ch: { hibernatedAt: Date | null } | null | undefined): boolean {
   return !!ch?.hibernatedAt;
@@ -117,7 +111,7 @@ export function awakeChannelsWhere(ownerIds: string[]): Prisma.ChannelWhereInput
  */
 export function hibernationCandidatesWhere(now: Date): Prisma.SubscriptionWhereInput {
   return {
-    currentPeriodEnd: { lt: hibernationCutoff(now) },
+    ...pastExpiredGraceWhere(now),
     user: {
       isPlatformAdmin: false,
       channels: {
@@ -153,7 +147,7 @@ export async function hibernateExpiredOwners(now: Date = new Date(), pageSize = 
     // nhặt lại). Bắt được 22/10 ở care-auto-status (cùng kiểu tập tự co).
     const page = await prisma.subscription.findMany({
       where: cursor ? { AND: [where, { id: { gt: cursor } }] } : where,
-      select: { id: true, userId: true, plan: { select: { name: true } } },
+      select: { id: true, userId: true, currentPeriodEnd: true, plan: { select: { name: true } } },
       orderBy: { id: "asc" },
       take: pageSize,
     });
@@ -173,7 +167,7 @@ export async function hibernateExpiredOwners(now: Date = new Date(), pageSize = 
       page.map((s) =>
         notify(s.userId, {
           type: "plan_expiry",
-          title: `Đồng bộ đơn hàng và tồn kho đã tạm ngừng — gói ${s.plan.name} hết hạn quá ${EXPIRED_GRACE_DAYS} ngày`,
+          title: `Đồng bộ đơn hàng và tồn kho đã tạm ngừng — gói ${s.plan.name} hết hạn quá ${expiredGraceDaysFor(s.currentPeriodEnd!)} ngày`,
           body: `Gia hạn là nối lại ngay và tự kéo bù đơn phát sinh trong lúc tạm ngừng (tối đa ${WAKE_CATCHUP_MAX_DAYS} ngày). Dữ liệu cũ giữ nguyên, không mất gì.`,
           link: "/settings/plan",
         })

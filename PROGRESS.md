@@ -6,6 +6,16 @@
 
 ---
 
+## Phiên 12/12 (~21:05–21:45) — Anh: ân hạn hết gói 7 ngày là nhiều (84 ngày / năm với khách mua tháng) → chốt "2 ngày và không trừ ngày ân hạn" — MÃ + BA TRANG PHÁP LÝ XONG Ở MÁY, CHƯA commit
+
+- Kiểm phép tính với mã: khách trả sau khi hết hạn thì kỳ mới tính từ ngày thu tiền (`recordPackagePaymentTx`) → mỗi ngày ân hạn là ngày miễn phí; 2 ngày còn hở 24 ngày / năm. Em nêu cách bịt hẳn (trừ ngày ân hạn vào kỳ mới), anh chốt KHÔNG làm — ⛔ đừng đề xuất lại.
+- Mã: `plan-enforcement.ts` — `EXPIRED_GRACE_DAYS` 7 → 2, áp cho kỳ hạn KẾT THÚC từ 00:00 01/01/2027 (`EXPIRED_GRACE_CHANGE_AT`, mặc định em tự chọn); kỳ kết thúc trước đó giữ 7. Một điều kiện `pastExpiredGraceWhere` dùng chung cho khóa / ngủ đông / CRM "Đã rời bỏ". `/me` trả thêm `expiry.graceDays`; app mobile bỏ chữ ghi cứng "Sau đó 7 ngày"; chữ HQ ba chỗ.
+- Vì sao có mốc: Điều khoản mục 7 + Chính sách thanh toán mục 3 + Quy chế mục 13 + hồ sơ Bộ Công Thương khoản 16 đang ghi 7 ngày, Điều khoản mục 15 buộc báo trước 15 ngày; khách đang trong ân hạn đã nhận chuông ghi ngày khóa.
+- Kiểm: tsc ba phần + `npm run build` backend sạch; 81 ca ở 6 tệp xanh trên DB dev.
+- Anh duyệt ~21:35 ("Duyệt, sửa landing" — gồm mốc 01/01/2027): đã sửa `/terms` mục 7, `/payment` mục 3, `/quy-che` mục 13 + ngày cập nhật 12/12/2026 + `TERMS_VERSION = "2026-12-12"`; mở landing local soi ba trang đúng câu, không lỗi console. Hai câu mới nói rõ quá ân hạn thì đồng bộ tạm ngừng (trang cũ lệch từ 15/10).
+- CHƯA: đo production; soi màn web HQ / app; gửi thông báo khách (em soạn sẵn, chờ anh duyệt câu chữ + kênh); cập nhật hồ sơ Bộ Công Thương khoản 16; OTA app; commit / push cả hai kho (landing phải đăng trước 17/12 thì mốc 01/01 mới đủ 15 ngày).
+- Nhật ký: `docs/GOI-NGU-DONG-GIAN-HET-HAN.md` mục 9.
+
 ## Phiên 12/12 (tối) — Anh hỏi đổi tự chuẩn bị hàng 30′ → liên tục; anh: "Làm trên local" — bản CHẠY THEO SỰ KIỆN: anh "Duyệt, commit đi" → ĐÃ COMMIT, CHƯA push
 
 - Đo trước (prod chỉ đọc 20:20): 2 gian còn bật công tắc đều chết (Lazada ngủ đông, Shopee đã ngắt), 7 ngày 0 lượt AUTO / 608 lượt tay → chưa khách nào thực dùng. Đếm lượt gọi sàn từ mã: Shopee 1 đơn = 4, 85 đơn 3 nhóm = 10; lượt không đơn = 0. Kết luận: hạ tầng chịu được nhưng KHÔNG hạ `AUTO_ARRANGE_INTERVAL_MS` (cháy 6 lần thử trong vài phút, hỏi tên hãng mỗi phút, đọc DB mỗi phút dù không đơn).

@@ -9,11 +9,12 @@ import {
   careChurnCandidatesWhere,
   shouldAutoChurn,
 } from "../care-auto-status";
-import { hibernationCutoff } from "../plan-hibernation";
+import { pastExpiredGraceWhere } from "../plan-enforcement";
+import { hibernationCandidatesWhere } from "../plan-hibernation";
 
 const DAY_MS = 86_400_000;
 const now = new Date("2026-10-22T03:00:00.000Z");
-// Dùng thử kết thúc 20 ngày trước — đã quá ân hạn 7 ngày.
+// Dùng thử kết thúc 20 ngày trước — đã quá ân hạn (ở cả mức 2 ngày lẫn mức cũ 7 ngày).
 const periodEnd = new Date(now.getTime() - 20 * DAY_MS);
 
 const snap = (
@@ -86,9 +87,10 @@ describe("dữ liệu ghi", () => {
 });
 
 describe("careChurnCandidatesWhere — cùng mốc ân hạn với ngủ đông gian", () => {
-  it("kỳ hạn < hibernationCutoff (7 ngày), chủ không phải điều hành, hồ sơ chưa CHURNED hoặc chưa có", () => {
+  it("kỳ hạn quá ân hạn (đúng điều kiện của ngủ đông), chủ không phải điều hành, hồ sơ chưa CHURNED hoặc chưa có", () => {
     const w = careChurnCandidatesWhere(now);
-    expect(w.currentPeriodEnd).toEqual({ lt: hibernationCutoff(now) });
+    expect(w.OR).toEqual(pastExpiredGraceWhere(now).OR);
+    expect(w.OR).toEqual(hibernationCandidatesWhere(now).OR);
     expect(w.user).toEqual({
       isPlatformAdmin: false,
       OR: [{ careProfile: null }, { careProfile: { status: { not: PlatformCareStatus.CHURNED } } }],

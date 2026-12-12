@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PlatformCareStatus, PlatformCareStatusSource } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { CARE_AUTO_AUDIT_ACTION, churnExpiredOwners } from "../care-auto-status";
+import { pastExpiredGraceWhere } from "../plan-enforcement";
 import { recordPackagePaymentTx } from "../subscription-service";
 
 const DAY_MS = 86_400_000;
@@ -49,7 +50,8 @@ describe("CRM tự chuyển trạng thái theo thuê bao (DB dev)", () => {
     // A: hết dùng thử 20 ngày, chưa có hồ sơ → tạo CHURNED.
     // B: hết 20 ngày, Sale đặt CONTACTED 3 ngày trước (SAU hết gói) → giữ.
     // C: hết 20 ngày, Sale đặt CHURN_RISK 30 ngày trước (TRƯỚC hết gói), có ghi chú → CHURNED, ghi chú giữ.
-    // D: hết 5 ngày — trong ân hạn → không đụng.
+    // D: hết 1 ngày — trong ân hạn (ở cả mức 2 ngày lẫn mức cũ 7 ngày) → không đụng.
+    // I, J (tạo riêng bên dưới): kỳ kết thúc 10/01/2027 và 30/12/2026 — soi mốc hiệu lực 01/01/2027.
     // E: tài khoản điều hành hết 20 ngày → không đụng.
     // F: đã CHURNED tay → không ghi lại (idempotent, không nhật ký mới).
     // G, H: như A — để trang 1 dòng có nhiều ứng viên liên tiếp (bẫy cursor + skip).
@@ -57,7 +59,7 @@ describe("CRM tự chuyển trạng thái theo thuê bao (DB dev)", () => {
       A: { end: 20 },
       B: { end: 20, care: { status: "CONTACTED", changedDaysAgo: 3 } },
       C: { end: 20, care: { status: "CHURN_RISK", changedDaysAgo: 30, note: "gọi 2 lần không nghe" } },
-      D: { end: 5 },
+      D: { end: 1 },
       E: { end: 20, admin: true },
       F: { end: 20, care: { status: "CHURNED", changedDaysAgo: 1 } },
       G: { end: 40 },
@@ -81,6 +83,33 @@ describe("CRM tự chuyển trạng thái theo thuê bao (DB dev)", () => {
         });
       }
     }
+    for (const [tag, endAt] of [
+      ["I", new Date("2027-01-10T00:00:00+07:00")],
+      ["J", new Date("2026-12-30T12:00:00+07:00")],
+    ] as const) {
+      const id = await mkUser(tag, { periodEndDaysAgo: 0 });
+      fx.users[tag] = id;
+      await prisma.subscription.create({
+        data: { userId: id, planId: plan.id, isTrial: true, currentPeriodStart: new Date(endAt.getTime() - 14 * DAY_MS), currentPeriodEnd: endAt },
+      });
+    }
+  });
+
+  it("mốc hiệu lực 01/01/2027 trên DB: kỳ kết thúc từ mốc → quá 2 ngày; kỳ kết thúc trước mốc → vẫn phải quá 7 ngày", async () => {
+    // Chỉ ĐỌC bằng đúng điều kiện worker dùng, với 'bây giờ' giả định — không chạy worker ở
+    // tương lai (sẽ đổi hồ sơ của mọi thuê bao khác trong DB dev).
+    const past = async (tag: string, at: string) =>
+      (await prisma.subscription.count({
+        where: { AND: [pastExpiredGraceWhere(new Date(at)), { userId: fx.users[tag] }] },
+      })) === 1;
+    // I: kỳ kết thúc 00:00 10/01/2027 → mốc khóa 00:00 12/01/2027.
+    expect(await past("I", "2027-01-11T00:00:00+07:00")).toBe(false);
+    expect(await past("I", "2027-01-12T00:00:00+07:00")).toBe(false);
+    expect(await past("I", "2027-01-12T00:00:01+07:00")).toBe(true);
+    // J: kỳ kết thúc 12:00 30/12/2026 → mốc khóa 12:00 06/01/2027 (7 ngày), dù đã sang năm mới.
+    expect(await past("J", "2027-01-03T12:00:00+07:00")).toBe(false);
+    expect(await past("J", "2027-01-06T12:00:00+07:00")).toBe(false);
+    expect(await past("J", "2027-01-06T12:00:01+07:00")).toBe(true);
   });
 
   afterAll(async () => {

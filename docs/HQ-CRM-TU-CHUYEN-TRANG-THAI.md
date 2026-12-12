@@ -27,7 +27,8 @@ Luật (3) của anh không cần mã riêng: thanh toán luôn thắng, kể c�
 
 ### Các quyết định thiết kế (em tự chọn, nêu để anh chốt ngược nếu muốn)
 
-- **Rời bỏ tính từ HẾT ÂN HẠN 7 ngày, không phải ngày hết dùng thử.** Trong 7 ngày
+- **Rời bỏ tính từ HẾT ÂN HẠN, không phải ngày hết dùng thử** (lúc viết 7 ngày; 12/12/2026 anh
+  chốt 2 ngày cho kỳ kết thúc từ 01/01/2027 — `GOI-NGU-DONG-GIAN-HET-HAN.md` mục 9). Trong
   ân hạn khách vẫn vào app được (chỉ khóa tầng giá trị gia tăng), là cửa sổ Sale gọi
   tốt nhất; đánh "Đã rời bỏ" ngày đầu sẽ làm chip lọc vô nghĩa. Mốc này trùng mốc
   ngủ đông gian → một khái niệm "đã bỏ" cho cả hạ tầng lẫn CRM.

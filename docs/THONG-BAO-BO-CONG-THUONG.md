@@ -93,7 +93,7 @@ Mỗi ô trên cổng dán đoạn tóm tắt dưới đây kèm link; tệp đ�
 | 13 | Chính sách giao hàng | Dịch vụ số, không giao hàng vật lý; kích hoạt ngay khi ghi nhận thanh toán (≤ 1 ngày làm việc với chuyển khoản tay). | /quy-che mục 10 |
 | 14 | Đổi trả, hoàn tiền | 4 trường hợp hoàn: thu trùng/sai, Hubsell ngừng dịch vụ, khách không đồng ý điều khoản mới, sự cố > 3 ngày; quy trình 3 + 7 ngày làm việc. | https://hubsell.vn/payment mục 5 |
 | 15 | Phương thức cung cấp dịch vụ | SaaS qua trình duyệt tại app.hubsell.tech, app di động 10/2026; tài khoản + phân quyền; hạ tầng Singapore; bảo trì báo trước 24h. | /quy-che mục 12, /terms mục 3, 12 |
-| 16 | Chấm dứt dịch vụ, hoàn tiền | Khách xóa tài khoản bất cứ lúc nào (xử lý 30 ngày); hết hạn ân hạn 7 ngày rồi khóa tính năng nâng cao, không xóa dữ liệu; Hubsell ngừng dịch vụ báo trước 60 ngày và hoàn phần chưa dùng; xuất dữ liệu 30 ngày sau chấm dứt. | /terms mục 14, /xoa-tai-khoan, /quy-che mục 13 |
+| 16 | Chấm dứt dịch vụ, hoàn tiền | Khách xóa tài khoản bất cứ lúc nào (xử lý 30 ngày); hết hạn ân hạn 7 ngày rồi khóa tính năng nâng cao, không xóa dữ liệu (⚠️ 12/12/2026 anh chốt đổi thành 2 ngày cho kỳ hạn kết thúc từ 01/01/2027 — trang /terms, /payment, /quy-che đã sửa ở máy 12/12; nội dung đã nộp trên cổng CHƯA cập nhật, xem `GOI-NGU-DONG-GIAN-HET-HAN.md` mục 9); Hubsell ngừng dịch vụ báo trước 60 ngày và hoàn phần chưa dùng; xuất dữ liệu 30 ngày sau chấm dứt. | /terms mục 14, /xoa-tai-khoan, /quy-che mục 13 |
 
 ## 6. Tệp đính kèm (PDF chụp giao diện thật)
 

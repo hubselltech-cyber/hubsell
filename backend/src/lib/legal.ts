@@ -10,7 +10,8 @@
  * tự động có giá trị) — muốn viện dẫn được thì phải chứng minh ĐÃ đồng ý bản
  * nào, lúc nào, từ đâu. Đó là lý do có bảng log thay vì một cờ boolean.
  */
-export const TERMS_VERSION = "2026-09-19";
+// 12/12/2026: mục 7 "Hết hạn gói" — ân hạn 7 → 2 ngày cho kỳ hạn kết thúc từ 01/01/2027; quá ân hạn thì đồng bộ tạm ngừng.
+export const TERMS_VERSION = "2026-12-12";
 // 22/11/2026: thêm video đóng hàng (dữ liệu, quyền Camera, kho lưu video ngoài VN, thời hạn lưu).
 // 26/11/2026: video đóng hàng — ghi rõ lưu tối đa 60 ngày từ ngày quay + chủ tài khoản tự xóa được từng video.
 export const PRIVACY_VERSION = "2026-11-26";
