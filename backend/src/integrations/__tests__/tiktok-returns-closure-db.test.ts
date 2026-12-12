@@ -182,6 +182,48 @@ describe("TikTok — yêu cầu trả hàng đóng: hỏi nhật ký một lần
     expect(after.returnSolution).toBe(ReturnSolution.REFUND_ONLY);
   });
 
+  it("hoàn tiền một phần, khách giữ hàng → hạ cờ Chờ hàng về, không mốc, tiền hoàn = phần sàn trả", async () => {
+    const o = await createDeliveredOrder();
+    const partial = (c: string, over: Partial<TikTokReturnOrder> = {}) =>
+      ret(c, {
+        return_tracking_number: undefined,
+        create_time: vnSec("2026-11-23T14:26:42"),
+        update_time: vnSec("2026-11-23T14:28:53"),
+        refund_amount: { currency: "VND", refund_total: "52620" },
+        ...over,
+      });
+    // Khách vừa mở yêu cầu trả hàng → cắm Chờ hàng về như mọi yêu cầu trả hàng.
+    api.respond = (ids) => ids.map((c) => partial(c, { return_status: "RETURN_OR_REFUND_REQUEST_PENDING" }));
+    await syncTiktokReturnsForOrders(await channel(), [o.code]);
+    expect((await load(o.id)).returnStatus).toBe(ReturnStatus.AWAITING);
+
+    api.respond = (ids) =>
+      ids.map((c) =>
+        partial(c, {
+          return_status: "RETURN_OR_REFUND_REQUEST_COMPLETE",
+          update_time: vnSec("2026-11-23T14:37:38"),
+          seller_proposed_return_type: "PARTIAL_REFUND",
+          partial_refund: { amount: "52620", currency: "VND" },
+          buyer_rejected_partial_refund: false,
+        })
+      );
+    api.records = () => [
+      rec("2026-11-23T14:26:41", "ORDER_RETURN", "BUYER"),
+      rec("2026-11-23T14:26:42", "SELLER_AGGREE_RETURN", "SELLER"),
+      { create_time: vnSec("2026-11-23T14:28:53"), role: "SELLER" },
+      { create_time: vnSec("2026-11-23T14:37:33"), role: "BUYER" },
+      rec("2026-11-23T14:37:37", "REFUND_SUCCESS"),
+    ];
+    const r = await syncTiktokReturnsForOrders(await channel(), [o.code]);
+    expect(r).toMatchObject({ closureChecked: 1, keptByBuyer: 1, unflagged: 1, delivered: 0 });
+    const after = await load(o.id);
+    expect(after.returnStatus).toBe(ReturnStatus.NONE);
+    expect(after.returnSolution).toBe(ReturnSolution.REFUND_ONLY);
+    expect(after.returnDeliveredAt).toBeNull();
+    expect(Number(after.platformRefundAmount)).toBe(52_620);
+    expect(after.items[0].returnedQuantity).toBe(0);
+  });
+
   it("kiện về thật mà Hubsell thấy yêu cầu lần đầu khi đã đóng → mốc = giờ kiện về (hết hạn 48 giờ − 48 giờ), số lượng trả đúng", async () => {
     const o = await createDeliveredOrder();
     api.respond = (ids) => ids.map((c) => closed(c, { update_time: vnSec("2026-12-12T18:36:55") }));

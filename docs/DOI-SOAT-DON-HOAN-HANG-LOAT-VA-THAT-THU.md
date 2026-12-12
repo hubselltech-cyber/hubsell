@@ -737,3 +737,24 @@ Migration chỉ thêm một cột nullable (khóa ACCESS EXCLUSIVE chớp mắt 
 - **Soi gì:** (1) lệnh `records` có chạy ổn không (dòng `LOI doc nhat ky`); (2) số lệnh / ngày có đúng cỡ 120 không; (3) tỷ lệ từng loại, nhất là `UNKNOWN` — đọc chuỗi sự kiện xem có mẫu nào đáng thêm luật; (4) với `ARRIVED`: mốc theo nhật ký lệch mốc cách cũ bao nhiêu.
 - **Chạy bóng KHÔNG bắt được ca "sàn tự đóng vì hết hạn"** (quá hiếm) — ca đó + ca hoàn tiền thẳng kiểm bằng `scripts/tiktok-return-closure-recheck.ts` chỉ xem trên 74 + 359 đơn cũ.
 - **Trước khi bật** (`TIKTOK_RETURN_CLOSURE_CHECK=on` trên CẢ web lẫn worker — webhook đơn hoàn chạy ở web): soi log đạt + chạy script chỉ xem lấy danh sách đơn cũ sẽ đổi + **mô phỏng quảng cáo trước / sau** + anh duyệt.
+- **Đã lên prod:** commit `8404c123`, push 00:29:33 13/12; web `/health` = `8404c123` lúc 00:31:28; worker `hubsell-worker-sg` "Deploy live for 8404c12" 00:31 (trang Events). Không đặt env nào → cả hai đang chạy bóng. Tìm `closure-shadow` trong log worker lúc 00:37: **chưa có dòng nào** (mới 6 phút, ước tính ≈ 5 dòng / giờ) — tức CHƯA thấy tận mắt lệnh `records` chạy trên prod.
+- **Lịch soi lại:** tác vụ hẹn giờ `hubsell-soi-chay-bong-don-hoan-tiktok` chạy MỘT lần 09:00 14/12/2026 (chỉ đọc log Render, đếm theo loại, ghi kết quả vào đây + PROGRESS + memory, không commit). Chỉ chạy khi app Claude đang mở; nếu chưa đủ 100 quyết định thì phải hẹn lại.
+
+### 21.7 Chạy CHỈ XEM nhóm 74 đơn không có mã vận đơn hoàn (13/12/2026 ~00:38–00:41, anh Trung: "Chạy 74 đơn") — không ghi gì; log tạm trên worker đã xóa
+
+- Cách chạy: Shell worker bản `8404c12`; `tiktok-return-closure-recheck.ts --dem` (0 lệnh gọi sàn) rồi lặp `<channelId> --nhom khong-ma --limit 20` cho từng gian có đơn.
+- `--dem` khớp số 12/12: 13.755 đơn đã đóng chưa từng có hạn 48 giờ ở 189 gian; **74 đơn không mã vận đơn hoàn nằm ở 29 gian**; 359 đơn đóng sau ≥ 14 ngày.
+- **Kết quả 68 / 74 đơn (25 gian):**
+
+| Loại | Số đơn | Bản bật sẽ làm gì |
+|---|---|---|
+| Người bán hoàn tiền thẳng (`DIRECT_REFUND`, khách chưa gửi) | 64 | Hạ cờ Chờ hàng về, gỡ mốc kiện về, thôi thu hồi giá vốn |
+| Hoàn tiền MỘT PHẦN, khách giữ hàng (bản đang chạy xếp vào "không phân loại được") | 4 | Bản `8404c123`: giữ nguyên như cũ. Sau luật mới (dưới): như dòng trên |
+| Kiện về thật / sàn tự đóng hết hạn | 0 | — |
+
+- **6 đơn ở 4 gian không hỏi được:** phiên ủy quyền TikTok của gian đã hết hạn (`refresh_token`) — phải chờ chủ gian nối lại.
+- **Giá vốn đang được thu hồi oan của 64 đơn: 1.482.310 đ** (cộng `costPriceAtSale` × số lượng; đơn chưa khai giá vốn tính 0). Chưa tính 4 đơn hoàn một phần + 6 đơn chưa hỏi được.
+- Lệnh gọi sàn: 50 `returns/search` + 68 `records`, cộng 12 lệnh của `tiktok-return-leg-probe.ts` để đọc nhật ký 4 đơn lạ ≈ **130 lệnh**. 0 dòng ghi (`CO GHI` = 0).
+- **Ca thứ tư — hoàn tiền một phần** (4 / 4 đơn lạ, 4 gian): `ORDER_RETURN` → (`SELLER_AGGREE_RETURN`) → người bán đề nghị hoàn một phần → khách chấp nhận → `REFUND_SUCCESS`; không có `BUYER_SHIPPED`. Hai bước đề nghị / chấp nhận **không có tên sự kiện** trong nhật ký (`event` trống) nên không nhận bằng nhật ký được; `returns/search` lại có dấu rõ: `seller_proposed_return_type = "PARTIAL_REFUND"`, `partial_refund = { amount, currency }`, `buyer_rejected_partial_refund = false`. Số tiền hoàn một phần: 52.620 đ / 72.680 đ / 240.000 đ / 2.902.500 đ.
+- **Luật mới — code 00:42, anh Trung ~00:50: "Đưa lên chạy bóng" → commit + push riêng (vẫn chạy bóng, chưa bật):** `isTiktokPartialRefundAccepted` + `classifyTiktokReturnClosure(records, request)`: yêu cầu mang ba dấu trên VÀ nhật ký không có `BUYER_SHIPPED` → khách giữ hàng (`REFUND_ONLY`). Khách đã gửi kiện rồi mới thỏa thuận → vẫn "không phân loại được" (không đoán). Test: thêm 1 ca thuần (payload thật đơn `587297146462897221`) + 1 ca DB; `tsc` + `npm run build` sạch, `vitest run return tiktok` 51 tệp / 655 ca xanh. Bản chạy bóng `8404c123` (00:31 → lúc bản mới lên) chưa có luật này → log trong khoảng đó in các đơn hoàn một phần là `UNKNOWN` kèm chuỗi sự kiện có dấu `?`.
+- **Chưa làm:** nhóm 359 đơn ≥ 14 ngày (≈ 359 lệnh `records` + ~200 lệnh `returns/search`); `--apply` cho 64 đơn; mô phỏng quảng cáo trước / sau cho các gian có 64 đơn này.

@@ -205,10 +205,17 @@ const recordMs = (r: TikTokReturnRecord): number => {
  *   · DIRECT_REFUND (SELLER, "hoàn tiền mà không yêu cầu trả hàng") khi khách CHƯA gửi kiện
  *     → khách giữ hàng (4 / 4); khách đã gửi rồi mới hoàn thẳng → kiện có thể còn về, chưa có căn cứ;
  *   · SELLER_REJECT_RECEIVE_TIMEOUT (SYSTEM, không có chữ DELIVERED): khách tự gửi, hết hạn
- *     "khách gửi + 14 ngày" sàn tự hoàn tiền — sàn không theo dõi kiện này (1 / 1).
+ *     "khách gửi + 14 ngày" sàn tự hoàn tiền — sàn không theo dõi kiện này (1 / 1);
+ *   · HOÀN TIỀN MỘT PHẦN (13/12/2026, 4 / 4 đơn — chạy chỉ xem 68 đơn cũ): người bán đề nghị
+ *     hoàn một phần, khách đồng ý và giữ hàng. Hai bước đó trong nhật ký KHÔNG có tên sự kiện
+ *     (event trống) nên nhận bằng chính yêu cầu của returns/search
+ *     (isTiktokPartialRefundAccepted) + nhật ký không có BUYER_SHIPPED.
  * Còn lại → UNKNOWN: thà giữ cách ghi cũ còn hơn đoán.
  */
-export function classifyTiktokReturnClosure(records: TikTokReturnRecord[]): TiktokReturnClosure {
+export function classifyTiktokReturnClosure(
+  records: TikTokReturnRecord[],
+  request?: TikTokReturnOrder
+): TiktokReturnClosure {
   const of = (name: string) => records.filter((r) => (r.event ?? "").trim().toUpperCase() === name);
   const delivered = of("SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT");
   const confirmed = of("SELLER_CONFIRM_RECEIVE");
@@ -229,7 +236,20 @@ export function classifyTiktokReturnClosure(records: TikTokReturnRecord[]): Tikt
   const shipped = of("BUYER_SHIPPED").length > 0;
   if (of("DIRECT_REFUND").length > 0) return shipped ? { kind: "NO_ARRIVAL" } : { kind: "KEPT_BY_BUYER" };
   if (of("SELLER_REJECT_RECEIVE_TIMEOUT").length > 0) return { kind: "NO_ARRIVAL" };
+  if (!shipped && request && isTiktokPartialRefundAccepted(request)) return { kind: "KEPT_BY_BUYER" };
   return { kind: "UNKNOWN" };
+}
+
+/**
+ * Yêu cầu trả hàng đã chuyển thành HOÀN TIỀN MỘT PHẦN: người bán đề nghị, khách không từ chối.
+ * Payload thật 13/12/2026 (4 đơn / 4 gian): seller_proposed_return_type = "PARTIAL_REFUND",
+ * partial_refund = { amount, currency }, buyer_rejected_partial_refund = false; yêu cầu vẫn là
+ * RETURN_AND_REFUND và đóng ở ..._COMPLETE, không có mã vận đơn hoàn.
+ */
+export function isTiktokPartialRefundAccepted(ro: TikTokReturnOrder): boolean {
+  if (String(ro.seller_proposed_return_type ?? "").trim().toUpperCase() !== "PARTIAL_REFUND") return false;
+  if (ro.partial_refund == null || typeof ro.partial_refund !== "object") return false;
+  return ro.buyer_rejected_partial_refund !== true;
 }
 
 /** Trạng thái hoàn hiện tại của đơn — phần planner cần nhìn (mirror Lazada). */
@@ -689,7 +709,7 @@ async function applyTiktokReturnGroups(
           try {
             closureAuth ??= await getValidAccessToken(channel);
             const records = await getReturnRecords({ ...closureAuth, returnId: String(ask.return_id) });
-            const seen = classifyTiktokReturnClosure(records);
+            const seen = classifyTiktokReturnClosure(records, ask);
             result.closureChecked++;
             if (seen.kind === "NO_ARRIVAL") result.closureNoArrival++;
             const detail =
@@ -720,7 +740,8 @@ async function applyTiktokReturnGroups(
         try {
           closureAuth ??= await getValidAccessToken(channel);
           closure = classifyTiktokReturnClosure(
-            await getReturnRecords({ ...closureAuth, returnId: String(ask.return_id) })
+            await getReturnRecords({ ...closureAuth, returnId: String(ask.return_id) }),
+            ask
           );
           result.closureChecked++;
           if (closure.kind === "NO_ARRIVAL") result.closureNoArrival++;

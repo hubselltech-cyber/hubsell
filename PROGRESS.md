@@ -15,7 +15,11 @@
 - Kiểm local: tsc + `npm run build` backend sạch; `vitest run return tiktok` 51 tệp / 653 ca xanh (16 ca thuần + 9 ca DB mới, có ca chứng minh chạy bóng ghi y như cũ kể cả khi sàn lỗi / hết trần).
 - Chạy bóng: dừng khi log có khoảng 100 quyết định và không lỗi gọi sàn, tối đa 3 ngày (số tự chọn). Bật thật = đặt `TIKTOK_RETURN_CLOSURE_CHECK=on` trên cả web lẫn worker.
 - CHƯA: bật thật; **mô phỏng quảng cáo trước / sau** (bắt buộc trước khi bật); chạy script chỉ xem trên prod; sửa 74 + 359 đơn cũ; nhãn riêng trên app cho đơn "sàn đã hoàn tiền, không rõ kiện" (sau sửa đơn hiện lại "Đang hoàn về"); Shopee / Lazada. ⏳ Chờ anh duyệt.
-- Nhật ký: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 21 (chạy bóng ở 21.6).
+- Lên prod: commit `8404c123` (chỉ gồm việc này), push 00:29:33; web `/health` = `8404c123` lúc 00:31:28; worker "Deploy live" 00:31. Tìm `closure-shadow` trong log worker lúc 00:37 chưa có dòng nào (mới 6 phút) — CHƯA thấy tận mắt lệnh `records` chạy trên prod.
+- Lịch soi lại: tác vụ hẹn giờ `hubsell-soi-chay-bong-don-hoan-tiktok`, một lần 09:00 14/12 (chỉ đọc log; app Claude phải đang mở).
+- **Chạy chỉ xem 74 đơn không mã vận đơn hoàn (~00:38–00:41, anh: "Chạy 74 đơn"):** 68 đơn hỏi được ở 25 gian — 64 người bán hoàn tiền thẳng (khách giữ hàng), 4 hoàn tiền MỘT PHẦN (khách giữ hàng — ca thứ tư, bản trên prod chưa nhận ra), 0 kiện về thật; 6 đơn ở 4 gian hết hạn ủy quyền TikTok không hỏi được. Giá vốn đang thu hồi oan của 64 đơn: 1.482.310 đ. ≈ 130 lệnh gọi sàn, không ghi gì, log tạm đã xóa.
+- Luật hoàn tiền một phần (`isTiktokPartialRefundAccepted`: dấu `seller_proposed_return_type = PARTIAL_REFUND` + `partial_refund` của returns/search, nhật ký không có `BUYER_SHIPPED`) — anh ~00:50: "Đưa lên chạy bóng" → commit + push riêng (vẫn chạy bóng, chưa bật); 655 ca xanh, build sạch.
+- Nhật ký: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 21 (chạy bóng ở 21.6, kết quả 74 đơn ở 21.7).
 
 ## Phiên 12/12 (~23:20–23:50) — Anh hỏi đơn TikTok `587293641962128754` hiện "Ship báo đã hoàn" dựa vào đâu — CHỈ KIỂM, chưa sửa mã
 

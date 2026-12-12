@@ -14,6 +14,7 @@ import { ReturnSolution, ReturnStatus } from "@prisma/client";
 import {
   classifyTiktokReturnClosure,
   isDeadTiktokReturn,
+  isTiktokPartialRefundAccepted,
   isTiktokBuyerKeepsItem,
   planTiktokReturnUpdate,
   tiktokReturnClosureMode,
@@ -552,6 +553,40 @@ describe("classifyTiktokReturnClosure — sàn đóng yêu cầu trả hàng the
     expect(classifyTiktokReturnClosure(arbitration)).toEqual({ kind: "UNKNOWN" });
     expect(classifyTiktokReturnClosure([])).toEqual({ kind: "UNKNOWN" });
     expect(classifyTiktokReturnClosure([{ event: "SELLER_CONFIRM_RECEIVE" }])).toEqual({ kind: "UNKNOWN" });
+  });
+
+  it("hoàn tiền MỘT PHẦN (người bán đề nghị, khách đồng ý, không gửi kiện) → khách giữ hàng; thiếu một dấu hiệu → UNKNOWN", () => {
+    // Payload + nhật ký thật đơn 587297146462897221 (chạy chỉ xem 13/12/2026): hai bước đề nghị /
+    // đồng ý KHÔNG có tên sự kiện.
+    const records: TikTokReturnRecord[] = [
+      rec("2026-11-23T14:26:41", "ORDER_RETURN", "BUYER"),
+      rec("2026-11-23T14:26:42", "SELLER_AGGREE_RETURN", "SELLER"),
+      { create_time: vnSec("2026-11-23T14:28:53"), role: "SELLER" },
+      { create_time: vnSec("2026-11-23T14:37:33"), role: "BUYER" },
+      rec("2026-11-23T14:37:37", "REFUND_SUCCESS"),
+    ];
+    const request = ro({
+      return_status: "RETURN_OR_REFUND_REQUEST_COMPLETE",
+      update_time: vnSec("2026-11-23T14:37:38"),
+      return_tracking_number: undefined,
+      return_method: "PLATFORM_SHIPPED",
+      seller_proposed_return_type: "PARTIAL_REFUND",
+      partial_refund: { amount: "52620", currency: "VND" },
+      buyer_rejected_partial_refund: false,
+    });
+    expect(isTiktokPartialRefundAccepted(request)).toBe(true);
+    expect(classifyTiktokReturnClosure(records, request)).toEqual({ kind: "KEPT_BY_BUYER" });
+
+    // Không truyền yêu cầu / yêu cầu thường / khách từ chối đề nghị / thiếu số tiền → không đoán.
+    expect(classifyTiktokReturnClosure(records)).toEqual({ kind: "UNKNOWN" });
+    expect(classifyTiktokReturnClosure(records, ro({}))).toEqual({ kind: "UNKNOWN" });
+    expect(isTiktokPartialRefundAccepted({ ...request, buyer_rejected_partial_refund: true })).toBe(false);
+    expect(isTiktokPartialRefundAccepted({ ...request, partial_refund: undefined })).toBe(false);
+    // Khách ĐÃ gửi kiện rồi mới thỏa thuận hoàn một phần → kiện có thể đang về, không coi là giữ hàng.
+    const shipped = [...records.slice(0, 2), rec("2026-11-23T14:27:30", "BUYER_SHIPPED", "BUYER"), ...records.slice(2)];
+    expect(classifyTiktokReturnClosure(shipped, request)).toEqual({ kind: "UNKNOWN" });
+    // Nhật ký có căn cứ kiện về thì căn cứ đó thắng.
+    expect(classifyTiktokReturnClosure([...records, rec("2026-11-24T09:00:00", "SELLER_CONFIRM_RECEIVE", "SELLER")], request).kind).toBe("ARRIVED");
   });
 
   it("vừa có hãng báo giao vừa có người bán bấm nhận → lấy mốc sớm hơn", () => {
