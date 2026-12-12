@@ -132,8 +132,8 @@ export function AutoArrangeButton({ className }: { className?: string }) {
                   Bật tự chuẩn bị hàng cho gian {confirming.shopName}?
                 </DialogTitle>
                 <DialogDescription>
-                  Hệ thống sẽ tự chuẩn bị hàng 30 phút 1 lần. Khách hàng cần cân nhắc xử lý đơn hỏa tốc và sản phẩm
-                  hết hàng.
+                  Hệ thống sẽ tự chuẩn bị hàng ngay khi có đơn mới, thường sau 1–2 phút. Khách hàng cần cân nhắc xử
+                  lý đơn hỏa tốc và sản phẩm hết hàng.
                 </DialogDescription>
               </DialogHeader>
               <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
@@ -170,8 +170,8 @@ export function AutoArrangeButton({ className }: { className?: string }) {
                   Tự chuẩn bị hàng
                 </DialogTitle>
                 <DialogDescription>
-                  Gian nào bật, Hubsell tự bấm Chuẩn bị hàng cho đơn Chờ xử lý của gian đó 30 phút 1 lần. Việc in
-                  phiếu vẫn do shop làm.
+                  Gian nào bật, Hubsell tự bấm Chuẩn bị hàng cho đơn Chờ xử lý của gian đó ngay khi đơn về, thường
+                  sau 1–2 phút. Việc in phiếu vẫn do shop làm.
                 </DialogDescription>
               </DialogHeader>
 

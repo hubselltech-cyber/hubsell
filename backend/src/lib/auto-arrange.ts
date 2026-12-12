@@ -77,6 +77,69 @@ export function carrierNameRequired(channelName: string): boolean {
   return channelName === "SHOPEE";
 }
 
+// ---------- Chạy theo sự kiện (12/12/2026, docs/TU-CHUAN-BI-HANG.md mục 9) ----------
+
+/** Trạng thái của đơn SAU khi ghi — đủ để biết máy có làm được đơn này không. */
+export interface AutoArrangeOrderState {
+  shippingStatus: string;
+  paymentStatus: string;
+  cancelRequested: boolean;
+  carrierName?: string | null;
+}
+
+/**
+ * Đơn vừa ghi có đáng đánh thức làn không: Chờ xử lý, đã thanh toán, không xin hủy,
+ * không phải hỏa tốc (hỏa tốc để người làm — đánh thức chỉ tốn một lượt rỗng). Đơn
+ * Shopee CHƯA RÕ HÃNG vẫn đánh thức: lượt chạy sẽ hỏi sàn tên hãng rồi hẹn hỏi lại.
+ */
+export function orderWantsAutoArrange(s: AutoArrangeOrderState): boolean {
+  if (s.shippingStatus !== "PENDING") return false;
+  if (s.paymentStatus === "UNPAID") return false;
+  if (s.cancelRequested) return false;
+  return !isExpressShipping(s.carrierName);
+}
+
+/** Các cột mà khi đổi có thể biến một đơn ĐÃ CÓ thành "máy làm được". */
+const AUTO_ARRANGE_COLUMNS = ["shippingStatus", "paymentStatus", "shippingCarrierName", "cancelRequestedAt"] as const;
+
+/** Bản ghi cập nhật đơn có đụng cột nào ở trên không (đổi ghi chú, tổng tiền… thì không đánh thức). */
+export function touchesAutoArrange(data: object): boolean {
+  return AUTO_ARRANGE_COLUMNS.some((k) => k in data);
+}
+
+/**
+ * Đơn chưa rõ hãng có tới lượt hỏi lại sàn chưa. Đơn còn MỚI (tuổi < retryMs) hỏi ở mọi
+ * lượt — lượt chỉ tới khi có đơn về hoặc theo lịch giãn dần bên dưới. Đơn đã CŨ thì hỏi
+ * thưa: mốc hỏi gần nhất nằm ở autoArrangeTriedAt, cách ≥ retryMs mới hỏi lại — không thì
+ * gian đông đơn sẽ hỏi lại một đơn kẹt ở MỌI lượt.
+ */
+export function carrierAskDue(
+  o: Pick<AutoArrangeCandidate, "createdAt" | "autoArrangeTriedAt">,
+  now: Date,
+  retryMs: number
+): boolean {
+  if (now.getTime() - o.createdAt.getTime() < retryMs) return true;
+  return !o.autoArrangeTriedAt || now.getTime() - o.autoArrangeTriedAt.getTime() >= retryMs;
+}
+
+/**
+ * Còn đơn MỚI chưa rõ hãng sau lượt này → hẹn lượt kế sau max(minMs, tuổi đơn mới nhất):
+ * đơn 1′ tuổi hỏi lại sau 2′, 4′ tuổi sau 4′, 8′ tuổi sau 8′… (giãn dần). Không còn đơn
+ * mới nào (toàn đơn cũ hơn freshMs) → null: theo lượt quét lưới.
+ */
+export function carrierRecheckDelayMs(
+  unknownCreatedAt: readonly Date[],
+  now: Date,
+  opts: { minMs: number; freshMs: number }
+): number | null {
+  let youngest: number | null = null;
+  for (const d of unknownCreatedAt) {
+    const age = Math.max(0, now.getTime() - d.getTime());
+    if (age < opts.freshMs && (youngest === null || age < youngest)) youngest = age;
+  }
+  return youngest === null ? null : Math.max(opts.minMs, youngest);
+}
+
 export interface Selection<T extends AutoArrangeCandidate> {
   /** Cũ nhất trước, đã cắt theo maxPerRun. */
   ready: T[];

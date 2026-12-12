@@ -44,6 +44,8 @@ import { noticeLazadaDeliveryFail } from "./delivery-fail";
 import type { SyncCompleteness } from "../sync-contract";
 import { noteNewOrder } from "../../services/new-order-notify";
 import { CLEAR_CANCEL_REQUEST, notifyOrderCancelledAfterPrepare } from "../cancel-request";
+import { touchesAutoArrange } from "../../lib/auto-arrange";
+import { pokeAutoArrangeForOrder } from "../../services/auto-arrange-poke";
 import { cancelledAfterShipReturnFields } from "../cancelled-after-ship";
 import {
   createToken,
@@ -967,6 +969,15 @@ export async function upsertLazadaOrderTx(
     const orderChanged = hasPlannedChanges(data);
     if (orderChanged) {
       await tx.order.update({ where: { id: existing.id }, select: { id: true }, data });
+      // Tự chuẩn bị hàng chạy theo sự kiện (12/12/2026): đơn vừa thành "máy làm được" → đánh thức làn.
+      if (touchesAutoArrange(data)) {
+        pokeAutoArrangeForOrder(channel, {
+          shippingStatus,
+          paymentStatus,
+          cancelRequested: Boolean(existing.cancelRequestedAt) && !("cancelRequestedAt" in data),
+          carrierName: rawProvider ?? existing.shippingCarrierName,
+        });
+      }
       // Đơn đã chuẩn bị / đang giao mà sàn báo hủy → chuông (23/10 tối). Lazada
       // không trả ai hủy → coi là khách.
       if (data.shippingStatus === ShippingStatus.CANCELLED) {
@@ -1067,6 +1078,8 @@ export async function upsertLazadaOrderTx(
     carrierName: rawProvider ?? null,
     placedAt: order.created_at ? new Date(order.created_at) : null,
   });
+  // Tự chuẩn bị hàng chạy theo sự kiện (12/12/2026): đơn mới đủ điều kiện → đánh thức làn.
+  pokeAutoArrangeForOrder(channel, { shippingStatus, paymentStatus, cancelRequested: false, carrierName: rawProvider });
   return { created: true, changed: true, itemsCreated: lines.length, stockSync };
 }
 

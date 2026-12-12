@@ -6,6 +6,15 @@
 
 ---
 
+## Phiên 12/12 (tối) — Anh hỏi đổi tự chuẩn bị hàng 30′ → liên tục; anh: "Làm trên local" — bản CHẠY THEO SỰ KIỆN: anh "Duyệt, commit đi" → ĐÃ COMMIT, CHƯA push
+
+- Đo trước (prod chỉ đọc 20:20): 2 gian còn bật công tắc đều chết (Lazada ngủ đông, Shopee đã ngắt), 7 ngày 0 lượt AUTO / 608 lượt tay → chưa khách nào thực dùng. Đếm lượt gọi sàn từ mã: Shopee 1 đơn = 4, 85 đơn 3 nhóm = 10; lượt không đơn = 0. Kết luận: hạ tầng chịu được nhưng KHÔNG hạ `AUTO_ARRANGE_INTERVAL_MS` (cháy 6 lần thử trong vài phút, hỏi tên hãng mỗi phút, đọc DB mỗi phút dù không đơn).
+- Mã: `services/auto-arrange-poke.ts` (mới) — đơn máy làm được về ở gian đang bật → một câu `UPDATE` kéo lượt của gian về sau khoảng gom 60 giây (đã hẹn gần / đang lùi vì lỗi thì không ghi); trả việc so dấu `cursorAt` trong cùng câu nên đơn về giữa lượt đang chạy không bị sót. Gắn ở `upsertShopeeOrderTx`, TikTok `upsertOrderTx`, `upsertLazadaOrderTx`. Làn: tách ba nhịp (quét lưới 30′ / thử lại `RETRY_MS` 30′ / hỏi tên hãng Shopee giãn theo tuổi đơn 2′–16′, đơn cũ 30′ một lần). Env mới: `AUTO_ARRANGE_ON_EVENT` (0 = về bản 30′), `AUTO_ARRANGE_GATHER_MS`, `AUTO_ARRANGE_RETRY_MS`, `AUTO_ARRANGE_CARRIER_RECHECK_MIN_MS`. Không migration, không bảng mới.
+- Popup (`auto-arrange-dialog.tsx`): hai câu "30 phút 1 lần" → "ngay khi có đơn mới, thường sau 1–2 phút" — em soạn, anh đã duyệt.
+- Kiểm local: `tsc` hai bên + `npm run build` backend + eslint sạch; 72 ca ở 3 tệp auto-arrange xanh (22 ca mới trên DB dev), 257 ca của 21 tệp cũ (ghi đơn, kho, webhook, làn) xanh. Chạy cả vòng với sàn giả lập: 1 đơn về → Đã xử lý sau 67,5 s; 3 đơn cách nhau 10 s → 1 mẻ; đơn về giữa lượt → lượt kế sau 60 s; hỏa tốc không kéo lượt. Popup soi sáng + tối.
+- CHƯA: sàn thật / chạy bóng prod; ca test riêng cho chỗ gắn TikTok + Lazada; ba chỗ hạ cờ xin hủy chưa gắn đánh thức (đi lượt 30′); 60 s và 2′ là số tự chọn.
+- Nhật ký: `docs/TU-CHUAN-BI-HANG.md` mục 9. Chờ anh: bảo push (anh tự `git push`).
+
 ## Phiên 12/12 (sáng) — Khách hỏi "Lệch quyết toán khác" +97.000 đ trên đơn Shopee chưa giao — ĐÃ KIỂM PROD; đặt tên rõ ĐÃ COMMIT + PUSH 12/12 sáng (anh: "Đặt tên rõ" → "Push lên prod")
 
 - Gốc: Shopee ước tính `escrow` cho đơn chưa giao có cộng `buyer_paid_shipping_fee` (97.000) mà chưa trừ phí ship thực tế / cộng trợ giá ship; đơn y hệt đã sang PROCESSED thì khoản ship ròng = 0, tiền về 803.180 → 706.180. Lợi nhuận ước tính đơn Shopee chưa giao đội lên bằng tiền ship khách trả. Chi tiết: `docs/MOBILE-LAI-LO-DON-HANG.md` mục 10.

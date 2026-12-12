@@ -44,6 +44,8 @@ import type { StockSyncRequest } from "./inventory-sync";
 import type { SyncCompleteness } from "../sync-contract";
 import { noteNewOrder } from "../../services/new-order-notify";
 import { CLEAR_CANCEL_REQUEST, notifyCancelRequest, notifyOrderCancelledAfterPrepare } from "../cancel-request";
+import { touchesAutoArrange } from "../../lib/auto-arrange";
+import { pokeAutoArrangeForOrder } from "../../services/auto-arrange-poke";
 import { cancelledAfterShipReturnFields, platformTimeOr } from "../cancelled-after-ship";
 import {
   getAccessToken,
@@ -832,6 +834,16 @@ export async function upsertShopeeOrderTx(
     const changed = hasPlannedChanges(data);
     if (changed) {
       await tx.order.update({ where: { id: existing.id }, select: { id: true }, data });
+      // Tự chuẩn bị hàng chạy theo sự kiện (12/12/2026): đơn vừa thành "máy làm được" (khách
+      // trả tiền, sàn gán hãng, khách rút yêu cầu hủy) → đánh thức làn, không chờ lượt quét 30′.
+      if (touchesAutoArrange(data)) {
+        pokeAutoArrangeForOrder(channel, {
+          shippingStatus,
+          paymentStatus,
+          cancelRequested: isShopeeCancelRequested(order.order_status),
+          carrierName: order.shipping_carrier || existing.shippingCarrierName,
+        });
+      }
       // Đơn ĐÃ chuẩn bị hàng / đang giao mà sàn báo hủy → chuông "hủy sau chuẩn bị"
       // (lưới đỡ khi pha IN_CANCEL trôi qua giữa hai lượt đọc; anh Trung 23/10 tối).
       if (data.shippingStatus === ShippingStatus.CANCELLED) {
@@ -939,6 +951,13 @@ export async function upsertShopeeOrderTx(
     totalAmount,
     carrierName: order.shipping_carrier ?? null,
     placedAt: order.create_time ? new Date(order.create_time * 1000) : null,
+  });
+  // Tự chuẩn bị hàng chạy theo sự kiện (12/12/2026): đơn mới đủ điều kiện → đánh thức làn.
+  pokeAutoArrangeForOrder(channel, {
+    shippingStatus,
+    paymentStatus,
+    cancelRequested: isShopeeCancelRequested(order.order_status),
+    carrierName: order.shipping_carrier,
   });
   return { created: true, changed: true, itemsCreated: lines.length };
 }

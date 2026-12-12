@@ -175,8 +175,34 @@ export const LANES: Record<SyncLane, { concurrency: number }> = {
 
 /** Tự chuẩn bị hàng theo gian — số TỰ CHỌN, căn cứ ở docs/TU-CHUAN-BI-HANG.md mục 4. */
 export const AUTO_ARRANGE = {
-  /** Nhịp khi gian đã hết đơn đủ điều kiện. Anh Trung chốt 30′ (câu trên popup). */
+  /**
+   * Nhịp LƯỢT QUÉT LƯỚI khi gian đã hết đơn đủ điều kiện (30′, chốt 04/11). Từ 12/12/2026
+   * đơn mới KHÔNG chờ nhịp này nữa — đơn về là đánh thức làn (ON_EVENT + GATHER_MS bên dưới);
+   * lượt quét chỉ còn là lưới cho đơn sót. ĐỪNG hạ số này để "chạy liên tục".
+   */
   INTERVAL_MS: envNum("AUTO_ARRANGE_INTERVAL_MS", 30 * MIN),
+  /**
+   * Chạy theo sự kiện (12/12/2026, docs/TU-CHUAN-BI-HANG.md mục 9): đơn đủ điều kiện vừa ghi
+   * vào DB thì kéo lượt kế của gian về `now + GATHER_MS`. AUTO_ARRANGE_ON_EVENT=0 → về hẳn
+   * kiểu 30′ một lần (đường lui, không cần deploy lại mã).
+   */
+  ON_EVENT: (process.env.AUTO_ARRANGE_ON_EVENT ?? "1").trim() !== "0",
+  /**
+   * Gom đơn: lượt chạy sau sự kiện đầu ngần này để các đơn về sát nhau đi chung một mẻ
+   * (1 đơn riêng = 4 lượt gọi Shopee; 50 đơn một nhóm cũng 4). TỰ CHỌN 60 giây; sàn dưới 5 giây
+   * vì câu đánh thức chạy NGOÀI giao dịch ghi đơn — lượt phải tới sau khi giao dịch đó xong.
+   */
+  GATHER_MS: Math.max(5_000, envNum("AUTO_ARRANGE_GATHER_MS", 60_000)),
+  /**
+   * Đơn sàn báo "chưa sẵn sàng" được thử lại sớm nhất sau ngần này; đơn Shopee chưa rõ hãng
+   * đã cũ cũng chỉ hỏi lại sàn với nhịp này. TÁCH khỏi INTERVAL_MS (12/12): giữ 30′ như trước.
+   */
+  RETRY_MS: envNum("AUTO_ARRANGE_RETRY_MS", 30 * MIN),
+  /**
+   * Đơn Shopee MỚI về chưa rõ hãng: hẹn hỏi lại sàn sau max(số này, tuổi đơn) — tức giãn
+   * dần 2′ → 4′ → 8′… tới khi đơn cũ hơn RETRY_MS thì theo lượt quét. TỰ CHỌN 2 phút.
+   */
+  CARRIER_RECHECK_MIN_MS: envNum("AUTO_ARRANGE_CARRIER_RECHECK_MIN_MS", 2 * MIN),
   /** Lệch nhịp ngẫu nhiên ± để các gian bật cùng lúc không tới hạn cùng giây. */
   JITTER_MS: envNum("AUTO_ARRANGE_JITTER_MS", 3 * MIN),
   /** Trần đơn một lượt với sàn có API mẻ (3 mẻ 50 của Shopee/TikTok). */

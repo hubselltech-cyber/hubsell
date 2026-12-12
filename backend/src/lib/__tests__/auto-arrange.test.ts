@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  carrierAskDue,
   carrierNameRequired,
+  carrierRecheckDelayMs,
   classifyArrangeFailure,
   isAuthFailure,
   isCarrierUnknown,
   isChannelWideFailure,
   jittered,
+  orderWantsAutoArrange,
   selectAutoArrangeCandidates,
+  touchesAutoArrange,
   type AutoArrangeCandidate,
 } from "../auto-arrange";
 
@@ -212,6 +216,72 @@ describe("classifyArrangeFailure", () => {
 
   it("câu 'chưa sẵn sàng' có chữ 'chưa thanh toán' vẫn là thử lại, không phải chặn", () => {
     expect(classifyArrangeFailure("Khách chưa thanh toán — sàn chưa cho chuẩn bị")).toBe("retry");
+  });
+});
+
+// ---- 12/12/2026: chạy theo sự kiện (docs/TU-CHUAN-BI-HANG.md mục 9) ----
+
+describe("orderWantsAutoArrange / touchesAutoArrange", () => {
+  const ok = { shippingStatus: "PENDING", paymentStatus: "PAID", cancelRequested: false, carrierName: "SPX Express" };
+
+  it("đơn Chờ xử lý, đã thanh toán, không xin hủy, không hỏa tốc → đánh thức", () => {
+    expect(orderWantsAutoArrange(ok)).toBe(true);
+  });
+
+  it("đơn chưa rõ hãng vẫn đánh thức (lượt chạy sẽ hỏi sàn tên hãng)", () => {
+    expect(orderWantsAutoArrange({ ...ok, carrierName: null })).toBe(true);
+    expect(orderWantsAutoArrange({ ...ok, carrierName: undefined })).toBe(true);
+  });
+
+  it("chưa thanh toán / xin hủy / đã rời Chờ xử lý / hỏa tốc → không đánh thức", () => {
+    expect(orderWantsAutoArrange({ ...ok, paymentStatus: "UNPAID" })).toBe(false);
+    expect(orderWantsAutoArrange({ ...ok, cancelRequested: true })).toBe(false);
+    expect(orderWantsAutoArrange({ ...ok, shippingStatus: "PROCESSED" })).toBe(false);
+    expect(orderWantsAutoArrange({ ...ok, shippingStatus: "CANCELLED" })).toBe(false);
+    expect(orderWantsAutoArrange({ ...ok, carrierName: "SPX Instant" })).toBe(false);
+  });
+
+  it("chỉ bản ghi đụng trạng thái / thanh toán / tên hãng / cờ xin hủy mới tính", () => {
+    expect(touchesAutoArrange({ paymentStatus: "PAID" })).toBe(true);
+    expect(touchesAutoArrange({ shippingCarrierName: "SPX Express" })).toBe(true);
+    expect(touchesAutoArrange({ cancelRequestedAt: null })).toBe(true);
+    expect(touchesAutoArrange({ shippingStatus: "PENDING" })).toBe(true);
+    expect(touchesAutoArrange({ buyerNote: "x", totalAmount: 1 })).toBe(false);
+    expect(touchesAutoArrange({})).toBe(false);
+  });
+});
+
+describe("carrierAskDue / carrierRecheckDelayMs", () => {
+  const RETRY = 30 * MIN;
+  const at = (minAgo: number) => new Date(NOW.getTime() - minAgo * MIN);
+
+  it("đơn mới (tuổi < 30′) hỏi ở mọi lượt, kể cả vừa hỏi xong", () => {
+    expect(carrierAskDue({ createdAt: at(1), autoArrangeTriedAt: null }, NOW, RETRY)).toBe(true);
+    expect(carrierAskDue({ createdAt: at(29), autoArrangeTriedAt: at(1) }, NOW, RETRY)).toBe(true);
+  });
+
+  it("đơn cũ: chưa hỏi lần nào thì hỏi; vừa hỏi dưới 30′ thì thôi; đủ 30′ hỏi lại", () => {
+    expect(carrierAskDue({ createdAt: at(31), autoArrangeTriedAt: null }, NOW, RETRY)).toBe(true);
+    expect(carrierAskDue({ createdAt: at(120), autoArrangeTriedAt: at(10) }, NOW, RETRY)).toBe(false);
+    expect(carrierAskDue({ createdAt: at(120), autoArrangeTriedAt: at(30) }, NOW, RETRY)).toBe(true);
+  });
+
+  it("hẹn hỏi lại giãn dần theo tuổi đơn MỚI NHẤT còn chưa rõ hãng, sàn dưới 2′", () => {
+    const o = { minMs: 2 * MIN, freshMs: RETRY };
+    expect(carrierRecheckDelayMs([at(0.5)], NOW, o)).toBe(2 * MIN);
+    expect(carrierRecheckDelayMs([at(4)], NOW, o)).toBe(4 * MIN);
+    expect(carrierRecheckDelayMs([at(16)], NOW, o)).toBe(16 * MIN);
+    expect(carrierRecheckDelayMs([at(20), at(3), at(90)], NOW, o)).toBe(3 * MIN);
+  });
+
+  it("không còn đơn mới nào (toàn đơn cũ, hoặc rỗng) → null: theo lượt quét lưới", () => {
+    const o = { minMs: 2 * MIN, freshMs: RETRY };
+    expect(carrierRecheckDelayMs([], NOW, o)).toBeNull();
+    expect(carrierRecheckDelayMs([at(30), at(500)], NOW, o)).toBeNull();
+  });
+
+  it("đồng hồ lệch (đơn 'ở tương lai') coi như tuổi 0", () => {
+    expect(carrierRecheckDelayMs([at(-3)], NOW, { minMs: 2 * MIN, freshMs: RETRY })).toBe(2 * MIN);
   });
 });
 

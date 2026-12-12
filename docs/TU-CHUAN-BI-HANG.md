@@ -2,7 +2,9 @@
 
 **Nguồn yêu cầu:** khách xin nút Bật/Tắt để Hubsell tự bấm "Chuẩn bị hàng" thay họ. Anh Trung chốt 04/11 tối: công tắc **theo gian**, popup cảnh báo khi bật, **chỉ chuẩn bị hàng** (đơn sang Đã xử lý · Chưa in phiếu), không in. Đơn hủy khách bắt ở bước quét Chờ đóng gói ([DONG-GOI-BAN-GIAO.md](DONG-GOI-BAN-GIAO.md)).
 
-Câu trên popup: *"Hệ thống sẽ tự chuẩn bị hàng 30 phút 1 lần. Khách hàng cần cân nhắc xử lý đơn hỏa tốc và sản phẩm hết hàng."*
+Câu trên popup (anh chốt 04/11): *"Hệ thống sẽ tự chuẩn bị hàng 30 phút 1 lần. Khách hàng cần cân nhắc xử lý đơn hỏa tốc và sản phẩm hết hàng."*
+
+> **HIỆN TRẠNG 12/12/2026 — chạy theo sự kiện, ĐÃ COMMIT, CHƯA push** (mục 9). Đơn về là làn được đánh thức, chạy sau khoảng gom 60 giây; lượt quét 30′ còn lại làm lưới. Câu popup ở máy đã đổi thành *"…ngay khi có đơn mới, thường sau 1–2 phút…"* — em soạn, **anh duyệt 12/12 tối** ("Duyệt, commit đi"). Production vẫn là bản 30′ cho tới khi push.
 
 ## 1. Vì sao không viết một vòng lặp riêng
 
@@ -111,7 +113,11 @@ Test: 4 ca thuần mới (`auto-arrange.test.ts`), 5 ca làn trên DB (`auto-arr
 |---|---|---|
 | `AUTO_ARRANGE_LANE` | 1 | `0` = không chạy làn |
 | `LANE_FULFILL_CONCURRENCY` | 2 | số gian chuẩn bị song song mỗi tiến trình worker |
-| `AUTO_ARRANGE_INTERVAL_MS` | 1.800.000 | nhịp khi gian đã hết đơn |
+| `AUTO_ARRANGE_INTERVAL_MS` | 1.800.000 | nhịp lượt quét LƯỚI khi gian đã hết đơn (từ 12/12: đơn về thì chạy theo sự kiện, mục 9 — ⛔ đừng hạ số này để "chạy liên tục") |
+| `AUTO_ARRANGE_ON_EVENT` | 1 | `0` = tắt đánh thức theo sự kiện, về đúng bản 30′ (đổi env, không cần deploy mã) |
+| `AUTO_ARRANGE_GATHER_MS` | 60.000 | khoảng gom: đơn về → lượt chạy sau ngần này; đơn về tiếp trong khoảng đó đi chung lượt. Sàn dưới 5.000. **Tự chọn** |
+| `AUTO_ARRANGE_RETRY_MS` | 1.800.000 | đơn "chưa sẵn sàng" cách bao lâu mới thử lại (trước dùng chung `INTERVAL_MS`) |
+| `AUTO_ARRANGE_CARRIER_RECHECK_MIN_MS` | 120.000 | sàn dưới của nhịp hỏi lại tên hãng Shopee cho đơn mới. **Tự chọn** |
 | `AUTO_ARRANGE_MAX_PER_RUN` | 150 | trần đơn một lượt (sàn có API mẻ) |
 | `AUTO_ARRANGE_MAX_PER_RUN_SEQ` | 40 | trần một lượt với sàn đi từng đơn |
 | `AUTO_ARRANGE_MAX_ATTEMPTS` | 6 | số lần "chưa sẵn sàng" trước khi chặn |
@@ -174,3 +180,57 @@ FROM "fulfillment_batches" WHERE "source"='AUTO' ORDER BY "createdAt" DESC LIMIT
 - Mẻ chưa đi qua cổng gọi sàn (Pha B) — như nút bấm tay. Khi luồng chuẩn bị hàng nối cổng thì máy hưởng theo.
 - Mất thuê bao giữa lượt: mẻ đang chạy vẫn chạy tới xong (batch-runner không nhận tín hiệu hủy); lượt kế của gian bị gian khác nhặt sẽ bỏ qua đơn đang trong mẻ RUNNING nên không gọi trùng.
 - Mobile: chưa có công tắc; chỉ web (nút ở trang Đơn hàng).
+
+## 9. Chạy theo sự kiện (12/12/2026) — ĐÃ COMMIT 12/12 tối, CHƯA push
+
+**Anh hỏi 12/12:** trước để 30 phút, giờ để liên tục thì có ảnh hưởng gì, nhất là lượt gọi sàn / hạ tầng? → em trả lời "hạ tầng chịu được nhưng đừng hạ nhịp 30′, nên chạy theo sự kiện" → anh: **"Làm trên local"**.
+
+### 9.1 Số đã đo trước khi làm
+
+- **Production, chỉ đọc, 20:20 12/12:** 2 gian đang để công tắc bật — 1 Lazada (gói ngủ đông), 1 Shopee (đã ngắt kết nối); 0 đơn chờ. `fulfillment_batches` 7 ngày: **0 lượt AUTO**, 608 lượt bấm tay; 24 giờ: 147 lượt tay / 2.716 đơn. Tức hiện chưa khách nào thực dùng → đổi lúc này không đụng ai.
+- **Lượt gọi sàn mỗi lượt máy (đếm từ mã):** Shopee k đơn, G nhóm vận chuyển = ⌈k/50⌉ đọc chi tiết + 2G (tham số + gửi mẻ) + ⌈k/50⌉ lấy mã vận đơn → 1 đơn = 4 lượt gọi; 85 đơn / 3 nhóm = 10. TikTok 3–6 / lượt. Lazada 2 / đơn. Lượt KHÔNG có đơn = 0 lượt gọi sàn (chỉ một câu đọc DB), trừ Shopee còn đơn chưa rõ hãng (1 lượt gọi hỏi tên / 50 đơn).
+- **Vì sao không chỉ hạ `INTERVAL_MS`:** (a) số đó cũng là nhịp thử lại đơn "chưa sẵn sàng" → 6 lần thử cháy trong vài phút, đơn bị chặn oan; (b) cũng là nhịp hỏi lại tên hãng Shopee → mỗi gian mỗi phút một lượt gọi dù không có gì mới; (c) mỗi gian mỗi phút một câu đọc đơn dù không có đơn — ngược hướng "trả đĩa" của `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.
+
+### 9.2 Thiết kế
+
+Không có vòng lặp mới, không bảng mới, không migration. Vẫn là dòng làn `sync_cursors` (stream `auto-arrange`), thêm ba ý:
+
+1. **Đánh thức** (`services/auto-arrange-poke.ts`, `pokeAutoArrange`): chỗ ghi đơn của ba sàn (`upsertShopeeOrderTx`, TikTok `upsertOrderTx`, `upsertLazadaOrderTx` — dùng chung cho webhook lẫn quét lô) gọi sau khi ghi một đơn mà **máy làm được** (`orderWantsAutoArrange`: Chờ xử lý, đã thanh toán, không xin hủy, không hỏa tốc) ở gian **đang bật**. Với đơn đã có, chỉ gọi khi bản ghi đụng trạng thái / thanh toán / tên hãng / cờ xin hủy (`touchesAutoArrange`). Một câu `UPDATE` đúng một dòng theo khóa chính:
+   - gian đang nghỉ xa → `dueAt = LEAST(dueAt, now + GATHER)`;
+   - gian đã hẹn trong khoảng gom / đã tới hạn → **không ghi gì** (100 đơn về trong một phút = 1 lần ghi, 1 lượt chạy);
+   - gian đang chạy (còn thuê bao) → chỉ đổi dấu `cursorAt`;
+   - gian đang **lùi vì lỗi** (`lastStatus = 'backoff'`) → không kéo, để không dội sàn đang 429 / mất ủy quyền.
+   Câu này chạy NGOÀI giao dịch ghi đơn, không chờ, lỗi chỉ ghi log — không bao giờ làm chậm hay hỏng việc ghi đơn.
+2. **Trả việc có xét dấu** (`autoArrangeLeaseStore.release`): đầu lượt làn đọc `cursorAt`; cuối lượt nghỉ bình thường, câu trả việc so `cursorAt` ngay trong `UPDATE` — khác tức có đơn về **giữa lúc đang chạy** → hẹn lại sau khoảng gom thay vì ngủ 30′. Nguyên tử trong một câu nên không có khe hở giữa "đọc xong danh sách đơn" và "trả việc". Lượt lùi (lỗi, 429, mất ủy quyền, bỏ qua kiểm lại) trả việc với `lastStatus = 'backoff'` và giữ đúng hẹn lùi.
+3. **Tách ba nhịp trước dùng chung một số:** lượt quét lưới (`INTERVAL_MS` 30′ ± 3′) · thử lại đơn chưa sẵn sàng (`RETRY_MS` 30′, không đổi so với trước) · hỏi lại tên hãng Shopee: đơn **mới** (tuổi < 30′) hỏi ở mọi lượt và hẹn hỏi lại theo **tuổi đơn** (2′, 4′, 8′, 16′… — `carrierRecheckDelayMs`), đơn **cũ** hỏi tối đa 30′ một lần (ghi `autoArrangeTriedAt` làm mốc hỏi — `carrierAskDue`). Hỏi lỗi mà không còn đơn nào để làm → lùi 5′.
+
+Lượt quét 30′ GIỮ làm lưới cho các ca không có sự kiện: webhook rơi, và ba chỗ hạ cờ xin hủy **chưa gắn đánh thức** (`tiktok/cancel-requests.ts`, `lazada/returns-sync.ts`, `services/cancel-request-decide.ts`) — đơn khách rút yêu cầu hủy vẫn đi theo lượt 30′. Endpoint đơn giả lập `routes/webhooks.ts` cố ý không gắn.
+
+**Đường lui:** `AUTO_ARRANGE_ON_EVENT=0` trên Render → về đúng hành vi 30′ (không cần deploy mã).
+
+### 9.3 Kiểm (local, 12/12)
+
+- `tsc` backend + frontend sạch, `npm run build` backend sạch, eslint tệp popup sạch.
+- **72 ca xanh** ở ba tệp: `lib/__tests__/auto-arrange.test.ts` (luật thuần mới: đơn nào đánh thức, cột nào tính, hỏi tên hãng khi nào, hẹn hỏi lại), `workers/__tests__/auto-arrange-lane-db.test.ts` (đơn mới / cũ chưa rõ hãng, hỏi lỗi → lùi 5′, thử lại theo `RETRY_MS`), `services/__tests__/auto-arrange-poke-db.test.ts` (**mới**, DB dev, 22 ca: 8 câu đánh thức, 2 điểm gắn, 5 qua hàm ghi đơn Shopee thật, 6 trả việc, 1 `runLane` thật).
+- 257 ca của 21 tệp cũ đụng hàm ghi đơn ba sàn / kho / webhook / làn: xanh.
+- **Chạy cả vòng trên DB local, sàn giả lập** (`FULFILLMENT_FAKE=1`, làn thật + hàm ghi đơn Shopee thật + mẻ thật; kịch bản tạm ở scratchpad, không commit):
+
+| Ca | Kết quả |
+|---|---|
+| Gian vừa bật, không đơn | về nghỉ, hẹn lượt quét ~32′ |
+| 1 đơn về lúc gian nghỉ | lượt kế kéo về 59,5 s; đơn sang Đã xử lý sau **67,5 s** |
+| 3 đơn về cách nhau 10 s | **1 mẻ 3 đơn**; chờ 68 / 58 / 48 s |
+| Đơn về giữa lúc lượt đang chạy | log "có đơn về trong lúc chạy → chạy lại sau 60 giây"; đơn đó xong sau 67 s (bản cũ: chờ tới 30′) |
+| Đơn hỏa tốc về | không kéo lượt, đơn vẫn Chờ xử lý |
+
+  Tổng 4 mẻ cho 7 đơn. Thời gian chờ ≈ 60 s gom + ≤ 5 s làn hỏi DB + thời gian sàn giả lập trả lời.
+- Popup soi trên local sáng + tối (2 màn); gian demo bật tạm thành "đã nối API" để mở màn xác nhận rồi đã trả lại; **không bấm Bật**.
+
+### 9.4 Chưa làm / chưa kiểm — nói thẳng
+
+- **Chưa chạy với sàn thật**, chưa chạy bóng trên prod. Số "1–2 phút" là số local với sàn giả lập; trên prod còn cộng độ trễ webhook của sàn và thời gian sàn trả lời mẻ.
+- Chỗ gắn ở TikTok và Lazada chỉ có `tsc` + các bộ test ghi đơn cũ chạy qua (không vỡ); **chưa có ca test riêng** khẳng định "đơn TikTok / Lazada về → làn được đánh thức" như đã có cho Shopee.
+- `GATHER_MS` 60 s, sàn hỏi lại tên hãng 2′: **em tự chọn**, chưa có số prod để căn.
+- Hai câu chữ trên popup là em soạn thay câu anh chốt 04/11 — anh đã duyệt 12/12 tối.
+- Chưa mô phỏng tải nhiều gian cùng lúc. Tính tay: mỗi đơn về thêm tối đa 1 câu `UPDATE` một dòng theo khóa chính (đa số là 0 dòng); mỗi gian tối đa 1 lượt / phút khi đơn về liên tục, làn vẫn chạy 2 gian song song mỗi tiến trình. Gian 4.000 đơn / ngày: tối đa ~1.440 lượt / ngày thay vì 48, mỗi lượt vẫn chỉ gọi sàn theo số đơn thật có → tổng lượt gọi sàn tăng chủ yếu ở phần cố định mỗi mẻ (Shopee: 2 lượt / nhóm vận chuyển / mẻ).
+- App mobile không đổi (không có công tắc này trên app).

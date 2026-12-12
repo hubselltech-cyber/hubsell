@@ -50,6 +50,8 @@ import { lineKey, resolveOrderLineRows, tiktokLineExternalId } from "../order-li
 import type { SyncCompleteness } from "../sync-contract";
 import { noteNewOrder } from "../../services/new-order-notify";
 import { CLEAR_CANCEL_REQUEST, notifyOrderCancelledAfterPrepare } from "../cancel-request";
+import { touchesAutoArrange } from "../../lib/auto-arrange";
+import { pokeAutoArrangeForOrder } from "../../services/auto-arrange-poke";
 import { cancelledAfterShipReturnFields, platformTimeOr } from "../cancelled-after-ship";
 import {
   describeTiktokFeeTax,
@@ -688,6 +690,15 @@ async function upsertOrderTx(
     const changed = hasPlannedChanges(data);
     if (changed) {
       await tx.order.update({ where: { id: existing.id }, select: { id: true }, data });
+      // Tự chuẩn bị hàng chạy theo sự kiện (12/12/2026): đơn vừa thành "máy làm được" → đánh thức làn.
+      if (touchesAutoArrange(data)) {
+        pokeAutoArrangeForOrder(channel, {
+          shippingStatus,
+          paymentStatus,
+          cancelRequested: Boolean(existing.cancelRequestedAt) && !("cancelRequestedAt" in data),
+          carrierName: carrierName ?? existing.shippingCarrierName,
+        });
+      }
       // Đơn đã chuẩn bị / đang giao mà sàn báo hủy → chuông (23/10 tối).
       if (data.shippingStatus === ShippingStatus.CANCELLED) {
         void notifyOrderCancelledAfterPrepare(channel, orderCode, {
@@ -777,6 +788,8 @@ async function upsertOrderTx(
     carrierName: carrierName ?? null,
     placedAt: order.create_time ? new Date(order.create_time * 1000) : null,
   });
+  // Tự chuẩn bị hàng chạy theo sự kiện (12/12/2026): đơn mới đủ điều kiện → đánh thức làn.
+  pokeAutoArrangeForOrder(channel, { shippingStatus, paymentStatus, cancelRequested: false, carrierName });
   return { orderId: created.id, created: true, changed: true, itemsCreated: lines.length };
 }
 

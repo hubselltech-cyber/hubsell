@@ -237,8 +237,10 @@ describe("handleAutoArrangeItem (DB dev + mẻ giả lập)", () => {
   // ---- Sự cố 09/11/2026: đơn Shopee vừa về chưa kèm tên hãng bị máy chuẩn bị, sau mới lộ là SPX Instant ----
 
   it("đơn chưa rõ hãng: hỏi sàn, sàn chưa trả tên → KHÔNG đem đi, không đánh dấu, đơn rõ hãng vẫn đi", async () => {
-    const unknown = await mkOrder("NONAME", { shippingCarrierName: null });
-    const placeholder = await mkOrder("ALLOC", { shippingCarrierName: "Đang Điều Phối ĐVVC" });
+    // Đơn MỚI (5′ tuổi): không ghi mốc hỏi — tên về qua đồng bộ thường là đem đi ngay.
+    const fresh = { shippingCarrierName: null, createdAt: new Date(Date.now() - 5 * 60_000) };
+    const unknown = await mkOrder("NONAME", fresh);
+    const placeholder = await mkOrder("ALLOC", { ...fresh, shippingCarrierName: "Đang Điều Phối ĐVVC" });
     const normal = await mkOrder("NORMAL");
     runBatch.mockImplementation(async (p) => snapshot(p, []));
     await handleAutoArrangeItem(item, signal);
@@ -296,6 +298,79 @@ describe("handleAutoArrangeItem (DB dev + mẻ giả lập)", () => {
     await handleAutoArrangeItem({ ...item, stream: AUTO_ARRANGE_SHADOW_STREAM }, signal);
     expect(refreshCarriers).not.toHaveBeenCalled();
     expect(runBatch).not.toHaveBeenCalled();
+  });
+
+  // ---- 12/12/2026: chạy theo sự kiện — lượt tới dày hơn nên hỏi tên hãng phải giãn ----
+
+  it("đơn MỚI chưa rõ hãng: hỏi ở mọi lượt, hẹn hỏi lại theo tuổi đơn (giãn dần), không chờ 30′", async () => {
+    const o = await mkOrder("FRESH", { shippingCarrierName: null, createdAt: new Date(Date.now() - 5 * 60_000) });
+    const next1 = await handleAutoArrangeItem(item, signal);
+    const next2 = await handleAutoArrangeItem(item, signal);
+    expect(refreshCarriers).toHaveBeenCalledTimes(2);
+    // Tuổi 5′ → hỏi lại sau ~5′ (sàn dưới 2′), không phải 30′.
+    for (const next of [next1, next2]) {
+      expect(next).toBeGreaterThanOrEqual(AUTO_ARRANGE.CARRIER_RECHECK_MIN_MS);
+      expect(next).toBeLessThan(6 * 60_000);
+    }
+    expect((await prisma.order.findUnique({ where: { id: o.id } }))?.autoArrangeTriedAt).toBeNull();
+    expect(runBatch).not.toHaveBeenCalled();
+  });
+
+  it("đơn CŨ chưa rõ hãng: hỏi một lần rồi ghi mốc, lượt kế không hỏi lại; đủ RETRY_MS mới hỏi lại; hẹn theo lượt quét", async () => {
+    const o = await mkOrder("STALE", { shippingCarrierName: null }); // 60′ tuổi
+    const next = await handleAutoArrangeItem(item, signal);
+    expect(refreshCarriers).toHaveBeenCalledTimes(1);
+    expect((await prisma.order.findUnique({ where: { id: o.id } }))?.autoArrangeTriedAt).not.toBeNull();
+    expect(next).toBeGreaterThanOrEqual(AUTO_ARRANGE.INTERVAL_MS - AUTO_ARRANGE.JITTER_MS);
+
+    await handleAutoArrangeItem(item, signal);
+    expect(refreshCarriers).toHaveBeenCalledTimes(1);
+
+    await prisma.order.update({
+      where: { id: o.id },
+      data: { autoArrangeTriedAt: new Date(Date.now() - AUTO_ARRANGE.RETRY_MS - 1000) },
+    });
+    await handleAutoArrangeItem(item, signal);
+    expect(refreshCarriers).toHaveBeenCalledTimes(2);
+  });
+
+  it("đơn cũ vừa hỏi mà sàn TRẢ tên thường → đem đi ngay lượt đó (mốc hỏi cũ không cản)", async () => {
+    const o = await mkOrder("STALEOK", {
+      shippingCarrierName: null,
+      autoArrangeTriedAt: new Date(Date.now() - AUTO_ARRANGE.RETRY_MS - 1000),
+    });
+    refreshCarriers.mockImplementation(async (_c, orders) => ({
+      asked: orders.length,
+      names: new Map([[o.id, "SPX Express"]]),
+      fromCarrier: 1,
+      fromCheckout: 0,
+      samples: [],
+    }));
+    runBatch.mockImplementation(async (p) => snapshot(p, []));
+    await handleAutoArrangeItem(item, signal);
+    expect([...runBatch.mock.calls[0][0].groups.values()].flat().map((x) => x.id)).toEqual([o.id]);
+  });
+
+  it("hỏi tên hãng lỗi và không còn đơn nào để làm → lùi 5′ (không phải nghỉ bình thường)", async () => {
+    await mkOrder("ASKFAIL", { shippingCarrierName: null, createdAt: new Date(Date.now() - 60_000) });
+    refreshCarriers.mockRejectedValue(new Error("HTTP 429 Too Many Requests"));
+    expect(await handleAutoArrangeItem(item, signal)).toBe(LEASE.ERROR_RETRY_MS);
+  });
+
+  it("đơn 'chưa sẵn sàng' thử lại theo RETRY_MS, không theo nhịp lượt", async () => {
+    const r = await mkOrder("RETRYGAP", {
+      autoArrangeAttempts: 1,
+      autoArrangeTriedAt: new Date(Date.now() - AUTO_ARRANGE.RETRY_MS + 60_000),
+    });
+    runBatch.mockImplementation(async (p) => snapshot(p, []));
+    await handleAutoArrangeItem(item, signal);
+    expect(runBatch).not.toHaveBeenCalled();
+    await prisma.order.update({
+      where: { id: r.id },
+      data: { autoArrangeTriedAt: new Date(Date.now() - AUTO_ARRANGE.RETRY_MS - 1000) },
+    });
+    await handleAutoArrangeItem(item, signal);
+    expect(runBatch).toHaveBeenCalledTimes(1);
   });
 
   it("quá trần lượt → vẫn chỉ gửi tối đa trần và hẹn lại ngay (0)", async () => {
