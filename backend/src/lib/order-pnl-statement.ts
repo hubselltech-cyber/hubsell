@@ -287,6 +287,30 @@ function shopeeUnbucketedFees(o: PnlOrder, residual: number): OrderPnlLine[] {
   return sum > 0 && residual + TOLERANCE >= sum ? lines : [];
 }
 
+/** Tên + ghi chú của khoản ship người mua trả mà sàn đang cộng tạm (xem shopeeBuyerShippingCredit). */
+const BUYER_SHIPPING_LABEL = "Phí vận chuyển người mua trả";
+const BUYER_SHIPPING_NOTE =
+  "Shopee tạm cộng phí vận chuyển người mua trả vì đơn chưa có phí vận chuyển thực tế. Khi đơn giao đi, sàn trừ phí vận chuyển thực tế nên tiền sàn trả về và lợi nhuận sẽ giảm.";
+
+/**
+ * Đơn Shopee CHƯA có phí vận chuyển thực tế (chưa bàn giao cho đơn vị vận chuyển): số ƯỚC TÍNH của
+ * sàn đã cộng tiền ship người mua trả (buyer_paid_shipping_fee) mà chưa trừ phí ship thực tế, chưa
+ * cộng trợ giá ship → tiền về cao hơn các cột đã bóc đúng bằng khoản đó, trước đây hiện là "Lệch
+ * quyết toán khác" DƯƠNG không tên (khách hỏi 12/12/2026; đối chiếu prod: đơn y hệt sau khi bàn
+ * giao có actual_shipping_fee, khoản ship ròng về 0 — docs/MOBILE-LAI-LO-DON-HANG.md mục 10).
+ *
+ * Trả số tiền ship người mua trả (dương) theo bản chụp ước tính mới nhất (Order.expectedIncome),
+ * 0 = không phải ca này. CHỈ ĐỂ ĐẶT TÊN — không đổi tiền về, không đổi lợi nhuận.
+ */
+function shopeeBuyerShippingCredit(o: PnlOrder): number {
+  if (o.channel.channelName !== ChannelName.SHOPEE || o.isSettled) return 0;
+  const income = o.expectedIncome;
+  if (!income || typeof income !== "object" || Array.isArray(income)) return 0;
+  const read = (key: string) => Number(income[key] ?? 0) || 0;
+  if (read("actual_shipping_fee") !== 0 || n(o.shippingFeeActual) !== 0) return 0;
+  return Math.max(read("buyer_paid_shipping_fee"), 0);
+}
+
 function platformDetail(o: PnlOrder): Detail {
   const channel = o.channel.channelName;
   if (channel === ChannelName.TIKTOK) return o.tiktokSettlement ? tiktokDetail(o.tiktokSettlement) : {};
@@ -335,11 +359,31 @@ function buildSections(o: PnlOrder, row: PnlRow): OrderPnlSection[] {
   const gd = computeGrossDeductions([row]);
   const detail = platformDetail(o);
   const isCounter = o.channel.channelName === ChannelName.OFFLINE;
+  // Tiền ship người mua trả mà sàn cộng tạm vào số ước tính (đơn chưa có phí ship thực tế): tách
+  // khỏi phần lệch TRƯỚC khi xét ba khoản phí có tên. Rào như ba khoản phí — chỉ gọi tên khi sau
+  // đó bảng không phải tự sinh một dòng lệch ÂM cho cân: phần lệch còn lại là sàn trả dư / bằng 0,
+  // hoặc đúng bằng ba khoản phí có tên (bảng khép từng đồng).
+  const buyerShippingCandidate = shopeeBuyerShippingCredit(o);
+  const residualAfterShipping = gd.feeOther + buyerShippingCandidate;
+  const namedAfterShipping =
+    buyerShippingCandidate > 0 ? shopeeUnbucketedFees(o, residualAfterShipping) : [];
+  const namedAfterShippingTotal = -namedAfterShipping.reduce((s, l) => s + l.amount, 0);
+  const buyerShipping =
+    buyerShippingCandidate > 0 && residualAfterShipping - namedAfterShippingTotal <= TOLERANCE
+      ? buyerShippingCandidate
+      : 0;
   // Phí Shopee đã có tên mà thác nước chưa có cột: dời từ "Lệch quyết toán khác" sang "Phí sàn"
   // (tổng hai nhóm không đổi → bảng vẫn đóng từng đồng).
-  const named = shopeeUnbucketedFees(o, gd.feeOther);
+  const named = buyerShipping > 0 ? namedAfterShipping : shopeeUnbucketedFees(o, gd.feeOther);
   const namedTotal = -named.reduce((s, l) => s + l.amount, 0);
   if (named.length > 0) push(detail, "fee", named);
+  const otherTotal = -(gd.feeOther - namedTotal);
+  // Cả nhóm chỉ là tiền ship người mua trả → nhóm mang luôn tên đó; còn lẫn khoản khác thì là
+  // một dòng nhỏ của "Lệch quyết toán khác" (dòng chốt "Khoản khác" gánh phần còn lại).
+  const otherIsBuyerShipping = buyerShipping > 0 && Math.abs(otherTotal - buyerShipping) < 1;
+  if (buyerShipping > 0 && !otherIsBuyerShipping) {
+    push(detail, "other", [{ label: BUYER_SHIPPING_LABEL, amount: buyerShipping }]);
+  }
   const total: Record<OrderPnlSectionKey, number> = {
     discount: -(gd.feeSellerVoucher + gd.feeCombo),
     subsidy: gd.platformSubsidyTotal,
@@ -347,7 +391,7 @@ function buildSections(o: PnlOrder, row: PnlRow): OrderPnlSection[] {
     shipping: -gd.feeShippingDiff,
     tax: -gd.platformTaxTotal,
     refund: -gd.feeRefund,
-    other: -(gd.feeOther - namedTotal),
+    other: otherTotal,
   };
   const lines: Detail = {
     ...detail,
@@ -357,14 +401,13 @@ function buildSections(o: PnlOrder, row: PnlRow): OrderPnlSection[] {
       { label: "Combo / mua kèm", amount: -row.comboDiscount },
     ],
   };
-  return SECTION_ORDER.map((key) =>
-    closeSection(
-      key,
-      total[key],
-      lines[key] ?? [],
-      key === "refund" && row.refundSource ? REFUND_NOTE[row.refundSource] : undefined
-    )
-  ).filter((s): s is OrderPnlSection => s !== null);
+  const note: Partial<Record<OrderPnlSectionKey, string>> = {
+    ...(row.refundSource ? { refund: REFUND_NOTE[row.refundSource] } : {}),
+    ...(buyerShipping > 0 ? { other: BUYER_SHIPPING_NOTE } : {}),
+  };
+  return SECTION_ORDER.map((key) => closeSection(key, total[key], lines[key] ?? [], note[key]))
+    .filter((s): s is OrderPnlSection => s !== null)
+    .map((s) => (s.key === "other" && otherIsBuyerShipping ? { ...s, label: BUYER_SHIPPING_LABEL } : s));
 }
 
 function statusOf(o: PnlOrder): OrderPnlStatement["status"] {

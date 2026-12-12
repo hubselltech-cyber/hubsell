@@ -6,6 +6,11 @@
 
 ---
 
+## Phiên 12/12 (sáng) — Khách hỏi "Lệch quyết toán khác" +97.000 đ trên đơn Shopee chưa giao — ĐÃ KIỂM PROD; đặt tên rõ ĐÃ COMMIT + PUSH 12/12 sáng (anh: "Đặt tên rõ" → "Push lên prod")
+
+- Gốc: Shopee ước tính `escrow` cho đơn chưa giao có cộng `buyer_paid_shipping_fee` (97.000) mà chưa trừ phí ship thực tế / cộng trợ giá ship; đơn y hệt đã sang PROCESSED thì khoản ship ròng = 0, tiền về 803.180 → 706.180. Lợi nhuận ước tính đơn Shopee chưa giao đội lên bằng tiền ship khách trả. Chi tiết: `docs/MOBILE-LAI-LO-DON-HANG.md` mục 10.
+- Đặt tên (mục 10.1): `backend/src/lib/order-pnl-statement.ts` — nhóm đổi tên "Phí vận chuyển người mua trả" + ghi chú khi phần lệch đúng là khoản đó; trả dư nhiều hơn thì thành dòng nhỏ; có rào không tự sinh dòng âm. KHÔNG đổi con số, KHÔNG cần OTA. Test 30 ca xanh, build sạch, soi bản web app 390 / 320 nền sáng với ba đơn thử local `261212SHIPKHACH1/2/3`. Chưa: nền tối, máy thật, đơn thật trên production. Còn mở: lợi nhuận ước tính vẫn đội bằng tiền ship; tab Chi tiết đơn hàng cũng thiếu dòng +ship; web chưa đổi.
+
 ## Phiên 12/12 (~01:05–01:20) — Anh: "Làm ngay" — hàng rào 4.4 đo thêm KẾ HOẠCH CHUNG + tự kiểm bắt được sự cố; Ở MÁY, CHƯA commit
 
 - `backend/scripts/plan-fence.ts`: mỗi câu đo hai kế hoạch (biết giá trị / kế hoạch chung), trần áp cho số xấu hơn; ca tự kiểm = bản 4.3 đã rút: 476 trang khi biết giá trị, **35.560 trang ở kế hoạch chung** → bắt được. 6 mục có trần đạt.

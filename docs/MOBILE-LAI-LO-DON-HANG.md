@@ -211,3 +211,55 @@ quyết toán khác". Nếu rào gần như không chặn đơn nào → giả �
   **Rút lại** = `eas update:republish --channel production` chọn nhóm `48b82a56` (bản phiếu in 10/12).
 - **Chưa làm sau phát hành:** thử máy thật iOS / Android, cỡ chữ 1,2×; đo production số đơn Shopee có ba cột tên phí > 0 và số đơn
   bị rào giữ ở "Lệch quyết toán khác" (mục 8).
+
+## 10. Khách hỏi "Lệch quyết toán khác" +97.000 đ trên đơn Shopee chưa giao (12/12/2026) — ĐÃ KIỂM PROD, CHƯA SỬA
+
+**Màn khách:** đơn Shopee giá trị 1.000.000, phí sàn 278.820, thuế 15.000, "Lệch quyết toán khác" **+97.000**, tiền sàn trả về
+(ước tính) 803.180, lợi nhuận 353.180.
+
+**Số thật (SQL chỉ đọc 12/12, `Order.expectedIncome` = bản chụp `get_escrow_detail` ước tính).** Đơn ở `PENDING` (chưa giao
+ĐVVC): `buyer_paid_shipping_fee` 97.000; `actual_shipping_fee` và `shopee_shipping_rebate` CHƯA CÓ (0); `estimated_shipping_fee`
+176.600; `escrow_amount` 803.180 = 1.000.000 − 278.820 − 15.000 **+ 97.000**. Phí xử lý giao dịch 65.820 = 6 % × (1.000.000 +
+97.000) — tức sàn tính phí trên cả tiền ship khách trả. Đơn y hệt cùng gian đã sang `PROCESSED`: `actual_shipping_fee` 176.600,
+`shopee_shipping_rebate` 79.600 → 97.000 − 176.600 + 79.600 = 0, `escrow_amount` **706.180**.
+
+**Kết luận:** +97.000 = tiền ship NGƯỜI MUA trả mà Shopee tạm cộng vào số ước tính vì chưa có phí ship thực tế. Khi đơn được
+bàn giao, sàn trừ phí ship thực tế và cộng trợ giá ship → khoản này về 0; với đơn này tiền về còn 706.180, lợi nhuận 256.180
+(ước tính đang cao hơn đúng 97.000). Hubsell không sai phép cộng — chỉ đọc nguyên số Shopee ước tính — nhưng nhãn "Lệch quyết
+toán khác" không nói được điều đó, và lợi nhuận ước tính của đơn Shopee chưa giao bị đội lên bằng tiền ship khách trả.
+
+### 10.1 Đặt tên cho khoản này (12/12, anh: "Đặt tên rõ" → "Push lên prod") — commit + push 12/12 sáng, chỉ backend
+
+**Chỉ đổi tên hiển thị.** Tiền sàn trả về, lợi nhuận, thác nước Dòng tiền, sổ cái đơn: không đổi. Chỉ sửa
+`backend/src/lib/order-pnl-statement.ts` → **không phải ra bản app / OTA** (app vẽ nhãn, dòng nhỏ, ghi chú máy chủ trả về; khóa nhóm
+vẫn là `other` nên app cũ có sẵn biểu tượng + màu).
+
+**Luật** (`shopeeBuyerShippingCredit` + `buildSections`): đơn Shopee CHƯA đối soát, bản chụp ước tính (`Order.expectedIncome`) có
+`buyer_paid_shipping_fee > 0` và `actual_shipping_fee = 0`, cột `shippingFeeActual = 0`. Khi đó:
+
+| Phần lệch của đơn | Tab hiện |
+|---|---|
+| Đúng bằng tiền ship người mua trả | Nhóm đổi tên thành **"Phí vận chuyển người mua trả"** + ghi chú |
+| Sàn trả dư NHIỀU hơn | Nhóm "Lệch quyết toán khác" có dòng nhỏ "Phí vận chuyển người mua trả" + dòng chốt "Khoản khác" + ghi chú |
+| Tiền ship − ba khoản phí có tên (mục 8) khép đúng từng đồng | Ba khoản về "Phí sàn", nhóm còn lại mang tên tiền ship |
+| Sàn trả dư ÍT hơn tiền ship mà không khép được | Giữ nguyên "Lệch quyết toán khác" (không tự sinh dòng âm cho cân) |
+
+Ghi chú dưới nhóm: "Shopee tạm cộng phí vận chuyển người mua trả vì đơn chưa có phí vận chuyển thực tế. Khi đơn giao đi, sàn trừ
+phí vận chuyển thực tế nên tiền sàn trả về và lợi nhuận sẽ giảm."
+
+**Đã kiểm ở máy:** backend `tsc` + `npm run build` sạch; `order-pnl-statement.test.ts` 30 ca xanh (5 ca mới: đúng đơn của khách,
+trả dư nhiều hơn, kèm phí có tên, sáu ca KHÔNG gọi tên, không lệch thì không sinh nhóm). Chạy thật local (`backend-http` +
+`mobile-web-http`, tài khoản `thu-lai-lo@hubsell.local`, ba đơn thử `261212SHIPKHACH1/2/3` — để lại trong database local): soi
+bản web của app ở 390 (ca 1, 2) và 320 (ca 3) nền sáng — nhãn dài xuống hai dòng, không tràn, số trùng màn của khách (803.180 /
+353.180).
+
+**Chưa kiểm:** nền tối (giả lập màu của khung xem không ăn với app; dòng mới dùng lại đúng kiểu chữ ghi chú có sẵn của nhóm Hoàn
+tiền); máy thật; đơn thật trên production sau khi lên.
+
+**Còn mở (chờ anh):**
+- Lợi nhuận ước tính của đơn Shopee chưa giao vẫn cao hơn đúng bằng tiền ship người mua trả — đổi số = đổi công thức tài chính,
+  chưa làm.
+- Tab **Chi tiết đơn hàng** của cùng đơn cũng không khép: Tiền hàng 1.000.000 − Phụ phí 278.820 − Thuế 15.000 ≠ "Doanh thu đơn
+  hàng ước tính" 803.180 (thiếu dòng +97.000). Nguồn `lib/order-payment-detail.ts`, chưa đụng.
+- Web (thác nước Dòng tiền, Lãi/Lỗ thực hiện) vẫn gộp khoản này trong "Lệch quyết toán khác".
+- Chưa đếm có bao nhiêu đơn Shopee chưa giao đang ở ca này.

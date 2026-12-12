@@ -160,6 +160,85 @@ describe("buildOrderPnlStatement — Shopee", () => {
     expect(labels(s, "fee")).not.toContain("Phí chương trình khuyến mãi");
   });
 
+  // --- Tiền ship người mua trả mà Shopee cộng tạm vào số ước tính khi đơn chưa có phí ship thực tế
+  // (khách hỏi 12/12/2026, docs mục 10). Đơn mẫu chưa đối soát: các cột cho 323.465. ---
+  const BUYER_SHIP = "Phí vận chuyển người mua trả";
+  const pending = (payout: number, income: Record<string, number> | null, extra: Record<string, unknown> = {}) =>
+    named({ isSettled: false, actualPayout: D(payout) }, { expectedIncome: income, ...extra });
+
+  it("đơn trong ảnh của khách: +97.000 mang tên 'Phí vận chuyển người mua trả' kèm ghi chú, số không đổi", () => {
+    const s = closes(
+      named(
+        {
+          isSettled: false, totalAmount: D(847000), sellerVoucher: D(0), fixedFee: D(160000), serviceFee: D(53000),
+          paymentFee: D(65820), taxWithheld: D(15000), actualPayout: D(803180),
+          items: [{ id: "i1", channelSku: "BT01", price: D(1000000), costPriceAtSale: D(450000) }],
+        },
+        {
+          taxVatWithheld: D(10000), taxPitWithheld: D(5000),
+          expectedIncome: { buyer_paid_shipping_fee: 97000, actual_shipping_fee: 0, estimated_shipping_fee: 176600, escrow_amount: 803180 },
+        }
+      )
+    );
+    expect(s.status).toBe("estimated");
+    expect(section(s, "other")).toMatchObject({ label: BUYER_SHIP, total: 97000, lines: [] });
+    expect(section(s, "other")?.note).toMatch(/chưa có phí vận chuyển thực tế/);
+    expect(s.payout).toBe(803180);
+    expect(s.profit).toBe(353180);
+  });
+
+  it("sàn trả dư NHIỀU HƠN tiền ship người mua trả → một dòng nhỏ có tên, phần còn lại là 'Khoản khác'", () => {
+    const s = closes(pending(348465, { buyer_paid_shipping_fee: 20000 }));
+    expect(section(s, "other")).toMatchObject({
+      label: "Lệch quyết toán khác",
+      total: 25000,
+      lines: [{ label: BUYER_SHIP, amount: 20000 }, { label: "Khoản khác", amount: 5000 }],
+    });
+    expect(section(s, "other")?.note).toBeDefined();
+  });
+
+  it("kèm khoản phí có tên khép đúng từng đồng → phí về Phí sàn, nhóm còn lại đúng là tiền ship người mua trả", () => {
+    // 323.465 + 20.000 − 3.000
+    const s = closes(pending(340465, { buyer_paid_shipping_fee: 20000 }, { campaignFee: D(3000) }));
+    expect(labels(s, "fee")).toContain("Phí chương trình khuyến mãi");
+    expect(section(s, "fee")?.total).toBe(-43000);
+    expect(section(s, "other")).toMatchObject({ label: BUYER_SHIP, total: 20000, lines: [] });
+  });
+
+  it("KHÔNG gọi tên khi phần sàn trả dư không đủ chứa, đơn đã có phí ship thực tế, đã đối soát, hoặc sàn khác", () => {
+    const plain = (s: OrderPnlStatement, total: number) => {
+      expect(section(s, "other")).toMatchObject({ label: "Lệch quyết toán khác", total, lines: [] });
+      expect(section(s, "other")?.note).toBeUndefined();
+    };
+    // Trả dư 12.000 < 20.000 và không có khoản phí nào khép được → không tự sinh dòng âm cho cân.
+    plain(closes(pending(335465, { buyer_paid_shipping_fee: 20000 })), 12000);
+    // Trả dư 12.000, có phí tên 3.000 nhưng 12.000 ≠ 20.000 − 3.000 → cũng không.
+    const unfit = closes(pending(335465, { buyer_paid_shipping_fee: 20000 }, { campaignFee: D(3000) }));
+    plain(unfit, 12000);
+    expect(labels(unfit, "fee")).not.toContain("Phí chương trình khuyến mãi");
+    // Bản chụp đã có phí ship thực tế.
+    plain(closes(pending(343465, { buyer_paid_shipping_fee: 20000, actual_shipping_fee: 30000 })), 20000);
+    // Cột phí ship thực tế của đơn đã có số.
+    plain(closes(pending(343465, { buyer_paid_shipping_fee: 20000 }, { shippingFeeActual: D(30000), shipSubsidyPlatform: D(30000) })), 20000);
+    // Không có bản chụp ước tính.
+    plain(closes(pending(343465, null)), 20000);
+    // Đã đối soát.
+    plain(closes(named({ actualPayout: D(343465) }, { expectedIncome: { buyer_paid_shipping_fee: 20000 } })), 20000);
+    // Sàn khác không đọc bản chụp của Shopee.
+    const lazada = closes(
+      named(
+        { isSettled: false, actualPayout: D(343465), channel: { channelName: ChannelName.LAZADA, shopName: "LZ", userId: "u1" } },
+        { expectedIncome: { buyer_paid_shipping_fee: 20000 } }
+      )
+    );
+    expect(lazada.sections.every((x) => x.label !== BUYER_SHIP && x.lines.every((l) => l.label !== BUYER_SHIP))).toBe(true);
+  });
+
+  it("không lệch đồng nào thì không sinh nhóm, dù bản chụp có tiền ship người mua trả", () => {
+    const s = closes(pending(323465, { buyer_paid_shipping_fee: 20000 }));
+    expect(section(s, "other")).toBeUndefined();
+  });
+
   it("sàn chưa báo phí (chưa có tiền về): tạm tính, không bịa phí, lãi = giá trị đơn − giá vốn", () => {
     const s = closes(
       order({ isSettled: false, actualPayout: D(0), fixedFee: D(0), serviceFee: D(0), taxWithheld: D(0), sellerVoucher: D(9000) })
