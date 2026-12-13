@@ -28,7 +28,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { DataTable } from "@/components/data-table/data-table";
 import { InvoiceStatusPanel } from "@/components/invoicing/invoice-status-panel";
 import { Money } from "@/components/ui/money";
-import { flushPendingPrintMarks } from "@/components/orders/arrange-shipment-dialog";
+import { flushPendingPrintMarks, PENDING_MARK_RETRY_MS } from "@/components/orders/arrange-shipment-dialog";
 import { BulkActionBar } from "@/components/orders/bulk-action-bar";
 import { OrderNotes } from "@/components/orders/order-notes";
 import { OrderProductsCell } from "@/components/orders/order-products-cell";
@@ -678,18 +678,23 @@ export default function OrdersPage() {
     if (!getToken()) router.replace("/login");
   }, [router]);
 
-  // Ghi bù dấu "đã in" của lượt in trước chưa ghi được (lệnh rớt giữa đường, đóng tab, F5) — một lần lúc mở
-  // trang; không có gì chờ thì không gọi máy chủ (13/12/2026, lib/mark-printed).
+  // Ghi bù dấu "đã in" của lượt in chưa ghi được (lệnh rớt giữa đường, đóng tab, F5): lúc mở trang và TỰ
+  // ĐỘNG mỗi PENDING_MARK_RETRY_MS khi trang còn mở — khách không phải bấm gì. Không có gì chờ thì không gọi
+  // máy chủ (13/12/2026, lib/mark-printed).
   useEffect(() => {
     if (!getToken()) return;
     let alive = true;
-    void flushPendingPrintMarks().then((n) => {
-      if (!alive || n <= 0) return;
-      toast.success(`Đã ghi bù dấu ĐÃ IN cho ${formatNumber(n)} đơn của lượt in trước`);
-      void invalidate(["orders"]);
-    });
+    const run = () =>
+      void flushPendingPrintMarks().then((r) => {
+        if (!alive || r.pending === 0 || r.failed > 0) return;
+        if (r.marked > 0) toast.success(`Đã tự ghi dấu ĐÃ IN cho ${formatNumber(r.marked)} đơn của lượt in trước`);
+        void invalidate(["orders"]);
+      });
+    run();
+    const timer = window.setInterval(run, PENDING_MARK_RETRY_MS);
     return () => {
       alive = false;
+      window.clearInterval(timer);
     };
   }, [invalidate]);
 

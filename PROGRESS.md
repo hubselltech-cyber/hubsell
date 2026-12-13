@@ -6,13 +6,15 @@
 
 ---
 
-## Phiên 13/12 (~09:20–10:45) — Anh: khách in 500–600 đơn mà không sang "Đang đóng gói" → "tìm rõ nguyên nhân, dùng mọi cách để tra log" — ĐÃ SỬA + COMMIT (anh: "Commit"), CHƯA PUSH
+## Phiên 13/12 (~09:20–10:45) — Anh: khách in 500–600 đơn mà không sang "Đang đóng gói" → "tìm rõ nguyên nhân, dùng mọi cách để tra log" — LIVE `74da6ae2` 10:17 13/12 (anh: "Em push bản sửa đi"); phần tự ghi lại ngầm COMMIT + PUSH 13/12 (anh: "Duyệt, đưa lên")
 
 - **Đo prod (chỉ đọc):** 5 lượt in web của chủ shop (tài khoản chủ shop, không phải nhân viên). Lượt B (08:40) và C (08:47) lấy đủ 300 vận đơn nhưng lệnh `/bulk/mark-printed` không chạy tới mã mình → 0 dấu; khách in lại cùng 300 đơn tới lượt D (09:03) mới có dấu. Render Metrics: cả buổi sáng 19 lỗi 502, 18 lỗi rơi đúng ba phút B / C / D vừa lấy phiếu xong.
 - **Kết luận:** chắc — web gửi lệnh ghi dấu đúng một lần, không thử lại, rớt là mất dấu và báo sai nghĩa. Rất có khả năng nhưng chưa chỉ đích danh được request — lệnh đó là một trong các 502 (Node đóng kết nối rảnh sau 5 giây, tiến trình khựng thì request bị cắt; dựng lại được trên local). Chưa biết cái gì làm tiến trình khựng.
 - **Sửa:** `frontend/src/lib/mark-printed.ts` + test 11 ca (nhớ → gửi → thử lại 1 / 3 / 6 giây → ghi bù khi mở lại trang); `printLabels` hiện cảnh báo "đã in, chưa ghi dấu" + nút Ghi dấu lại; trang Đơn hàng ghi bù lúc mở; backend thêm dòng log `[In phiếu] ghi dấu đã in` và `keepAliveTimeout` 120 giây (env `HTTP_KEEP_ALIVE_MS`, 0 = như cũ).
 - **Kiểm local:** ba ca trên trình duyệt (rớt 1 lần / rớt hết rồi bấm nút / rớt hết rồi tải lại trang) đạt; tsc + eslint sạch.
-- **CHƯA:** push; `next build` frontend; hộp in thật của Chrome; màn tối; số 502 trên prod sau khi lên; nhắn khách (có thể thừa hai xấp tem của 300 đơn); lượt E 243 đơn ai bấm.
+- **Push 10:15, backend lên 10:17:26** (`/health` 23 lần đo đều 200; `next build` frontend sạch trước khi push). Đếm lại prod 10:12: khách 0 đơn Chưa in phiếu, 893 Đang đóng gói.
+- **Tự ghi lại ngầm (anh: "Có chuyển tự động được không?") — commit + push 13/12:** trang Đơn hàng tự ghi lại mỗi 30 giây (TỰ CHỌN) khi còn đơn chờ, ghi được thì cảnh báo tự tắt; nút đổi tên Ghi ngay. Thử local đạt (docs mục 8.6).
+- **CHƯA:** xác nhận bản web trên Vercel đã lên; hộp in thật của Chrome; màn tối; số 502 trên prod sau khi lên; nhắn khách (có thể thừa hai xấp tem của 300 đơn); lượt E 243 đơn ai bấm.
 - Chi tiết: `docs/DONG-GOI-BAN-GIAO.md` mục 8.
 
 ## Phiên 13/12 (~00:00–00:30) — Anh: "Sửa hết các ca chưa đúng" (yêu cầu trả hàng TikTok đóng ≠ kiện đã về) — PUSH Ở CHẾ ĐỘ CHẠY BÓNG (anh ~00:25: "Push chạy bóng và đặt lịch soi lại"), CHƯA BẬT, chưa sửa dữ liệu cũ

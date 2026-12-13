@@ -37,6 +37,7 @@ import { CHANNEL_META } from "@/lib/channel-meta";
 import { formatNumber } from "@/lib/format";
 import {
   flushPendingMarks,
+  loadPendingMarks,
   markPrintedReliably,
   pendingMarkKey,
   type MarkDeps,
@@ -750,22 +751,44 @@ function browserMarkDeps(): MarkDeps {
   };
 }
 
+/** Một cảnh báo "đã in, chưa ghi dấu" duy nhất trên màn — lượt ghi lại ngầm ghi được thì tự gỡ nó đi. */
+const UNMARKED_TOAST_ID = "print-unmarked";
+
 /**
- * Đã mở hộp in mà CHƯA ghi được dấu đã in (13/12/2026): nói đúng chuyện đang xảy ra, giữ thông báo tới khi
- * người dùng xử lý, MỘT nút ghi lại. Đơn vẫn nằm trong chỗ nhớ của máy nên mở lại trang Đơn hàng cũng ghi bù.
+ * Nhịp tự ghi lại ngầm khi trang Đơn hàng còn mở mà vẫn có đơn chờ ghi dấu. 30 giây là số TỰ CHỌN: đủ thưa để
+ * máy chủ đang nghẽn không bị dội thêm (chỉ máy nào còn đơn chờ mới gửi), đủ dày để khách không phải bấm gì.
+ */
+export const PENDING_MARK_RETRY_MS = 30_000;
+
+/** Đang có lệnh ghi dấu chạy dở → lượt ghi lại ngầm đứng ngoài, khỏi gửi trùng và báo trùng. */
+let markInFlight = 0;
+async function runMark<T>(fn: () => Promise<T>): Promise<T> {
+  markInFlight++;
+  try {
+    return await fn();
+  } finally {
+    markInFlight--;
+  }
+}
+
+/**
+ * Đã mở hộp in mà CHƯA ghi được dấu đã in (13/12/2026): nói đúng chuyện đang xảy ra và giữ thông báo trên màn.
+ * Khách KHÔNG phải làm gì: đơn nằm trong chỗ nhớ của máy, trang Đơn hàng tự ghi lại mỗi PENDING_MARK_RETRY_MS
+ * (và lúc mở lại trang), ghi được thì thông báo này tự tắt. Nút chỉ để ai muốn ghi ngay.
  */
 function warnUnmarked(result: MarkResult, onMarked?: () => void): void {
-  console.error("[in phiếu] chưa ghi được dấu đã in:", result.error);
+  console.warn("[in phiếu] chưa ghi được dấu đã in:", result.error);
   const n = result.failedIds.length;
   toast.error(
     `Phiếu đã mở để in, nhưng chưa ghi được dấu ĐÃ IN cho ${formatNumber(n)} đơn — các đơn này còn nằm ở "Chưa in phiếu". ` +
-      `Đừng in lại; bấm Ghi dấu lại.`,
+      `Đừng in lại: Hubsell đang tự ghi lại, xong sẽ báo.`,
     {
+      id: UNMARKED_TOAST_ID,
       duration: Infinity,
       action: {
-        label: "Ghi dấu lại",
+        label: "Ghi ngay",
         onClick: () => {
-          void markPrintedReliably(result.failedIds, browserMarkDeps()).then((again) => {
+          void runMark(() => markPrintedReliably(result.failedIds, browserMarkDeps())).then((again) => {
             if (again.failedIds.length > 0) {
               warnUnmarked(again, onMarked);
               return;
@@ -781,12 +804,19 @@ function warnUnmarked(result: MarkResult, onMarked?: () => void): void {
 
 /**
  * Ghi bù dấu đã in cho những đơn lượt in trước chưa ghi được (lệnh rớt giữa đường, đóng tab, F5). Trang Đơn hàng
- * gọi một lần lúc mở; không có gì chờ thì không gọi máy chủ. Trả số đơn vừa ghi mới.
+ * gọi lúc mở và mỗi PENDING_MARK_RETRY_MS; không có gì chờ (hoặc đang có lệnh ghi dấu chạy dở) thì không gọi
+ * máy chủ. Ghi hết thì gỡ cảnh báo đang treo. `pending` = số đơn đang chờ lúc gọi, `marked` = máy chủ ghi mới,
+ * `failed` = còn lại chưa ghi được.
  */
-export async function flushPendingPrintMarks(): Promise<number> {
-  const r = await flushPendingMarks(browserMarkDeps());
-  if (r.failedIds.length > 0) console.error("[in phiếu] ghi bù dấu đã in chưa xong:", r.error);
-  return r.markedPrinted;
+export async function flushPendingPrintMarks(): Promise<{ pending: number; marked: number; failed: number }> {
+  if (markInFlight > 0) return { pending: 0, marked: 0, failed: 0 };
+  const deps = browserMarkDeps();
+  const pending = loadPendingMarks(deps).length;
+  if (pending === 0) return { pending: 0, marked: 0, failed: 0 };
+  const r = await runMark(() => flushPendingMarks(deps));
+  if (r.failedIds.length > 0) console.warn("[in phiếu] ghi bù dấu đã in chưa xong:", r.error);
+  else toast.dismiss(UNMARKED_TOAST_ID);
+  return { pending, marked: r.markedPrinted, failed: r.failedIds.length };
 }
 
 /**
@@ -797,7 +827,7 @@ export async function flushPendingPrintMarks(): Promise<number> {
  * gì, chưa đánh dấu gì) để nơi gọi giữ nguyên màn cho người dùng bấm lại.
  *
  * Ghi dấu KHÔNG ném lỗi (13/12/2026, lib/mark-printed): lệnh rớt thì tự thử lại; vẫn không được thì hiện cảnh báo
- * "đã in, chưa ghi dấu" kèm nút Ghi dấu lại và hàm vẫn trả true — phiếu ĐÃ ra hộp in, nơi gọi phải tải lại bảng
+ * "đã in, chưa ghi dấu" kèm nút Ghi ngay (máy cũng tự ghi lại ngầm) và hàm vẫn trả true — phiếu ĐÃ ra hộp in, nơi gọi phải tải lại bảng
  * chứ không được báo "không lấy được vận đơn".
  */
 export async function printLabels(
@@ -805,7 +835,7 @@ export async function printLabels(
   opts: PrintOptions,
   /** Mẻ > 100 đơn được lấy phiếu theo từng phần (27/11/2026) — báo số đơn đã lấy xong. */
   onProgress?: (p: { done: number; total: number }) => void,
-  /** Gọi khi người dùng bấm Ghi dấu lại và ghi được — để nơi gọi tải lại bảng. */
+  /** Gọi khi người dùng bấm Ghi ngay và ghi được — để nơi gọi tải lại bảng. */
   onMarkedLater?: () => void
 ): Promise<boolean> {
   const { blob, summary } = await fetchOrderLabelsPdfChunked(orderIds, opts, onProgress);
@@ -836,7 +866,7 @@ export async function printLabels(
     const failedIds = new Set(summary?.failedIds ?? []);
     const printable = orderIds.filter((id) => !failedIds.has(id));
     if (printable.length > 0) {
-      const marked = await markPrintedReliably(printable, browserMarkDeps());
+      const marked = await runMark(() => markPrintedReliably(printable, browserMarkDeps()));
       markedPrinted = marked.markedPrinted;
       if (marked.failedIds.length > 0) unmarked = marked;
     }

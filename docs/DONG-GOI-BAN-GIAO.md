@@ -165,7 +165,7 @@ Ba chip rời nhau, cộng lại đủ cả tab Đã xử lý. Sửa cùng lúc:
 
 **Còn hở:** đơn in trên Seller Center / app của sàn vẫn ở "Chưa in phiếu" (Hubsell không biết); đơn đã in bằng app trước bản sửa không được bù dấu. Chưa có quyết định.
 
-## 8. Web: khách in 500–600 đơn mà chỉ 300 đơn sang "Đang đóng gói" (13/12/2026) — ĐÃ SỬA + COMMIT 13/12, CHƯA PUSH / chưa lên prod
+## 8. Web: khách in 500–600 đơn mà chỉ 300 đơn sang "Đang đóng gói" (13/12/2026) — LIVE 10:17 13/12 (`74da6ae2`); phần tự ghi lại ngầm (8.6) commit + push 13/12
 
 **Triệu chứng (khách báo 08:55 13/12):** in 500–600 đơn trên web mà đơn không sang "Đang đóng gói", không biết đơn nào đã in.
 
@@ -193,7 +193,7 @@ Năm lượt in trên web của chủ shop này sáng 13/12, đều bằng TÀI 
 - **Cơ chế đã dựng lại được trên local** (http thuần, Node 24): Node mặc định đóng kết nối keep-alive sau 5 giây rảnh; tiến trình khựng (rảnh 3 giây + khựng 4 giây) thì request gửi vào kết nối đó nhận `ECONNRESET`; đặt 120 giây thì được phục vụ. Backend chưa từng đặt `keepAliveTimeout`.
 - **CHƯA BIẾT:** cái gì làm tiến trình khựng đúng lúc đó. Ghép 100 vận đơn GIẢ trên máy dev chỉ kẹt tối đa 0,13 giây một nhịp — chưa đo với vận đơn TikTok thật. Log cho thấy DB nghẽn nhiều đợt sáng đó (`Unable to start a transaction in the given time`; số request cùng chạy lên 31–80 lúc xong từng phần).
 
-### 8.3 Đã sửa (commit 13/12, chưa push)
+### 8.3 Đã sửa (`74da6ae2`, push 10:15 13/12, backend lên 10:17)
 
 1. `frontend/src/lib/mark-printed.ts` (mới, thuần, 11 ca test `node:test`): nhớ danh sách đơn vào localStorage TRƯỚC khi gửi → gửi ≤ 300 đơn / lệnh → lỗi tạm thời (không tới máy chủ, 408 / 429 / 5xx) thì thử lại sau 1 / 3 / 6 giây (TỰ CHỌN) → xong thì xóa khỏi chỗ nhớ. Không ném lỗi.
 2. `printLabels` (arrange-shipment-dialog.tsx): hết lượt thử vẫn lỗi → MỘT cảnh báo đỏ giữ nguyên trên màn: *"Phiếu đã mở để in, nhưng chưa ghi được dấu ĐÃ IN cho N đơn … Đừng in lại; bấm Ghi dấu lại"* + nút **Ghi dấu lại**; ghi được thì bảng tự tải lại. Hàm vẫn trả `true` (phiếu đã ra hộp in) nên nơi gọi không còn báo "Không lấy được vận đơn".
@@ -212,9 +212,19 @@ Giữ nguyên luật README: `/bulk/labels` chỉ đọc, dấu ghi SAU khi hộ
 
 ### 8.5 CHƯA làm / chưa kiểm
 
-- Chưa push, chưa chạy trên prod; chưa chạy `next build` frontend (mới tsc + eslint); chưa soi màn tối / màn hẹp của cảnh báo mới.
+- `next build` frontend sạch trước khi push; `/health` đổi sang `74da6ae2` lúc 10:17:26, 23 lần đo trong lúc đổi bản đều 200. Chưa có lượt in thật nào của khách trên bản mới; chưa soi màn tối (bấm nút đổi màu khi cảnh báo đang hiện không ăn, ép lớp `dark` bằng tay thì thẻ cảnh báo vẫn nền sáng — chưa kết luận được) / màn hẹp của cảnh báo mới.
 - Chưa chạy với hộp in thật của Chrome (JS bị dừng trong lúc hộp in mở — các lần thử lại sẽ chạy tiếp sau khi đóng hộp in; suy từ cách Chrome chạy, chưa thử).
 - Chưa tìm ra thứ làm tiến trình web khựng đúng lúc xong 300 vận đơn; `keepAliveTimeout` chưa có số đo trên prod (sau khi lên: đếm lại 502 ở Render Metrics vào giờ khách in).
 - Hộp thoại Chuẩn bị hàng dùng chung `printLabels` nên được sửa theo, chưa bấm thử riêng luồng đó.
 - Lượt E (243 đơn) có dấu lúc 09:06 — chưa rõ khách hay bên mình bấm, và 243 đơn đó đã ra giấy thật chưa.
 - Khách đã in cùng 300 đơn ba lần (B, C, D) → có thể thừa hai xấp tem; chưa nhắn khách.
+
+### 8.6 Tự ghi lại ngầm (13/12, anh: "Phải ghi dấu thủ công à? Có chuyển tự động được không?" → "Duyệt, đưa lên") — COMMIT + PUSH 13/12
+
+Bản `74da6ae2` tự động ở hai chỗ (thử lại 3 lần ngay sau khi in; ghi bù lúc mở lại trang) nhưng nếu khách cứ để nguyên trang thì phải bấm nút. Thêm:
+
+- Trang Đơn hàng gọi `flushPendingPrintMarks` lúc mở và mỗi `PENDING_MARK_RETRY_MS` = 30 giây (TỰ CHỌN) khi trang còn mở. Không có đơn chờ thì chỉ đọc localStorage, không gọi máy chủ; đang có lệnh ghi dấu chạy dở thì đứng ngoài (khỏi gửi trùng).
+- Ghi được → cảnh báo đỏ tự tắt (toast có id cố định `print-unmarked`), báo "Đã tự ghi dấu ĐÃ IN cho N đơn của lượt in trước", bảng tự tải lại.
+- Chữ cảnh báo đổi: "… Đừng in lại: Hubsell đang tự ghi lại, xong sẽ báo." Nút đổi tên **Ghi ngay** (chỉ để ai muốn ghi liền).
+- Kiểm local: lệnh rớt cả 4 lần của lượt in + 2 lần đầu của nhịp ngầm → lần kế ghi được sau ~6 giây, cảnh báo tự tắt, chip 51 → 49 / 16 → 18, chỗ nhớ sạch, không bấm gì. tsc + eslint sạch, 11 ca test cũ xanh (lib không đổi).
+- `next build` frontend sạch trước khi push. CHƯA: xác nhận bản web trên Vercel đã lên (dò tệp JS của app.hubsell.tech không kết luận được); ca máy chủ sập lâu (mỗi máy còn đơn chờ gửi tối đa 4 lệnh / 30 giây — chưa mô phỏng nhiều máy); hai tab cùng mở cùng ghi bù (lệnh ghi dấu chạy lại không hại, chỉ có thể báo hai lần).

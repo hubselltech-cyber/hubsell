@@ -100,7 +100,7 @@ export function BulkActionBar({
         // Mẻ > 100 đơn lấy phiếu theo từng phần (27/11) — cho người dùng thấy đang chạy tới đâu.
         (p) =>
           toast.loading(`Đang lấy vận đơn ${formatNumber(p.done)}/${formatNumber(p.total)}…`, { id: toastId }),
-        onDone // bấm "Ghi dấu lại" ghi được thì tải lại bảng
+        onDone // bấm "Ghi ngay" ghi được thì tải lại bảng
       );
       onClear();
       onDone(); // tải lại để nhãn "Đã in" hiện ngay
