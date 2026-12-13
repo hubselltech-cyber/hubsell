@@ -110,6 +110,28 @@ if (role === "worker") {
   startWebServer();
 }
 
+/**
+ * GIỮ KẾT NỐI RẢNH LÂU HƠN PROXY (13/12/2026 — docs/DONG-GOI-BAN-GIAO.md mục 8).
+ *
+ * Node mặc định đóng kết nối keep-alive sau 5 giây rảnh. Proxy của Render dùng lại kết nối tới tiến trình web;
+ * khi tiến trình khựng vài giây (DB chậm, ghép PDF), request được proxy gửi vào một kết nối đang rảnh sẽ bị Node
+ * cắt ngay lúc hết khựng (bộ hẹn giờ 5 giây chạy TRƯỚC khi đọc dữ liệu đang chờ) → proxy trả 502, mã mình không
+ * thấy request nên không có dòng log nào. Dựng lại được trên máy local bằng http thuần: rảnh 3 giây + khựng 4 giây
+ * → ECONNRESET; đặt 120 giây thì request được phục vụ. Sáng 13/12 Render ghi 19 lỗi 502 cả buổi, 18 lỗi rơi đúng
+ * ba phút một khách vừa lấy xong 300 vận đơn và gửi lệnh ghi dấu đã in — hai trong ba lượt mất dấu.
+ *
+ * 120 giây là SỐ TỰ CHỌN (chưa có số của Render về thời gian proxy giữ kết nối rảnh; chọn dài hơn hẳn 5 giây và
+ * hơn mọi cú khựng từng thấy). HTTP_KEEP_ALIVE_MS=0 → về mặc định của Node (đường lui không cần deploy mã).
+ * headersTimeout phải lớn hơn keepAliveTimeout, nếu không Node cắt kết nối rảnh theo số nhỏ hơn.
+ */
+function tuneKeepAlive(server: http.Server): void {
+  const raw = process.env.HTTP_KEEP_ALIVE_MS;
+  const ms = raw === undefined || raw === "" ? 120_000 : Number(raw);
+  if (!Number.isFinite(ms) || ms <= 0) return;
+  server.keepAliveTimeout = ms;
+  if (server.headersTimeout <= ms) server.headersTimeout = ms + 5_000;
+}
+
 function startWebServer(): void {
   const app = createApp();
   // Cầu SSE: worker ở tiến trình khác ghi thông báo vào DB → web đẩy tới trình
@@ -134,13 +156,16 @@ function startWebServer(): void {
       { key: fs.readFileSync(keyFile!), cert: fs.readFileSync(certFile!) },
       app
     );
+    tuneKeepAlive(server);
     server.listen(PORT, () => {
       console.log(`✅ Hubsell backend (HTTPS) đang chạy tại https://localhost:${PORT}`);
       console.log(`   Kiểm tra:  https://localhost:${PORT}/health`);
       console.log(`   (Cert tự ký — mở link trên 1 lần rồi bấm "vẫn tiếp tục" để trình duyệt tin.)`);
     });
   } else {
-    app.listen(PORT, () => {
+    const server = http.createServer(app);
+    tuneKeepAlive(server);
+    server.listen(PORT, () => {
       console.log(`✅ Hubsell backend đang chạy tại http://localhost:${PORT}`);
       console.log(`   Kiểm tra:  http://localhost:${PORT}/health`);
       if (hasCertConfig) {

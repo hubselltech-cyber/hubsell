@@ -1378,6 +1378,14 @@ router.post("/bulk/mark-printed", async (req: AuthRequest, res, next) => {
       data: { labelPrintedAt: new Date() },
     });
 
+    // Một dòng cho mỗi lượt ghi dấu (13/12/2026): request này chạy nhanh nên không có dòng [Đo request]; sáng 13/12
+    // hai lượt in 300 đơn không để lại dấu mà log không cho biết lệnh có tới máy chủ hay không.
+    console.log(
+      `[In phiếu] ghi dấu đã in: gửi ${orderIds.length} · ghi mới ${result.count} · chủ shop ${req.ownerId}` +
+        (req.userId && req.userId !== req.ownerId ? ` nhân viên ${req.userId}` : "") +
+        ` nguồn ${req.headers.origin ? "web" : "app"}`
+    );
+
     res.json({ markedPrinted: result.count });
   } catch (err) {
     next(err);

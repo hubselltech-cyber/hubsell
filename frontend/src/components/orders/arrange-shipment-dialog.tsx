@@ -24,6 +24,7 @@ import {
   bulkConfirmOrders,
   fetchLabelReadiness,
   fetchShippingOptions,
+  getStoredUser,
   markOrdersPrinted,
   type ChannelName,
   type BulkConfirmResult,
@@ -34,6 +35,13 @@ import {
 } from "@/lib/api";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import { formatNumber } from "@/lib/format";
+import {
+  flushPendingMarks,
+  markPrintedReliably,
+  pendingMarkKey,
+  type MarkDeps,
+  type MarkResult,
+} from "@/lib/mark-printed";
 import { printPdfBlob } from "@/lib/print-labels";
 import { fetchOrderLabelsPdfChunked } from "@/lib/print-labels-chunked";
 import { annotateNotices } from "@/lib/print-template";
@@ -246,7 +254,7 @@ export function ArrangeShipmentDialog({
         await waitForLabelsReady(result.confirmedIds, setWaitProgress);
       }
       setBusy("print");
-      const opened = await printLabels(result.confirmedIds, printOpts, setPrintProgress);
+      const opened = await printLabels(result.confirmedIds, printOpts, setPrintProgress, onDone);
       // Pop-up bị chặn: printLabels đã báo; giữ hộp thoại để cho phép rồi bấm lại.
       if (!opened) return;
       onOpenChange(false);
@@ -725,18 +733,80 @@ export async function waitForLabelsReady(
   return lastWaiting;
 }
 
+/** Hàm gửi + chỗ nhớ thật của trình duyệt cho lib/mark-printed (ghi dấu đã in có thử lại + ghi bù). */
+function browserMarkDeps(): MarkDeps {
+  let storage: Storage | null = null;
+  try {
+    storage = typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    storage = null; // trình duyệt chặn localStorage
+  }
+  return {
+    send: markOrdersPrinted,
+    wait,
+    now: () => Date.now(),
+    storage,
+    storageKey: pendingMarkKey(getStoredUser()?.id),
+  };
+}
+
+/**
+ * Đã mở hộp in mà CHƯA ghi được dấu đã in (13/12/2026): nói đúng chuyện đang xảy ra, giữ thông báo tới khi
+ * người dùng xử lý, MỘT nút ghi lại. Đơn vẫn nằm trong chỗ nhớ của máy nên mở lại trang Đơn hàng cũng ghi bù.
+ */
+function warnUnmarked(result: MarkResult, onMarked?: () => void): void {
+  console.error("[in phiếu] chưa ghi được dấu đã in:", result.error);
+  const n = result.failedIds.length;
+  toast.error(
+    `Phiếu đã mở để in, nhưng chưa ghi được dấu ĐÃ IN cho ${formatNumber(n)} đơn — các đơn này còn nằm ở "Chưa in phiếu". ` +
+      `Đừng in lại; bấm Ghi dấu lại.`,
+    {
+      duration: Infinity,
+      action: {
+        label: "Ghi dấu lại",
+        onClick: () => {
+          void markPrintedReliably(result.failedIds, browserMarkDeps()).then((again) => {
+            if (again.failedIds.length > 0) {
+              warnUnmarked(again, onMarked);
+              return;
+            }
+            toast.success(`Đã ghi dấu ĐÃ IN cho ${formatNumber(n)} đơn`);
+            onMarked?.();
+          });
+        },
+      },
+    }
+  );
+}
+
+/**
+ * Ghi bù dấu đã in cho những đơn lượt in trước chưa ghi được (lệnh rớt giữa đường, đóng tab, F5). Trang Đơn hàng
+ * gọi một lần lúc mở; không có gì chờ thì không gọi máy chủ. Trả số đơn vừa ghi mới.
+ */
+export async function flushPendingPrintMarks(): Promise<number> {
+  const r = await flushPendingMarks(browserMarkDeps());
+  if (r.failedIds.length > 0) console.error("[in phiếu] ghi bù dấu đã in chưa xong:", r.error);
+  return r.markedPrinted;
+}
+
 /**
  * Lấy PDF theo lựa chọn (vận đơn sàn / phiếu xuất hàng) rồi mở hộp thoại in.
  * Chỉ đánh dấu ĐÃ IN khi có in vận đơn và hộp thoại mở được; đơn sàn chưa cấp
  * vận đơn giữ nguyên "Chưa in" để kho không bỏ sót. Dùng chung cho hộp thoại
  * Chuẩn bị hàng và BulkBar. Trả false khi trình duyệt chặn cửa sổ in (chưa in
  * gì, chưa đánh dấu gì) để nơi gọi giữ nguyên màn cho người dùng bấm lại.
+ *
+ * Ghi dấu KHÔNG ném lỗi (13/12/2026, lib/mark-printed): lệnh rớt thì tự thử lại; vẫn không được thì hiện cảnh báo
+ * "đã in, chưa ghi dấu" kèm nút Ghi dấu lại và hàm vẫn trả true — phiếu ĐÃ ra hộp in, nơi gọi phải tải lại bảng
+ * chứ không được báo "không lấy được vận đơn".
  */
 export async function printLabels(
   orderIds: string[],
   opts: PrintOptions,
   /** Mẻ > 100 đơn được lấy phiếu theo từng phần (27/11/2026) — báo số đơn đã lấy xong. */
-  onProgress?: (p: { done: number; total: number }) => void
+  onProgress?: (p: { done: number; total: number }) => void,
+  /** Gọi khi người dùng bấm Ghi dấu lại và ghi được — để nơi gọi tải lại bảng. */
+  onMarkedLater?: () => void
 ): Promise<boolean> {
   const { blob, summary } = await fetchOrderLabelsPdfChunked(orderIds, opts, onProgress);
   const opened = printPdfBlob(blob);
@@ -760,11 +830,21 @@ export async function printLabels(
     for (const notice of annotateNotices(summary)) toast.warning(notice, { duration: 9000 });
   }
   let markedPrinted = 0;
+  let unmarked: MarkResult | null = null;
   if (opts.labels) {
     // Chỉ in phiếu xuất hàng thì KHÔNG tính là đã in vận đơn
     const failedIds = new Set(summary?.failedIds ?? []);
     const printable = orderIds.filter((id) => !failedIds.has(id));
-    if (printable.length > 0) markedPrinted = (await markOrdersPrinted(printable)).markedPrinted;
+    if (printable.length > 0) {
+      const marked = await markPrintedReliably(printable, browserMarkDeps());
+      markedPrinted = marked.markedPrinted;
+      if (marked.failedIds.length > 0) unmarked = marked;
+    }
+  }
+  if (unmarked) {
+    // Chỉ MỘT thông báo: câu "Đã mở … trang để in" màu xanh mà hiện kèm sẽ nằm đè lên cảnh báo này.
+    warnUnmarked(unmarked, onMarkedLater);
+    return true;
   }
   toast.success(
     `Đã mở ${formatNumber(summary?.pages ?? 0)} trang để in` +

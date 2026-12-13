@@ -164,3 +164,57 @@ Ba chip rời nhau, cộng lại đủ cả tab Đã xử lý. Sửa cùng lúc:
 **Đã lên (04/12/2026 18:02):** commit `62b04fb9` + OTA kênh production, runtime 1.6.1, nhóm `5bd93617`. Máy còn bản 1.6.0 không nhận. Rút lại = republish nhóm `859d7db4`.
 
 **Còn hở:** đơn in trên Seller Center / app của sàn vẫn ở "Chưa in phiếu" (Hubsell không biết); đơn đã in bằng app trước bản sửa không được bù dấu. Chưa có quyết định.
+
+## 8. Web: khách in 500–600 đơn mà chỉ 300 đơn sang "Đang đóng gói" (13/12/2026) — ĐÃ SỬA + COMMIT 13/12, CHƯA PUSH / chưa lên prod
+
+**Triệu chứng (khách báo 08:55 13/12):** in 500–600 đơn trên web mà đơn không sang "Đang đóng gói", không biết đơn nào đã in.
+
+### 8.1 Đã đo (prod chỉ đọc: SQL Supabase + log / Metrics Render)
+
+Năm lượt in trên web của chủ shop này sáng 13/12, đều bằng TÀI KHOẢN CHỦ SHOP (dòng `[Đo request]` không có nhãn "nhân viên"), mỗi lượt 3 request `/bulk/labels`, đều 200:
+
+| Lượt | Lấy phiếu xong | Dấu `labelPrintedAt` ghi được | Lỗi 502 ở proxy trong phút đó |
+|---|---|---|---|
+| A | 08:38:01 | 300 (231 TikTok + 69 Shopee) | 0 |
+| B | 08:40:52 | **0** | **7** (08:41–08:42) |
+| C | 08:47:09 | **0** | **6** (08:47–08:48) |
+| D | 09:03:07 | 300 (289 TikTok + 11 Shopee) | 5 (09:03–09:04) |
+| E | 09:06:45 | 243 | 0 |
+
+- B, C, D có cùng "dấu vân tay" thời lượng ba phần (≈ 38 / 52 / 52 giây) → **in cùng 300 đơn**; 300 đơn đó chỉ có dấu ở lượt D. Khách nói đúng: in rồi mà không sang nhóm, nên in lại.
+- Lệnh `POST /bulk/mark-printed` của B và C **không chạy tới mã mình**: không có dấu trong DB, không dòng `[Lỗi API]` / `[Auth]` nào, không có mã nào xóa dấu, không deploy / restart.
+- Render Metrics lọc riêng mã 502, 07:00–10:10: cả buổi **19** lỗi, **18** lỗi rơi đúng ba phút trên (dịch khung đo 4 lần, mỗi lần 1 phút, để khoanh tới từng phút). 502 là proxy không nhận được trả lời từ tiến trình web → request không để lại log ứng dụng.
+- Đã loại: trần 300 (`BULK_MAX`), tài khoản nhân viên / quyền, thân request quá cỡ, token (hạn 7 ngày, không có 401 theo giờ), chỗ ném lỗi giữa `printPdfBlob` và `markOrdersPrinted`, chỉ in Phiếu xuất hàng, khách in lại đơn đã có dấu.
+
+### 8.2 Kết luận — mức chắc
+
+- **CHẮC (lỗi thiết kế của mình):** web gửi lệnh ghi dấu ĐÚNG MỘT LẦN, không thử lại. Lệnh rớt thì 300 đơn đã ra giấy nằm lại "Chưa in phiếu", toast báo sai nghĩa ("Không lấy được vận đơn — … chặn quảng cáo"), không có nút ghi lại. App mobile có màn ghi lại, web không có.
+- **RẤT CÓ KHẢ NĂNG, CHƯA CHỨNG MINH TỪNG REQUEST:** lệnh ghi dấu của B và C nằm trong số 502 đó. Gói Render hiện tại không cho xem 502 theo đường dẫn nên không chỉ đích danh được.
+- **Cơ chế đã dựng lại được trên local** (http thuần, Node 24): Node mặc định đóng kết nối keep-alive sau 5 giây rảnh; tiến trình khựng (rảnh 3 giây + khựng 4 giây) thì request gửi vào kết nối đó nhận `ECONNRESET`; đặt 120 giây thì được phục vụ. Backend chưa từng đặt `keepAliveTimeout`.
+- **CHƯA BIẾT:** cái gì làm tiến trình khựng đúng lúc đó. Ghép 100 vận đơn GIẢ trên máy dev chỉ kẹt tối đa 0,13 giây một nhịp — chưa đo với vận đơn TikTok thật. Log cho thấy DB nghẽn nhiều đợt sáng đó (`Unable to start a transaction in the given time`; số request cùng chạy lên 31–80 lúc xong từng phần).
+
+### 8.3 Đã sửa (commit 13/12, chưa push)
+
+1. `frontend/src/lib/mark-printed.ts` (mới, thuần, 11 ca test `node:test`): nhớ danh sách đơn vào localStorage TRƯỚC khi gửi → gửi ≤ 300 đơn / lệnh → lỗi tạm thời (không tới máy chủ, 408 / 429 / 5xx) thì thử lại sau 1 / 3 / 6 giây (TỰ CHỌN) → xong thì xóa khỏi chỗ nhớ. Không ném lỗi.
+2. `printLabels` (arrange-shipment-dialog.tsx): hết lượt thử vẫn lỗi → MỘT cảnh báo đỏ giữ nguyên trên màn: *"Phiếu đã mở để in, nhưng chưa ghi được dấu ĐÃ IN cho N đơn … Đừng in lại; bấm Ghi dấu lại"* + nút **Ghi dấu lại**; ghi được thì bảng tự tải lại. Hàm vẫn trả `true` (phiếu đã ra hộp in) nên nơi gọi không còn báo "Không lấy được vận đơn".
+3. Trang Đơn hàng: mở trang là ghi bù các đơn còn trong chỗ nhớ (F5 / đóng tab / hôm sau trong 24 giờ — TỰ CHỌN), báo "Đã ghi bù dấu ĐÃ IN cho N đơn của lượt in trước".
+4. `backend/src/routes/orders.ts`: mỗi lượt ghi dấu in MỘT dòng `[In phiếu] ghi dấu đã in: gửi N · ghi mới M · chủ shop … nguồn web|app` — lần sau log trả lời được ngay lệnh có tới máy chủ không.
+5. `backend/src/index.ts`: `keepAliveTimeout` 120 giây (TỰ CHỌN), `headersTimeout` lớn hơn 5 giây; `HTTP_KEEP_ALIVE_MS=0` → về mặc định Node (đường lui không cần deploy mã).
+
+Giữ nguyên luật README: `/bulk/labels` chỉ đọc, dấu ghi SAU khi hộp in mở.
+
+### 8.4 Đã kiểm ở local (13/12, sàn giả lập `FULFILLMENT_FAKE=1`, tài khoản demo, hộp in thay bằng bộ đếm)
+
+- Lệnh rớt 1 lần → tự thử lại, 2 đơn sang "Đang đóng gói", toast xanh như cũ.
+- Rớt cả 4 lần → chỉ hiện cảnh báo đỏ + nút; bấm **Ghi dấu lại** → ghi được, bảng tải lại.
+- Rớt cả 4 lần rồi tải lại trang → tự ghi bù, chỗ nhớ sạch.
+- tsc backend + frontend sạch, eslint các tệp đụng tới sạch, 11 / 11 ca test xanh.
+
+### 8.5 CHƯA làm / chưa kiểm
+
+- Chưa push, chưa chạy trên prod; chưa chạy `next build` frontend (mới tsc + eslint); chưa soi màn tối / màn hẹp của cảnh báo mới.
+- Chưa chạy với hộp in thật của Chrome (JS bị dừng trong lúc hộp in mở — các lần thử lại sẽ chạy tiếp sau khi đóng hộp in; suy từ cách Chrome chạy, chưa thử).
+- Chưa tìm ra thứ làm tiến trình web khựng đúng lúc xong 300 vận đơn; `keepAliveTimeout` chưa có số đo trên prod (sau khi lên: đếm lại 502 ở Render Metrics vào giờ khách in).
+- Hộp thoại Chuẩn bị hàng dùng chung `printLabels` nên được sửa theo, chưa bấm thử riêng luồng đó.
+- Lượt E (243 đơn) có dấu lúc 09:06 — chưa rõ khách hay bên mình bấm, và 243 đơn đó đã ra giấy thật chưa.
+- Khách đã in cùng 300 đơn ba lần (B, C, D) → có thể thừa hai xấp tem; chưa nhắn khách.
