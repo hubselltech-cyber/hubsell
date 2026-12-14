@@ -118,6 +118,27 @@ export function ChannelFilter({
 }
 
 /**
+ * Tên phạm vi đang lọc để GHI VÀO TỆP XUẤT (Excel, tờ in) — tờ giấy không có thanh
+ * lọc nên phải tự nói nó là số của cả shop hay của một gian. Chưa lọc → "Tất cả sàn".
+ * Dùng chung bộ nhớ đệm /api/channels với <ChannelFilter>, không gọi thêm.
+ */
+export function useChannelFilterLabel(value: {
+  channelName?: ChannelName | "";
+  channelId?: string;
+}): string {
+  const { data } = useQuery({
+    queryKey: qk.channels(),
+    queryFn: () => fetchChannels(),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  if (!value.channelName) return "Tất cả sàn";
+  const platform = CHANNEL_META[value.channelName].label;
+  const shop = value.channelId ? data?.find((c) => c.id === value.channelId)?.shopName : undefined;
+  return shop ? `${platform} - ${shop}` : `Tất cả gian ${platform}`;
+}
+
+/**
  * Gian hàng có mang tên riêng hay chỉ đang lấy tên sàn làm tên mặc định?
  * So sánh bỏ qua hoa thường vì tên mặc định sinh ra ở nhiều thời điểm khác nhau
  * ("Tiktok" và "TikTok" là một) — nếu so khớp cứng sẽ hiện thành "TikTok · Tiktok".

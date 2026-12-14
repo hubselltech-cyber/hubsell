@@ -17,8 +17,15 @@ import {
 } from "lucide-react";
 
 import { AwaitingSignatureBanner } from "@/components/invoicing/awaiting-signature-banner";
+import { RevenueBookCard } from "@/components/invoicing/revenue-book-card";
 import { TaxDeclarationCard } from "@/components/invoicing/tax-declaration-card";
 import { SettingsShell } from "@/components/settings/settings-shell";
+import {
+  ALL_CHANNELS,
+  ChannelFilter,
+  useChannelFilterLabel,
+  type ChannelFilterValue,
+} from "@/components/shared/channel-filter";
 import { DateRangePicker } from "@/components/shared/date-range-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -135,15 +142,20 @@ export default function TaxHistoryPage() {
   // (số liệu kỳ, việc hằng quý của hộ KD — đa số khách) mặc định; "Lịch sử
   // hóa đơn" giữ nguyên thẻ + đối chiếu + nhật ký + bảng kê theo khoảng ngày.
   // Cả hai luôn mounted, ẩn bằng CSS để đổi tab không tải lại số.
-  const [tab, setTab] = useState<"declaration" | "invoices">("declaration");
+  // 14/12/2026: thêm tab "Sổ doanh thu" (mẫu S1a-HKD thay sổ viết tay) — chỉ
+  // dựng khi mở lần đầu (đọc sổ cả kỳ, không phải ai vào trang cũng cần), rồi giữ.
+  const [tab, setTab] = useState<"declaration" | "book" | "invoices">("declaration");
+  const [bookOpened, setBookOpened] = useState(false);
   const [range, setRange] = useState<DateRange>(() => defaultRange());
+  // Bộ lọc sàn / gian DÙNG CHUNG cho mọi tab của trang (14/12/2026).
+  const [channel, setChannel] = useState<ChannelFilterValue>(ALL_CHANNELS);
   const [data, setData] = useState<TaxReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async (r: DateRange) => {
+  const load = useCallback(async (r: DateRange, c: ChannelFilterValue) => {
     setLoading(true);
     try {
-      setData(await fetchTaxReport(rangeToQuery(r)));
+      setData(await fetchTaxReport(rangeToQuery(r), c));
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
         toast.error("Không tải được báo cáo thuế");
@@ -154,8 +166,8 @@ export default function TaxHistoryPage() {
   }, []);
 
   useEffect(() => {
-    load(range);
-  }, [load, range]);
+    load(range, channel);
+  }, [load, range, channel]);
 
   const s = data?.summary;
   const inv = data?.invoiceSummary;
@@ -205,16 +217,18 @@ export default function TaxHistoryPage() {
   // ---- Xuất BẢNG KÊ BÁN RA (Excel) của kỳ — dữ liệu lấy riêng từ
   // /invoices/register (đủ mọi tờ theo ngày lập, không dính trần 200 dòng). ----
   const [exporting, setExporting] = useState(false);
+  // Tên phạm vi đang lọc — ghi vào tên tệp bảng kê để không nhầm tệp "một gian" với "cả shop".
+  const channelLabel = useChannelFilterLabel(channel);
   const handleExportRegister = async () => {
     if (exporting) return;
     setExporting(true);
     try {
-      const r = await fetchInvoiceRegister(rangeToQuery(range));
+      const r = await fetchInvoiceRegister(rangeToQuery(range), channel);
       if (r.rows.length === 0) {
         toast.info("Kỳ này chưa có hóa đơn nào đã lập để đưa vào bảng kê.");
         return;
       }
-      exportInvoiceRegisterToExcel(r.rows, formatRangeLabel(range));
+      exportInvoiceRegisterToExcel(r.rows, formatRangeLabel(range), channelLabel);
       toast.success(
         `Đã xuất bảng kê ${r.rows.length} hóa đơn${r.truncated ? " (chạm trần 5.000 dòng — thu hẹp kỳ để lấy đủ)" : ""}.`
       );
@@ -270,7 +284,7 @@ export default function TaxHistoryPage() {
         toast.success(
           `Đã lập hóa đơn điều chỉnh số ${r.log?.invoiceNo ?? "?"} cho hóa đơn ${invoiceNo ?? ""}.`
         );
-      void load(range);
+      void load(range, channel);
     } catch (err) {
       if (err instanceof ApiError && err.reason && err.suggestion) {
         setAdjustBlocked({ invoiceNo, reason: err.reason, suggestion: err.suggestion });
@@ -320,7 +334,7 @@ export default function TaxHistoryPage() {
   return (
     <SettingsShell
       title="Lịch sử & Báo cáo thuế"
-      description="Số liệu kê khai theo quý và nhật ký hóa đơn điện tử — mỗi việc một tab."
+      description="Số liệu kê khai theo quý, sổ doanh thu theo mẫu của hộ kinh doanh và nhật ký hóa đơn điện tử. Mỗi việc một tab."
       tabs={
         <PageTabs
           ariaLabel="Báo cáo thuế"
@@ -328,11 +342,17 @@ export default function TaxHistoryPage() {
           tabs={
             [
               { key: "declaration", label: "Kê khai thuế" },
+              { key: "book", label: "Sổ doanh thu" },
               { key: "invoices", label: "Lịch sử hóa đơn" },
             ] as const
           }
           value={tab}
-          onChange={setTab}
+          onChange={(k) => {
+            if (k === "book") setBookOpened(true);
+            setTab(k);
+          }}
+          // Bộ lọc sàn / gian nằm trên hàng tab vì nó áp cho CẢ BA tab.
+          trailing={<ChannelFilter value={channel} onChange={setChannel} />}
         />
       }
     >
@@ -340,8 +360,16 @@ export default function TaxHistoryPage() {
         {/* ===== TAB KÊ KHAI THUẾ (07/09): doanh thu tính thuế + sàn đã khấu
             trừ theo từng sàn, chọn quý riêng, hạn nộp, ngưỡng 1 tỷ. ===== */}
         <div className={cn(tab !== "declaration" && "hidden")}>
-          <TaxDeclarationCard />
+          <TaxDeclarationCard channel={channel} />
         </div>
+
+        {/* ===== TAB SỔ DOANH THU (14/12/2026): doanh thu ghi sổ theo ngày × gian,
+            xuất Excel / in–PDF theo mẫu S1a-HKD (Thông tư 152/2025/TT-BTC). ===== */}
+        {bookOpened ? (
+          <div className={cn(tab !== "book" && "hidden")}>
+            <RevenueBookCard channel={channel} />
+          </div>
+        ) : null}
 
         {/* ===== TAB LỊCH SỬ HÓA ĐƠN: thẻ tổng hợp + đối chiếu + nhật ký, theo
             khoảng ngày lập hóa đơn. ===== */}
@@ -615,7 +643,7 @@ export default function TaxHistoryPage() {
             )}
 
             {/* Tờ nháp đang chờ chủ shop ký trên web NCC (lát T1 tenant) — một nút, ký xong tải lại. */}
-            <AwaitingSignatureBanner refreshKey={inv?.awaitingSignatureCount ?? 0} onChanged={() => void load(range)} />
+            <AwaitingSignatureBanner refreshKey={inv?.awaitingSignatureCount ?? 0} onChanged={() => void load(range, channel)} />
 
             {/* ===== NHẬT KÝ HÓA ĐƠN ĐIỆN TỬ ===== */}
             <Card className="shadow-sm">

@@ -1,4 +1,5 @@
 import * as XLSX from "xlsx";
+import { asciiFilePart } from "@/lib/file-name";
 import {
   fetchOrders,
   fetchProducts,
@@ -809,7 +810,9 @@ function toDateOnlyText(value: string): string {
  */
 export function exportInvoiceRegisterToExcel(
   rows: InvoiceRegisterRowDTO[],
-  rangeLabel: string
+  rangeLabel: string,
+  /** Phạm vi sàn / gian đang lọc ("Tất cả sàn", "Shopee - Tên gian") — ghi vào tên tệp. */
+  filterLabel = "Tất cả sàn"
 ) {
   const data = rows.map((r, i) => ({
     STT: i + 1,
@@ -839,7 +842,7 @@ export function exportInvoiceRegisterToExcel(
     data,
     [5, 12, 10, 12, 26, 20, 22, 30, 18, 12, 14, 14, 14, 14, 24, 16],
     "Bang ke ban ra",
-    `bang-ke-hoa-don-ban-ra_${safeLabel || "ky"}_${fileStamp()}.xlsx`
+    `bang-ke-hoa-don-ban-ra_${safeLabel || "ky"}_${asciiFilePart(filterLabel) || "tat-ca-san"}_${fileStamp()}.xlsx`
   );
 }
 
@@ -850,7 +853,7 @@ export function exportInvoiceRegisterToExcel(
  * cột seller cần khi điền 01/CNKD (hộ) / 01/GTGT (DN). Cố ý KHÔNG ghi "chỉ
  * tiêu số mấy" — seller/kế toán tự đối chiếu với mẫu tờ khai đang dùng.
  */
-export function exportTaxDeclarationToExcel(d: TaxDeclarationResponse) {
+export function exportTaxDeclarationToExcel(d: TaxDeclarationResponse, filterLabel = "Tất cả sàn") {
   const toRow = (label: string, r: TaxDeclarationRowDTO): Record<string, string | number> => ({
     "Sàn": label,
     "Số đơn": r.orderCount,
@@ -867,7 +870,7 @@ export function exportTaxDeclarationToExcel(d: TaxDeclarationResponse) {
   const rows = d.rows.map((r) => toRow(CHANNEL_LABEL[r.channelName] ?? r.channelName, r));
   rows.push(toRow("TỔNG", d.total));
   rows.push({
-    "Sàn": `Ghi chú: kỳ ${d.period.label}, ${d.basis === "delivered" ? "cắt theo ngày sàn báo giao thành công giờ VN, chỉ gồm đơn đã giao" : "cắt theo ngày tạo đơn giờ VN"}; doanh thu tính thuế = tiền hàng − giảm giá người bán − hoàn (không trừ phí sàn/ship). Số khấu trừ thật chỉ có ở đơn đã đối soát; tách GTGT/TNCN theo tỷ lệ 1% : 0,5% (ước chia) — chứng từ khấu trừ sàn cấp là số chính thức. Hạn nộp: ${d.period.deadline.label}.`,
+    "Sàn": `Ghi chú: kỳ ${d.period.label}, phạm vi ${filterLabel}, ${d.basis === "delivered" ? "cắt theo ngày sàn báo giao thành công giờ VN, chỉ gồm đơn đã giao" : "cắt theo ngày tạo đơn giờ VN"}; doanh thu tính thuế = tiền hàng − giảm giá người bán − hoàn (không trừ phí sàn/ship). Số khấu trừ thật chỉ có ở đơn đã đối soát; tách GTGT/TNCN theo tỷ lệ 1% : 0,5% (ước chia) — chứng từ khấu trừ sàn cấp là số chính thức. Hạn nộp: ${d.period.deadline.label}.`,
     "Số đơn": "",
     "Đã đối soát": "",
     "Chưa đối soát": "",
@@ -883,7 +886,7 @@ export function exportTaxDeclarationToExcel(d: TaxDeclarationResponse) {
     rows,
     [16, 8, 11, 12, 15, 17, 15, 18, 20, 20, 26],
     "So lieu ke khai",
-    `so-lieu-ke-khai-thue_${d.period.key}_${fileStamp()}.xlsx`
+    `so-lieu-ke-khai-thue_${d.period.key}_${asciiFilePart(filterLabel) || "tat-ca-san"}_${fileStamp()}.xlsx`
   );
 }
 

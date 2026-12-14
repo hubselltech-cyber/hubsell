@@ -1588,6 +1588,39 @@ export async function ledgerTaxReportTotals(
   };
 }
 
+const DECLARATION_COLS = Prisma.raw(
+  `"channelName", "isSettled", "revenueGross", "sellerVoucher" + "comboDiscount" AS "sellerVoucher", "refundedAmount", "platformTax"`
+);
+/** Doanh thu tính thuế của MỘT đơn = max(0, tiền hàng − giảm giá người bán − hoàn). */
+const DECLARATION_TAXABLE = Prisma.raw(`GREATEST(0, "revenueGross" - "sellerVoucher" - "refundedAmount")`);
+
+/**
+ * TẬP ĐƠN của số liệu kê khai (dùng chung cho bảng theo sàn và sổ doanh thu theo
+ * ngày — hai nơi không được lệch tập đơn). `cols(axis)` = danh sách cột của từng
+ * nhánh; `axis` cho biết nhánh đó xếp ngày theo mốc giao hay ngày tạo.
+ */
+function declarationSourceSql(
+  scope: ChannelScope,
+  range: DateRangeFilter,
+  basis: "delivered" | "created",
+  cols: (axis: "delivered" | "created") => Prisma.Sql
+): Prisma.Sql {
+  const fv = Prisma.sql`"formulaVersion" = ${LEDGER_FORMULA_VERSION}::int`;
+  return basis === "delivered"
+    ? Prisma.sql`
+          SELECT ${cols("delivered")}, FALSE AS "missing" FROM "order_ledger"
+          WHERE ${ledgerScopeSql(scope, range, { axis: "delivered" })}
+            AND ${fv} AND "shippingStatus" = 'DELIVERED'
+          UNION ALL
+          SELECT ${cols("created")}, TRUE AS "missing" FROM "order_ledger"
+          WHERE ${ledgerScopeSql(scope, range)}
+            AND ${fv} AND "shippingStatus" = 'DELIVERED' AND "deliveredAt" IS NULL`
+    : Prisma.sql`
+          SELECT ${cols("created")}, FALSE AS "missing" FROM "order_ledger"
+          WHERE ${ledgerScopeSql(scope, range)}
+            AND ${fv} AND "shippingStatus" <> 'CANCELLED'`;
+}
+
 /**
  * Σ THEO SÀN cho bảng số liệu kê khai của một kỳ.
  *   - basis "delivered" (tờ khai cắt theo ngày SÀN BÁO GIAO, chốt 30/09/2026):
@@ -1604,25 +1637,8 @@ export async function ledgerDeclarationByChannel(
   range: DateRangeFilter,
   basis: "delivered" | "created"
 ): Promise<{ rows: DeclarationRawRow[]; missingDeliveredAt: number }> {
-  const fv = Prisma.sql`"formulaVersion" = ${LEDGER_FORMULA_VERSION}::int`;
-  const cols = Prisma.raw(
-    `"channelName", "isSettled", "revenueGross", "sellerVoucher" + "comboDiscount" AS "sellerVoucher", "refundedAmount", "platformTax"`
-  );
-  const src =
-    basis === "delivered"
-      ? Prisma.sql`
-          SELECT ${cols}, FALSE AS "missing" FROM "order_ledger"
-          WHERE ${ledgerScopeSql(scope, range, { axis: "delivered" })}
-            AND ${fv} AND "shippingStatus" = 'DELIVERED'
-          UNION ALL
-          SELECT ${cols}, TRUE AS "missing" FROM "order_ledger"
-          WHERE ${ledgerScopeSql(scope, range)}
-            AND ${fv} AND "shippingStatus" = 'DELIVERED' AND "deliveredAt" IS NULL`
-      : Prisma.sql`
-          SELECT ${cols}, FALSE AS "missing" FROM "order_ledger"
-          WHERE ${ledgerScopeSql(scope, range)}
-            AND ${fv} AND "shippingStatus" <> 'CANCELLED'`;
-  const taxable = Prisma.raw(`GREATEST(0, "revenueGross" - "sellerVoucher" - "refundedAmount")`);
+  const src = declarationSourceSql(scope, range, basis, () => DECLARATION_COLS);
+  const taxable = DECLARATION_TAXABLE;
   const rows = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
     WITH src AS (${src})
     SELECT "channelName"::text AS "channelName",
@@ -1658,6 +1674,87 @@ export async function ledgerDeclarationByChannel(
     };
   });
   return { rows: out, missingDeliveredAt };
+}
+
+/** Một dòng THÔ của sổ doanh thu: một NGÀY × một GIAN (chưa làm tròn). */
+export interface RevenueBookRawRow {
+  /** "yyyy-mm-dd" theo ngày Việt Nam. */
+  day: string;
+  channelId: string;
+  channelName: string;
+  orderCount: number;
+  unsettledCount: number;
+  /** Số đơn đã giao chưa có mốc giao — xếp ngày theo ngày tạo đơn. */
+  missingDeliveredAt: number;
+  grossRevenue: number;
+  sellerVoucher: number;
+  refundedAmount: number;
+  taxableRevenue: number;
+  taxWithheldActual: number;
+  taxWithheldEstimated: number;
+}
+
+/**
+ * SỔ DOANH THU THEO NGÀY (14/12/2026): cùng TẬP ĐƠN, cùng cơ sở cắt kỳ và cùng
+ * công thức với ledgerDeclarationByChannel — chỉ khác là gom theo (ngày, gian)
+ * thay cho theo sàn, nên Σ các dòng của một kỳ = đúng bảng kê khai của kỳ đó
+ * (test tax-revenue-book-db). Đường truy cập (WHERE) giữ nguyên như câu kê khai.
+ * Số dòng tối đa = số ngày của kỳ × số gian.
+ */
+export async function ledgerRevenueBookDaily(
+  scope: ChannelScope,
+  range: DateRangeFilter,
+  basis: "delivered" | "created"
+): Promise<RevenueBookRawRow[]> {
+  const rows = await prisma.$queryRaw<Record<string, unknown>[]>(revenueBookDailySql(scope, range, basis));
+  return rows.map((r) => ({
+    day: String(r.day),
+    channelId: String(r.channelId),
+    channelName: String(r.channelName),
+    orderCount: Number(r.orderCount),
+    unsettledCount: Number(r.unsettledCount),
+    missingDeliveredAt: Number(r.missing ?? 0),
+    grossRevenue: Number(r.grossRevenue),
+    sellerVoucher: Number(r.sellerVoucher),
+    refundedAmount: Number(r.refundedAmount),
+    taxableRevenue: Number(r.taxableRevenue),
+    taxWithheldActual: Number(r.taxWithheldActual),
+    taxWithheldEstimated: Number(r.taxWithheldEstimated),
+  }));
+}
+
+/** Câu SQL của sổ theo ngày × gian — tách riêng để đo kế hoạch (biết giá trị + kế hoạch chung). */
+export function revenueBookDailySql(
+  scope: ChannelScope,
+  range: DateRangeFilter,
+  basis: "delivered" | "created"
+): Prisma.Sql {
+  const src = declarationSourceSql(
+    scope,
+    range,
+    basis,
+    (axis) =>
+      Prisma.sql`${DECLARATION_COLS}, "channelId", ${Prisma.raw(axis === "delivered" ? `"deliveredDate"` : `"createdDate"`)} AS "day"`
+  );
+  const taxable = DECLARATION_TAXABLE;
+  return Prisma.sql`
+    WITH src AS (${src})
+    SELECT to_char("day", 'YYYY-MM-DD') AS "day",
+           "channelId",
+           min("channelName"::text) AS "channelName",
+           count(*) AS "orderCount",
+           count(*) FILTER (WHERE NOT "isSettled") AS "unsettledCount",
+           count(*) FILTER (WHERE "missing") AS "missing",
+           COALESCE(sum("revenueGross"), 0) AS "grossRevenue",
+           COALESCE(sum("sellerVoucher"), 0) AS "sellerVoucher",
+           COALESCE(sum("refundedAmount"), 0) AS "refundedAmount",
+           COALESCE(sum(${taxable}), 0) AS "taxableRevenue",
+           COALESCE(sum("platformTax") FILTER (WHERE "isSettled"), 0) AS "taxWithheldActual",
+           COALESCE(sum("platformTax") FILTER (WHERE NOT "isSettled"), 0) AS "taxWithheldEstimated"
+    FROM src
+    GROUP BY "day", "channelId"
+    ORDER BY "day", "channelId"
+  `;
 }
 
 // ------------------------------------------------------------

@@ -97,6 +97,7 @@
 - [HOA-DON-HQ-KY-NEN-KHAO-SAT-07-10.md](HOA-DON-HQ-KY-NEN-KHAO-SAT-07-10.md) — ký nền hóa đơn HQ
 - [THUE-NHA-THAU-NCC-NUOC-NGOAI.md](THUE-NHA-THAU-NCC-NUOC-NGOAI.md) — thuế nhà thầu
 - [KHAO-SAT-SALEWORK-ETAX-08-10.md](KHAO-SAT-SALEWORK-ETAX-08-10.md) — so đối thủ
+- [SO-DOANH-THU-HO-KINH-DOANH.md](SO-DOANH-THU-HO-KINH-DOANH.md) — 14/12/2026 tab Sổ doanh thu (mẫu S1a-HKD, Thông tư 152/2025/TT-BTC) + bộ lọc sàn / gian cho cả trang Lịch sử & Báo cáo thuế, xuất Excel và in / PDF theo bộ lọc; bảng căn cứ pháp lý kèm mức chắc; 5 điểm chờ anh quyết (hàng trả lại sau khi in sổ, mẫu S2a cho hộ trên 1 tỷ…); push tối 14/12, chưa soi production
 
 ## Pháp lý, công ty, thương hiệu
 - [THONG-BAO-BO-CONG-THUONG.md](THONG-BAO-BO-CONG-THUONG.md) — hồ sơ Bộ Công Thương (cam kết với khách)

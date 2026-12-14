@@ -4,11 +4,12 @@ import {
   ShippingStatus,
   TaxCalculationBase,
   TaxFilterPeriod,
+  type Prisma,
 } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
-import { channelScope, type ChannelScope } from "../lib/channel-filter";
+import { channelScope, readChannelId, readChannelName, type ChannelScope } from "../lib/channel-filter";
 import { parseDateRange, type DateRangeFilter } from "../lib/date-range";
 import type { TaxReportTotals } from "../lib/tax-totals";
 import { missingCostApiSummary } from "../lib/finance-definitions";
@@ -48,6 +49,7 @@ import {
 } from "../integrations/invoice/misa-einvoice";
 import { isTaxPilotUser, MISA_SANDBOX_TAX_CODE } from "../services/tax-pilot";
 import { buildTaxDeclaration, parseDeclarationPeriod } from "../services/tax-declaration";
+import { buildRevenueBook, rangeDays, REVENUE_BOOK_MAX_DAYS } from "../services/tax-revenue-book";
 // NGUỒN SỐ GỐC dùng chung (SSOT) — doanh thu/khấu trừ/giá vốn của đơn đều
 // bóc qua computePnlRow, không tự cộng totalAmount − phí riêng nữa. Từ
 // 30/09/2026 đọc kết quả đó từ SỔ CÁI ĐƠN (đường cũ kéo đơn đã gỡ 14/10/2026).
@@ -105,6 +107,25 @@ function issuedInRange(range: ReturnType<typeof parseDateRange>) {
 const NOT_CQT_REJECTED = {
   OR: [{ cqtStatus: null }, { cqtStatus: { not: "REJECTED" } }],
 };
+
+/**
+ * LỌC NHẬT KÝ HÓA ĐƠN THEO SÀN / GIAN (14/12/2026). Nhật ký không có cột gian —
+ * gian nằm ở đơn gốc. Khi người xem có lọc (?channelName / ?channelId) hoặc là
+ * nhân viên bị giới hạn gian: tra trước danh sách gian trong phạm vi (bảng gian
+ * rất nhỏ) rồi lọc nhật ký theo `order.channelId` — nhật ký luôn đi từ chỉ mục
+ * chủ shop, đơn chỉ được tra theo khóa chính.
+ * Không lọc gì → trả {} (giữ nguyên hành vi cũ, gồm cả tờ lập ngoài Hubsell
+ * không gắn đơn). Có lọc → tờ không gắn đơn KHÔNG hiện vì không biết thuộc gian nào.
+ */
+async function invoiceChannelWhere(
+  req: AuthRequest,
+  scope: ChannelScope
+): Promise<Prisma.InvoiceLogWhereInput> {
+  const filtered = !!readChannelId(req) || !!readChannelName(req) || !!req.allowedChannelIds;
+  if (!filtered) return {};
+  const ids = (await prisma.channel.findMany({ where: scope, select: { id: true } })).map((c) => c.id);
+  return { order: { channelId: { in: ids } } };
+}
 
 const CALCULATION_BASES = Object.values(TaxCalculationBase);
 const FILTER_PERIODS = Object.values(TaxFilterPeriod);
@@ -220,12 +241,15 @@ router.get("/report", async (req: AuthRequest, res, next) => {
     const range = parseDateRange(req.query);
     const scope = channelScope(req);
 
+    // Phần HÓA ĐƠN của trang cũng theo bộ lọc sàn / gian (14/12/2026).
+    const chan = await invoiceChannelWhere(req, scope);
+
     const [cfg, taxData, logs, invoiceCfg] = await Promise.all([
       getShopTaxConfig(ownerId),
       // Đơn KHÔNG HỦY trong kỳ — cùng tập đơn SSOT với mọi báo cáo tài chính.
       loadTaxReportTotals(scope, range),
       prisma.invoiceLog.findMany({
-        where: { ownerId, ...logPeriodWhere(range) },
+        where: { ownerId, ...logPeriodWhere(range), AND: [chan] },
         orderBy: { createdAt: "desc" },
         take: 200,
         select: {
@@ -290,7 +314,7 @@ router.get("/report", async (req: AuthRequest, res, next) => {
           ownerId,
           status: InvoiceLogStatus.ISSUED,
           adjustmentForLogId: null,
-          AND: [issuedInRange(range), NOT_CQT_REJECTED],
+          AND: [issuedInRange(range), NOT_CQT_REJECTED, chan],
         },
         _count: true,
         _sum: { totalAmount: true, vatAmount: true },
@@ -300,13 +324,13 @@ router.get("/report", async (req: AuthRequest, res, next) => {
           ownerId,
           status: InvoiceLogStatus.ISSUED,
           adjustmentForLogId: { not: null },
-          AND: [issuedInRange(range), NOT_CQT_REJECTED],
+          AND: [issuedInRange(range), NOT_CQT_REJECTED, chan],
         },
         _count: true,
         _sum: { totalAmount: true, vatAmount: true },
       }),
       prisma.invoiceLog.count({
-        where: { ownerId, createdAt: range, status: InvoiceLogStatus.FAILED },
+        where: { ownerId, createdAt: range, status: InvoiceLogStatus.FAILED, AND: [chan] },
       }),
       prisma.invoiceLog.count({
         where: {
@@ -314,6 +338,7 @@ router.get("/report", async (req: AuthRequest, res, next) => {
           status: InvoiceLogStatus.ISSUED,
           cqtStatus: "REJECTED",
           ...issuedInRange(range),
+          AND: [chan],
         },
       }),
       prisma.invoiceLog.count({
@@ -322,6 +347,7 @@ router.get("/report", async (req: AuthRequest, res, next) => {
           status: InvoiceLogStatus.ISSUED,
           cqtStatus: { in: ["WAITING", "SEND_ERROR"] },
           ...issuedInRange(range),
+          AND: [chan],
         },
       }),
       prisma.invoiceLog.count({
@@ -330,10 +356,11 @@ router.get("/report", async (req: AuthRequest, res, next) => {
           status: InvoiceLogStatus.ISSUED,
           cqtStatus: null,
           ...issuedInRange(range),
+          AND: [chan],
         },
       }),
       prisma.invoiceLog.count({
-        where: { ownerId, status: InvoiceLogStatus.CANCELLED, ...logPeriodWhere(range) },
+        where: { ownerId, status: InvoiceLogStatus.CANCELLED, ...logPeriodWhere(range), AND: [chan] },
       }),
       // Tờ nháp chờ chủ shop ký — đếm toàn shop, không theo kỳ (việc phải làm).
       prisma.invoiceLog.count({ where: AWAITING_WHERE(ownerId) }),
@@ -386,9 +413,10 @@ router.get("/report", async (req: AuthRequest, res, next) => {
         ...issuedInRange(range),
         status: InvoiceLogStatus.ISSUED,
         adjustmentForLogId: null,
-        order: {
-          platformReturnStatus: { in: [...PLATFORM_RETURN_DONE_STATUSES] },
-        },
+        AND: [
+          chan,
+          { order: { platformReturnStatus: { in: [...PLATFORM_RETURN_DONE_STATUSES] } } },
+        ],
       },
       select: { id: true },
     });
@@ -561,6 +589,30 @@ router.get("/declaration", async (req: AuthRequest, res, next) => {
       return;
     }
     res.json(await buildTaxDeclaration(req.ownerId!, channelScope(req), period, new Date()));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/tax/revenue-book?from&to[&channelName][&channelId] — SỔ DOANH THU BÁN
+ * HÀNG theo NGÀY × GIAN của khoảng ngày đang lọc (14/12/2026): nền cho bảng trên
+ * màn hình + tệp Excel / tờ in theo mẫu sổ kế toán hộ kinh doanh. Cùng tập đơn và
+ * công thức với /declaration (xem services/tax-revenue-book.ts). Bắt buộc có
+ * khoảng ngày, dài nhất một năm.
+ */
+router.get("/revenue-book", async (req: AuthRequest, res, next) => {
+  try {
+    const range = parseDateRange(req.query);
+    if (!range) {
+      res.status(400).json({ error: "Thiếu khoảng ngày của sổ (from, to dạng yyyy-mm-dd)" });
+      return;
+    }
+    if (rangeDays(range) > REVENUE_BOOK_MAX_DAYS) {
+      res.status(400).json({ error: "Sổ doanh thu xem tối đa một năm mỗi lần. Anh/chị chọn kỳ ngắn hơn." });
+      return;
+    }
+    res.json(await buildRevenueBook(req.ownerId!, channelScope(req), range));
   } catch (err) {
     next(err);
   }
@@ -1194,7 +1246,7 @@ router.post("/invoices/:id/adjust", async (req: AuthRequest, res, next) => {
 });
 
 /**
- * GET /api/tax/invoices/register?from&to — BẢNG KÊ HÓA ĐƠN BÁN RA của kỳ
+ * GET /api/tax/invoices/register?from&to[&channelName][&channelId] — BẢNG KÊ HÓA ĐƠN BÁN RA của kỳ
  * (03/09): mọi tờ ĐÃ LẬP (ISSUED + CANCELLED có số) theo NGÀY LẬP, không
  * giới hạn 200 dòng như /report (trần 5000 — nói rõ `truncated` nếu chạm).
  * Kế toán dùng để đối chiếu với dữ liệu trên cổng hoadondientu.gdt.gov.vn
@@ -1208,12 +1260,14 @@ router.get("/invoices/register", async (req: AuthRequest, res, next) => {
   try {
     const ownerId = req.ownerId!;
     const range = parseDateRange(req.query);
+    const chan = await invoiceChannelWhere(req, channelScope(req));
     const logs = await prisma.invoiceLog.findMany({
       where: {
         ownerId,
         status: { in: [InvoiceLogStatus.ISSUED, InvoiceLogStatus.CANCELLED] },
         invoiceNo: { not: null },
         ...issuedInRange(range),
+        AND: [chan],
       },
       orderBy: [{ issuedAt: "asc" }, { createdAt: "asc" }],
       take: REGISTER_MAX_ROWS,

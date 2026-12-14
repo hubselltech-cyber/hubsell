@@ -20,9 +20,11 @@ import {
 import {
   ApiError,
   fetchTaxDeclaration,
+  type ChannelFilterQuery,
   type TaxDeclarationResponse,
   type TaxDeclarationRowDTO,
 } from "@/lib/api";
+import { useChannelFilterLabel } from "@/components/shared/channel-filter";
 import { exportTaxDeclarationToExcel } from "@/lib/excel";
 import { formatNumber } from "@/lib/format";
 import {
@@ -65,7 +67,7 @@ function currentQuarter(): { year: number; quarter: Quarter } {
   return { year: d.getFullYear(), quarter: (Math.floor(d.getMonth() / 3) + 1) as Quarter };
 }
 
-export function TaxDeclarationCard() {
+export function TaxDeclarationCard({ channel }: { channel?: ChannelFilterQuery }) {
   const [period, setPeriod] = useState(currentQuarter);
   const [data, setData] = useState<TaxDeclarationResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -77,10 +79,13 @@ export function TaxDeclarationCard() {
     if (fromUrl) setPeriod(fromUrl);
   }, []);
 
+  const channelName = channel?.channelName ?? "";
+  const channelId = channel?.channelId ?? "";
+  const filterLabel = useChannelFilterLabel({ channelName, channelId });
   const load = useCallback(async (p: { year: number; quarter: Quarter }) => {
     setLoading(true);
     try {
-      setData(await fetchTaxDeclaration(p));
+      setData(await fetchTaxDeclaration(p, { channelName, channelId }));
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 401)) {
         toast.error("Không tải được số liệu kê khai");
@@ -88,7 +93,7 @@ export function TaxDeclarationCard() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [channelName, channelId]);
 
   useEffect(() => {
     void load(period);
@@ -180,7 +185,7 @@ export function TaxDeclarationCard() {
               size="sm"
               variant="outline"
               disabled={!data || loading || data.rows.length === 0}
-              onClick={() => data && exportTaxDeclarationToExcel(data)}
+              onClick={() => data && exportTaxDeclarationToExcel(data, filterLabel)}
               title="Xuất bảng số liệu kê khai (Excel) — mỗi sàn một dòng + tổng"
             >
               <FileSpreadsheet className="size-3.5" />

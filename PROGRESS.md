@@ -6,6 +6,16 @@
 
 ---
 
+## Phiên 14/12 (chiều–tối) — Anh: "nâng cấp lịch sử và báo cáo thuế … thay sổ Sa01 kế toán viết tay" — COMMIT + PUSH tối 14/12 (anh 14/12: "Trước mắt dọn dẹp, commit và push trước. Các phần khác sẽ nghiên cứu sau")
+- **Tra văn bản trước khi làm:** "Sa01" gần như chắc là **mẫu S1a-HKD** (Sổ doanh thu bán hàng hóa, dịch vụ), Thông tư 152/2025/TT-BTC, Công báo số 51 ngày 23/01/2026 — đọc nguyên văn + em tự đối chiếu ảnh trang. Mẫu 3 cột (Ngày tháng · Diễn giải · Số tiền), cho ghi theo định kỳ, cho lưu điện tử. S1a chỉ dành cho hộ từ 1 tỷ trở xuống; hộ trên 1 tỷ dùng S2a-HKD — chưa làm.
+- **Trang `/invoicing/history` nay 3 tab** (Kê khai thuế · Sổ doanh thu · Lịch sử hóa đơn), bộ lọc sàn / gian trên hàng tab áp cho cả ba. Sổ doanh thu: chọn kỳ Tháng / Quý / Năm / Tùy chỉnh, bảng theo ngày × gian, nút Xuất sổ → Excel hoặc In / Lưu PDF theo mẫu S1a.
+- Backend: `GET /api/tax/revenue-book` + `services/tax-revenue-book.ts`; đọc chung tập đơn với bảng kê khai nên tổng sổ của quý = số kê khai của quý. Không migration, không gọi sàn, không tăng phiên bản sổ cái.
+- ⚠️ Đổi hành vi: nhân viên bị giới hạn gian nay chỉ thấy hóa đơn của gian mình ở tab Lịch sử hóa đơn.
+- **Kiểm local:** tsc + build backend, tsc + eslint frontend sạch; 9 ca DB + 4 ca thuần xanh; chạy local chế độ ngày giao với 2 shop thử × 5 gian × ~4.800 đơn — sổ = kê khai ở ba mức lọc; lọc nhật ký hóa đơn trên shop dev 896 tờ khớp; soi 1280 / 1440 / 1700 + nền tối; mở lại tệp Excel; in tờ sổ ra PDF bằng Edge không giao diện.
+- **CHƯA:** production; hộp thoại in thật; Excel thật; tài khoản nhân viên trên giao diện; kế hoạch câu lệnh trên sổ thật (DB dev: ≤ 1.140 trang ở kế hoạch chung).
+- **Chờ anh quyết 5 điểm** (hàng trả lại sau khi in sổ; giới hạn nhân viên; mẫu S2a; Excel không kẻ khung; hỏi kế toán / cơ quan thuế về sổ gộp theo ngày) — `docs/SO-DOANH-THU-HO-KINH-DOANH.md` mục 5.
+- Chi tiết + bảng căn cứ pháp lý kèm mức chắc: `docs/SO-DOANH-THU-HO-KINH-DOANH.md`.
+
 ## Phiên 13/12 (~09:20–10:45) — Anh: khách in 500–600 đơn mà không sang "Đang đóng gói" → "tìm rõ nguyên nhân, dùng mọi cách để tra log" — LIVE `74da6ae2` 10:17 13/12 (anh: "Em push bản sửa đi"); phần tự ghi lại ngầm COMMIT + PUSH 13/12 (anh: "Duyệt, đưa lên")
 
 - **Đo prod (chỉ đọc):** 5 lượt in web của chủ shop (tài khoản chủ shop, không phải nhân viên). Lượt B (08:40) và C (08:47) lấy đủ 300 vận đơn nhưng lệnh `/bulk/mark-printed` không chạy tới mã mình → 0 dấu; khách in lại cùng 300 đơn tới lượt D (09:03) mới có dấu. Render Metrics: cả buổi sáng 19 lỗi 502, 18 lỗi rơi đúng ba phút B / C / D vừa lấy phiếu xong.

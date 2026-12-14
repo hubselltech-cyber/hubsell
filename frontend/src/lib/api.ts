@@ -6190,8 +6190,11 @@ export interface InvoiceRegisterRowDTO {
 }
 
 /** Bảng kê bán ra theo NGÀY LẬP (không giới hạn 200 dòng của /report; trần 5000). */
-export function fetchInvoiceRegister(params?: { from?: string; to?: string }) {
-  const qs = new URLSearchParams();
+export function fetchInvoiceRegister(
+  params?: { from?: string; to?: string },
+  channel?: ChannelFilterQuery
+) {
+  const qs = new URLSearchParams(channelFilterToQuery(channel));
   if (params?.from && params?.to) {
     qs.set("from", params.from);
     qs.set("to", params.to);
@@ -6202,8 +6205,12 @@ export function fetchInvoiceRegister(params?: { from?: string; to?: string }) {
   );
 }
 
-export function fetchTaxReport(params?: { from?: string; to?: string }) {
-  const qs = new URLSearchParams();
+/** Báo cáo đối soát thuế của kỳ — theo khoảng ngày + bộ lọc sàn / gian (14/12/2026). */
+export function fetchTaxReport(
+  params?: { from?: string; to?: string },
+  channel?: ChannelFilterQuery
+) {
+  const qs = new URLSearchParams(channelFilterToQuery(channel));
   if (params?.from && params?.to) {
     qs.set("from", params.from);
     qs.set("to", params.to);
@@ -6261,10 +6268,53 @@ export interface TaxDeclarationResponse {
 }
 
 /** Số liệu kê khai của một kỳ: quarter bỏ trống = cả năm. */
-export function fetchTaxDeclaration(params: { year: number; quarter: number | null }) {
-  const qs = new URLSearchParams({ year: String(params.year) });
+export function fetchTaxDeclaration(
+  params: { year: number; quarter: number | null },
+  channel?: ChannelFilterQuery
+) {
+  const qs = new URLSearchParams({ year: String(params.year), ...channelFilterToQuery(channel) });
   qs.set("quarter", params.quarter ? String(params.quarter) : "all");
   return apiFetch<TaxDeclarationResponse>(`/api/tax/declaration?${qs.toString()}`);
+}
+
+// ---------- SỔ DOANH THU THEO NGÀY (14/12/2026) ----------
+
+/** Một dòng sổ doanh thu: một NGÀY × một GIAN. */
+export interface RevenueBookRowDTO {
+  /** "yyyy-mm-dd" theo ngày Việt Nam. */
+  day: string;
+  channelId: string;
+  channelName: ChannelName;
+  shopName: string;
+  orderCount: number;
+  unsettledCount: number;
+  grossRevenue: number;
+  sellerVoucher: number;
+  refundedAmount: number;
+  /** Doanh thu tính thuế = tiền hàng − giảm giá người bán − hoàn. */
+  taxableRevenue: number;
+  taxWithheldActual: number;
+  taxWithheldEstimated: number;
+}
+
+export interface RevenueBookResponse {
+  range: { from: string; to: string };
+  /** Cơ sở xếp ngày: ngày sàn báo giao thành công / ngày tạo đơn. */
+  basis: "delivered" | "created";
+  /** Thông tin đầu sổ lấy từ cấu hình hóa đơn (trống nếu shop chưa khai). */
+  seller: { name: string | null; address: string | null; taxCode: string | null };
+  rows: RevenueBookRowDTO[];
+  total: Omit<RevenueBookRowDTO, "day" | "channelId" | "channelName" | "shopName">;
+  /** Doanh thu tính thuế lũy kế năm TOÀN SHOP so với ngưỡng không chịu thuế (mẫu S1a chỉ cho hộ từ ngưỡng trở xuống). */
+  annual: { year: number; taxableRevenueToDate: number; threshold: number };
+  missingDeliveredAt: number;
+  ledgerPending: number;
+}
+
+/** Sổ doanh thu bán hàng theo ngày × gian của một khoảng ngày (tối đa một năm). */
+export function fetchRevenueBook(range: DateRange, channel?: ChannelFilterQuery) {
+  const qs = new URLSearchParams({ ...rangeToQuery(range), ...channelFilterToQuery(channel) });
+  return apiFetch<RevenueBookResponse>(`/api/tax/revenue-book?${qs.toString()}`);
 }
 
 /**
