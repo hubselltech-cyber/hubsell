@@ -12,6 +12,7 @@ import { setOnPlanLocked } from "@/api/client";
 import { fetchMyPlan } from "@/api/subscription";
 import { useAuth } from "@/auth/AuthContext";
 import type { MyPlanResponse } from "@/types/api";
+import { createInFlightGate } from "@/lib/auto-refresh";
 
 /**
  * TRẠNG THÁI GÓI dùng chung toàn app (08/10) — một nguồn cho dải nhắc gia hạn
@@ -55,11 +56,18 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
     // Tải lần đầu khi vừa đăng nhập — cùng mẫu load("first") của các màn (baseline lint).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
+    // App quay lại màn hình + nhịp hẹn giờ bị dồn lúc nằm nền nổ cùng lúc (14/12/2026): lượt tải nền CÒN ĐANG
+    // CHẠY thì không bắn thêm. Không chặn theo thời gian — khách vừa trả tiền gói ở trình duyệt rồi quay lại
+    // phải thấy gói mới ngay. Lượt gọi refresh() trực tiếp (mua trong app, 403 PLAN_LOCKED) không qua đây.
+    const gate = createInFlightGate();
+    const background = () => {
+      gate.run(() => refresh());
+    };
     const sub = AppState.addEventListener("change", (s) => {
-      if (s === "active") void refresh();
+      if (s === "active") background();
     });
     const timer = setInterval(() => {
-      if (AppState.currentState === "active") void refresh();
+      if (AppState.currentState === "active") background();
     }, REFRESH_MS);
     setOnPlanLocked(() => void refresh());
     return () => {

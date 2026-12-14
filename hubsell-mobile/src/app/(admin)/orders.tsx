@@ -47,6 +47,7 @@ import { isExpressShipping } from "@/lib/shipping";
 import { hapticTap } from "@/lib/haptics";
 import { packVideoRecordCaps, showPackVideoEntry } from "@/lib/pack-video-access";
 import { fitHint } from "@/lib/fit-hint";
+import { createInFlightGate } from "@/lib/auto-refresh";
 import { Badge } from "@/components/Badge";
 import { OrderDetailSheet } from "@/components/OrderDetailSheet";
 import { PickSheet } from "@/components/PickSheet";
@@ -531,9 +532,13 @@ function OrdersScreen() {
       };
     }, [refreshInPlace])
   );
+  // "active" có thể phát hai lần liền nhau khi app quay lại (hộp khóa sinh trắc mở rồi đóng) — log production
+  // 14/12/2026 thấy /api/orders cùng tham số tới 2–4 lần trong một giây. Lượt tải do app quay lại CÒN ĐANG CHẠY
+  // thì không bắn thêm; xong rồi mà app lại quay lại lần nữa thì tải bình thường (lib/auto-refresh.ts).
   useEffect(() => {
+    const gate = createInFlightGate();
     const sub = AppState.addEventListener("change", (s) => {
-      if (s === "active" && inView.current) void refreshInPlace();
+      if (s === "active" && inView.current) gate.run(refreshInPlace);
     });
     return () => sub.remove();
   }, [refreshInPlace]);

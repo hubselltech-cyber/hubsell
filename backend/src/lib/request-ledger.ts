@@ -1,5 +1,6 @@
 import { createHash } from "crypto";
 import type { NextFunction, Request, Response } from "express";
+import { watchDuplicate } from "./duplicate-watch";
 
 /**
  * SỔ REQUEST ĐANG CHẠY + RÀO ROUTE NẶNG (03/11/2026 — web Render 512 MB OOM 11 lần
@@ -59,8 +60,18 @@ export function trackInFlight(req: Request, res: Response, next: NextFunction): 
   };
   inFlight.set(id, row);
   (req as Request & { __inFlightId?: number }).__inFlightId = id;
+  // Đếm lượt gọi trùng đang chạy (lib/duplicate-watch.ts, 14/12/2026) — chỉ đo, bỏ luồng SSE mở hàng giờ.
+  let leaveDuplicateWatch: () => void = () => {};
+  try {
+    if (!LONG_LIVED_PATHS.has(row.path)) {
+      leaveDuplicateWatch = watchDuplicate({ method: req.method, url: req.originalUrl || req.url, headers: req.headers });
+    }
+  } catch {
+    // dụng cụ đo không được làm hỏng request
+  }
   res.once("close", () => {
     inFlight.delete(id);
+    leaveDuplicateWatch();
     logFinishedRequest(row, req, res);
   });
   next();

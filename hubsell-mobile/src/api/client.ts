@@ -4,6 +4,16 @@
  */
 
 import { Platform } from "react-native";
+import Constants from "expo-constants";
+
+/**
+ * Tiêu đề đánh dấu "app từ bản 14/12/2026 trở đi" — máy chủ đếm riêng lượt gọi của app mới / app cũ
+ * (backend lib/duplicate-watch.ts) để biết bản sửa "chỉ tải lại màn đang xem" đã tới bao nhiêu máy.
+ * Chỉ là nhãn đo: máy chủ không rẽ nhánh theo giá trị này. Giả lập web KHÔNG gửi: trình duyệt sẽ hỏi trước
+ * (preflight) và proxy dev chỉ cho hai tiêu đề Content-Type / Authorization; máy chủ vốn tính nó là "web".
+ */
+const APP_HEADER: Record<string, string> =
+  Platform.OS === "web" ? {} : { "X-Hubsell-App": Constants.expoConfig?.version ?? "?" };
 
 const REMOTE_BASE = (
   process.env.EXPO_PUBLIC_API_URL ?? "https://hubsell-backend-sg.onrender.com"
@@ -80,6 +90,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
       headers: {
         ...(isForm ? {} : { "Content-Type": "application/json" }),
         ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
+        ...APP_HEADER,
         ...(opts.headers ?? {}),
       },
       body: isForm
@@ -165,6 +176,7 @@ export async function apiBinary(
       headers: {
         "Content-Type": "application/json",
         ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
+        ...APP_HEADER,
       },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     })) as unknown as Response;

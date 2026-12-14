@@ -15,6 +15,7 @@ import { RequireAccess } from "@/components/RequireAccess";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageGuard, useCrashCounts } from "@/components/PageGuard";
 import { flushPendingCrashReport } from "@/lib/crash-report";
+import { PagerPageInView } from "@/lib/useAutoRefresh";
 
 // react-native-pager-view KHÔNG có bản web — giả lập web chuyển trang bằng tap.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -105,7 +106,9 @@ function Home() {
         crashCount={crashCounts[sections[i].key] ?? 0}
         active={page === i}
       >
-        {node}
+        {/* Chỉ trang đang hiện mới tự tải lại nền (lib/useAutoRefresh.ts, 14/12/2026) — hai trang
+            kia vẫn dựng sẵn để vuốt mượt nhưng không gọi máy chủ khi khách không nhìn. */}
+        <PagerPageInView.Provider value={page === i}>{node}</PagerPageInView.Provider>
       </PageGuard>
     ) : null;
 

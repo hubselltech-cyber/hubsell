@@ -24,6 +24,7 @@ import type { AppNotification } from "@/types/api";
 import { destinationFor, type NotificationDestination } from "@/lib/notification-links";
 import { withCategory } from "@/lib/notification-category";
 import { accessOf } from "@/lib/permissions";
+import { createInFlightGate } from "@/lib/auto-refresh";
 
 /**
  * CHUÔNG THÔNG BÁO + PUSH của app (23/10/2026) — một nguồn cho cả app. Từ 23/11/2026
@@ -213,11 +214,17 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     if (!isOwner) return;
     // Lượt tải đầu đẩy sang microtask để không setState thẳng trong effect (luật react-compiler).
     queueMicrotask(() => void refresh());
+    // App quay lại màn hình + nhịp hẹn giờ bị dồn lúc nằm nền nổ cùng lúc (14/12/2026): lượt tải nền CÒN ĐANG
+    // CHẠY thì không bắn thêm. Tin đẩy tới / bấm tin gọi refresh() trực tiếp, không qua đây.
+    const gate = createInFlightGate();
+    const background = () => {
+      gate.run(() => refresh(true));
+    };
     const sub = AppState.addEventListener("change", (s) => {
-      if (s === "active") void refresh(true);
+      if (s === "active") background();
     });
     const timer = setInterval(() => {
-      if (AppState.currentState === "active") void refresh(true);
+      if (AppState.currentState === "active") background();
     }, POLL_MS);
     return () => {
       sub.remove();
