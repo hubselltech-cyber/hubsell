@@ -592,8 +592,94 @@ Cả họ đọc đĩa 481 GB trong hai tháng = **2,2 %** tổng đọc đĩa c
 | 4.0 | ✅ production | Đọc số giờ đỉnh |
 | 4.1 | ✅ production, bảng đã thu gọn | Số cả database |
 | 4.2 | Phần một ✅ production `d0e292a8` | Quét theo sự kiện + cột "lần bán cuối" (đụng mã kho + đổi DB — chờ anh); mốc `lastScanAt` vào database (đo: 214 lượt quét / giờ so với trần 564, hiện không trùng lặp đáng kể → em đề nghị hoãn tới khi chạy nhiều worker); bộ dò quảng cáo chưa lần từng câu |
-| 4.3 | ĐÓNG, không đổi mã (anh chốt 12/12) — bản thử đã rút (10.8(f)), câu cũ đang chạy, chỉ 2,2 % đọc đĩa (10.8(g)) | 304 trước khi tính: không làm (không có lượt trùng để tiết kiệm); nhịp 60 giây của app; 81 triệu UPDATE trên sổ |
+| 4.3 | ĐÓNG, không đổi mã (anh chốt 12/12) — bản thử đã rút (10.8(f)), câu cũ đang chạy, chỉ 2,2 % đọc đĩa (10.8(g)) | 304 trước khi tính: không làm (không có lượt trùng để tiết kiệm); nhịp 60 giây của app; 81 triệu UPDATE trên sổ. **14/12 đo lại (`docs/HQ-SUC-KHOE.md` mục 14/12):** đọc đĩa đã giảm ~một nửa nhưng nghiệm thu phía request CHƯA đạt — `P2028` ≈ 2.135 / ngày, `[Đo request]` 2.654 / ngày; 86 % từ app: `useAutoRefresh` bắn 20–28 request cùng giây mỗi lần mở lại app + mỗi 60 giây cho mọi màn đã mở. **Anh 14/12: "Khảo sát lại … rồi làm tiếp phần này" → MỞ LẠI phần app, xem 10.11** (commit `e123ffb0` + OTA cả bốn runtime 1.6.1 / 1.6.0 / 1.5.0 / 1.4.3 tối 14/12; master chưa push; nghiệm thu phía request đo lại sau ~24 giờ) |
 | 4.4 | Kịch bản đã commit `dfd83e1f`; phần đo kế hoạch chung + tự kiểm ở máy, chưa commit | Thêm câu vào hàng rào dần |
+
+### 10.11. Mở lại phần còn lại của 4.3 — app chỉ tải lại màn ĐANG XEM, không bắn trùng (14/12/2026 ~21:05–21:45; rà lại + commit `e123ffb0` + OTA cả bốn runtime tối 14/12 — xem (f); master CHƯA push)
+
+Anh Trung 14/12: "Khảo sát lại một lần nữa xem nguyên nhân app lỗi từ đâu mà bị chậm, kế hoạch mô hình lớn là gì rồi làm tiếp phần này nhé".
+
+**(a) Khảo sát lần hai — số (log Render web 24 giờ tới 21:11 14/12, chỉ đọc):**
+
+- 2.670 dòng `[Đo request]` (request ≥ 5 giây): **app 2.293 (86 %)**, web 377; 61 chủ shop.
+- Gom theo tài khoản, các dòng cách nhau ≤ 2 giây thành "cụm": 105 cụm có ≥ 5 request, chứa 1.657 request. **99 / 105 cụm có request TRÙNG Y HỆT** (cùng đường dẫn + cùng mã băm tham số): **778 request là bản trùng = 47 %** số request trong cụm. Cùng một request lặp 2 lần ở 43 cụm, 3–5 lần ở 41 cụm, 8–12 lần ở 4 cụm.
+- Thành phần cụm khớp từng dòng với mã app: Tổng quan 6 request (`/api/analytics`, `/api/finance/analytics` hôm nay + hôm qua, `/api/warehouse/returns`, `/api/channels`, `/api/expenses`) + Tài chính 4 + Quảng cáo 1 + `auth/me` + `subscription/me` + `notifications` + `/api/orders`. Ví dụ 20:52:21 một chủ shop: `analytics` ×4, `finance/analytics` hai bộ tham số mỗi bộ ×4 — tức lượt tải Tổng quan nổ 4 lần trong một giây.
+- 41 cụm có `auth/me` (= app từ nền quay lại), 53 cụm không có (= nhịp 60 giây / đổi tab).
+- `P2028` 17h–21h (lượt quét lọc "Unable to start a transaction", mới lùi tới 17h): **600 / 600 dòng là webhook TikTok (459) + Shopee (141) không ghi được vào hàng đợi bền** → trả 500, sàn gửi lại. Phút nhiều nhất 17:35 (61 lỗi) trùng đúng cụm app 17:35:35–38 (một chủ shop, "cùng chạy 96–98").
+- CHƯA chốt: phút 08:59 (484 `P2028`). Dòng `[Đo request]` 08:59:48 ghi "cùng chạy 501" — tiến trình đang ôm 501 request; em chưa lần ra 501 request đó là gì (nghi webhook dồn, chưa có số).
+
+**(b) Gốc trong mã app (`hubsell-mobile`, có từ 03/10 `aa35586d`):** `useAutoRefresh` tải lại nền ở MỖI tín hiệu, không chống trùng, không hỏi màn có đang được nhìn không. Ba trang vuốt ngang của Trang chủ dựng cùng lúc và thanh tab giữ màn đã mở → app quay lại màn hình là cả ba trang cùng tải (11 request), nhân với số tín hiệu nổ cùng giây: `AppState "active"` + nhịp hẹn giờ bị dồn lúc nằm nền + "active" lần hai (em NGHI do hộp khóa sinh trắc, chưa chứng minh trên máy thật). Mỗi 60 giây lặp lại 11 request dù khách đang ở tab Đơn hàng. Web không làm vậy: `refetchOnWindowFocus: false`, `staleTime: 30_000`, không hẹn giờ ở trang báo cáo. Máy chủ web chỉ có 5 kết nối database → một cụm như vậy chiếm hết, webhook và khách khác chờ.
+
+Đính chính 10.8: kết luận đêm 12/12 "web + app không gửi trùng cùng tham số" (tác tử phụ đọc mã, em chưa tự soi) là SAI với app — có trùng, số ở (a).
+
+**(c) Đã sửa (commit `e123ffb0`):**
+
+| Tệp | Đổi gì |
+|---|---|
+| `hubsell-mobile/src/lib/auto-refresh.ts` (mới) | Luật thuần `shouldAutoReload`: màn đang ẩn / app nằm nền → không tải; khách quay lại màn (đổi tab rồi về, đóng màn phủ) → luôn tải như cũ; app quay lại · nhịp hẹn giờ · vuốt sang trang → chỉ tải khi lượt tải gần nhất đã cách ≥ 30 giây |
+| `lib/useAutoRefresh.ts` | Mọi tín hiệu qua một cửa; thêm context `PagerPageInView` |
+| `app/(admin)/home.tsx` | Bọc từng trang vuốt bằng `PagerPageInView` = trang đang hiện |
+| `plan/PlanContext.tsx`, `notifications/NotificationsContext.tsx` | Lượt tải nền ("active" / hẹn giờ) còn đang chạy thì không bắn thêm (`createInFlightGate` trong `lib/auto-refresh.ts`; cờ "đang chạy" chỉ tin 30 giây để một request treo không khóa mãi). KHÔNG chặn theo thời gian — khách vừa trả tiền gói ở trình duyệt quay lại phải thấy gói mới ngay; mua trong app, `403 PLAN_LOCKED`, tin đẩy tới vẫn tải thẳng |
+| `app/(admin)/orders.tsx` | Lượt tải do app quay lại còn đang chạy thì không bắn thêm, cùng `createInFlightGate` (bắt được khi chạy thử: 2 lượt `/api/orders` mỗi lần quay lại) |
+| `api/client.ts` | App native gửi tiêu đề `X-Hubsell-App: <phiên bản>` — chỉ là nhãn đo |
+| `backend/src/lib/duplicate-watch.ts` (mới) + `request-ledger.ts` | Dụng cụ đo, KHÔNG đổi hành vi: mỗi 10 phút in một dòng `[Đo trùng]` — tổng request theo nguồn (web · app mới · app cũ · khác) + số lượt GET trùng lúc lượt trước chưa xong + ba đường dẫn trùng nhiều nhất. Tắt: `DUPLICATE_WATCH=0` |
+
+Số 30 giây = cùng số với web (`staleTime: 30_000`) và mốc đọc lại quyền sẵn có của `AuthContext`; nhịp 60 giây giữ nguyên. Cửa sổ 10 phút của `[Đo trùng]` là số TỰ CHỌN (144 dòng / ngày).
+
+**(d) Kiểm:** `auto-refresh.test.ts` 13 ca (node:test; 3 ca thêm khi rà lại cho `createInFlightGate`) + `duplicate-watch.test.ts` 8 ca + `request-ledger.test.ts` (vitest) xanh; `tsc` app + backend sạch; `npm run build` backend sạch; eslint các tệp đụng tới không thêm lỗi mới (lỗi sẵn có ở `home.tsx:74`, `orders.tsx` là nền cũ). Chạy thử giả lập web với DB local, đếm request thật:
+
+| Tình huống | Bản cũ (đọc mã) | Bản mới (đo) |
+|---|---|---|
+| App quay lại khi số vừa tải < 30 giây | 6 + 2 mỗi lần "active" | **0** |
+| App quay lại sau > 30 giây, "active" phát 3 lần liền | 3 × (6 + 2) + 1 = 25 | **9** (Tổng quan 6 + chuông 1 + gói 1 + quyền 1) |
+| Như trên nhưng số Trang chủ vừa tải < 30 giây | 25 | **2** (chuông 1 + gói 1) |
+| Đứng ở tab Đơn hàng 70 giây | 6 request Tổng quan mỗi phút | **0** của Trang chủ (chỉ 1 chuông) |
+| App quay lại khi đang ở tab Đơn hàng, "active" 3 lần | `/api/orders` ×3 + Trang chủ 18 | `/api/orders` **×1**, Trang chủ 0 |
+| Từ tab Đơn hàng về Trang chủ | 6 | 6 (giữ nguyên, có chủ ý) |
+
+Trên điện thoại thật cột "bản cũ" còn nhân thêm vì ba trang dựng cùng lúc (11 thay cho 6).
+
+Bộ đếm máy chủ chạy thật ở backend local: bắn 5 lượt GET y hệt cùng lúc không tiêu đề app + 2 lượt có `X-Hubsell-App` + 1 lượt có `Origin` → dòng in ra `[Đo trùng] 10 phút: 90 request — web 1 (trùng 1), app mới 2 (trùng 1), app cũ 87 (trùng 4), khác 0; trùng nhiều nhất: /api/finance/analytics 6` — khớp số bắn. (Ở máy local, request của app giả lập web đi qua proxy dev nên mất `Origin` và rơi vào "app cũ"; production không có proxy này.)
+
+**(e) CHƯA làm / chưa kiểm:**
+
+- Chưa chạy trên điện thoại thật. Nhánh "vuốt sang trang" và chuỗi "active" của Android đã chạy trên máy ảo ở (f); iOS chưa có máy nào chạy.
+- Master CHƯA push (anh push): máy chủ chưa có dòng `[Đo trùng]` cho tới khi `e123ffb0` lên Render. App không phụ thuộc máy chủ mới — OTA đã chạy được với máy chủ hiện tại.
+- Runtime 1.4.1 (và cũ hơn) không nhận bản sửa — anh nói "3 phiên bản cũ", em hiểu là 1.6.0 / 1.5.0 / 1.4.3.
+- Lần MỞ app vẫn tải cả ba trang Trang chủ một lượt (ba trang dựng sẵn từ trước, mỗi trang tự tải lần đầu) — không đổi ở bản này.
+- Gộp lượt trùng ở máy chủ: CHƯA làm, có chủ ý. Dòng `[Đo trùng]` sẽ cho biết sau khi phát hành còn bao nhiêu lượt trùng đến từ app cũ; có số rồi mới quyết.
+- Nghiệm thu chặng 1 phía request (bảng 10.3: `P2028` < 20 / ngày, `[Đo request]` giờ đỉnh < 30) phải đo lại SAU khi OTA tới máy khách — chưa có số.
+- Phút 08:59 (484 `P2028`) chưa có nguyên nhân.
+
+**(f) Rà lại + thử máy ảo Android + phát hành (14/12 ~21:50–22:35; anh Trung: "Rà lại đi, nếu ok thì đẩy OTA cho cả 3 phiên bản cũ phòng trường hợp có khách chưa nâng phiên bản mới"):**
+
+- **Rà mã — vá một điểm:** cờ "lượt nền đang chạy" bản đầu là một biến đúng / sai; `fetch` của app không có hạn chờ nên một request treo sẽ khóa lượt tải nền của gói / chuông / Đơn hàng mãi. Đổi sang `createInFlightGate`: cờ chỉ tin 30 giây, lượt cũ về muộn không gỡ cờ của lượt mới. Thêm 3 ca test.
+- **Máy ảo Android** (AVD `hubsell`, bản debug, tài khoản thử seed ở DB local — đã xóa sau khi thử; backend local in mọi request):
+
+| Thao tác | Request máy chủ nhận |
+|---|---|
+| Đứng ở Tổng quan qua một nhịp 60 giây | 6 request Tổng quan + 1 chuông; Tài chính / Quảng cáo 0 |
+| Vuốt sang Tài chính (đã > 30 giây) | 4 request Tài chính, một lần |
+| Vuốt tiếp sang Quảng cáo | 1 |
+| Vuốt về Tài chính khi số còn mới | 0 |
+| Lùi app ra nền 40 giây rồi mở lại (đang ở Tài chính) | 4 request Tài chính + gói 1 + quyền 1 + chuông 2 (lượt hai sau khi lượt đầu xong) — không có bản trùng cùng lúc |
+| Lùi ra nền rồi mở lại ngay | gói 1 + chuông 1 |
+| Sang tab Đơn hàng | kênh 1 + `/api/orders` 1 |
+| Lùi ra nền rồi mở lại khi ở tab Đơn hàng | `/api/orders` ×1 + gói 1 + quyền 1 + chuông 1; Trang chủ 0 |
+| Về tab Trang chủ | 4 request của trang đang hiện (Tài chính) |
+
+- **Phát hành** — kênh `production`, đẩy bằng cây sạch tạm (worktree thưa + junction `node_modules`), nhánh `ota/*` chỉ nằm ở máy, không push:
+
+| Runtime | Dựng từ | Nhóm OTA | Rút lại = republish |
+|---|---|---|---|
+| 1.6.1 | master `e123ffb0` (kèm `8e800f3a` ân hạn 2 ngày, đã push từ trước nhưng chưa OTA) | `39e8981b` | `07c48044` |
+| 1.6.0 | nhánh mới `ota/1.6.0-chi-tai-man-dang-xem` = `d1a4a43e` + `b3517cc5` | `90a1a72f` | `68b7fbbc` |
+| 1.5.0 | `ota/1.5.0-chong-vang` → `341fea99` | `3f0b4250` | `0d72826e` |
+| 1.4.3 | `ota/1.4.3-ten-khong-cat` → `570a3b6a` (port tay: bản này chưa có `PageGuard`) | `52ed0835` | `dfa3e10d` |
+
+  Ba bản cũ không có phần `orders.tsx` (chưa có lượt tải khi app quay lại ở Đơn hàng). Mỗi nhánh: `tsc` sạch, 13 ca test xanh. Phụ thuộc: `node_modules` của master là tập CHA của cả ba nhánh (chỉ thêm gói); riêng 1.4.3 lệch `expo-file-system` 57.0.2 → 57.0.7 nhưng gói đó không nằm trong gói 1.4.3 (đã soát danh sách nguồn) nên không cần `npm ci`.
+- **★ Bẫy đóng gói bắt được:** nhiều cây sạch dùng chung một `node_modules` qua junction → bộ đệm của trình đóng gói có thể kéo thư mục màn hình (`src/app`) của cây KHÁC. Lượt dựng thử 1.4.3 kéo nhầm `src/app` của cây 1.5.0 (vỡ ngay vì thiếu `LabelTemplateScreen`, không có gì được đẩy). Ba gói đã phát hành trước đó được soát lại bằng cách so TỪNG tệp nguồn kèm trong gói (`sourcesContent`) với cây của nó: 214 / 161 / 148 tệp khớp hết, số màn khớp → sạch. 1.4.3 đẩy bằng `eas update --clear-cache` rồi soát lại: 128 tệp, 22 màn, khớp. Luật từ nay: OTA từ cây tạm phải `--clear-cache` và soát gói trước khi coi là xong.
+- **Việc nối tiếp:** anh push master → sau ~24 giờ đọc dòng `[Đo trùng]` (tỷ lệ app mới / app cũ, số trùng) và đo lại `P2028` / ngày + `[Đo request]` giờ đỉnh theo bảng 10.3.
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 
