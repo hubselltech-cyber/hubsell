@@ -11,7 +11,7 @@ import {
   View,
   useColorScheme,
 } from "react-native";
-import { useRouter, type Href } from "expo-router";
+import { useIsFocused, useRouter, type Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useAuth } from "@/auth/AuthContext";
@@ -20,6 +20,7 @@ import { ApiError } from "@/api/client";
 import { SocialCancelledError, appleSignInAvailable, googleSignInAvailable } from "@/auth/social";
 import { GoogleLogo } from "@/components/GoogleLogo";
 import { useKeyboardScroll } from "@/lib/useKeyboardScroll";
+import { useApplyUpdateWhileIdle } from "@/lib/first-launch-update";
 
 const TERMS_URL = "https://hubsell.vn/terms";
 const PRIVACY_URL = "https://hubsell.vn/privacy";
@@ -34,7 +35,13 @@ export default function LoginScreen() {
   const { signIn, signInWithGoogle, signInWithApple } = useAuth();
   const router = useRouter();
   const scheme = useColorScheme();
-  const { scrollRef, onInputFocus } = useKeyboardScroll();
+  const { scrollRef, onInputFocus: scrollToInput } = useKeyboardScroll();
+  // Đã chạm vào ô nhập → thôi tự nạp bản mới ở màn này (lib/first-launch-update.ts), đợi đăng nhập xong.
+  const [touched, setTouched] = useState(false);
+  const onInputFocus: typeof scrollToInput = (...args) => {
+    setTouched(true);
+    scrollToInput(...args);
+  };
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -47,6 +54,8 @@ export default function LoginScreen() {
   const [socialBusy, setSocialBusy] = useState<"google" | "apple" | null>(null);
   const [appleReady, setAppleReady] = useState(false);
   const googleReady = googleSignInAvailable();
+  const focused = useIsFocused();
+  useApplyUpdateWhileIdle(focused && !touched && !identifier && !password && !busy && !socialBusy);
 
   useEffect(() => {
     let cancelled = false;

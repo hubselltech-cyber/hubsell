@@ -1,0 +1,36 @@
+Hubsell is a B2B companion app to our web product for online merchants in Vietnam selling on Shopee, Lazada and TikTok Shop: revenue and profit, orders, ad campaigns, stock, parcel scanning, packing videos and in-store sales. Vietnamese interface only.
+
+ACCOUNTS
+PLEASE REVIEW WITH THE DEMO ACCOUNT. It is connected to three sample stores ("Hubsell Demo Store" on Shopee, Lazada, TikTok Shop) with orders, returns, stock and financial data.
+Credentials: see the user name / password fields above.
+Sign-up: a shop-owner account can be created in the app ("Dang ky") or with Google / Apple sign-in; no trial, plan or price is shown. Account deletion: Settings tab ("Cau hinh") -> tap the name row -> "Xoa tai khoan"; personal data is erased immediately, the rest within 30 days. Also at https://hubsell.vn/xoa-tai-khoan
+
+PACKING VIDEO
+Merchants film each parcel while packing it, as evidence for marketplace disputes. Entry: Orders tab ("Don hang") -> "Quay video" at the top right. The camera watches for a shipping label: a label barcode / QR in view starts a clip, the next label closes it and starts a new one. To test without a parcel, point the camera at any barcode or QR code of 8-30 letters / digits. No audio is recorded. Clips are uploaded to the merchant's own account on our server, deleted from the phone, and deleted from the server at most 60 days after recording.
+Each shop gets 2 hours of recording free. The app does not sell recording time: no price, purchase button or link.
+
+IN-STORE SALES
+Merchants who also sell over the counter record those sales in the app. Entry: Warehouse tab ("Kho") -> "Ban tai quay" -> "Ban hang". The seller picks products from the shop's stock (or scans a product barcode), then records how the customer paid: cash or bank transfer. For a transfer the app shows a VietQR code of the MERCHANT'S OWN bank account; the customer pays the merchant directly from their banking app. Hubsell does not process, hold or receive this money and takes no fee. These are the merchant's physical goods sold to their own customers (Guideline 3.1.5(a)); nothing digital is sold here. A sale can be recorded as a customer debt, or cancelled.
+
+STORE CONNECTION
+A merchant links a marketplace store from "Gian hang" (Home -> "Thiet lap"); it opens the marketplace's own seller login in a system browser session (ASWebAuthenticationSession). It needs a real seller account, so it cannot be completed with the demo account (its stores are already connected). The app never asks for marketplace passwords.
+
+PAYMENTS (In-App Purchase)
+Service plans are purchased inside the app with In-App Purchase (20 non-renewing subscriptions: 5 plans x 1 / 3 / 6 / 12 months). Entry: Settings -> "Goi dich vu". No other purchase method, external link or price comparison in the app. Plans bought on our website keep working (Guideline 3.1.3(b)).
+
+HOW TO TEST
+- Home tab: three swipeable pages (Overview, Finance, Ads).
+- Orders tab: orders from all stores with filters; tap an order for details and its profit breakdown (new in 1.6.2).
+- Round QR button in the tab bar scans a tracking barcode; without a parcel, type 3 trailing digits of any order code into the search field.
+- Warehouse tab ("Kho"): "Ton kho" edits stock and prices; "Don hoan" lists return parcels; "Ban tai quay" = in-store sales.
+- Round button at the bottom right of Home opens the Hubsell Assistant.
+
+PERMISSIONS
+- Camera: scan shipping and product barcodes; record packing videos on the "Quay video" screen only. Barcode scanning saves and uploads nothing.
+- Microphone / speech recognition: only when the user taps the mic button to ask the Assistant by voice. Not used for video.
+- Face ID: optional app lock.
+
+THIRD-PARTY AI: NONE
+No user data goes to any third-party AI service. The Hubsell Assistant is our own rule-based query engine. Voice input uses iOS Speech; only recognized text reaches our server. Privacy policy: https://hubsell.vn/privacy
+
+Contact: support@hubsell.vn, +84 96 5863292

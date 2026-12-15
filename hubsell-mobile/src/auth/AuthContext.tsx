@@ -19,6 +19,7 @@ import {
 import { getAppleCredential, getGoogleIdToken } from "./social";
 import type { AuthUser, LoginResponse } from "../types/api";
 import * as storage from "./storage";
+import { applyUpdateAfterSignIn, useTrackPendingUpdate } from "../lib/first-launch-update";
 
 const TOKEN_KEY = "hubsell.token";
 const USER_KEY = "hubsell.user";
@@ -69,6 +70,7 @@ let signingOut = false;
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<AuthUser | null>(null);
+  useTrackPendingUpdate();
 
   const signOut = useCallback(async () => {
     if (signingOut) return;
@@ -171,6 +173,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       storage.setItem(TOKEN_KEY, res.token),
       storage.setItem(USER_KEY, serializeUser(res.user)),
     ]);
+    // Khách vừa tải app từ kho mà bản mới đã tải xong: nạp luôn ở đây (phiên đã lưu, mở lại là vào thẳng).
+    await applyUpdateAfterSignIn();
     // Phản hồi đăng nhập không kèm ảnh đại diện — lấy nền từ /me, lỗi thì thôi.
     fetchMe()
       .then((me) => setUser((cur) => (cur && cur.id === me.user.id ? me.user : cur)))

@@ -1,0 +1,5 @@
+Bản 1.6.2:
+• Chi tiết đơn hàng có thêm tab "Lãi lỗ đơn hàng": từng khoản phí, giá vốn và lợi nhuận của đơn.
+• Kho › Tồn kho: sửa tồn, giá bán, giá vốn của nhiều phân loại một lượt; thêm màn Sửa sản phẩm.
+• Đơn hàng có nút "Phiếu in" để chỉnh nội dung in trên vận đơn.
+• App chạy nhẹ hơn, chỉ tải lại màn đang xem.
