@@ -20,7 +20,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { fetchOrders, lookupOrder, markDamaged, receiveReturn } from "@/api/orders";
 import { ApiError } from "@/api/client";
 import type { LookupAmbiguousBody, OrderDto, OrderPaymentDto } from "@/types/api";
-import { CHANNEL_LABEL, RETURN_STATUS, SHIPPING_STATUS } from "@/lib/labels";
+import { CHANNEL_LABEL, RETURN_STATUS, SHIPPING_STATUS, returnBadge } from "@/lib/labels";
 import { playScanSound } from "@/lib/scan-sounds";
 import { Badge } from "@/components/Badge";
 import { ActionButton } from "@/components/ActionButton";
@@ -463,7 +463,7 @@ export function ScanScreen({
   };
 
   const OrderPanel = ({ order }: { order: OrderDto }) => {
-    const ret = RETURN_STATUS[order.returnStatus];
+    const ret = returnBadge(order) ?? RETURN_STATUS.NONE;
     // Trạng thái nào còn được thao tác — bám đúng luật backend
     const canReceive =
       order.returnStatus === "AWAITING" || order.returnStatus === "NONE";

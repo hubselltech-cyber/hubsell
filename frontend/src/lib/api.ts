@@ -627,6 +627,8 @@ export interface Order {
   /** Số dòng hàng của đơn (0 với đơn cũ chưa ghi chi tiết) */
   itemCount: number;
   returnStatus: ReturnStatus;
+  /** Sàn chốt hàng về shop (RETURN_REFUND) hay khách giữ hàng, chỉ hoàn tiền (REFUND_ONLY) */
+  returnSolution?: "RETURN_REFUND" | "REFUND_ONLY" | null;
   returnNote: string | null;
   returnedAt: string | null;
   /** Mốc sàn báo đơn bắt đầu hoàn — null khi chưa rõ */

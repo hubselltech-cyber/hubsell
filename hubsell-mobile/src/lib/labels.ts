@@ -107,6 +107,26 @@ export const RETURN_STATUS: Record<
   },
 };
 
+/** Khách giữ hàng, sàn chỉ trả lại tiền (toàn bộ / một phần) — không có kiện nào về kho. */
+export const RETURN_REFUND_ONLY = {
+  label: "Chỉ hoàn tiền",
+  bg: "bg-rose-100 dark:bg-rose-500/15",
+  text: "text-rose-700 dark:text-rose-300",
+};
+
+/**
+ * Nhãn hoàn / trả của một đơn (danh sách đơn, chi tiết đơn, màn quét). Kho đã cầm kiện hoặc đang
+ * chờ kiện → nhãn tình trạng kho; còn lại mà sàn chốt khách giữ hàng → "Chỉ hoàn tiền" (15/12/2026).
+ * null = đơn không hoàn.
+ */
+export function returnBadge(o: {
+  returnStatus: ReturnStatus;
+  returnSolution?: "RETURN_REFUND" | "REFUND_ONLY" | null;
+}): { label: string; bg: string; text: string } | null {
+  if (o.returnStatus !== "NONE") return RETURN_STATUS[o.returnStatus];
+  return o.returnSolution === "REFUND_ONLY" ? RETURN_REFUND_ONLY : null;
+}
+
 /**
  * Nhãn đè lên "Chờ hàng về" khi sàn / hãng báo kiện ĐÃ VỀ shop mà kho chưa quét nhận
  * (26/11/2026, chữ anh Trung chọn). Không phải một ReturnStatus — tình trạng kho của đơn

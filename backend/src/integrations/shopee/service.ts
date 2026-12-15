@@ -12,7 +12,7 @@ import { buyerNoteChange, orderNoteCreateFields, sellerNoteChange } from "../../
 import jwt from "jsonwebtoken";
 import { DISCONNECT_REASON } from "../channel-disconnect";
 import type { Channel, Prisma } from "@prisma/client";
-import { ChannelName, ReturnStatus, ShippingStatus } from "@prisma/client";
+import { ChannelName, ReturnSolution, ReturnStatus, ShippingStatus } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { correctedDeliveredAt, deliveredAtFromPlatform } from "../../lib/delivered-at";
 import { withDbLock } from "../../lib/db-lock";
@@ -707,6 +707,7 @@ export const SHOPEE_EXISTING_SELECT = {
   carrier: true,
   deliveredAt: true,
   returnStatus: true,
+  returnSolution: true, // chỉ đọc — không phải cột UPDATE ghi ở đây
   returnRequestedAt: true,
   cancelRequestedAt: true,
   // Dấu "đang giữ cho đơn" — KHÔNG phải cột UPDATE ghi; đọc kèm để biết có phải gọi rời kho
@@ -785,9 +786,13 @@ export function planShopeeOrderUpdate(
   // Chỉ TIẾN cờ hoàn NONE → AWAITING; KHÔNG đụng nếu kho đã xử lý xong
   // (RECEIVED_INTACT / CLAIM_SETTLED…) để không regress tiến độ hoàn. Kèm mốc
   // "sàn báo hoàn" để trang Đối soát đơn hoàn tính tuổi đơn.
+  // TO_RETURN gồm cả yêu cầu CHỈ HOÀN TIỀN: lượt quét đơn hoàn đã biết khách giữ hàng thì không
+  // cắm lại Chờ hàng về (15/12/2026); khách mở yêu cầu trả hàng mới thì returns-sync tự cắm.
   if (returning && existing.returnStatus === ReturnStatus.NONE) {
-    data.returnStatus = returning;
-    data.returnRequestedAt = now;
+    if (existing.returnSolution !== ReturnSolution.REFUND_ONLY) {
+      data.returnStatus = returning;
+      data.returnRequestedAt = now;
+    }
   } else if (returning && existing.returnStatus === ReturnStatus.AWAITING && !existing.returnRequestedAt) {
     data.returnRequestedAt = now;
   }

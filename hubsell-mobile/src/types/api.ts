@@ -160,6 +160,8 @@ export interface OrderDto {
   returnTrackingCode: string | null;
   shippingStatus: ShippingStatus;
   returnStatus: ReturnStatus;
+  /** Sàn chốt hàng về shop (RETURN_REFUND) hay khách giữ hàng, chỉ hoàn tiền (REFUND_ONLY). */
+  returnSolution?: "RETURN_REFUND" | "REFUND_ONLY" | null;
   /** Trạng thái yêu cầu hoàn nguyên văn sàn; "CANCELLED_AFTER_SHIP" = sàn hủy sau khi bàn giao, kiện quay đầu (29/10/2026) */
   platformReturnStatus?: string | null;
   returnNote?: string | null;

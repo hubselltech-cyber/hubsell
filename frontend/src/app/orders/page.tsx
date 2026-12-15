@@ -973,6 +973,12 @@ export default function OrdersPage() {
                   {RETURN_META[o.returnStatus].label}
                 </span>
               )}
+              {/* Khách giữ hàng, sàn chỉ trả lại tiền — không có kiện nào về (15/12/2026) */}
+              {o.returnStatus === "NONE" && o.returnSolution === "REFUND_ONLY" && (
+                <span className="mt-1 inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">
+                  Chỉ hoàn tiền
+                </span>
+              )}
             </>
           );
         },

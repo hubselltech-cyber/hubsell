@@ -63,6 +63,7 @@ function shopeeExisting(over: Partial<ShopeeExistingOrder> = {}): ShopeeExisting
     carrier: Carrier.SPX,
     deliveredAt: null,
     returnStatus: ReturnStatus.NONE,
+    returnSolution: null,
     returnRequestedAt: null,
     stockCommittedAt: null,
     ...over,
@@ -130,6 +131,29 @@ describe("planShopeeOrderUpdate — chỉ cột khác", () => {
       returnRequestedAt: new Date("2026-10-11T10:00:00+07:00"),
     });
     expect(planShopeeOrderUpdate(done, shopeeOrder({ order_status: "TO_RETURN" }), NOW)).toEqual({});
+  });
+
+  it("TO_RETURN mà sàn đã chốt CHỈ HOÀN TIỀN → không cắm Chờ hàng về (15/12/2026)", () => {
+    const base = {
+      shippingStatus: ShippingStatus.DELIVERED,
+      deliveredAt: new Date("2026-10-11T09:00:00+07:00"),
+    };
+    const order = shopeeOrder({ order_status: "TO_RETURN" });
+    expect(planShopeeOrderUpdate(shopeeExisting({ ...base, returnSolution: ReturnSolution.REFUND_ONLY }), order, NOW)).toEqual({});
+    // Trả hàng thật thì vẫn cắm như cũ.
+    expect(
+      planShopeeOrderUpdate(shopeeExisting({ ...base, returnSolution: ReturnSolution.RETURN_REFUND }), order, NOW)
+    ).toEqual({ returnStatus: ReturnStatus.AWAITING, returnRequestedAt: NOW });
+  });
+
+  it("chỉ hoàn tiền nhưng kiện đang giao bị sàn hủy → vẫn Chờ hàng về (hàng quay đầu thật)", () => {
+    expect(
+      planShopeeOrderUpdate(
+        shopeeExisting({ returnSolution: ReturnSolution.REFUND_ONLY }),
+        shopeeOrder({ order_status: "CANCELLED" }),
+        NOW
+      ).returnStatus
+    ).toBe(ReturnStatus.AWAITING);
   });
 
   it("SYNC_WRITE_ALWAYS=1 → trả đủ cột như trước (đường lui)", () => {
@@ -284,6 +308,7 @@ function lazadaExisting(over: Partial<LazadaExistingOrder> = {}): LazadaExisting
     buyerNote: null,
     deliveredAt: null,
     returnStatus: ReturnStatus.NONE,
+    returnSolution: null,
     returnRequestedAt: null,
     lazadaSettlement: { shipFee: dec(30000), shipFeeCustomer: dec(15000), shipDiscountPlatform: dec(-15000), shipDiscountSeller: dec(0) },
     ...over,
@@ -334,6 +359,15 @@ describe("planLazadaOrderUpdate + lazadaShipDetailDiffers — chỉ cột khác"
       returnStatus: ReturnStatus.AWAITING,
       returnRequestedAt: NOW,
     });
+    // Đã chốt chỉ hoàn tiền → không cắm lại Chờ hàng về.
+    expect(
+      planLazadaOrderUpdate(
+        lazadaExisting({ returnSolution: ReturnSolution.REFUND_ONLY }),
+        lazadaOrder({ statuses: ["returned"] }),
+        lazadaItems,
+        NOW
+      ).returnStatus
+    ).toBeUndefined();
     const noTracking = [{ ...lazadaItems[0], tracking_code: undefined }] as LazadaOrderItem[];
     expect(planLazadaOrderUpdate(lazadaExisting(), lazadaOrder(), noTracking, NOW)).toEqual({});
   });

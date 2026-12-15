@@ -14,7 +14,7 @@ import { costAtSaleForLine } from "../../lib/cost-price";
 import { buyerNoteChange, orderNoteCreateFields } from "../../lib/order-note";
 import jwt from "jsonwebtoken";
 import type { Channel, Prisma } from "@prisma/client";
-import { ChannelName, ReturnStatus, ShippingStatus } from "@prisma/client";
+import { ChannelName, ReturnSolution, ReturnStatus, ShippingStatus } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { correctedDeliveredAt, deliveredAtFromPlatform } from "../../lib/delivered-at";
 import { withDbLock } from "../../lib/db-lock";
@@ -764,6 +764,7 @@ export const LAZADA_EXISTING_SELECT = {
   buyerNote: true,
   deliveredAt: true,
   returnStatus: true,
+  returnSolution: true, // chỉ đọc — không phải cột UPDATE ghi ở đây
   returnRequestedAt: true,
   cancelRequestedAt: true,
   lazadaSettlement: {
@@ -882,9 +883,12 @@ export function planLazadaOrderUpdate(
   if (buyerNote !== undefined) data.buyerNote = buyerNote;
   // Chỉ TIẾN cờ hoàn NONE → AWAITING; KHÔNG đụng nếu kho đã xử lý xong.
   // Kèm mốc "sàn báo hoàn" cho trang Đối soát đơn hoàn tính tuổi đơn.
+  // Đã biết khách giữ hàng (chỉ hoàn tiền) thì không cắm lại — cùng luật với Shopee (15/12/2026).
   if (f.returning && existing.returnStatus === ReturnStatus.NONE) {
-    data.returnStatus = f.returning;
-    data.returnRequestedAt = now;
+    if (existing.returnSolution !== ReturnSolution.REFUND_ONLY) {
+      data.returnStatus = f.returning;
+      data.returnRequestedAt = now;
+    }
   } else if (f.returning && existing.returnStatus === ReturnStatus.AWAITING && !existing.returnRequestedAt) {
     data.returnRequestedAt = now;
   }

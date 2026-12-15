@@ -6,7 +6,7 @@ import type { OrderDto, OrderPaymentDto } from "@/types/api";
 import {
   CARRIER_LABEL,
   CHANNEL_LABEL,
-  RETURN_STATUS,
+  returnBadge,
   orderStatusBadge,
 } from "@/lib/labels";
 import { formatDateTime, formatMoney, groupVN } from "@/lib/format";
@@ -50,7 +50,7 @@ export function OrderDetailPanel({
 }) {
   // Cùng nhãn với thẻ đơn ngoài danh sách (theo bước đóng gói khi đơn còn ở Đã xử lý).
   const ship = orderStatusBadge(order);
-  const ret = order.returnStatus !== "NONE" ? RETURN_STATUS[order.returnStatus] : null;
+  const ret = returnBadge(order);
   const express = isExpressShipping(order.shippingCarrierName);
   const carrier =
     order.shippingCarrierName ??

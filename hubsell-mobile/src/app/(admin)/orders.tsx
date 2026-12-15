@@ -36,7 +36,7 @@ import {
   CARRIER_LABEL,
   CARRIER_SHORT,
   CHANNEL_LABEL,
-  RETURN_STATUS,
+  returnBadge,
   SHIPPING_STATUS,
   orderStatusBadge,
 } from "@/lib/labels";
@@ -618,7 +618,7 @@ function OrdersScreen() {
     // Gói rồi sàn mới hủy, chưa lên biên bản → kiện còn nằm trong chồng hàng chờ giao.
     const pullParcel =
       item.shippingStatus === "CANCELLED" && Boolean(item.packingDoneAt) && !item.handoverSheetId;
-    const ret = item.returnStatus !== "NONE" ? RETURN_STATUS[item.returnStatus] : null;
+    const ret = returnBadge(item);
     const express = isExpressShipping(item.shippingCarrierName);
     const isExpanded = expanded.has(item.id);
     const visibleItems = isExpanded

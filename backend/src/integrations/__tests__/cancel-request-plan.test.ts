@@ -28,6 +28,7 @@ function shopeeExisting(over: Partial<ShopeeExistingOrder> = {}): ShopeeExisting
     carrier: Carrier.SPX,
     deliveredAt: null,
     returnStatus: ReturnStatus.NONE,
+    returnSolution: null,
     returnRequestedAt: null,
     cancelRequestedAt: null,
     stockCommittedAt: null,
