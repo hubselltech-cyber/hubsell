@@ -7,12 +7,15 @@ const router = Router();
 
 // GET /api/dashboard/summary
 // Số liệu tổng quan. SALES chỉ thấy phần thuộc gian hàng mình phụ trách.
+// KHÔNG trả "đơn gần nhất" ở đây (bỏ 15/12/2026, không màn nào dùng): lọc theo chủ shop mà
+// `orderBy createdAt` + `take` khiến Postgres lật ngược Order_createdAt_idx của MỌI shop — shop ít / chưa
+// có đơn thì hết cả bảng, 120 giây rồi lỗi 500 (docs/HQ-SUC-KHOE.md mục 15/12).
 router.get("/summary", async (req: AuthRequest, res, next) => {
   try {
     const userId = req.ownerId!;
     const scope = channelScope(req);
 
-    const [productCount, orderCount, channelCount, revenueAgg, recentOrders] =
+    const [productCount, orderCount, channelCount, revenueAgg] =
       await Promise.all([
         prisma.product.count({ where: { userId } }),
         prisma.order.count({ where: { channel: scope } }),
@@ -25,12 +28,6 @@ router.get("/summary", async (req: AuthRequest, res, next) => {
           _sum: { totalAmount: true },
           where: { paymentStatus: "PAID", channel: scope },
         }),
-        prisma.order.findMany({
-          where: { channel: scope },
-          take: 5,
-          orderBy: { createdAt: "desc" },
-          include: { channel: { select: { channelName: true, shopName: true } } },
-        }),
       ]);
 
     res.json({
@@ -38,17 +35,6 @@ router.get("/summary", async (req: AuthRequest, res, next) => {
       orderCount,
       channelCount,
       totalRevenue: revenueAgg._sum.totalAmount ?? 0,
-      recentOrders: recentOrders.map((o) => ({
-        id: o.id,
-        orderCode: o.orderCode,
-        customerName: o.customerName,
-        totalAmount: o.totalAmount,
-        paymentStatus: o.paymentStatus,
-        shippingStatus: o.shippingStatus,
-        channelName: o.channel.channelName,
-        shopName: o.channel.shopName,
-        createdAt: o.createdAt,
-      })),
       financialsHidden: !canSeeFinancials(req),
     });
   } catch (err) {

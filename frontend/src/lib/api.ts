@@ -1452,24 +1452,11 @@ export interface AnalyticsResponse {
   operatingExpenseIsShopWide: boolean;
 }
 
-export interface RecentOrder {
-  id: string;
-  orderCode: string;
-  customerName: string;
-  totalAmount: string | number;
-  paymentStatus: string;
-  shippingStatus: string;
-  channelName: ChannelName;
-  shopName: string;
-  createdAt: string;
-}
-
 export interface DashboardSummary {
   productCount: number;
   orderCount: number;
   channelCount: number;
   totalRevenue: string | number;
-  recentOrders: RecentOrder[];
 }
 
 // ----- Auth -----
