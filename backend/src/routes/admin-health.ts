@@ -11,7 +11,7 @@ import { writeAuditLog } from "../services/platform-audit";
 import {
   buildSuggestions,
   buildTimeline,
-  collectHealth,
+  collectHealthForPage,
   dailyTrends,
   evaluateSignals,
 } from "../services/platform-health";
@@ -26,10 +26,10 @@ import {
 
 const router = Router();
 
-/** GET /api/admin/health — toàn bộ số cho trang Sức khỏe (tươi, không cache). */
+/** GET /api/admin/health — số cho trang Sức khỏe: dấu hiệu vận hành đọc tươi, bốn số nặng lấy từ bản chụp của worker. */
 router.get("/health", requirePlatformPermission("hq.health"), async (_req: AuthRequest, res, next) => {
   try {
-    const metrics = await collectHealth();
+    const metrics = await collectHealthForPage();
     const [timeline, trends] = await Promise.all([buildTimeline(metrics), dailyTrends(30)]);
     const signals = evaluateSignals(metrics);
     res.json({

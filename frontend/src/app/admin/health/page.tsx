@@ -133,7 +133,7 @@ export default function AdminHealthPage() {
     <AppShell>
       <div className="space-y-6">
         <AdminPageHeader
-          description="Radar sức chứa: đang ở đâu trên đường tăng trưởng, sắp chạm mốc nào, phải nâng gì. Số liệu tính tươi mỗi lần mở trang; worker chụp ảnh 2 lần/ngày để vẽ xu hướng và dự báo."
+          description="Radar sức chứa: đang ở đâu trên đường tăng trưởng, sắp chạm mốc nào, phải nâng gì. Dấu hiệu vận hành đọc tươi mỗi lần mở trang; đơn/ngày, webhook/ngày và chủ shop có đơn lấy từ bản chụp của worker (2 lần/ngày), cũng là số vẽ xu hướng và dự báo."
           loading={loading}
           onReload={reload}
         />
@@ -166,6 +166,8 @@ export default function AdminHealthPage() {
               </span>
               <span className="ml-auto text-xs opacity-70">
                 Số tươi lúc {new Date(m.takenAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
+                {m.growth.heavyTakenAt &&
+                  ` · đơn, webhook chụp lúc ${new Date(m.growth.heavyTakenAt).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })}`}
               </span>
             </div>
 

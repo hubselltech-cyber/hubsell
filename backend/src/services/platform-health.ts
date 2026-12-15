@@ -1,10 +1,13 @@
 // ============================================================
 // SỨC KHỎE NỀN TẢNG — collector 3 lớp + dấu hiệu + gợi ý (docs/HQ-SUC-KHOE.md)
 //
-// Đọc số HIỆN TẠI từ DB + tiến trình, không gọi sàn. Mọi truy vấn là COUNT có
-// index hoặc câu pg_* nhẹ; câu nào bị Supabase chặn quyền thì trả null, không
-// vỡ trang. Worker workers/health-watch.ts gọi theo nhịp để chụp snapshot và
-// cảnh báo; route /api/admin/health gọi để vẽ trang.
+// Đọc số HIỆN TẠI từ DB + tiến trình, không gọi sàn; câu nào bị Supabase chặn
+// quyền thì trả null, không vỡ trang. Worker workers/health-watch.ts gọi theo
+// nhịp để chụp snapshot; route /api/admin/health gọi để vẽ trang.
+//
+// BỐN SỐ NẶNG (HeavyGrowth) quét cả khoảng 7–30 ngày của bảng đơn / webhook, hàng
+// phút trên đĩa nguội: CHỈ worker tính (2 lần/ngày), trang đọc lại từ bản chụp
+// (15/12/2026: trang tự tính mất 315 giây, chạy chồng lượt của worker, web nghẽn).
 // ============================================================
 
 import v8 from "v8";
@@ -14,6 +17,7 @@ import { describeDisconnects, summarizeDisconnects, type DisconnectSummary } fro
 import { prisma } from "../lib/prisma";
 import { inSequence } from "../lib/in-sequence";
 import { countAllOrders } from "../lib/approx-row-count";
+import { StaleCache } from "../lib/stale-cache";
 import { queueStartError, queueStats, type QueueStat } from "../lib/queue";
 import { DEAD_QUEUES, QUEUES } from "../lib/queue-config";
 import { collectInvoiceHealth, invoiceSignal, type InvoiceHealth } from "./invoice-health";
@@ -100,9 +104,16 @@ async function safe<T>(label: string, p: Promise<T>, fallback: T): Promise<T> {
 
 // ---------- Kiểu số liệu ----------
 
-export interface GrowthLayer {
-  ownersTotal: number;
+/** Bốn số phải quét nhiều dòng — xem đầu tệp. */
+export interface HeavyGrowth {
   ownersActive30d: number;
+  ordersPerDay7d: number;
+  ordersPeakDay30d: number;
+  webhooksPerDay7d: number;
+}
+
+export interface GrowthLayer extends HeavyGrowth {
+  ownersTotal: number;
   ownersNew7d: number;
   channelsActive: number; // Shopee+Lazada+TikTok ACTIVE
   channelsByPlatform: Record<string, number>;
@@ -116,9 +127,8 @@ export interface GrowthLayer {
    *  khách ngắt tay / xóa tài khoản chỉ liệt kê. Vắng ở ảnh chụp trước 07/11. */
   channelsDisconnected24hDetail?: DisconnectSummary;
   ordersTotal: number;
-  ordersPerDay7d: number;
-  ordersPeakDay30d: number;
-  webhooksPerDay7d: number;
+  /** Lúc chụp của bốn số nặng khi lấy từ snapshot; vắng = vừa tính cùng lượt. */
+  heavyTakenAt?: string;
 }
 
 /**
@@ -239,12 +249,84 @@ async function countWebhooksSince(since: Date): Promise<number> {
   return shopee + tiktok + inbox;
 }
 
-export async function collectGrowth(): Promise<GrowthLayer> {
+/** Tính bốn số nặng từ bảng gốc (hàng phút trên production) — chỉ worker gọi, hoặc khi chưa có bản chụp nào. */
+export async function collectHeavyGrowth(): Promise<HeavyGrowth> {
   const now = Date.now();
   const d7 = new Date(now - 7 * DAY_MS);
   const d30 = new Date(now - 30 * DAY_MS);
+  const [orders7d, webhooks7d, activeOwnerRows, peak] = await inSequence([
+    () => safe("order.count", prisma.order.count({ where: { createdAt: { gte: d7 } } }), 0),
+    () => safe("webhookLog.count", countWebhooksSince(d7), 0),
+    // Chủ shop hoạt động = có đơn 30 ngày (qua gian).
+    () => safe("channel.findMany", prisma.channel.findMany({
+      where: { orders: { some: { createdAt: { gte: d30 } } } },
+      distinct: ["userId"],
+      select: { userId: true },
+    }), []),
+    () => safe(
+      "order.peakDay",
+      prisma.$queryRaw<{ n: bigint }[]>`
+        SELECT COALESCE(MAX(c), 0)::bigint AS n FROM (
+          SELECT COUNT(*) AS c FROM "Order" WHERE "createdAt" >= ${d30} GROUP BY DATE("createdAt")
+        ) t`,
+      [{ n: 0n }]
+    ),
+  ]);
+  return {
+    ownersActive30d: activeOwnerRows.length,
+    ordersPerDay7d: Math.round(orders7d / 7),
+    ordersPeakDay30d: Number(peak[0]?.n ?? 0),
+    webhooksPerDay7d: Math.round(webhooks7d / 7),
+  };
+}
+
+const HEAVY_KEYS = ["ownersActive30d", "ordersPerDay7d", "ordersPeakDay30d", "webhooksPerDay7d"] as const;
+
+/**
+ * Ghép bốn số nặng từ các bản chụp, MỚI NHẤT TRƯỚC. Câu bị cắt giờ trong lượt chụp được ghi là 0 (xem `safe`),
+ * nên số 0 thì lùi về bản chụp trước đó. Không có bản nào → null (người gọi tự tính). Hàm thuần (test).
+ */
+export function heavyGrowthFromSnapshots(
+  rows: Array<{ takenAt: Date; growth: Partial<HeavyGrowth> | null | undefined }>
+): (HeavyGrowth & { heavyTakenAt: string }) | null {
+  const usable = rows.filter((r) => r.growth);
+  if (!usable.length) return null;
+  const heavy = { heavyTakenAt: usable[0].takenAt.toISOString() } as HeavyGrowth & { heavyTakenAt: string };
+  for (const k of HEAVY_KEYS) {
+    heavy[k] = usable.map((r) => Number(r.growth?.[k] ?? 0)).find((n) => n > 0) ?? 0;
+  }
+  return heavy;
+}
+
+/** Bản chụp cũ hơn mức này thì coi như worker đã ngừng chụp → tự tính. Ba lượt chụp 12 giờ, mặc định tự chọn. */
+const HEAVY_SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000;
+
+// Chưa có bản chụp (máy dev, worker ngừng): tự tính nhưng dùng chung một lượt, không tính lại mỗi lần mở trang.
+const heavyFallback = new StaleCache("số nặng Sức khỏe HQ", collectHeavyGrowth, 30 * 60_000, 12 * 60 * 60_000);
+
+async function readHeavyGrowth(): Promise<HeavyGrowth & { heavyTakenAt?: string }> {
+  const rows = await prisma.platformHealthSnapshot.findMany({
+    where: { takenAt: { gte: new Date(Date.now() - HEAVY_SNAPSHOT_MAX_AGE_MS) } },
+    orderBy: { takenAt: "desc" },
+    take: 4,
+    select: { takenAt: true, metrics: true },
+  });
+  return (
+    heavyGrowthFromSnapshots(
+      rows.map((r) => ({ takenAt: r.takenAt, growth: (r.metrics as { growth?: Partial<HeavyGrowth> } | null)?.growth }))
+    ) ?? heavyFallback.get()
+  );
+}
+
+/** `loadHeavy`: worker tính từ bảng gốc (mặc định), trang HQ truyền `readHeavyGrowth`. */
+export async function collectGrowth(
+  loadHeavy: () => Promise<HeavyGrowth & { heavyTakenAt?: string }> = collectHeavyGrowth
+): Promise<GrowthLayer> {
+  const now = Date.now();
+  const d7 = new Date(now - 7 * DAY_MS);
   const d1 = new Date(now - DAY_MS);
-  const [ownersTotal, ownersNew7d, channelsRows, disconnected, disconnected24h, ordersTotal, orders7d, adsChannels, webhooks7d, activeOwnerRows, peak, hubsellAdsShops] =
+  const heavy = await loadHeavy();
+  const [ownersTotal, ownersNew7d, channelsRows, disconnected, disconnected24h, ordersTotal, adsChannels, hubsellAdsShops] =
     // LẦN LƯỢT (04/12/2026, lib/in-sequence.ts): mỗi lúc chỉ giữ một kết nối của bể 5.
     await inSequence([
       () => safe("user.count", prisma.user.count({ where: { ownerId: null, isPlatformAdmin: false } }), 0),
@@ -267,27 +349,11 @@ export async function collectGrowth(): Promise<GrowthLayer> {
       }), [] as Disconnected24hRow[]),
       // Tổng đơn: số ước của Postgres khi bảng lớn (lib/approx-row-count.ts) — không đếm cả bảng.
       () => safe("order.total", countAllOrders(), { count: 0, approx: false }),
-      () => safe("order.count", prisma.order.count({ where: { createdAt: { gte: d7 } } }), 0),
       () => safe("adsCampaign.findMany", prisma.adsCampaign.findMany({
         where: { status: "ongoing", channel: { status: "ACTIVE" } },
         distinct: ["channelId"],
         select: { channelId: true },
       }), []),
-      () => safe("webhookLog.count", countWebhooksSince(d7), 0),
-      // Chủ shop hoạt động = có đơn 30 ngày (qua gian).
-      () => safe("channel.findMany", prisma.channel.findMany({
-        where: { orders: { some: { createdAt: { gte: d30 } } } },
-        distinct: ["userId"],
-        select: { userId: true },
-      }), []),
-      () => safe(
-        "order.peakDay",
-        prisma.$queryRaw<{ n: bigint }[]>`
-        SELECT COALESCE(MAX(c), 0)::bigint AS n FROM (
-          SELECT COUNT(*) AS c FROM "Order" WHERE "createdAt" >= ${d30} GROUP BY DATE("createdAt")
-        ) t`,
-        [{ n: 0n }]
-      ),
       // Gian Shopee nối Hubsell Ads còn hiệu lực — mẫu số quota Ads (19/10/2026).
       () => safe("channelAppAuth.count", prisma.channelAppAuth.count({
         where: {
@@ -304,8 +370,8 @@ export async function collectGrowth(): Promise<GrowthLayer> {
     channelsActive += r._count._all;
   }
   return {
+    ...heavy,
     ownersTotal,
-    ownersActive30d: activeOwnerRows.length,
     ownersNew7d,
     channelsActive,
     channelsByPlatform,
@@ -317,9 +383,6 @@ export async function collectGrowth(): Promise<GrowthLayer> {
       disconnected24h.map((c) => ({ ...c, channelName: String(c.channelName), ownerDeletedAt: c.user.deletedAt }))
     ),
     ordersTotal: ordersTotal.count,
-    ordersPerDay7d: Math.round(orders7d / 7),
-    ordersPeakDay30d: Number(peak[0]?.n ?? 0),
-    webhooksPerDay7d: Math.round(webhooks7d / 7),
   };
 }
 
@@ -558,8 +621,15 @@ export async function collectInfra(): Promise<InfraLayer> {
   };
 }
 
+/** Lượt ĐẦY ĐỦ của worker: tính cả bốn số nặng. Trang HQ dùng `collectHealthForPage`. */
 export async function collectHealth(): Promise<HealthMetrics> {
-  const [growth, worker, infra] = await inSequence([collectGrowth, collectWorker, collectInfra]);
+  const [growth, worker, infra] = await inSequence([() => collectGrowth(), collectWorker, collectInfra]);
+  return { takenAt: new Date().toISOString(), growth, worker, infra };
+}
+
+/** Cho trang HQ: dấu hiệu vận hành đọc tươi, bốn số nặng lấy từ bản chụp gần nhất. */
+export async function collectHealthForPage(): Promise<HealthMetrics> {
+  const [growth, worker, infra] = await inSequence([() => collectGrowth(readHeavyGrowth), collectWorker, collectInfra]);
   return { takenAt: new Date().toISOString(), growth, worker, infra };
 }
 
@@ -577,6 +647,12 @@ export function toGrowthMetrics(m: HealthMetrics): GrowthMetrics {
 }
 
 // ---------- Snapshot ----------
+
+/** Lúc chụp gần nhất, null khi chưa có bản nào. */
+export async function latestSnapshotAt(): Promise<Date | null> {
+  const row = await prisma.platformHealthSnapshot.findFirst({ orderBy: { takenAt: "desc" }, select: { takenAt: true } });
+  return row?.takenAt ?? null;
+}
 
 export async function saveSnapshot(m: HealthMetrics): Promise<void> {
   await prisma.platformHealthSnapshot.create({

@@ -8336,6 +8336,8 @@ export interface PlatformHealthResponse {
       ordersPerDay7d: number;
       ordersPeakDay30d: number;
       webhooksPerDay7d: number;
+      /** Lúc worker chụp bốn số nặng (đơn/ngày, đỉnh, webhook/ngày, chủ shop có đơn); vắng = vừa tính. */
+      heavyTakenAt?: string;
     };
     worker: {
       overdueFast15: number;
