@@ -29,6 +29,7 @@ import {
 } from "../services/apple-settlement";
 import { prisma } from "../lib/prisma";
 import { StaleCache } from "../lib/stale-cache";
+import { countOwnersWithOrders, ownersActiveByMonth } from "../services/investor-activity";
 import { inSequence } from "../lib/in-sequence";
 import { countAllOrders } from "../lib/approx-row-count";
 import {
@@ -3151,22 +3152,23 @@ async function computeInvestorReport() {
     new Date(now.getFullYear(), now.getMonth() - back, 1);
   const start12 = monthStart(11); // chuỗi 12 tháng cho đăng ký + GMV
   const start6 = monthStart(5); // 6 tháng cho cohort + sổ quỹ
+  const months6 = Array.from({ length: 6 }, (_, i) => monthStart(5 - i));
   const d30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
   const [
     signupRows,
     gmvRows,
     channelOwners,
-    orderOwners,
+    hasOrder,
     totalOwners,
     referredTotal,
     ledgerRows,
-    orderUserMonths,
+    activeMonths,
     cohortOwners,
     mau30d,
   ] = await inSequence([
-    // LẦN LƯỢT (04/12/2026, lib/in-sequence.ts): ba câu trên bảng đơn dưới đây vẫn quét cả
-    // bảng (prod 11–28 giây cả lượt), nhưng mỗi lúc chỉ giữ một kết nối của web.
+    // LẦN LƯỢT (04/12/2026, lib/in-sequence.ts): mỗi lúc chỉ giữ một kết nối của web. Còn câu GMV
+    // quét bảng đơn 12 tháng (prod trung bình 2,7 giây, đĩa bận tới 27 giây).
     () => prisma.$queryRaw<{ m: Date; count: bigint }[]>`
       SELECT date_trunc('month', "createdAt") AS m, COUNT(*)::bigint AS count
       FROM "User" WHERE "ownerId" IS NULL AND "createdAt" >= ${start12}
@@ -3179,9 +3181,7 @@ async function computeInvestorReport() {
     () => prisma.$queryRaw<{ count: bigint }[]>`
       SELECT COUNT(DISTINCT "userId")::bigint AS count FROM "Channel"`,
     // Funnel bậc 3: chủ shop đã có đơn chạy qua hệ thống.
-    () => prisma.$queryRaw<{ count: bigint }[]>`
-      SELECT COUNT(DISTINCT c."userId")::bigint AS count
-      FROM "Order" o JOIN "Channel" c ON c.id = o."channelId"`,
+    countOwnersWithOrders,
     () => prisma.user.count({ where: { ownerId: null } }),
     () => prisma.user.count({ where: { referredById: { not: null } } }),
     () => prisma.$queryRaw<{ m: Date; direction: string; total: Prisma.Decimal | null }[]>`
@@ -3190,11 +3190,8 @@ async function computeInvestorReport() {
       FROM "platform_ledger_entries" l
       WHERE l."occurredAt" >= ${start6} AND ${Prisma.raw(APPLE_SALE_SQL_NOT)}
       GROUP BY 1, 2`,
-    // Cohort: chủ shop nào CÓ ĐƠN trong tháng nào (distinct, 6 tháng).
-    () => prisma.$queryRaw<{ userId: string; m: Date }[]>`
-      SELECT DISTINCT c."userId" AS "userId", date_trunc('month', o."createdAt") AS m
-      FROM "Order" o JOIN "Channel" c ON c.id = o."channelId"
-      WHERE o."createdAt" >= ${start6}`,
+    // Cohort: chủ shop nào CÓ ĐƠN trong tháng nào (6 tháng).
+    () => ownersActiveByMonth(months6, monthStart(-1)),
     () =>
       prisma.user.findMany({
         where: { ownerId: null, createdAt: { gte: start6 } },
@@ -3227,13 +3224,6 @@ async function computeInvestorReport() {
   });
 
   // ----- Retention cohort 6 tháng: % cohort còn CÓ ĐƠN sau k tháng -----
-  const activeMonths = new Map<string, Set<string>>();
-  for (const r of orderUserMonths) {
-    const key = monthKeyOf(r.m);
-    if (!activeMonths.has(r.userId)) activeMonths.set(r.userId, new Set());
-    activeMonths.get(r.userId)!.add(key);
-  }
-  const months6 = Array.from({ length: 6 }, (_, i) => monthStart(5 - i));
   const cohorts = months6.map((cohortMonth, idx) => {
     const members = cohortOwners.filter(
       (o) => monthKeyOf(o.createdAt) === monthKeyOf(cohortMonth)
@@ -3241,8 +3231,7 @@ async function computeInvestorReport() {
     const maxOffset = months6.length - 1 - idx; // chỉ tính tới tháng hiện tại
     const activePct = Array.from({ length: maxOffset + 1 }, (_, k) => {
       if (members.length === 0) return null;
-      const target = monthKeyOf(months6[idx + k]);
-      const active = members.filter((m) => activeMonths.get(m.id)?.has(target)).length;
+      const active = members.filter((m) => activeMonths.get(m.id)?.has(idx + k)).length;
       return Math.round((active / members.length) * 1000) / 10;
     });
     return {
@@ -3273,7 +3262,6 @@ async function computeInvestorReport() {
       : 0;
 
   const connectedChannel = Number(channelOwners[0]?.count ?? 0);
-  const hasOrder = Number(orderOwners[0]?.count ?? 0);
   const pct = (part: number, whole: number) =>
     whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0;
 
@@ -3303,7 +3291,7 @@ async function computeInvestorReport() {
   };
 }
 
-// Số theo tháng đổi chậm mà mỗi lượt tính quét cả bảng đơn ~6 giây. 1 giờ / 24 giờ là mặc định tự chọn.
+// Số theo tháng đổi chậm mà mỗi lượt tính vẫn phải cộng GMV 12 tháng từ bảng đơn. 1 giờ / 24 giờ là mặc định tự chọn.
 const investorReportCache = new StaleCache("báo cáo nhà đầu tư", computeInvestorReport, 60 * 60_000, 24 * 60 * 60_000);
 
 // GET /api/admin/investor-report
