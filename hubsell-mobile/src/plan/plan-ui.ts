@@ -42,6 +42,21 @@ function fmtDayMonth(iso: string): string {
   return fmtDate(iso).slice(0, 5);
 }
 
+/** "20:56 ngày 15/12" */
+function fmtMoment(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())} ngày ${fmtDayMonth(iso)}`;
+}
+
+/** Tháng dương lịch đang chạy: "01/12–31/12". */
+function monthRangeNow(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  const m = p(d.getMonth() + 1);
+  return `01/${m}–${p(new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())}/${m}`;
+}
+
 function monthKeyNow(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -70,12 +85,22 @@ export function planBannerOf(data: MyPlanResponse | null): PlanBannerContent | n
   const noOrderLock = cycle !== null || data.plan.minOrdersPerMonth != null;
   // Khóa "đã tắt dải" đi theo kỳ đếm, để sang kỳ mới dải nhắc hiện lại.
   const quotaKey = cycle?.start ?? month;
+  // Mọi câu nhắc số đơn phải nêu MỐC của kỳ đang đếm (anh Trung 15/12/2026): thiếu mốc là khách
+  // tưởng đơn của kỳ cũ bị tính vào kỳ mới.
   const ofPeriod = cycle
     ? `số đơn của kỳ ${fmtDayMonth(cycle.start)}–${fmtDayMonth(cycle.end)}`
-    : "hạn mức đơn tháng này";
-  const noLockDetail = cycle
-    ? `Sang kỳ mới, số đơn đếm lại từ 0. Trong kỳ, ${NO_LOCK_IN_PERIOD}`
-    : `Trong tháng, ${NO_LOCK_IN_PERIOD}`;
+    : `hạn mức đơn kỳ ${monthRangeNow()}`;
+  // Chỉ hứa "đếm lại từ 0" khi khách đã có kỳ kế tiếp; chưa gia hạn thì chỉ nêu giờ hết kỳ.
+  const hasNextCycle =
+    cycle !== null &&
+    !!subscription?.currentPeriodEnd &&
+    new Date(subscription.currentPeriodEnd).getTime() > new Date(cycle.end).getTime();
+  const resetLine = cycle
+    ? hasNextCycle
+      ? `Số đơn đếm lại từ 0 lúc ${fmtMoment(cycle.end)}.`
+      : `Kỳ này kết thúc lúc ${fmtMoment(cycle.end)}.`
+    : "Sang tháng mới, số đơn đếm lại từ 0.";
+  const noLockDetail = `${resetLine} Trong kỳ, ${NO_LOCK_IN_PERIOD}`;
 
   // Ưu tiên theo độ nặng (chép bannerContentOf web): khóa > hết hạn > vượt trần > 80% > sắp hết hạn.
   if (data.locked) {
@@ -109,8 +134,8 @@ export function planBannerOf(data: MyPlanResponse | null): PlanBannerContent | n
       detail: noOrderLock
         ? noLockDetail
         : orders.graceDeadline
-        ? `Tính năng nâng cao sẽ tạm khóa từ ngày ${fmtDate(orders.graceDeadline)}. ${STILL_SYNCING}`
-        : STILL_SYNCING,
+        ? `${resetLine} Tính năng nâng cao sẽ tạm khóa từ ngày ${fmtDate(orders.graceDeadline)}. ${STILL_SYNCING}`
+        : `${resetLine} ${STILL_SYNCING}`,
       dismissible: false,
     };
   }
@@ -121,7 +146,7 @@ export function planBannerOf(data: MyPlanResponse | null): PlanBannerContent | n
       lead: `Đã dùng ${Math.floor((orders.ratio ?? 0) * 100)}% ${ofPeriod}${usedOfLimit}`,
       detail: noOrderLock
         ? noLockDetail
-        : `Vượt hạn mức thì tính năng nâng cao tạm khóa sau 7 ngày. ${STILL_SYNCING}`,
+        : `${resetLine} Vượt hạn mức thì tính năng nâng cao tạm khóa sau 7 ngày. ${STILL_SYNCING}`,
       dismissible: true,
     };
   }
