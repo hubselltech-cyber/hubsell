@@ -27,6 +27,34 @@ export function overageCycleRange(start: string, end: string): string {
 }
 
 /**
+ * MỐC của kỳ đang đếm số đơn — mọi câu nhắc số đơn phải nêu mốc này (anh Trung 15/12/2026:
+ * "thông báo gây hiểu nhầm vì thiếu mốc thời gian kỳ của gói đang dùng"). App có bản riêng ở
+ * hubsell-mobile/src/plan/plan-ui.ts.
+ *  - `label`: "chu kỳ 15/11 → 15/12" (khách đã trả tiền) / "tháng này (01/12 → 31/12)";
+ *  - `reset`: lúc nào số đơn đếm lại. Chỉ hứa "đếm lại từ 0" khi khách đã có kỳ kế tiếp.
+ */
+export function quotaPeriodText(
+  orders: { cycleStart?: string | null; cycleEnd?: string | null },
+  periodEnd: string | null | undefined,
+  now: Date = new Date()
+): { range: string; label: string; reset: string } {
+  if (orders.cycleStart && orders.cycleEnd) {
+    const range = overageCycleRange(orders.cycleStart, orders.cycleEnd);
+    const hasNext = !!periodEnd && new Date(periodEnd).getTime() > new Date(orders.cycleEnd).getTime();
+    const at = overageDueLabel(orders.cycleEnd);
+    return {
+      range,
+      label: `chu kỳ ${range}`,
+      reset: hasNext ? `Số đơn đếm lại từ 0 lúc ${at}.` : `Chu kỳ này kết thúc lúc ${at}.`,
+    };
+  }
+  const month = pad(now.getMonth() + 1);
+  const lastDay = pad(new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate());
+  const range = `01/${month} → ${lastDay}/${month}`;
+  return { range, label: `tháng này (${range})`, reset: "Sang tháng mới, số đơn đếm lại từ 0." };
+}
+
+/**
  * Tên kỳ của một phiếu trong câu chữ: "chu kỳ 20/11 → 20/12". Phiếu / backend đời trước
  * (chưa có hai đầu chu kỳ) thì "tháng 11/2026".
  */

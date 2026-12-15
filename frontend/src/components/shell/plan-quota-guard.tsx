@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 
 import { fetchMySubscription, type MySubscriptionResponse } from "@/lib/api";
-import { OVERAGE_PAY_HREF, overageDueLabel, overagePeriodLabel, overagePeriodTitle } from "@/lib/overage";
+import { OVERAGE_PAY_HREF, overageDueLabel, overagePeriodLabel, overagePeriodTitle, quotaPeriodText } from "@/lib/overage";
 import { qk } from "@/lib/query-keys";
 import { cn } from "@/lib/utils";
 import { overageNotice } from "@/components/settings/order-volume-picker";
@@ -121,7 +121,7 @@ function bannerContentOf(data: MySubscriptionResponse): BannerContent | null {
   // Kỳ đã trả tiền đếm theo chu kỳ tháng của gói (29/11/2026): khóa "đã tắt dải" + câu chữ
   // đi theo chu kỳ, để sang chu kỳ mới dải nhắc hiện lại.
   const quotaPeriodKey = orders.cycleStart ?? month;
-  const thisPeriod = orders.cycleStart ? "chu kỳ này" : "tháng này";
+  const period = quotaPeriodText(orders, subscription?.currentPeriodEnd);
   const usedOfLimit =
     orders.limit != null ? `${nf.format(orders.used)}/${nf.format(orders.limit)} đơn` : "";
 
@@ -205,9 +205,9 @@ function bannerContentOf(data: MySubscriptionResponse): BannerContent | null {
       tone: "amber",
       lead:
         orders.state === "over"
-          ? `Đã vượt số đơn của gói ${thisPeriod} (${usedOfLimit}, gói ${planName})`
-          : `Đã dùng ${Math.floor((orders.ratio ?? 0) * 100)}% số đơn của gói ${thisPeriod} (${usedOfLimit}, gói ${planName})`,
-      detail: `${
+          ? `Đã vượt số đơn của gói ${period.label}: ${usedOfLimit}, gói ${planName}`
+          : `Đã dùng ${Math.floor((orders.ratio ?? 0) * 100)}% số đơn của gói ${period.label}: ${usedOfLimit}, gói ${planName}`,
+      detail: `${period.reset} ${
         orders.state === "over" && overOrders > 0
           ? `Đang vượt ${nf.format(overOrders)} đơn ≈ ${nf.format(estAmount)} ₫ (tạm tính). `
           : ""
@@ -227,10 +227,10 @@ function bannerContentOf(data: MySubscriptionResponse): BannerContent | null {
     return {
       key: `${month}:over`,
       tone: "red",
-      lead: `Đã vượt trần đơn tháng này của gói ${planName} (${usedOfLimit})`,
+      lead: `Đã vượt trần đơn ${period.label}: ${usedOfLimit}, gói ${planName}`,
       detail: orders.graceDeadline
-        ? `Đơn vẫn được đồng bộ đầy đủ; sau ngày ${fmtDate(orders.graceDeadline)} các tính năng nâng cao sẽ tạm khóa nếu chưa nâng gói.`
-        : "Đơn vẫn được đồng bộ đầy đủ — nâng gói để không gián đoạn tính năng nâng cao.",
+        ? `${period.reset} Đơn vẫn được đồng bộ đầy đủ; sau ngày ${fmtDate(orders.graceDeadline)} các tính năng nâng cao sẽ tạm khóa nếu chưa nâng gói.`
+        : `${period.reset} Đơn vẫn được đồng bộ đầy đủ — nâng gói để không gián đoạn tính năng nâng cao.`,
       autoPopup: true,
       dismissible: false,
     };
@@ -239,8 +239,8 @@ function bannerContentOf(data: MySubscriptionResponse): BannerContent | null {
     return {
       key: `${month}:warn`,
       tone: "amber",
-      lead: `Đã dùng ${Math.floor((orders.ratio ?? 0) * 100)}% trần đơn tháng này (${usedOfLimit}, gói ${planName})`,
-      detail: "Nâng gói sớm để không gián đoạn khi shop tăng trưởng.",
+      lead: `Đã dùng ${Math.floor((orders.ratio ?? 0) * 100)}% trần đơn ${period.label}: ${usedOfLimit}, gói ${planName}`,
+      detail: `${period.reset} Nâng gói sớm để không gián đoạn khi shop tăng trưởng.`,
       autoPopup: false,
       dismissible: true,
     };
@@ -310,12 +310,13 @@ export function PlanQuotaBanner() {
         className={cn(
           "flex items-center gap-3 border-b px-4 py-2 text-sm md:px-6",
           content.tone === "red"
-            ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-200"
-            : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200"
+            ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900/50 dark:bg-red-950/40"
+            : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/40"
         )}
       >
         <TriangleAlert className="size-4 shrink-0" />
-        <p className="min-w-0 flex-1 truncate">
+        {/* Màn nhỏ: xuống dòng, không cắt — cắt là mất đúng phần mốc ngày của kỳ (15/12/2026). */}
+        <p className="min-w-0 flex-1 lg:truncate">
           <span className="font-semibold">{content.lead}</span>
           <span className="hidden lg:inline"> — {content.detail}</span>
         </p>
@@ -429,7 +430,7 @@ export function UpgradePlanDialog({
                 Đang dùng gói <span className="text-foreground">{plan.name}</span>
                 {orders.limit != null && (
                   <>
-                    {" "}— {orders.cycleStart ? "chu kỳ này" : "tháng này"} đã có{" "}
+                    {" "}— {quotaPeriodText(orders, data.subscription?.currentPeriodEnd).label} đã có{" "}
                     <span className="font-medium tabular-nums text-foreground">
                       {nf.format(orders.used)}/{nf.format(orders.limit)}
                     </span>{" "}
