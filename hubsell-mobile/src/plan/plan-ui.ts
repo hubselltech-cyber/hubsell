@@ -37,6 +37,11 @@ export function fmtDate(iso: string): string {
   return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
+/** "15/11" */
+function fmtDayMonth(iso: string): string {
+  return fmtDate(iso).slice(0, 5);
+}
+
 function monthKeyNow(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -45,6 +50,11 @@ function monthKeyNow(): string {
 const STILL_SYNCING = "Đơn hàng và tồn kho vẫn được đồng bộ đầy đủ.";
 /** Hết gói quá ân hạn → gian ngủ đông (backend services/plan-hibernation.ts, 15/10/2026). */
 const SYNC_PAUSED = "Đồng bộ đơn hàng và tồn kho đang tạm ngừng; dữ liệu đã có vẫn giữ nguyên.";
+/**
+ * Khách đã trả tiền (15/12/2026): vượt số đơn KHÔNG khóa trong kỳ (backend services/plan-overage.ts)
+ * — đừng dọa "tạm khóa sau 7 ngày", đó là luật của khách dùng thử.
+ */
+const NO_LOCK_IN_PERIOD = "mọi tính năng vẫn dùng bình thường.";
 const CONTACT_ADMIN = "Liên hệ quản trị viên shop để được hỗ trợ.";
 
 export function planBannerOf(data: MyPlanResponse | null): PlanBannerContent | null {
@@ -53,6 +63,19 @@ export function planBannerOf(data: MyPlanResponse | null): PlanBannerContent | n
   const { orders, subscription, expiry } = data;
   const usedOfLimit =
     orders.limit != null ? ` (${nf.format(orders.used)}/${nf.format(orders.limit)} đơn)` : "";
+
+  // Đếm đơn: khách đã trả tiền theo KỲ của gói (từ giờ mua), còn lại theo tháng dương lịch.
+  const cycle =
+    orders.cycleStart && orders.cycleEnd ? { start: orders.cycleStart, end: orders.cycleEnd } : null;
+  const noOrderLock = cycle !== null || data.plan.minOrdersPerMonth != null;
+  // Khóa "đã tắt dải" đi theo kỳ đếm, để sang kỳ mới dải nhắc hiện lại.
+  const quotaKey = cycle?.start ?? month;
+  const ofPeriod = cycle
+    ? `số đơn của kỳ ${fmtDayMonth(cycle.start)}–${fmtDayMonth(cycle.end)}`
+    : "hạn mức đơn tháng này";
+  const noLockDetail = cycle
+    ? `Sang kỳ mới, số đơn đếm lại từ 0. Trong kỳ, ${NO_LOCK_IN_PERIOD}`
+    : `Trong tháng, ${NO_LOCK_IN_PERIOD}`;
 
   // Ưu tiên theo độ nặng (chép bannerContentOf web): khóa > hết hạn > vượt trần > 80% > sắp hết hạn.
   if (data.locked) {
@@ -80,10 +103,12 @@ export function planBannerOf(data: MyPlanResponse | null): PlanBannerContent | n
   }
   if (orders.state === "over") {
     return {
-      key: `${month}:over`,
+      key: `${quotaKey}:over`,
       tone: "red",
-      lead: `Đã vượt hạn mức đơn tháng này${usedOfLimit}`,
-      detail: orders.graceDeadline
+      lead: `Đã vượt ${ofPeriod}${usedOfLimit}`,
+      detail: noOrderLock
+        ? noLockDetail
+        : orders.graceDeadline
         ? `Tính năng nâng cao sẽ tạm khóa từ ngày ${fmtDate(orders.graceDeadline)}. ${STILL_SYNCING}`
         : STILL_SYNCING,
       dismissible: false,
@@ -91,10 +116,12 @@ export function planBannerOf(data: MyPlanResponse | null): PlanBannerContent | n
   }
   if (orders.state === "warn") {
     return {
-      key: `${month}:warn`,
+      key: `${quotaKey}:warn`,
       tone: "amber",
-      lead: `Đã dùng ${Math.floor((orders.ratio ?? 0) * 100)}% hạn mức đơn tháng này${usedOfLimit}`,
-      detail: `Vượt hạn mức thì tính năng nâng cao tạm khóa sau 7 ngày. ${STILL_SYNCING}`,
+      lead: `Đã dùng ${Math.floor((orders.ratio ?? 0) * 100)}% ${ofPeriod}${usedOfLimit}`,
+      detail: noOrderLock
+        ? noLockDetail
+        : `Vượt hạn mức thì tính năng nâng cao tạm khóa sau 7 ngày. ${STILL_SYNCING}`,
       dismissible: true,
     };
   }

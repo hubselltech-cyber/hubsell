@@ -93,7 +93,8 @@ export interface MyPlanResponse {
   exempt: boolean;
   /** false = khách cũ chưa gán thuê bao → không giới hạn gì. */
   hasSubscription: boolean;
-  plan: { id: string; code: string; name: string } | null;
+  /** `minOrdersPerMonth` khác null = gói tính theo số đơn đã chọn (Enterprise) — vượt không khóa. */
+  plan: { id: string; code: string; name: string; minOrdersPerMonth?: number | null } | null;
   subscription: {
     status: "ACTIVE" | "EXPIRED" | "CANCELLED";
     isTrial: boolean;
@@ -108,6 +109,12 @@ export interface MyPlanResponse {
     state: "ok" | "warn" | "over" | "locked";
     /** Hết ân hạn trần đơn sau mốc này — null khi chưa chạm 100%. */
     graceDeadline: string | null;
+    /**
+     * Kỳ đang đếm đơn [cycleStart, cycleEnd) của khách ĐÃ TRẢ TIỀN, tính từ giờ mua; null = đếm
+     * theo tháng dương lịch (dùng thử). Máy chủ trước 29/11/2026 không trả hai trường này.
+     */
+    cycleStart?: string | null;
+    cycleEnd?: string | null;
   };
   /**
    * Gói hết hạn: ân hạn `graceDays` ngày (lockDeadline) rồi khóa tầng nâng cao + ngừng đồng bộ.
