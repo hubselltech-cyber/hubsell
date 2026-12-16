@@ -13,8 +13,9 @@
 //     kế hoạch chạy không phụ thuộc thống kê, cùng khuôn services/order-list.ts. Chi phí có trần:
 //     đo prod 26/11 khoảng 0,93 trang đệm mỗi đơn đọc.
 // ============================================================
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import { orderIdsByReturnCode } from "./order-return-codes";
 
 /**
  * Khớp lỏng chỉ tìm trong đơn tạo trong chừng này ngày. 60 là số TỰ CHỌN: kiện hoàn về kho trong
@@ -40,6 +41,14 @@ export async function lookupChannelIds(ownerId: string, allowed: string[] | null
  */
 export function exactLookupWheres(code: string): Prisma.OrderWhereInput[] {
   return [{ trackingCode: code }, { orderCode: code }, { returnTrackingCode: code }];
+}
+
+/**
+ * Đơn mang mã yêu cầu Trả hàng / Hoàn tiền của sàn đúng bằng chuỗi quét / gõ (16/12/2026) — thử SAU ba mã
+ * trên, TRƯỚC khớp lỏng. Rỗng = không phải mã yêu cầu hoàn.
+ */
+export async function returnCodeLookupIds(channelIds: string[], code: string): Promise<string[]> {
+  return (await orderIdsByReturnCode(Prisma.sql`SELECT unnest(${channelIds}::text[]) AS "id"`, code)) ?? [];
 }
 
 /**

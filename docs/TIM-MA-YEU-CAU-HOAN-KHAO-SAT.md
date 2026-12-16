@@ -1,6 +1,6 @@
 # Tìm đơn bằng mã yêu cầu Trả hàng / Hoàn tiền — KHẢO SÁT
 
-> **Hiện trạng 16/12/2026:** anh duyệt cả 6 điểm mục 9. **Lát 1 (lưu mã) đã push 16/12** (mục 12). Lát 2 (ô tìm) và lát 3 (hiện mã) chưa làm.
+> **Hiện trạng 16/12/2026:** anh duyệt cả 6 điểm mục 9. **Lát 1 (lưu mã) LIVE 21:10 16/12 (`343dd040`), đã xác nhận mã của khách trên prod** (mục 12). **Lát 2 (ô tìm) đã push 16/12** (mục 13). Lát 3 (hiện mã) chưa làm.
 > Khảo sát tối 16/12/2026 theo lịch anh hẹn ("Đặt lịch khảo sát tối làm. 20h tối nay").
 > **Vòng hai ~20:15–21:00 cùng tối** (anh: "nếu thêm cột có thể ảnh hưởng tới mô hình lớn. Em khảo sát lại một vòng nữa trước khi làm"): số đo + chỗ vòng một sai ở mục 11; các mục 1, 3, 5, 8, 9 đã sửa theo vòng hai.
 > Mục 1–11 là phần khảo sát (lúc đó chưa sửa mã). Nhãn: **[kiểm]** = đọc mã / số prod / tài liệu; **[suy]** = suy luận.
@@ -135,7 +135,7 @@ Rủi ro:
 
 ## 10. Chưa kiểm
 
-- Chưa gọi sàn đối chiếu `2612140TTDKJX6K` ↔ `261213R1B2GVN1`.
+- ~~Chưa gọi sàn đối chiếu `2612140TTDKJX6K` ↔ `261213R1B2GVN1`.~~ Đã xác nhận trên prod (mục 12).
 - Chưa nhìn Seller Center của sàn nào; chưa xem mã thật của TikTok, Lazada. Trang tài liệu `search-returns` của TikTok không đọc được nội dung.
 - Chưa đếm tỷ lệ đơn có từ hai yêu cầu: Hubsell chưa lưu mã nên không đếm được.
 - Câu tìm mới đã đo kế hoạch ở máy dev với dữ liệu giả (mục 11.3), chưa đo trên prod.
@@ -192,7 +192,7 @@ Cùng cách "khớp đúng trước" áp cho mã đơn và mã vận đơn sẽ 
 ### 11.6. Chưa chắc
 
 - Số đo lấy từ dữ liệu giả ở máy dev; sau lát 1 phải đọc lại trên prod cỡ bảng, số câu ghi, kế hoạch của câu tra mã.
-- Vẫn chưa xác nhận `2612140TTDKJX6K` là `return_sn` (lát 1 trả lời, nên lên prod trước 21/12).
+- ~~Vẫn chưa xác nhận `2612140TTDKJX6K` là `return_sn`.~~ Đã xác nhận (mục 12).
 
 ## 12. Lát 1 — lưu mã (16/12/2026)
 
@@ -211,9 +211,15 @@ Chỉ lưu mã. Khách chưa thấy gì khác, ô tìm chưa đổi, không thê
 
 **Đã kiểm** (DB dev): `order-return-codes-db.test.ts` 9 / 9, gồm hủy rồi mở lại = 2 mã, chỉ hoàn tiền, đơn chưa có trên Hubsell, TikTok để đơn sang lượt sau, TikTok quá tải giữa lượt, yêu cầu hủy Lazada không lưu, hai luồng ghi cùng lúc, ghi lỗi, không đụng dòng đơn, xóa gian. `npm run build` sạch. Câu ghi 100 mã cũ 1,5 ms; xóa lô 1.000 mã 12–15 ms trong bảng 400.000 mã; hai kế hoạch đều đi khóa chính. Cả bộ test backend 4.003 đạt / 7 đỏ; cả 7 đỏ y hệt khi chạy với mã gốc (6 ca sổ cái trên DB dev + `no-module-state` ở `health-watch.ts` từ `0f481ca9`).
 
-**Chưa kiểm:** chưa chạy với dữ liệu sàn thật.
+**Trên prod 21:18 16/12** (8 phút sau khi worker chạy bản mới, chỉ đọc):
 
-**Sau khi lên prod** (nên trước 21/12, chờ một lượt quét 7 ngày, tối đa khoảng 1 giờ): đếm mã theo sàn, tra `2612140TTDKJX6K` có ra `261213R1B2GVN1` không, tìm log `[Return-codes]`.
+- `2612140TTDKJX6K` → đơn `261213R1B2GVN1`: **đúng là `return_sn`**. Hết điểm chưa chắc ở mục 10 và 11.6.
+- 5.629 mã: Shopee 484 (23 gian, đều 15 ký tự), TikTok 5.097 (44 gian, đều 19 ký tự) lúc 21:18; Lazada chưa có. Mọi mã đều trỏ tới đơn có trên Hubsell. 150 đơn có từ hai mã (~3 %).
+- 76 câu ghi, trung bình 6,5 ms, lâu nhất 172 ms; 1,9 MB nhật ký ghi; bảng 1,3 MB. Log worker không có lỗi `[Return-codes]`.
+
+**Chưa kiểm:** mã thật của Lazada (2 gian, chưa có yêu cầu nào trong lượt quét); trên Seller Center TikTok khách có thấy đúng dãy 19 số này không.
+
+Câu kiểm lại:
 
 ```sql
 SELECT c."channelName", count(*), min(length(r.code)), max(length(r.code))
@@ -222,3 +228,26 @@ SELECT "orderCode" FROM order_return_codes WHERE code = '2612140TTDKJX6K';
 ```
 
 Lùi lại: quay lại bản mã trước là đủ, bảng để nguyên không ảnh hưởng gì.
+
+## 13. Lát 2 — ô tìm nhận mã yêu cầu hoàn (16/12/2026)
+
+Không migration, không gọi thêm sàn, không đổi giao diện. App dùng chung máy chủ nên không cần OTA.
+
+| Đường | Dùng ở | Cách gắn |
+|---|---|---|
+| `GET /api/orders`, `/stats`, `/pick-summary`, `/process-queue` | Xử lý đơn hàng (web, app), Xuất Excel, thống kê bốc hàng, làm cả nhóm | `resolveReturnCodeSearch` (`services/order-list.ts`) điền `searchOrderIds` trước khi dựng bộ lọc; hai bản lọc Prisma và SQL cùng lọc theo id |
+| `GET /api/warehouse/returns` | Đối soát đơn hoàn (web, app) | `orderIdsByReturnCode`; kèm sửa lỗi ô tìm không nhận mã vận đơn chiều hoàn |
+| `GET /api/orders/lookup` | Ô quét, màn quét trên app | `returnCodeLookupIds`: sau ba mã cũ, trước khớp lỏng |
+
+- Chỉ tra khi chuỗi gồm chữ và số, từ 10 ký tự (số tự chọn). Phải khớp đúng cả mã, không phân biệt hoa thường.
+- Trượt mã thì chạy y câu tìm cũ. Trúng thì thay hẳn cụm "có chứa", kèm đơn có mã đơn đúng bằng chuỗi gõ.
+- Ở Đối soát đơn hoàn, gõ mã yêu cầu hoàn vào **ô quét** rồi Enter là ghi "Đã nhận hàng" luôn, giống gõ mã đơn hiện nay.
+- Đơn chỉ hoàn tiền tìm được ở Xử lý đơn hàng, không hiện ở Đối soát đơn hoàn (bảng đó chỉ có đơn chờ hàng về), như khi tìm mã đơn.
+
+**Đã kiểm:** `order-search-return-code-db.test.ts` 9 / 9, gọi thẳng API: sáu đường ra cùng một đơn, gõ chữ thường / dính khoảng trắng, yêu cầu đã hủy, trùng số với mã đơn khác, nhân viên chỉ thấy gian được phân, mã của shop khác không ra. Cả bộ 4.012 đạt / 7 đỏ có sẵn như lát 1. Web local: gõ thử ở ba ô đều ra đúng.
+
+**Rào kế hoạch** (`scripts/plan-fence.ts`, thêm 6 câu; shop 40.000 đơn, 1 triệu mã): tra trúng 13 trang, trượt 8, lấy trang theo id 9 / 43 (biết giá trị / kế hoạch chung), trần đặt 100.
+
+**Chưa kiểm:** app trên máy thật; thời gian câu tra trên prod.
+
+**Sau khi lên prod:** tìm `2612140TTDKJX6K` ở shop của khách phải ra `261213R1B2GVN1`. Lùi lại: quay lại bản mã trước.

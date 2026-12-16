@@ -8,6 +8,8 @@ import { parseDateRange } from "../lib/date-range";
 import { complaintDueOf, complaintDueView } from "../lib/return-complaint-due";
 import { loadComplaintDueSoon } from "../lib/return-complaint-due-sql";
 import { attachItemImages } from "../services/item-images";
+import { scopeChannelsSql } from "../services/order-list";
+import { orderIdsByReturnCode } from "../services/order-return-codes";
 import {
   BULK_DAMAGED_FROM,
   BULK_RECEIVE_FROM,
@@ -157,11 +159,17 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
     };
 
     // Phạm vi + ô tìm — nền chung cho số trên thẻ; hai bộ lọc xếp chồng lên trên.
-    const searchWhere: Prisma.OrderWhereInput = search
+    // Trúng mã yêu cầu hoàn của sàn thì lọc thẳng theo id đơn; không thì "có chứa" như trước.
+    const returnCodeIds = search ? await orderIdsByReturnCode(scopeChannelsSql(channelScope(req)), search) : null;
+    const searchWhere: Prisma.OrderWhereInput = returnCodeIds
+      ? { id: { in: returnCodeIds } }
+      : search
       ? {
           OR: [
             { orderCode: { contains: search, mode: "insensitive" as const } },
             { trackingCode: { contains: search, mode: "insensitive" as const } },
+            // Mã vận đơn chiều hoàn (16/12/2026): bảng hiện dòng "Hoàn: …" nên phải tìm được mã đó.
+            { returnTrackingCode: { contains: search, mode: "insensitive" as const } },
             { customerName: { contains: search, mode: "insensitive" as const } },
           ],
         }

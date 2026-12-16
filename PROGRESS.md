@@ -6,11 +6,20 @@
 
 ---
 
-## Phiên 16/12 (~21:00) — Lưu mã yêu cầu hoàn, LÁT 1 — anh: "Duyệt, làm lát 1" → "Commit + push" — ĐÃ PUSH
+## Phiên 16/12 (~21:20–21:40) — Ô tìm nhận mã yêu cầu hoàn, LÁT 2 — anh: "Làm tiếp lát 2 nhé" → "Commit + push" — ĐÃ PUSH
+
+- Sáu đường tìm / quét đơn nhận mã yêu cầu Trả hàng / Hoàn tiền: tra đúng mã trước, trúng thì lọc theo id, trượt thì tìm như cũ. Sửa kèm: ô tìm Đối soát đơn hoàn nhận mã vận đơn chiều hoàn. Không migration, không OTA.
+- Kiểm: test mới 9 / 9 gọi thẳng API; cả bộ 4.012 đạt / 7 đỏ có sẵn; `plan-fence` thêm 6 câu, 8–43 trang; gõ thử ba ô trên web local. Chưa thử app trên máy thật.
+- Chi tiết: docs/TIM-MA-YEU-CAU-HOAN-KHAO-SAT.md mục 13. Lát 3 (dòng nhỏ hiện mã) chưa làm.
+
+---
+
+## Phiên 16/12 (~21:00) — Lưu mã yêu cầu hoàn, LÁT 1 — anh: "Duyệt, làm lát 1" → "Commit + push" — LIVE 21:10 `343dd040`
 
 - Bảng mới `order_return_codes` (migration `20261216210000`) + `services/order-return-codes.ts`; ba luồng đọc yêu cầu hoàn Shopee / TikTok / Lazada ghi mã trước khi xử lý từng đơn; xóa gian thì xóa mã theo lô. Không gọi thêm sàn, không đụng `Order`, ô tìm chưa đổi.
 - Kiểm: test mới 9 / 9, build sạch. Cả bộ test backend 4.003 đạt / 7 đỏ; cả 7 đỏ y hệt khi chạy với mã gốc (6 ca sổ cái trên DB dev + `no-module-state` ở `health-watch.ts` từ `0f481ca9`).
-- Chi tiết + câu kiểm sau khi lên prod: docs/TIM-MA-YEU-CAU-HOAN-KHAO-SAT.md mục 12. Nên lên prod trước 21/12 để tự xác nhận mã của khách.
+- Chi tiết + câu kiểm sau khi lên prod: docs/TIM-MA-YEU-CAU-HOAN-KHAO-SAT.md mục 12.
+- **Prod 21:18 (chỉ đọc):** 5.629 mã (Shopee, TikTok; Lazada chưa có), `2612140TTDKJX6K` ra đúng đơn `261213R1B2GVN1`; 76 câu ghi trung bình 6,5 ms; log không lỗi. Lát 2 (ô tìm) chờ anh gọi.
 - Chú thích chỉ mục 01/12 trong `prisma/schema.prisma` và migration đi kèm vẫn cố ý để ngoài commit.
 
 ---

@@ -25,9 +25,10 @@ import {
   pinnedOrderIdsBySku,
   pinnedOrderWhere,
   restOrderIdsPage,
+  resolveReturnCodeSearch,
   restOrderWhere,
 } from "../services/order-list";
-import { exactLookupWheres, lookupChannelIds, looseLookupIds } from "../services/order-lookup";
+import { exactLookupWheres, lookupChannelIds, looseLookupIds, returnCodeLookupIds } from "../services/order-lookup";
 import { getLabelStore, loadSavedLabel, LABEL_ARCHIVE_DAYS } from "../services/label-archive";
 import { applySavedLabelTemplate, buildPrintFile } from "../services/label-print";
 import { summarizePickLines } from "../lib/pick-summary";
@@ -105,8 +106,9 @@ function isStatus(value: unknown): value is ShippingStatus {
  * danh sách (GET /) lẫn thống kê (GET /stats) để hai nơi luôn cùng phạm vi.
  * Luật lọc nằm ở services/order-list.ts (có bản SQL song song cho câu lấy trang).
  */
-function ordersWhere(req: AuthRequest): Prisma.OrderWhereInput {
-  return orderListWhere(channelScope(req), parseOrderListFilters(req.query));
+async function ordersWhere(req: AuthRequest): Promise<Prisma.OrderWhereInput> {
+  const scope = channelScope(req);
+  return orderListWhere(scope, await resolveReturnCodeSearch(scope, parseOrderListFilters(req.query)));
 }
 
 /** Cỡ trang lớn nhất của bảng Đơn hàng web = số đơn tích được một lần (bằng BULK_MAX). */
@@ -124,7 +126,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
     // truy vấn. 27/11/2026 nâng 100 → 300 (khách kho lớn chuẩn bị 300 đơn một lần).
     const pageSize = Math.min(LIST_PAGE_MAX, Math.max(1, Number(req.query.pageSize) || 20));
     const scope = channelScope(req);
-    const filters = parseOrderListFilters(req.query);
+    const filters = await resolveReturnCodeSearch(scope, parseOrderListFilters(req.query));
     const where = orderListWhere(scope, filters);
     // ?sort=oldest|sku (01/12/2026) — chỉ có tác dụng ở tab Chờ xử lý / Đã xử lý và chỉ đổi thứ tự
     // nhóm "đơn thường"; nhóm ghim bên dưới giữ nguyên. Phiếu in ra theo thứ tự bảng.
@@ -308,10 +310,11 @@ router.get("/stats", async (req: AuthRequest, res, next) => {
       : 0;
     const since =
       days > 0 ? new Date(Date.now() - days * 24 * 60 * 60 * 1000) : null;
+    const listWhere = await ordersWhere(req);
     const rows = await prisma.orderItem.findMany({
       where: {
         order: {
-          ...ordersWhere(req),
+          ...listWhere,
           // Đè MỌI lựa chọn trạng thái từ query — phiếu bốc hàng chỉ có
           // nghĩa với đơn vừa về, chưa xử lý
           shippingStatus: ShippingStatus.PENDING,
@@ -475,9 +478,10 @@ router.get("/pick-summary", async (req: AuthRequest, res, next) => {
       res.status(400).json({ error: `Chỉ xem được tối đa ${PICK_DELIVERED_MAX_DAYS} ngày một lần` });
       return;
     }
+    const listWhere = await ordersWhere(req);
     const where: Prisma.OrderWhereInput = delivered
-      ? { AND: [ordersWhere(req), { deliveredAt: delivered }] }
-      : ordersWhere(req);
+      ? { AND: [listWhere, { deliveredAt: delivered }] }
+      : listWhere;
     const groupKeys: ["channelSku", "productName"] = ["channelSku", "productName"];
     const [orderCount, lines, expressLines] = await Promise.all([
       prisma.order.count({ where }),
@@ -566,7 +570,7 @@ router.get("/process-queue", async (req: AuthRequest, res, next) => {
       return;
     }
     const base: Prisma.OrderWhereInput = {
-      ...ordersWhere(req),
+      ...(await ordersWhere(req)),
       shippingStatus: stage === "ARRANGE" ? ShippingStatus.PENDING : ShippingStatus.PROCESSED,
       ...(stage === "ARRANGE"
         ? { labelPrintedAt: undefined, packingDoneAt: undefined }
@@ -1398,7 +1402,7 @@ router.post("/bulk/mark-printed", async (req: AuthRequest, res, next) => {
  * Máy quét bắn ra chuỗi gì thì tra chuỗi đó: tem vận đơn Shopee/TikTok in cả
  * mã vận đơn lẫn mã đơn, và mã QR thường chứa thêm ký tự thừa. Nên thử lần
  * lượt: khớp chính xác mã vận đơn (CẢ HAI CHIỀU — kiện hoàn Shopee mang mã
- * riêng ở returnTrackingCode) → mã đơn → cuối cùng mới khớp lỏng (chứa).
+ * riêng ở returnTrackingCode) → mã đơn → mã yêu cầu hoàn → cuối cùng mới khớp lỏng (chứa).
  * Khớp lỏng để cuối vì nó dễ ra nhiều kết quả; ra nhiều thì báo rõ chứ không
  * đoán bừa lấy đơn đầu tiên — quét nhầm đơn là cộng kho nhầm sản phẩm.
  *
@@ -1446,7 +1450,7 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
       },
     };
 
-    /** Một lượt tra trọn vẹn: khớp chính xác → khớp lỏng. Phần đọc database ở services/order-lookup.ts. */
+    /** Một lượt tra trọn vẹn: khớp chính xác → mã yêu cầu hoàn → khớp lỏng. Phần đọc database ở services/order-lookup.ts. */
     const findByCode = async () => {
       const channelIds = await lookupChannelIds(req.ownerId!, req.allowedChannelIds ?? null);
       if (channelIds.length === 0) return { order: null, ambiguous: null };
@@ -1458,7 +1462,15 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
         if (exact) return { order: exact, ambiguous: null };
       }
 
-      // 2) Khớp lỏng — dành cho mã quét thiếu tiền tố / hậu tố của sàn
+      // 2) Mã yêu cầu Trả hàng / Hoàn tiền của sàn (16/12/2026)
+      const byReturnCode = await returnCodeLookupIds(channelIds, code);
+      if (byReturnCode.length > 0) {
+        const found = await prisma.order.findMany({ where: { id: { in: byReturnCode } }, include });
+        if (found.length > 1) return { order: null, ambiguous: found };
+        if (found.length === 1) return { order: found[0], ambiguous: null };
+      }
+
+      // 3) Khớp lỏng — dành cho mã quét thiếu tiền tố / hậu tố của sàn
       if (code.length < 6) return { order: null, ambiguous: null };
       const ids = await looseLookupIds(channelIds, code);
       if (ids.length === 0) return { order: null, ambiguous: null };
@@ -1491,7 +1503,7 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
       }
     }
 
-    // 3) TỰ CHỮA LÀNH — tra trượt thì hỏi thẳng sàn rồi tra lại một lần.
+    // TỰ CHỮA LÀNH — tra trượt thì hỏi thẳng sàn rồi tra lại một lần.
     if (!order && !ambiguous && !fast) {
       const now = Date.now();
       const last = lastLookupSyncAt.get(req.ownerId!) ?? 0;

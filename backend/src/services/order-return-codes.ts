@@ -12,6 +12,7 @@
 //   · Lỗi ghi mã KHÔNG làm hỏng lượt đồng bộ: hàm tự nuốt và ghi log.
 // ============================================================
 
+import { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 
 export interface ReturnCodeEntry {
@@ -94,4 +95,49 @@ export async function recordReturnCodes(channelId: string, entries: Iterable<Ret
     console.error(`[Return-codes] Không lưu được mã yêu cầu hoàn của gian ${channelId}:`, (err as Error).message);
   }
   return inserted;
+}
+
+// ============================================================
+// TÌM ĐƠN BẰNG MÃ YÊU CẦU HOÀN (lát 2, 16/12/2026)
+//
+// Tra ĐÚNG CẢ MÃ trước, trúng thì nơi gọi lọc theo id đơn THAY cho cụm "có chứa"; trượt thì tìm như cũ.
+// ⛔ Không nối bảng mã vào cụm OR của ô tìm: Postgres sẽ quét cả bảng mã (đo ~1,6 giây, docs mục 11.3).
+// ============================================================
+
+/**
+ * Chuỗi ngắn hơn chừng này thì không tra (mức tự chọn, chỉ để bớt câu thừa): Shopee 15 ký tự, TikTok 19
+ * số trên prod 16/12/2026; Lazada chưa thấy mã thật nên để dư.
+ */
+const SEARCH_MIN_LENGTH = 10;
+
+/** Chuỗi gõ / quét được có thể là mã yêu cầu hoàn → mã đã chuẩn hóa; không thì null (khỏi hỏi database). */
+export function returnCodeNeedle(raw: string): string | null {
+  const code = normalizeReturnCode(raw);
+  return code && code.length >= SEARCH_MIN_LENGTH && /^[A-Z0-9]+$/.test(code) ? code : null;
+}
+
+/** Đơn mang mã yêu cầu hoàn này. `channels` = câu con trả cột "id" của các gian được xem. */
+export function returnCodeOrdersSql(channels: Prisma.Sql, code: string): Prisma.Sql {
+  return Prisma.sql`
+    SELECT o."id"
+    FROM (${channels}) ch
+    JOIN "order_return_codes" r ON r."channelId" = ch."id" AND r."code" = ${code}
+    JOIN "Order" o ON o."channelId" = r."channelId" AND o."orderCode" = r."orderCode"`;
+}
+
+/**
+ * Id các đơn khớp mã yêu cầu hoàn trong các gian được xem. Null = không phải mã yêu cầu hoàn (hoặc đơn
+ * chưa có trên Hubsell) → nơi gọi tìm như thường. Trúng thì kèm luôn đơn có MÃ ĐƠN đúng bằng chuỗi đó,
+ * để hai loại mã lỡ trùng số không che nhau.
+ */
+export async function orderIdsByReturnCode(channels: Prisma.Sql, raw: string): Promise<string[] | null> {
+  const code = returnCodeNeedle(raw);
+  if (!code) return null;
+  const hits = await prisma.$queryRaw<{ id: string }[]>(returnCodeOrdersSql(channels, code));
+  if (hits.length === 0) return null;
+  const sameOrderCode = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT o."id"
+    FROM (${channels}) ch
+    JOIN "Order" o ON o."channelId" = ch."id" AND o."orderCode" = ${code}`;
+  return [...new Set([...hits, ...sameOrderCode].map((r) => r.id))];
 }

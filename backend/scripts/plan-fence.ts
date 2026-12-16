@@ -38,6 +38,8 @@ import { prisma } from "../src/lib/prisma";
 import { stockoutGateSql, stockoutSql } from "../src/services/ops-alerts";
 import { ledgerFreshnessSql, ledgerScopeSql } from "../src/services/order-ledger";
 import { LEDGER_FORMULA_VERSION } from "../src/lib/order-ledger";
+import { parseOrderListFilters, restOrderNewestSql, scopeChannelsSql } from "../src/services/order-list";
+import { returnCodeOrdersSql } from "../src/services/order-return-codes";
 
 const SCHEMA = "planfence";
 const REUSE = process.argv.includes("--reuse");
@@ -73,7 +75,7 @@ async function build(): Promise<void> {
   const t0 = Date.now();
   await ddl(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
   await ddl(`CREATE SCHEMA ${SCHEMA}`);
-  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem"]) {
+  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem", "order_return_codes"]) {
     await ddl(`CREATE TABLE ${SCHEMA}."${t}" (LIKE public."${t}" INCLUDING DEFAULTS INCLUDING INDEXES)`);
   }
   // Sổ thật chia mảnh theo tháng; ở đây một bảng thường cùng cột + cùng chỉ mục là đủ để tái hiện ca "mục
@@ -129,6 +131,12 @@ async function build(): Promise<void> {
     UNION ALL SELECT 'pf-o-oos-' || g, 'pf-ch-oos', 'PFOOS-' || g, 'x', (now() AT TIME ZONE 'UTC') - (g % 29) * INTERVAL '1 day'
     FROM generate_series(1, 12000) g`);
 
+  // Mã yêu cầu hoàn: ~1 triệu mã, trỏ về đơn của chính gian (phần lớn mã đơn không có trong bảng đơn giả).
+  await ddl(`
+    INSERT INTO ${SCHEMA}.order_return_codes ("channelId", code, "orderCode")
+    SELECT c.id, 'RC' || lpad(g::text, 13, '0'), CASE WHEN c.id = 'pf-ch-big' THEN 'PFBIG-' ELSE 'PF' || substr(c.id, 7) || '-' END || g
+    FROM ${SCHEMA}."Channel" c, generate_series(1, 4000) g`);
+
   // Dòng hàng: nền + shop nhiều đơn không mang productId (không dùng kho); shop danh mục lớn bán hàng CÒN
   // tồn (số không chia hết cho 5); shop hết hàng cứ 10 đơn có 1 đơn chạm hàng đã hết.
   await ddl(`
@@ -155,7 +163,7 @@ async function build(): Promise<void> {
     FROM generate_series(1, 300) n, generate_series(1, 1000) g`);
   await ddl(`UPDATE ${SCHEMA}.order_ledger SET "formulaVersion" = ${LEDGER_FORMULA_VERSION}, "dirtyAt" = NULL`);
 
-  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem", "order_ledger"]) {
+  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem", "order_return_codes", "order_ledger"]) {
     await ddl(`ANALYZE ${SCHEMA}."${t}"`);
   }
   console.log(`[plan-fence] dựng dữ liệu xong sau ${((Date.now() - t0) / 1000).toFixed(1)} giây`);
@@ -258,6 +266,12 @@ interface Check {
 const since = new Date(Date.now() - 30 * 86_400_000);
 const ORDER_TABLES = ["Order", "OrderItem"];
 
+// ── Ô tìm bằng mã yêu cầu hoàn (16/12/2026) ──
+const RC_SCOPE = { userId: BIG_NO_WH };
+const RC_HIT = "RC0000000001234";
+const rcList = (query: Record<string, unknown>) =>
+  restOrderNewestSql(RC_SCOPE, { ...parseOrderListFilters(query), searchOrderIds: ["pf-o-big-1234"] }, 0, 300, Boolean(query.shippingStatus));
+
 // Số đo lúc viết (12/12/2026, Postgres 17.10 ở máy) ghi cạnh từng trần: biết giá trị / kế hoạch chung.
 const CHECKS: Check[] = [
   // ── Cảnh báo cháy hàng (services/ops-alerts.ts, lát 4.2) ──
@@ -268,6 +282,13 @@ const CHECKS: Check[] = [
   { name: "cháy hàng — CỔNG, shop có hàng hết đang bán", sql: () => stockoutGateSql(OOS_SELLING), maxPages: 400, mustNotTouch: ORDER_TABLES },
   { name: "cháy hàng — câu chính, shop 40.000 đơn (cổng đã chặn; chỉ in)", sql: () => stockoutSql(BIG_NO_WH, since) },
   { name: "cháy hàng — câu chính, shop có hàng hết đang bán (được phép nặng; chỉ in)", sql: () => stockoutSql(OOS_SELLING, since) },
+  // ── Ô tìm đơn bằng mã yêu cầu hoàn (services/order-return-codes.ts + order-list.ts), shop 40.000 đơn, 1 triệu mã ──
+  { name: "mã yêu cầu hoàn — tra trúng", sql: () => returnCodeOrdersSql(scopeChannelsSql(RC_SCOPE), RC_HIT), maxPages: 100 },
+  { name: "mã yêu cầu hoàn — tra trượt", sql: () => returnCodeOrdersSql(scopeChannelsSql(RC_SCOPE), "KHONGCOMANAY"), maxPages: 100, mustNotTouch: ORDER_TABLES },
+  { name: "mã yêu cầu hoàn — tra từ màn quét (danh sách gian)", sql: () => returnCodeOrdersSql(Prisma.sql`SELECT unnest(${["pf-ch-big"]}::text[]) AS "id"`, RC_HIT), maxPages: 100 },
+  { name: "mã yêu cầu hoàn — lấy trang theo id, tab Tất cả", sql: () => rcList({}), maxPages: 100 },
+  { name: "mã yêu cầu hoàn — lấy trang theo id, tab Chờ xử lý", sql: () => rcList({ shippingStatus: "PENDING" }), maxPages: 100 },
+  { name: "mã yêu cầu hoàn — lấy trang theo id, tab Đã giao", sql: () => rcList({ shippingStatus: "DELIVERED" }), maxPages: 100 },
   // ── Sổ cái đơn (services/order-ledger.ts) ──
   // Câu đang chạy chưa có trần: nó lội qua mục chỉ mục chết (ca thật 12/12/2026), chưa có cách sửa an toàn.
   { name: "sổ sạch chưa — câu đang chạy, 300.000 mục chỉ mục chết (chỉ in)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) },

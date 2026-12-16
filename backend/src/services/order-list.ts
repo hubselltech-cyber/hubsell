@@ -23,6 +23,7 @@
 import { Carrier, Prisma, ReturnStatus, ShippingStatus } from "@prisma/client";
 import type { ChannelScope } from "../lib/channel-filter";
 import { prisma } from "../lib/prisma";
+import { orderIdsByReturnCode } from "./order-return-codes";
 import { EXPRESS_KEYWORDS, expressShippingWhere, notExpressShippingWhere } from "./shipping";
 
 /** Trạng thái còn nằm trong tay shop — đơn hỏa tốc ở các trạng thái này được ghim đầu bảng. */
@@ -39,6 +40,11 @@ export interface OrderListFilters {
   orderType: "single" | "multi" | null;
   returnStatus: ReturnStatus | null;
   search: string;
+  /**
+   * Đơn trúng MÃ YÊU CẦU HOÀN của ô tìm (resolveReturnCodeSearch). Có thì lọc theo id, THAY cho cụm "có
+   * chứa" của `search`; bỏ trống = tìm như thường.
+   */
+  searchOrderIds?: string[];
 }
 
 /**
@@ -96,6 +102,16 @@ export function parseOrderListFilters(query: Record<string, unknown>): OrderList
   };
 }
 
+/**
+ * Ô tìm nhận cả mã yêu cầu Trả hàng / Hoàn tiền của sàn (16/12/2026, docs/TIM-MA-YEU-CAU-HOAN-KHAO-SAT.md).
+ * Phải gọi TRƯỚC khi dựng bộ lọc ở mọi đường dùng chung bộ lọc này (danh sách, thống kê bốc hàng, làm hàng
+ * loạt theo bộ lọc) — sót một đường thì bảng hiện 1 đơn mà nút làm hàng loạt ra số khác.
+ */
+export async function resolveReturnCodeSearch(scope: ChannelScope, f: OrderListFilters): Promise<OrderListFilters> {
+  const ids = await orderIdsByReturnCode(scopeChannelsSql(scope), f.search);
+  return ids ? { ...f, searchOrderIds: ids } : f;
+}
+
 /** Số điện thoại trong ô tìm: bỏ dấu cách / chấm / gạch để "0901 234 567" khớp "0901234567". */
 function phoneNeedle(search: string): string {
   return search.replace(/[\s.-]/g, "");
@@ -133,7 +149,10 @@ export function orderListWhere(scope: ChannelScope, f: OrderListFilters): Prisma
     ...(f.returnStatus ? { returnStatus: f.returnStatus } : {}),
     // Ô tìm kiếm đa năng: gõ gì cũng ra — mã đơn, tên khách, số điện thoại
     // hoặc mã vận đơn (chiều đi lẫn chiều hoàn — kho gõ vài số cuối trên tem hoàn cũng ra, 04/10).
-    ...(f.search
+    // Trúng mã yêu cầu hoàn thì lọc thẳng theo id đơn (resolveReturnCodeSearch).
+    ...(f.searchOrderIds
+      ? { id: { in: f.searchOrderIds } }
+      : f.search
       ? {
           OR: [
             { orderCode: { contains: f.search, mode: "insensitive" as const } },
@@ -200,7 +219,9 @@ export function orderListFilterSql(
   if (f.orderType === "single") conds.push(Prisma.sql`${o}."itemCount" = 1`);
   else if (f.orderType === "multi") conds.push(Prisma.sql`${o}."itemCount" > 1`);
   if (f.returnStatus) conds.push(Prisma.sql`${o}."returnStatus" = ${f.returnStatus}::"ReturnStatus"`);
-  if (f.search) {
+  if (f.searchOrderIds) {
+    conds.push(Prisma.sql`${o}."id" = ANY(${f.searchOrderIds}::text[])`);
+  } else if (f.search) {
     const p = containsPattern(f.search);
     conds.push(Prisma.sql`(
       ${o}."orderCode" ILIKE ${p}
@@ -252,7 +273,7 @@ function restOrderSql(alias = "o"): Prisma.Sql {
 }
 
 /** Các gian trong tầm nhìn — bản SQL của ChannelScope (chủ shop, gian được phân công, lọc theo sàn). */
-function scopeChannelsSql(scope: ChannelScope): Prisma.Sql {
+export function scopeChannelsSql(scope: ChannelScope): Prisma.Sql {
   const conds: Prisma.Sql[] = [Prisma.sql`c."userId" = ${scope.userId}`];
   if (typeof scope.id === "string") conds.push(Prisma.sql`c."id" = ${scope.id}`);
   else if (scope.id) conds.push(Prisma.sql`c."id" = ANY(${scope.id.in}::text[])`);
@@ -289,7 +310,19 @@ export async function restOrderIdsPage(
   // được chỉ mục đó. Qua tham số ($n::"ShippingStatus") Postgres không chứng minh được câu khớp vị từ
   // chỉ mục — đo local 01/12/2026 (gian 326.000 đơn, 13.000 đơn / tab): 11.722 trang đệm, ~300 ms / lượt.
   const inlineStatus = Boolean(f.shippingStatus && SORTABLE_STATUSES.includes(f.shippingStatus));
-  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+  const rows = await prisma.$queryRaw<{ id: string }[]>(restOrderNewestSql(scope, f, s, t, inlineStatus));
+  return rows.map((r) => r.id);
+}
+
+/** Câu lấy trang "mới nhất trước" — tách hàm để scripts/plan-fence.ts đo đúng câu của mã thật. */
+export function restOrderNewestSql(
+  scope: ChannelScope,
+  f: OrderListFilters,
+  s: number,
+  t: number,
+  inlineStatus: boolean
+): Prisma.Sql {
+  return Prisma.sql`
     SELECT t."id"
     FROM (${scopeChannelsSql(scope)}) ch
     CROSS JOIN LATERAL (
@@ -304,8 +337,7 @@ export async function restOrderIdsPage(
     ORDER BY t."createdAt" DESC, t."id" DESC
     OFFSET ${s}::int
     LIMIT ${t}::int
-  `);
-  return rows.map((r) => r.id);
+  `;
 }
 
 /**
