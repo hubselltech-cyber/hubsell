@@ -33,6 +33,7 @@ import { prisma } from "../../lib/prisma";
 import { PLATFORM_FEE_RATE } from "../../marketplace/mockMarketplace";
 import { PLATFORM_RETURN_DONE_STATUSES } from "../invoice/adjust-order";
 import { autoAdjustOnPlatformReturn } from "../../services/invoice-requests";
+import { recordReturnCodes } from "../../services/order-return-codes";
 import {
   getOrderDetail,
   getReturnDetail,
@@ -336,6 +337,14 @@ const RETURN_ORDER_SELECT = {
   items: { select: { id: true, channelSku: true, externalId: true, returnedQuantity: true } },
 } as const;
 
+/** Lưu return_sn để tìm đơn bằng mã yêu cầu hoàn — gọi trước khi xử lý từng đơn. */
+function recordShopeeReturnCodes(channelId: string, entries: ShopeeReturnEntry[]): Promise<number> {
+  return recordReturnCodes(
+    channelId,
+    entries.map((e) => ({ code: e.return_sn, orderCode: e.order_sn }))
+  );
+}
+
 /** Ngữ cảnh một lượt ghi yêu cầu hoàn vào đơn — dùng chung lượt quét thường và lượt quét bù. */
 interface ShopeeReturnApplyCtx {
   channel: Channel;
@@ -620,6 +629,7 @@ export async function syncShopeeReturns(
   const entries = [...bySn.values()];
   result.scanned = entries.length;
   if (entries.length === 0) return result;
+  await recordShopeeReturnCodes(channel.id, entries);
 
   // (2) Gom theo đơn — một đơn có thể có nhiều yêu cầu (hủy rồi mở lại).
   const byOrder = new Map<string, ShopeeReturnEntry[]>();
@@ -750,6 +760,7 @@ export async function backfillShopeeReturnsByOrder(
       if (group.length > 0) {
         result.scanned += group.length;
         result.withReturns++;
+        await recordShopeeReturnCodes(channel.id, group);
         await applyShopeeReturnGroup(ctx, o.orderCode, group);
       }
       // Đóng mốc: đơn sàn không có yêu cầu hoàn nào cũng không hỏi lại.
@@ -887,6 +898,7 @@ export async function syncShopeeReturnsForOrder(
   result.scanned = group.length;
   if (group.length > 0) {
     result.withReturns = true;
+    await recordShopeeReturnCodes(channel.id, group);
     await applyShopeeReturnGroup(ctx, orderCode, group);
   }
   return result;

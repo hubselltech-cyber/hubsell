@@ -549,6 +549,7 @@ model Channel {
   appAuths              ChannelAppAuth[] // ủy quyền cho app phụ của Hubsell trên cùng gian (Hubsell Ads)
   tiktokAdsStoreLink    TiktokAdsStoreLink? // TKQC TikTok (Marketing API) đang chạy GMV Max cho gian này
   tiktokWalletTxns      TiktokWalletTxn[] // sổ cái ví TikTok (SETTLE/WITHDRAW/PAYMENT…) → Số dư Ví sàn (23/10)
+  orderReturnCodes      OrderReturnCode[] // mã yêu cầu trả hàng / hoàn tiền của sàn → mã đơn (16/12/2026)
 
   // ── LỊCH QUÉT THEO TỪNG GIAN của worker auto-sync (12/09/2026, thay vòng
   // for tuần tự qua mọi gian — chịu tải hàng chục ngàn gian, nhiều worker) ──
@@ -2812,6 +2813,24 @@ model TiktokOrderSettlement {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@map("tiktok_order_settlements")
+}
+
+/// MÃ YÊU CẦU TRẢ HÀNG / HOÀN TIỀN của sàn → mã đơn (16/12/2026, docs/TIM-MA-YEU-CAU-HOAN-KHAO-SAT.md):
+/// Shopee return_sn, TikTok return_id, Lazada reverse_order_id. Mỗi mã một dòng, một đơn có thể nhiều mã.
+/// CỐ Ý giữ orderCode thay cho orderId và KHÔNG quan hệ tới Order: khóa ngoại phải khóa dòng đơn ở mỗi lượt
+/// ghi, và đơn chưa có trên Hubsell vẫn cần giữ mã. Ghi qua services/order-return-codes.ts.
+model OrderReturnCode {
+  channelId String
+  /// Viết hoa, không khoảng trắng (normalizeReturnCode).
+  code      String
+  /// Đúng giá trị Order.orderCode; tìm đơn qua khóa duy nhất (channelId, orderCode).
+  orderCode String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@id([channelId, code])
+  @@map("order_return_codes")
 }
 
 // ============================================================

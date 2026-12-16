@@ -64,6 +64,20 @@ async function run(
     if (n < opts.batch) break;
     if (opts.pauseMs > 0) await sleep(opts.pauseMs);
   }
+  // Mã yêu cầu hoàn (order_return_codes) không có khóa ngoại tới đơn → xóa theo gian, cũng từng lô để
+  // dòng gian bên dưới không kéo theo một câu xóa dài. Gian vừa được nối lại thì giữ nguyên mã.
+  for (;;) {
+    const n = await prisma.$executeRaw(Prisma.sql`
+      DELETE FROM "order_return_codes" r
+      USING (
+        SELECT "channelId", "code" FROM "order_return_codes" WHERE "channelId" = ${channelId} LIMIT ${opts.batch}::int
+      ) d
+      WHERE r."channelId" = d."channelId" AND r."code" = d."code"
+        AND EXISTS (SELECT 1 FROM "Channel" c WHERE c."id" = ${channelId} AND c."status" <> 'ACTIVE')
+    `);
+    if (n < opts.batch) break;
+    if (opts.pauseMs > 0) await sleep(opts.pauseMs);
+  }
   // Xóa dòng gian CHỈ KHI vẫn chưa hoạt động lại (điều kiện nằm ngay trong câu lệnh).
   const removed = await prisma.channel.deleteMany({ where: { id: channelId, status: { not: "ACTIVE" } } });
   if (removed.count === 1) return { status: "deleted", deletedOrders };

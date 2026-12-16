@@ -58,6 +58,7 @@ import { prisma } from "../../lib/prisma";
 import { notify } from "../../services/notifications";
 import { PLATFORM_RETURN_DONE_STATUSES } from "../invoice/adjust-order";
 import { autoAdjustOnPlatformReturn } from "../../services/invoice-requests";
+import { recordReturnCodes } from "../../services/order-return-codes";
 import { findOrdersPendingReturnLookup, markReturnLookupDone } from "../return-lookup";
 import { getReturnRecords, searchReturns, type TikTokReturnOrder, type TikTokReturnRecord } from "./client";
 import { TiktokRateLimitError } from "./rate-limit";
@@ -675,6 +676,14 @@ async function applyTiktokReturnGroups(
   const closureBudget = opts.closureBudget ?? { left: closureCheckBudget() };
   let closureAuth: { accessToken: string; shopCipher: string } | null = null;
   const codes = [...byOrder.keys()];
+  // Lưu return_id để tìm đơn bằng mã yêu cầu hoàn. Trước vòng dưới: vòng đó có nhánh để đơn sang lượt
+  // sau và ném lỗi giữa chừng khi sàn quá tải.
+  if (!opts.dryRun) {
+    await recordReturnCodes(
+      channel.id,
+      [...byOrder].flatMap(([orderCode, group]) => group.map((ro) => ({ code: ro.return_id, orderCode })))
+    );
+  }
   for (let i = 0; i < codes.length; i += ORDER_LOAD_CHUNK) {
     const chunk = codes.slice(i, i + ORDER_LOAD_CHUNK);
     const orders = await prisma.order.findMany({

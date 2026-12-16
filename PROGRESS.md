@@ -6,6 +6,35 @@
 
 ---
 
+## Phiên 16/12 (~21:00) — Lưu mã yêu cầu hoàn, LÁT 1 — anh: "Duyệt, làm lát 1" → "Commit + push" — ĐÃ PUSH
+
+- Bảng mới `order_return_codes` (migration `20261216210000`) + `services/order-return-codes.ts`; ba luồng đọc yêu cầu hoàn Shopee / TikTok / Lazada ghi mã trước khi xử lý từng đơn; xóa gian thì xóa mã theo lô. Không gọi thêm sàn, không đụng `Order`, ô tìm chưa đổi.
+- Kiểm: test mới 9 / 9, build sạch. Cả bộ test backend 4.003 đạt / 7 đỏ; cả 7 đỏ y hệt khi chạy với mã gốc (6 ca sổ cái trên DB dev + `no-module-state` ở `health-watch.ts` từ `0f481ca9`).
+- Chi tiết + câu kiểm sau khi lên prod: docs/TIM-MA-YEU-CAU-HOAN-KHAO-SAT.md mục 12. Nên lên prod trước 21/12 để tự xác nhận mã của khách.
+- Chú thích chỉ mục 01/12 trong `prisma/schema.prisma` và migration đi kèm vẫn cố ý để ngoài commit.
+
+---
+
+## Phiên 16/12 (~20:15–21:00) — Khảo sát VÒNG HAI mã yêu cầu hoàn: tác động quy mô lớn — CHƯA CODE, chờ anh chốt
+
+- Anh: "nếu thêm cột có thể ảnh hưởng tới mô hình lớn. Em khảo sát lại một vòng nữa trước khi làm". Kết quả: docs/TIM-MA-YEU-CAU-HOAN-KHAO-SAT.md mục 11.
+- Vẫn bảng riêng, nhưng ĐỔI thiết kế: lưu mã đơn thay cho id đơn, **không khóa ngoại tới `Order`** (khóa ngoại tốn 15,4 MB so với 0,77 MB nhật ký ghi / 2.000 mã), một khóa chính (`channelId`, `code`).
+- Thêm cột: ghi cùng lượt trạng thái hoàn gần như không tốn thêm; phần đắt là dựng chỉ mục trên bảng đơn và ghi riêng (8,7 KB / đơn). Prod `Order` ~34 lượt sửa mỗi đơn.
+- Đo ở DB dev (schema thử đã xóa): tra mã trong 10 triệu dòng 0,33 ms; tìm hôm nay ở shop 330.000 đơn ~1,5 giây / câu.
+- Bổ sung phạm vi lát 2: bốn đường dùng chung bộ lọc đơn phải đổi cùng lúc. Không sửa mã, không ghi gì trên prod.
+
+---
+
+## Phiên 16/12 (~20:00, tác vụ hẹn giờ) — Khảo sát tìm đơn bằng mã yêu cầu Trả hàng / Hoàn tiền — CHƯA CODE, chờ anh chốt
+
+- Tài liệu: docs/TIM-MA-YEU-CAU-HOAN-KHAO-SAT.md. Ba sàn đều trả sẵn mã này trong dữ liệu đang đọc, lưu lại không thêm lượt gọi sàn.
+- Đề xuất: bảng riêng mỗi mã một dòng (không thêm cột vào `Order`), khớp đúng cả mã, tìm trên app không cần OTA, không điền bù đơn cũ; 3 lát. Sáu điểm anh chốt ở mục 9.
+- Prod (bảng thống kê, chỉ đọc): `Order` ≈ 1,70 triệu dòng / 1.009 MB; đơn có yêu cầu hoàn ≈ 4 % ≈ 69.000.
+- Thấy thêm, chưa sửa: ô tìm Đối soát đơn hoàn không nhận mã vận đơn chiều hoàn dù bảng có hiện mã đó (`routes/warehouse.ts:161`).
+- Chưa kiểm: chưa gọi sàn đối chiếu mã của khách; chưa nhìn Seller Center; chưa xem mã thật TikTok / Lazada.
+
+---
+
 ## Phiên 14/12 (~21:50–22:35, lượt ba) — Anh: "Rà lại đi, nếu ok thì đẩy OTA cho cả 3 phiên bản cũ phòng trường hợp có khách chưa nâng phiên bản mới" — ĐÃ COMMIT `e123ffb0` + OTA BỐN RUNTIME; master CHƯA push
 
 - **Rà mã:** vá một điểm — cờ "lượt nền đang chạy" sẽ khóa mãi nếu request treo (`fetch` của app không có hạn chờ) → `createInFlightGate` trong `lib/auto-refresh.ts`, cờ chỉ tin 30 giây; dùng cho gói / chuông / Đơn hàng. Test 10 → 13 ca.

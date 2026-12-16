@@ -23,6 +23,7 @@ import { prisma } from "../../lib/prisma";
 import { notify } from "../../services/notifications";
 import { PLATFORM_RETURN_DONE_STATUSES } from "../invoice/adjust-order";
 import { autoAdjustOnPlatformReturn } from "../../services/invoice-requests";
+import { recordReturnCodes } from "../../services/order-return-codes";
 import {
   getReverseOrders,
   lazadaChannelSku,
@@ -302,6 +303,19 @@ export interface SyncLazadaReturnsOptions {
 }
 
 /**
+ * Lưu reverse_order_id để tìm đơn bằng mã yêu cầu hoàn — gọi trước khi xử lý từng đơn. Bỏ yêu cầu HỦY
+ * ĐƠN và loại lạ (lazadaReturnSolutionOf = null): đó không phải yêu cầu trả hàng / hoàn tiền.
+ */
+function recordLazadaReturnCodes(channelId: string, reverseOrders: Iterable<LazadaReverseOrder>): Promise<number> {
+  return recordReturnCodes(
+    channelId,
+    [...reverseOrders]
+      .filter((ro) => lazadaReturnSolutionOf(ro) !== null)
+      .map((ro) => ({ code: ro.reverse_order_id, orderCode: ro.trade_order_id }))
+  );
+}
+
+/**
  * Phản ánh các yêu cầu hoàn của MỘT đơn Lazada vào Order — phần GHI dùng chung
  * cho lượt quét theo thời gian và lượt hỏi theo mã đơn (lát C 29/10/2026).
  */
@@ -443,6 +457,7 @@ export async function syncLazadaReturnsForOrder(
   result.scanned = group.length;
   if (group.length === 0) return result;
   result.withReturns = true;
+  await recordLazadaReturnCodes(channel.id, group);
   await applyLazadaReturnGroup(channel, orderCode, group, Date.now(), result);
   return result;
 }
@@ -503,6 +518,7 @@ export async function syncLazadaReturns(
   }
   result.scanned = byId.size;
   if (byId.size === 0) return result;
+  await recordLazadaReturnCodes(channel.id, byId.values());
 
   // (2) Gom theo đơn gốc (một đơn có thể nhiều yêu cầu hoàn).
   const byOrder = new Map<string, LazadaReverseOrder[]>();
