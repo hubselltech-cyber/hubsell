@@ -17,6 +17,7 @@ describe("summarizePickLines", () => {
       totals: { qty: 0, expressQty: 0, skuCount: 0, productCount: 0 },
       bySku: [],
       byProduct: [],
+      productGroups: [],
     });
   });
 
@@ -129,5 +130,67 @@ describe("summarizePickLines — chữ hiển thị (19/11/2026)", () => {
       line({ channelSku: "TUI-B", productName: "Túi đen", qty: 1 }),
     ]);
     expect(r.byProduct[0]).toMatchObject({ skuCount: 2, sku: null, sellerSku: null });
+  });
+});
+
+describe("summarizePickLines — thẻ sản phẩm cho dạng lưới (16/12/2026)", () => {
+  const v = (base: string, variant: string, sku: string, qty: number, over: Partial<PickLineGroup> = {}) =>
+    line({ channelSku: sku, productName: `${base} - ${variant}`, variantName: variant, qty, ...over });
+
+  it("tên dòng đơn có đuôi phân loại vẫn về một thẻ; trong thẻ xếp theo size", () => {
+    const r = summarizePickLines([
+      v("Set yếm", "11-13kg", "Y-13", 1),
+      v("Set yếm", "5-8kg", "Y-8", 1),
+      v("Set yếm", "8-11kg", "Y-11", 2),
+      v("Body", "8-11kg", "B-11", 1),
+    ]);
+    expect(r.productGroups.map((g) => [g.baseName, g.qty, g.variants.map((x) => x.variantName)])).toEqual([
+      ["Set yếm", 4, ["5-8kg", "8-11kg", "11-13kg"]],
+      ["Body", 1, ["8-11kg"]],
+    ]);
+  });
+
+  it("byProduct giữ nguyên từng phân loại: bản app khách đang cài đọc size ở đó", () => {
+    const r = summarizePickLines([v("Áo", "M", "A-M", 1), v("Áo", "L", "A-L", 2)]);
+    expect(r.byProduct.map((p) => [p.baseName, p.variantName, p.qty])).toEqual([
+      ["Áo", "L", 2],
+      ["Áo", "M", 1],
+    ]);
+    expect(r.productGroups).toHaveLength(1);
+  });
+
+  it("cùng phân loại khác SKU là hai dòng; trùng cả phân loại lẫn chữ SKU thì cộng một dòng", () => {
+    const r = summarizePickLines([
+      v("Áo", "M", "A-M", 1),
+      v("Áo", "M", "A-M2", 1),
+      v("Áo", "L", "1733668291614771234", 2),
+      v("Áo", "L", "1733668291614779999", 3),
+    ]);
+    expect(r.productGroups[0].variants.map((x) => [x.variantName, x.sellerSku, x.qty])).toEqual([
+      ["M", "A-M", 1],
+      ["M", "A-M2", 1],
+      ["L", null, 5],
+    ]);
+  });
+
+  it("SKU trùng ở hai sản phẩm khác nhau không kéo hai sản phẩm vào một thẻ", () => {
+    const r = summarizePickLines([v("Áo", "M", "M", 1), v("Quần", "M", "M", 4)]);
+    expect(r.productGroups.map((g) => [g.baseName, g.qty])).toEqual([
+      ["Quần", 4],
+      ["Áo", 1],
+    ]);
+  });
+
+  it("thẻ có hàng hỏa tốc lên đầu; tổng các thẻ và các dòng đều bằng tổng phiếu", () => {
+    const r = summarizePickLines([
+      v("Nhiều", "S", "N-S", 50),
+      v("Gấp", "S", "G-S", 2, { expressQty: 1 }),
+      v("Gấp", "M", "G-M", 1),
+      line({ channelSku: "", productName: "Khăn - tắm", qty: 3 }),
+    ]);
+    expect(r.productGroups.map((g) => g.baseName)).toEqual(["Gấp", "Nhiều", "Khăn - tắm"]);
+    expect(r.productGroups.reduce((a, g) => a + g.qty, 0)).toBe(r.totals.qty);
+    expect(r.productGroups.flatMap((g) => g.variants).reduce((a, x) => a + x.qty, 0)).toBe(r.totals.qty);
+    expect(r.productGroups.reduce((a, g) => a + g.expressQty, 0)).toBe(r.totals.expressQty);
   });
 });

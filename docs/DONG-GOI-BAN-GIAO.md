@@ -227,4 +227,29 @@ Bản `74da6ae2` tự động ở hai chỗ (thử lại 3 lần ngay sau khi in
 - Ghi được → cảnh báo đỏ tự tắt (toast có id cố định `print-unmarked`), báo "Đã tự ghi dấu ĐÃ IN cho N đơn của lượt in trước", bảng tự tải lại.
 - Chữ cảnh báo đổi: "… Đừng in lại: Hubsell đang tự ghi lại, xong sẽ báo." Nút đổi tên **Ghi ngay** (chỉ để ai muốn ghi liền).
 - Kiểm local: lệnh rớt cả 4 lần của lượt in + 2 lần đầu của nhịp ngầm → lần kế ghi được sau ~6 giây, cảnh báo tự tắt, chip 51 → 49 / 16 → 18, chỗ nhớ sạch, không bấm gì. tsc + eslint sạch, 11 ca test cũ xanh (lib không đổi).
-- `next build` frontend sạch trước khi push. CHƯA: xác nhận bản web trên Vercel đã lên (dò tệp JS của app.hubsell.tech không kết luận được); ca máy chủ sập lâu (mỗi máy còn đơn chờ gửi tối đa 4 lệnh / 30 giây — chưa mô phỏng nhiều máy); hai tab cùng mở cùng ghi bù (lệnh ghi dấu chạy lại không hại, chỉ có thể báo hai lần).
+- `next build` frontend sạch trước khi push. Push `d3c7cea5` 10:26; 10:28:56 tệp JS của trang Đơn hàng trên `app.hubsell.vn` đã có chuỗi `print-unmarked` → bản web mới ĐÃ LÊN (app.hubsell.tech chuyển hướng 307 sang app.hubsell.vn nên phải dò ở tên miền .vn). CHƯA: ca máy chủ sập lâu (mỗi máy còn đơn chờ gửi tối đa 4 lệnh / 30 giây — chưa mô phỏng nhiều máy); hai tab cùng mở cùng ghi bù (lệnh ghi dấu chạy lại không hại, chỉ có thể báo hai lần).
+
+## 9. Phiếu nhặt hàng dạng lưới (16/12/2026) — ĐÃ PUSH 16/12
+
+**Khách xin (anh gửi ảnh Salework):** popup Thống kê có dạng lưới, mỗi sản phẩm một thẻ, trong thẻ là từng phân loại × số lượng. Anh duyệt 16/12: "ok em làm đi. chú ý tới tỉ lệ màn hình và làm đẹp chút nhé".
+
+| Quyết định | Vì sao |
+|---|---|
+| Tab Theo sản phẩm = lưới, tab Theo SKU = bảng như cũ; không có nút Bảng / Lưới | Hai tab đã đủ, khách đỡ rối |
+| Trình duyệt nhớ tab dùng lần trước | Người quen xem lưới không phải bấm lại mỗi lần mở |
+| Máy chủ trả thêm `productGroups`; **KHÔNG sửa `byProduct`** | `byProduct` gom theo `productName` (có sẵn đuôi phân loại) nên vẫn tách từng phân loại. App mở sẵn tab này và kho đọc size ở đó: gộp lại thì bản app đang cài chỉ còn "6 SKU × 7" |
+| Chỉ dòng CÓ phân loại gom theo tên sản phẩm (cùng luật `groupOrderLines`) | Dòng không tách được phân loại thì gom theo đúng tên của nó |
+| Cùng phân loại khác SKU = hai dòng; trùng cả chữ phân loại lẫn SKU = cộng một dòng | Hai dòng giống hệt nhau thì kho không phân biệt được |
+| Gom từ dòng hàng, không dựng từ `bySku` | Shop đặt SKU "M" cho nhiều sản phẩm thì `bySku` đã dồn làm một, dựng từ đó là sai tên hàng |
+| Trong thẻ xếp theo size (`comparePosVariantNames`); thẻ hỏa tốc lên đầu | Dò theo kệ; kho nhặt hỏa tốc trước |
+| Chân thẻ nhiều phân loại ghi "Tổng" | Anh chốt 16/12 |
+| Trên 10 phân loại: thẻ chiếm trọn hàng, chia cột bên trong | Thẻ 24 phân loại không kéo cao cả hàng. Mức 10 là em tự chọn |
+| Ảnh riêng từng phân loại chỉ khi các ảnh khác nhau | Chung một ảnh thì lặp lại chỉ thêm rối |
+
+Popup rộng tối đa 80rem: 4 thẻ một hàng từ màn 1280 trở lên, 2 ở 768, 1 ở điện thoại. Tờ in giữ 3 cột theo SKU.
+
+**Đã kiểm trên máy:** 5 test mới; đo tràn bằng script ở 320 / 375 / 768 / 1280 / 1366 / 1440 / 1700 / 1920 + nền tối, không tràn (24 phân loại, SKU hơn 50 ký tự, số 5 chữ số, không ảnh, không SKU); 1.509 thẻ vẽ 0,65 giây ở bản dev; build web đạt. **Chưa kiểm:** đơn thật trên production, Safari / Firefox.
+
+App chưa có dạng lưới; khi làm thì dùng `productGroups`.
+
+Tệp: `backend/src/lib/pick-summary.ts` (+ test), `frontend/src/components/orders/pick-product-grid.tsx`, `pick-summary-dialog.tsx`, `frontend/src/lib/api.ts`.

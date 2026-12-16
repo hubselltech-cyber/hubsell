@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowDown, ArrowUp, ImageIcon, Loader2, Printer } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, Loader2, Printer } from "lucide-react";
 
+import { PickProductGrid, PickThumb } from "@/components/orders/pick-product-grid";
 import { Button } from "@/components/ui/button";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import {
@@ -16,6 +17,8 @@ import {
   channelFilterToQuery,
   fetchChannels,
   fetchOrderPickSummary,
+  type PickProductGroup,
+  type PickSummary,
   type PickSummaryRow,
 } from "@/lib/api";
 import { CARRIER_OPTIONS } from "@/lib/carrier-meta";
@@ -32,10 +35,36 @@ import { cn } from "@/lib/utils";
  * POPUP THỐNG KÊ BỐC HÀNG (04/11/2026): kho nhìn một bảng là biết mỗi SKU / sản
  * phẩm phải lấy bao nhiêu, theo đúng bộ lọc đang xem trên bảng đơn.
  * Mặc định hỏa tốc lên đầu (backend xếp); bấm tiêu đề cột để xếp lại.
+ * 16/12/2026: tab Theo sản phẩm là DẠNG LƯỚI (pick-product-grid.tsx), tab Theo SKU giữ bảng.
  */
 
 type Mode = "sku" | "product";
 type Sort = { key: "sku" | "qty"; dir: "asc" | "desc" } | null;
+
+/** Nhớ tab kho dùng lần trước, để người quen xem lưới không phải bấm lại mỗi lần mở. */
+const MODE_STORAGE_KEY = "hubsell-pick-summary-mode";
+
+/**
+ * Web có thể lên trước máy chủ vài phút lúc phát hành: chưa có `productGroups` thì mỗi dòng
+ * `byProduct` thành một thẻ, còn hơn báo nhầm là không có hàng cần lấy.
+ */
+function productGroupsOf(data: PickSummary | null | undefined): PickProductGroup[] {
+  if (!data) return [];
+  const groups = data.productGroups as PickProductGroup[] | undefined;
+  if (groups) return groups;
+  return data.byProduct.map((r) => {
+    const { baseName, variantName, sellerSku } = rowText(r);
+    const { qty, expressQty, imageUrl } = r;
+    return {
+      key: r.name,
+      baseName,
+      qty,
+      expressQty,
+      imageUrl,
+      variants: [{ variantName, sellerSku, qty, expressQty, imageUrl }],
+    };
+  });
+}
 
 type Params = Parameters<typeof fetchOrderPickSummary>[0];
 
@@ -50,25 +79,6 @@ function sortRows(rows: PickSummaryRow[], sort: Sort): PickSummaryRow[] {
     if (!sa || !sb) return Number(!sa) - Number(!sb);
     return sign * sa.localeCompare(sb, "vi", { numeric: true });
   });
-}
-
-function Thumb({ row }: { row: PickSummaryRow }) {
-  if (!row.imageUrl) {
-    return (
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-        <ImageIcon className="size-4" />
-      </div>
-    );
-  }
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={row.imageUrl}
-      alt=""
-      loading="lazy"
-      className="size-10 shrink-0 rounded-md object-cover ring-1 ring-foreground/10"
-    />
-  );
 }
 
 function SortHeader({
@@ -138,9 +148,6 @@ function SkuCell({ row }: { row: PickSummaryRow }) {
       </div>
     );
   }
-  if ((row.skuCount ?? 0) > 1) {
-    return <span className="text-muted-foreground">{formatNumber(row.skuCount!)} SKU</span>;
-  }
   return <span className="text-muted-foreground">Không có SKU</span>;
 }
 
@@ -158,6 +165,23 @@ export function PickSummaryDialog({
   const [mode, setMode] = useState<Mode>("sku");
   const [sort, setSort] = useState<Sort>(null);
 
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem(MODE_STORAGE_KEY) === "product") setMode("product");
+    } catch {
+      // Trình duyệt chặn localStorage (ẩn danh): dùng tab mặc định.
+    }
+  }, []);
+
+  function pickMode(next: Mode) {
+    setMode(next);
+    try {
+      window.localStorage.setItem(MODE_STORAGE_KEY, next);
+    } catch {
+      // Không nhớ được thì lần sau về tab mặc định, không ảnh hưởng số liệu.
+    }
+  }
+
   const query = useApiQuery({
     queryKey: qk.ordersPickSummary({ ...params, channel: channelFilterToQuery(params.channel) }),
     queryFn: () => fetchOrderPickSummary(params),
@@ -173,7 +197,8 @@ export function PickSummaryDialog({
   });
 
   const data = query.data;
-  const rows = sortRows((mode === "sku" ? data?.bySku : data?.byProduct) ?? [], sort);
+  const rows = sortRows(data?.bySku ?? [], sort);
+  const groups = productGroupsOf(data);
 
   // Tên nhóm đơn + các bộ lọc đang bật: tờ in không có thanh lọc nên phải ghi rõ.
   const scope = [
@@ -204,7 +229,7 @@ export function PickSummaryDialog({
 
   const tabs: { key: Mode; label: string; count?: number }[] = [
     { key: "sku", label: "Theo SKU", count: data?.totals.skuCount },
-    { key: "product", label: "Theo sản phẩm", count: data?.totals.productCount },
+    { key: "product", label: "Theo sản phẩm", count: data && groups.length },
   ];
 
   return (
@@ -214,7 +239,7 @@ export function PickSummaryDialog({
         if (!o) onClose();
       }}
     >
-      <DialogContent className="flex max-h-[calc(100dvh-4rem)] flex-col sm:max-w-3xl">
+      <DialogContent className="flex max-h-[calc(100dvh-4rem)] flex-col sm:max-w-[min(80rem,calc(100%-2rem))]">
         <DialogHeader>
           <DialogTitle>Phiếu nhặt hàng</DialogTitle>
           <DialogDescription>
@@ -231,7 +256,7 @@ export function PickSummaryDialog({
         </DialogHeader>
 
         {data && data.totals.expressQty > 0 && (
-          <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 font-medium text-rose-700 dark:border-rose-800 dark:bg-rose-950/30">
+          <p className="rounded-lg border border-rose-200 bg-rose-50 dark:bg-rose-50/40 px-3 py-2 font-medium text-rose-700">
             ⚡ Có {formatNumber(data.totals.expressQty)} sản phẩm thuộc đơn hỏa tốc, lấy trước.
           </p>
         )}
@@ -244,7 +269,7 @@ export function PickSummaryDialog({
                 key={t.key}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setMode(t.key)}
+                onClick={() => pickMode(t.key)}
                 className={cn(
                   "flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-medium transition-colors",
                   active
@@ -283,6 +308,10 @@ export function PickSummaryDialog({
           <p className="py-12 text-center text-muted-foreground">
             Không có sản phẩm nào cần lấy trong nhóm đơn này.
           </p>
+        ) : mode === "product" ? (
+          <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1">
+            <PickProductGrid groups={groups} />
+          </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
             {/* Điện thoại: mã SKU xuống dưới tên để cột Số lượng luôn thấy, không phải cuộn ngang */}
@@ -310,7 +339,7 @@ export function PickSummaryDialog({
                   <tr key={`${r.sku ?? ""}|${r.name}`} className="border-t align-middle">
                     <td className="px-3 py-2">
                       <div className="flex min-w-0 items-center gap-2.5">
-                        <Thumb row={r} />
+                        <PickThumb url={r.imageUrl} className="size-10" />
                         <div className="min-w-0">
                           <NameText row={r} />
                           <div className="mt-0.5 sm:hidden">

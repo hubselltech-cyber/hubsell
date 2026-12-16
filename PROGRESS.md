@@ -6,6 +6,11 @@
 
 ---
 
+## Phiên 16/12 (~21:45–22:05) — Phiếu nhặt hàng dạng lưới trên web — anh: "ok em làm đi" — "Commit + push" — ĐÃ PUSH
+
+- Tab Theo sản phẩm của popup Thống kê thành lưới (mỗi sản phẩm một thẻ, trong là phân loại + SKU + số lượng); tab Theo SKU và tờ in giữ nguyên. Máy chủ thêm `productGroups`, không đổi phần app đang đọc. Không migration, không gọi thêm sàn, không OTA.
+- Kiểm: 5 test mới, build web đạt, không tràn ở 8 cỡ màn + nền tối. Chưa xem với đơn thật. Chi tiết `docs/DONG-GOI-BAN-GIAO.md` mục 9.
+
 ## Phiên 16/12 (~21:20–21:40) — Ô tìm nhận mã yêu cầu hoàn, LÁT 2 — anh: "Làm tiếp lát 2 nhé" → "Commit + push" — ĐÃ PUSH
 
 - Sáu đường tìm / quét đơn nhận mã yêu cầu Trả hàng / Hoàn tiền: tra đúng mã trước, trúng thì lọc theo id, trượt thì tìm như cũ. Sửa kèm: ô tìm Đối soát đơn hoàn nhận mã vận đơn chiều hoàn. Không migration, không OTA.

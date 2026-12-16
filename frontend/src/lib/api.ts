@@ -2105,10 +2105,31 @@ export interface PickSummaryRow {
   sellerSku?: string | null;
 }
 
+/** Một phân loại trong thẻ sản phẩm của dạng lưới. */
+export interface PickVariantLine {
+  variantName: string | null;
+  sellerSku: string | null;
+  qty: number;
+  expressQty: number;
+  imageUrl: string | null;
+}
+
+/** Một thẻ của dạng lưới (16/12/2026): sản phẩm + mọi phân loại cần lấy. */
+export interface PickProductGroup {
+  key: string;
+  baseName: string;
+  qty: number;
+  expressQty: number;
+  imageUrl: string | null;
+  variants: PickVariantLine[];
+}
+
 export interface PickSummary {
   totals: { orders: number; qty: number; expressQty: number; skuCount: number; productCount: number };
   bySku: PickSummaryRow[];
+  /** Vẫn tách từng phân loại, app mobile dùng; web dùng `productGroups`. */
   byProduct: PickSummaryRow[];
+  productGroups: PickProductGroup[];
 }
 
 /** Thống kê bốc hàng theo đúng bộ lọc đang xem của bảng đơn. */
