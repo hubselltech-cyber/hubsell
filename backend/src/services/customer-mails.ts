@@ -455,6 +455,64 @@ export async function sendFeaturePosMail(to: string, input: { fullName: string }
   });
 }
 
+// ---------------- 1h. Thông báo tab Lãi lỗ đơn hàng trên app (16/12/2026) ----------------
+//
+// Anh Trung 16/12: "Em soạn thư đi kèm hình ảnh trên app mobile để khách nhìn cái hiểu ngay". App 1.6.2 đã có trên
+// App Store + Google Play (tra 16/12). Hai ảnh chụp app thật với ĐƠN MẪU (docs/MOBILE-LAI-LO-DON-HANG.md mục 11):
+//   mobile-lai-lo-don-lo.png   đơn bán 159.000, vốn 115.000, lỗ 6.975 — số ①–④ trong ảnh khớp danh sách ngay dưới ảnh
+//   mobile-lai-lo-don-lai.png  thẻ xanh của một đơn lãi
+// Số tiền nêu trong thư là số của đơn mẫu trong ảnh: thay ảnh thì sửa cả câu chữ.
+// Gửi: feature-announce key "order-pnl" (vé "feature-order-pnl"). Push ảnh TRƯỚC, chờ 200, rồi mới bật gửi.
+
+export function featureOrderPnlEmailHtml(input: { fullName: string }): string {
+  const img = (file: string, alt: string, border = "border:1px solid #e2e8f0;border-radius:16px") =>
+    `<p style="text-align:center;margin:16px 0"><img src="${FRONTEND_URL}/guide-assets/${file}" alt="${alt}" width="390" style="display:inline-block;box-sizing:border-box;width:390px;max-width:100%;height:auto;${border}" /></p>`;
+  const item = (title: string, text: string) =>
+    `<li style="margin-bottom:8px"><b>${title}</b> ${text}</li>`;
+  const storeBtn = (label: string, url: string) =>
+    `<a href="${url}" style="background:#18181b;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;display:inline-block;margin:4px">${label}</a>`;
+  return shell({
+    heading: "Bán 159.000₫, vốn 115.000₫. Đơn này lãi hay lỗ?",
+    bodyHtml: [
+      p(`Xin chào ${escapeHtml(input.fullName)},`),
+      p(
+        "Nhìn qua tưởng dư 44.000₫. Nhưng trừ voucher của shop, phí sàn và thuế xong, đơn mẫu này <b>lỗ 6.975₫</b>. Giờ mở app Hubsell, bạn xem được như vậy cho từng đơn của shop mình:"
+      ),
+      img(
+        "mobile-lai-lo-don-lo.png",
+        "Tab Lãi lỗ đơn hàng trên app Hubsell: đơn mẫu 159.000₫, trừ giảm giá, phí sàn, thuế và giá vốn, lỗ 6.975₫"
+      ),
+      `<ol style="color:#444;padding-left:20px;margin:0 0 12px">
+        ${item("Mở một đơn, chạm tab Lãi lỗ đơn hàng.", "Quét mã vận đơn để xem đơn cũng có tab này.")}
+        ${item("Đỏ là lỗ, xanh là lãi.", "Thanh màu cho biết tiền của đơn đi đâu.")}
+        ${item("Từng khoản phí có tên, có số tiền:", "voucher của shop, phí sàn, thuế, phí vận chuyển nếu có.")}
+        ${item("Lợi nhuận", "= tiền sàn trả về trừ giá vốn.")}
+      </ol>`,
+      p("Còn đơn có lãi thì trông thế này:"),
+      img("mobile-lai-lo-don-lai.png", "Đơn mẫu có lãi: thẻ xanh, lợi nhuận 60.525₫, bằng 24,3 % giá trị đơn hàng", "border-radius:16px"),
+      p(
+        "Muốn số đúng, bạn nhớ nhập <b>giá vốn</b>. Đơn nào còn sản phẩm thiếu giá vốn, app báo ngay trong tab kèm nút nhập. Đơn sàn chưa quyết toán thì app ghi rõ là số ước tính hoặc tạm tính."
+      ),
+      p("Nhân viên không được cấp quyền xem Lãi/Lỗ thì không thấy tab này."),
+      p("Bạn cập nhật app lên bản <b>1.6.2</b> là có. Chưa cài thì tải về, đăng nhập bằng tài khoản Hubsell đang dùng."),
+      `<p style="text-align:center;margin:24px 0">${storeBtn("Mở App Store", APP_STORE_URL)}${storeBtn("Mở Google Play", PLAY_STORE_URL)}</p>`,
+    ].join("\n"),
+    footnote:
+      "Số trong hình là đơn mẫu. Thấy đơn nào số chưa đúng, bạn trả lời thư này kèm ảnh màn hình, Hubsell kiểm tra giúp. Hỗ trợ nhanh qua Zalo 0965863292 (Hiếu — Hubsell). Nếu không muốn nhận thư thông báo nữa, chỉ cần trả lời một chữ \"thôi\".",
+  });
+}
+
+export const FEATURE_ORDER_PNL_SUBJECT = "Hubsell — Đơn vừa bán lãi hay lỗ? Mở app xem từng khoản phí";
+
+/** Trả về true khi đã gửi — script một lần dựa vào đây để giữ / nhả vé chống trùng. */
+export async function sendFeatureOrderPnlMail(to: string, input: { fullName: string }): Promise<boolean> {
+  return safeSend("feature-order-pnl", to, {
+    role: "noreply",
+    subject: FEATURE_ORDER_PNL_SUBJECT,
+    html: featureOrderPnlEmailHtml(input),
+  });
+}
+
 // ---------------- 2. Mật khẩu vừa được đổi ----------------
 
 export function passwordChangedEmailHtml(input: { fullName: string; changedAt: Date }): string {

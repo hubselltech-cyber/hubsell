@@ -23,6 +23,8 @@ import {
   FEATURE_PACK_VIDEO_SUBJECT,
   featurePosEmailHtml,
   FEATURE_POS_SUBJECT,
+  featureOrderPnlEmailHtml,
+  FEATURE_ORDER_PNL_SUBJECT,
 } from "../customer-mails";
 import { ANNOUNCE_FEATURES } from "../feature-announce";
 import { PACK_VIDEO_HOUR_PRICE_VND, PACK_VIDEO_WELCOME_HOURS } from "../../config/pack-video";
@@ -302,6 +304,41 @@ describe("thư thông báo Bán tại quầy — bản web (03/12/2026)", () => 
 
   it("đã có khóa gửi \"pos\" (vé feature-pos)", () => {
     expect(ANNOUNCE_FEATURES.pos?.kind).toBe("feature-pos");
+  });
+});
+
+describe("featureOrderPnlEmailHtml — thư tab Lãi lỗ đơn hàng trên app (16/12)", () => {
+  const html = featureOrderPnlEmailHtml({ fullName: "<b>Lan</b>" });
+
+  it("hai nút về hai kho, tên khách được escape, mời trả lời thư", () => {
+    expect(html).toContain("&lt;b&gt;Lan&lt;/b&gt;");
+    expect(html).not.toContain("<b>Lan</b>");
+    expect(html.match(/<a href=/g)?.length).toBe(2);
+    expect(html).toContain("apps.apple.com/vn/app/id6819512670");
+    expect(html).toContain("id=vn.hubsell.app");
+    expect(html).toContain("trả lời thư này");
+    expect(FEATURE_ORDER_PNL_SUBJECT).toContain("lãi hay lỗ");
+  });
+
+  it("hai ảnh app có alt, có tệp thật, và thư nói rõ là đơn mẫu", () => {
+    const imgs = html.match(/<img [^>]*>/g) ?? [];
+    expect(imgs.length).toBe(2);
+    for (const tag of imgs) {
+      expect(tag).toMatch(/alt="[^"]+"/);
+      const file = tag.match(/guide-assets\/([\w-]+\.png)/)?.[1] ?? "thieu";
+      expect(existsSync(join(__dirname, "../../../../frontend/public/guide-assets", file))).toBe(true);
+    }
+    expect(html).toContain("đơn mẫu");
+  });
+
+  it("số của đơn mẫu tự khép: 159.000 − 10.000 − 38.740 − 2.235 − 115.000 = −6.975", () => {
+    expect(159000 - 115000).toBe(44000);
+    expect(159000 - 10000 - 38740 - 2235 - 115000).toBe(-6975);
+    for (const s of ["159.000₫", "115.000₫", "44.000₫", "6.975₫"]) expect(html).toContain(s);
+  });
+
+  it("đã có khóa gửi \"order-pnl\" (vé feature-order-pnl)", () => {
+    expect(ANNOUNCE_FEATURES["order-pnl"]?.kind).toBe("feature-order-pnl");
   });
 });
 

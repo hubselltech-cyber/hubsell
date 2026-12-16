@@ -18,7 +18,7 @@
 
 import { randomUUID } from "crypto";
 import { prisma } from "../lib/prisma";
-import { sendFeatureMobileAppMail, sendFeaturePackVideoMail, sendFeaturePosMail } from "./customer-mails";
+import { sendFeatureMobileAppMail, sendFeaturePackVideoMail, sendFeaturePosMail, sendFeatureOrderPnlMail } from "./customer-mails";
 
 export interface AnnounceFeature {
   kind: string;
@@ -43,6 +43,12 @@ export const ANNOUNCE_FEATURES: Record<string, AnnounceFeature> = {
   pos: {
     kind: "feature-pos",
     send: (to, fullName) => sendFeaturePosMail(to, { fullName }),
+  },
+  // 16/12/2026: tab Lãi lỗ đơn hàng trên app (bản 1.6.2). SOẠN SẴN, CHƯA GỬI — worker nhỏ giọt vẫn trỏ "pos";
+  // đổi DRIP.feature sang "order-pnl" chỉ khi anh Trung chốt lịch gửi.
+  "order-pnl": {
+    kind: "feature-order-pnl",
+    send: (to, fullName) => sendFeatureOrderPnlMail(to, { fullName }),
   },
 };
 
