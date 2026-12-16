@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRIP, dripBudget, pauseKind } from "../feature-announce-drip";
+import { DRIP, dripBudget, FEATURE_KIND_PREFIX, pauseKind } from "../feature-announce-drip";
 import { ANNOUNCE_FEATURES } from "../../services/feature-announce";
 
 /** Giờ VN → Date (VN = UTC+7). */
@@ -33,9 +33,16 @@ describe("dripBudget — gửi nốt thư báo tính năng mỗi ngày một lô
     expect(dripBudget({ now: vn(`${DRIP.until}T23:30:00`), sentToday: 0, pausedToday: false })).toBe(DRIP.perDay);
   });
 
-  it("đợt đang chạy phải là một thư có trong ANNOUNCE_FEATURES (03/12: Bán tại quầy)", () => {
-    expect(DRIP.feature).toBe("pos");
-    expect(ANNOUNCE_FEATURES[DRIP.feature]?.kind).toBe("feature-pos");
+  it("đợt đang chạy phải là một thư có trong ANNOUNCE_FEATURES (16/12: Lãi lỗ đơn hàng)", () => {
+    expect(DRIP.feature).toBe("order-pnl");
+    expect(ANNOUNCE_FEATURES[DRIP.feature]?.kind).toBe("feature-order-pnl");
+  });
+
+  it("hạn mức ngày đếm chung: vé của mọi đợt thư tính năng đều mang tiền tố, vé nghỉ thì không", () => {
+    for (const f of Object.values(ANNOUNCE_FEATURES)) {
+      expect(f.kind.startsWith(FEATURE_KIND_PREFIX)).toBe(true);
+      expect(pauseKind(f.kind, "2026-12-16").startsWith(FEATURE_KIND_PREFIX)).toBe(false);
+    }
   });
 
   it("dấu nghỉ theo ngày VN, khác kind vé gửi thư", () => {

@@ -44,8 +44,8 @@ export const ANNOUNCE_FEATURES: Record<string, AnnounceFeature> = {
     kind: "feature-pos",
     send: (to, fullName) => sendFeaturePosMail(to, { fullName }),
   },
-  // 16/12/2026: tab Lãi lỗ đơn hàng trên app (bản 1.6.2). SOẠN SẴN, CHƯA GỬI — worker nhỏ giọt vẫn trỏ "pos";
-  // đổi DRIP.feature sang "order-pnl" chỉ khi anh Trung chốt lịch gửi.
+  // 16/12/2026: tab Lãi lỗ đơn hàng trên app (bản 1.6.2). Anh duyệt "Chuyển gửi ngay" 16/12 →
+  // worker nhỏ giọt (feature-announce-drip.ts) đang gửi đợt này, 25 thư / ngày.
   "order-pnl": {
     kind: "feature-order-pnl",
     send: (to, fullName) => sendFeatureOrderPnlMail(to, { fullName }),

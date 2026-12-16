@@ -36,13 +36,17 @@ import { ANNOUNCE_FEATURES, sendAnnounceBatch } from "../services/feature-announ
 // (hạn cũ 20/12; chủ shop chưa nhận thư video thì không nhận nữa trừ khi đổi DRIP về lại). Giữ 25 thư / ngày.
 // Hạn 31/12 là SỐ EM TỰ CHỌN: ~260 chủ shop / 25 ≈ 11 ngày gửi, cộng dư cho ngày Zoho chặn + khách mới đăng ký.
 // Bật sau 9h VN nên 25 thư đầu đi ngay lượt chạy đầu của worker sau deploy.
+// 16/12/2026 — anh Trung: "Chuyển gửi ngay" (thư tab Lãi lỗ đơn hàng trên app 1.6.2, khóa "order-pnl") → đợt "pos"
+// DỪNG SỚM (hạn cũ 31/12; chủ shop chưa nhận thư Bán tại quầy thì không nhận nữa trừ khi đổi DRIP về lại). Giữ 25 thư / ngày,
+// nay đếm CHUNG mọi thư tính năng: đợt cũ đã gửi đủ 25 thư hôm đó thì đợt mới bắt đầu 9h sáng hôm sau.
+// Hạn 10/01/2027 là SỐ EM TỰ CHỌN: ~12 ngày gửi, cộng dư cho ngày Zoho chặn + khách mới đăng ký.
 export const DRIP = {
-  feature: "pos",
+  feature: "order-pnl",
   perDay: 25,
   /** Giờ VN bắt đầu gửi mỗi ngày. */
   fromHourVN: 9,
   /** Quá ngày này (giờ VN) thì thôi hẳn, kể cả còn người chưa nhận. */
-  until: "2026-12-31",
+  until: "2027-01-10",
   pauseMs: 3000,
 } as const;
 
@@ -51,6 +55,9 @@ const FIRST_RUN_DELAY_MS = 3 * 60 * 1000;
 
 let started = false;
 let running = false;
+
+/** Vé gửi của MỌI đợt thư tính năng — hạn mức ngày tính chung, vì Zoho chặn theo hộp gửi chứ không theo loại thư. */
+export const FEATURE_KIND_PREFIX = "feature-";
 
 /** Kind của vé đánh dấu "đã dừng vì thư lỗi" trong một ngày VN. */
 export function pauseKind(featureKind: string, dayKey: string): string {
@@ -94,9 +101,11 @@ export async function runFeatureAnnounceDrip(now: Date = new Date()): Promise<vo
     const dayKey = toBusinessDateKey(now);
     const [sentToday, pausedToday] = await Promise.all([
       prisma.onboardingReminder.count({
-        where: { kind: feature.kind, createdAt: { gte: businessDayStart(now) } },
+        where: { kind: { startsWith: FEATURE_KIND_PREFIX }, createdAt: { gte: businessDayStart(now) } },
       }),
-      prisma.onboardingReminder.count({ where: { kind: pauseKind(feature.kind, dayKey) } }),
+      prisma.onboardingReminder.count({
+        where: { kind: { in: Object.values(ANNOUNCE_FEATURES).map((f) => pauseKind(f.kind, dayKey)) } },
+      }),
     ]);
     const budget = dripBudget({ now, sentToday, pausedToday: pausedToday > 0 });
     if (budget <= 0) return;

@@ -264,10 +264,10 @@ tiền); máy thật; đơn thật trên production sau khi lên.
 - Web (thác nước Dòng tiền, Lãi/Lỗ thực hiện) vẫn gộp khoản này trong "Lệch quyết toán khác".
 - Chưa đếm có bao nhiêu đơn Shopee chưa giao đang ở ca này.
 
-## 11. Thư báo khách (16/12/2026) — SOẠN XONG, CHƯA commit / push / gửi
+## 11. Thư báo khách (16/12/2026) — ĐÃ PUSH `acefafb7`, BẬT GỬI 16/12 (anh: "Chuyển gửi ngay")
 
 Anh Trung 16/12: "Em soạn thư đi kèm hình ảnh trên app mobile để khách nhìn cái hiểu ngay".
 
-- Mẫu `featureOrderPnlEmailHtml` (`backend/src/services/customer-mails.ts` mục 1h), khóa gửi `order-pnl` (vé `feature-order-pnl`). Máy gửi nhỏ giọt vẫn trỏ `pos`.
+- Mẫu `featureOrderPnlEmailHtml` (`backend/src/services/customer-mails.ts` mục 1h), khóa gửi `order-pnl` (vé `feature-order-pnl`). Máy gửi nhỏ giọt trỏ `order-pnl` từ 16/12, hạn 10/01/2027 (số tự chọn), 25 thư / ngày đếm chung mọi thư tính năng.
 - Hai ảnh `frontend/public/guide-assets/mobile-lai-lo-don-lo.png` và `mobile-lai-lo-don-lai.png`: chụp bản web của app, khổ 390, hai đơn mẫu (159.000 → lỗ 6.975; 249.000 → lãi 60.525). Số ①–④ vẽ thêm, khớp danh sách dưới ảnh. Đổi ảnh phải đổi cả số trong thư.
-- Khi gửi: push ảnh trước, đợi app.hubsell.vn trả 200, rồi mới đổi `DRIP.feature` (kèm test của worker).
+- Hai ảnh đã trả 200 trên app.hubsell.vn lúc 14:13 16/12, trước khi bật gửi.
