@@ -156,6 +156,11 @@ function resolveValue(def: AttributeDef, src: ListingAttribute, byId: boolean): 
     }
     return null;
   }
+  if (def.dateFormat) return UNIX_SECONDS.test(values[0]) ? values[0] : null;
+  if (def.units) {
+    const q = quantityWithUnit(values[0], def.units, src.units?.[0]);
+    return q ? `${q.amount} ${q.unit}` : null;
+  }
   if (def.type === "number") {
     const v = values[0].replace(/\s+/g, "");
     return NUMERIC.test(v) ? v : null;
@@ -167,6 +172,28 @@ function resolveValue(def: AttributeDef, src: ListingAttribute, byId: boolean): 
   }
   return values[0];
 }
+
+/**
+ * Tách "480 ML" / "480.0" thành số + đơn vị cho thuộc tính ĐO LƯỜNG. Đơn vị lấy theo thứ tự:
+ * chữ đi kèm số → đơn vị của nguồn (`fallbackUnit`) → đơn vị duy nhất sàn nhận. Không chắc đơn
+ * vị thì trả null, KHÔNG đoán (480 ML khác 480 L).
+ */
+export function quantityWithUnit(value: string, units: string[], fallbackUnit?: string | null): { amount: string; unit: string } | null {
+  const m = /^(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(String(value ?? "").trim());
+  if (!m) return null;
+  const amount = String(Number(m[1].replace(",", ".")));
+  const known = (u: string) => units.find((x) => x.toLowerCase() === u.toLowerCase()) ?? (units.length === 0 ? u : undefined);
+  const typed = m[2].trim();
+  if (typed) {
+    const unit = known(typed);
+    return unit ? { amount, unit } : null;
+  }
+  const unit = (fallbackUnit?.trim() && known(fallbackUnit.trim())) || (units.length === 1 ? units[0] : undefined);
+  return unit ? { amount, unit } : null;
+}
+
+/** Dấu thời gian tính bằng giây — dạng Shopee trả và nhận ở ô ngày ("1622480400"). */
+export const UNIX_SECONDS = /^\d{9,10}$/;
 
 interface AutofillOptions {
   /** Gian nguồn và gian đích cùng sàn → ghép theo mã thuộc tính trước. */

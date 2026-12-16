@@ -57,6 +57,8 @@ export interface ListingAttribute {
   values?: string[];
   /** Mã giá trị phía sàn nguồn, song song `values`; "" khi là giá trị gõ tay. */
   valueIds?: string[];
+  /** Đơn vị, song song `values` (Shopee value_unit: "ML", "CM"…); bản chụp trước 16/12/2026 không có. */
+  units?: string[];
 }
 
 /** Sản phẩm ở dạng trung lập — cả nguồn gian sàn lẫn nguồn kho Hubsell đều quy về đây. */
@@ -112,6 +114,10 @@ export interface AttributeDef {
   options?: string[];
   /** Mã giá trị phía sàn, song song `options` ("" khi sàn không có mã) — để ghép giá trị nguồn cùng sàn theo mã. */
   optionIds?: string[];
+  /** Thuộc tính đo lường: các đơn vị sàn nhận ("ML", "L"…). Giá trị lưu dạng "480 ML"; adapter tách số + đơn vị khi đăng. */
+  units?: string[];
+  /** Ô ngày (Shopee): giá trị lưu là dấu thời gian GIÂY dạng chữ, đúng như sàn trả và nhận. */
+  dateFormat?: "day" | "month";
 }
 
 /** Luật của MỘT danh mục lá trên MỘT sàn — nguồn để tính "còn thiếu gì". */

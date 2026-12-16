@@ -6,6 +6,12 @@
 
 ---
 
+## Phiên 16/12 (~22:25–22:37) — Khách Nhà Bè sao chép sang Shopee cứ báo "Danh mục chưa hợp lệ" — ĐÃ SỬA, anh: "Commit + push" — PUSH 16/12
+
+- Gốc: Shopee từ chối THUỘC TÍNH, không phải danh mục — Hubsell gửi ô đo lường (dung tích, rộng, tải trọng) thiếu đơn vị; câu lỗi lại dịch nhầm thành danh mục. Prod: 2 / 2 bài có ô loại này đều hỏng, 4 bài đang chờ cũng dính.
+- Sửa: gửi kèm đơn vị, ô ngày gửi đúng dạng, giao diện có ô chọn đơn vị + ngày, hai câu lỗi dịch lại (thêm ca TikTok hạn chế danh mục bị dịch thành mất ủy quyền). Không migration, không gọi thêm sàn. Chi tiết `docs/SAO-CHEP-SAN-PHAM.md` mục 39.
+- ⏳ Khách bấm Đăng lại → xem có lên không (chưa chạy gian thật).
+
 ## Phiên 16/12 (~21:45–22:05) — Phiếu nhặt hàng dạng lưới trên web — anh: "ok em làm đi" — "Commit + push" — ĐÃ PUSH
 
 - Tab Theo sản phẩm của popup Thống kê thành lưới (mỗi sản phẩm một thẻ, trong là phân loại + SKU + số lượng); tab Theo SKU và tờ in giữ nguyên. Máy chủ thêm `productGroups`, không đổi phần app đang đọc. Không migration, không gọi thêm sàn, không OTA.

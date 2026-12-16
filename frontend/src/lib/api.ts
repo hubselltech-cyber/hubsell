@@ -10343,6 +10343,10 @@ export interface CopyListingAttributeDef {
   required: boolean;
   type: "select" | "text" | "number";
   options?: string[];
+  /** Ô đo lường: đơn vị sàn nhận; giá trị lưu dạng "480 ML". */
+  units?: string[];
+  /** Ô ngày: giá trị lưu là dấu thời gian giây dạng chữ. */
+  dateFormat?: "day" | "month";
 }
 
 export type CopyListingTargetStatus = "PENDING" | "QUEUED" | "RUNNING" | "LISTED" | "PENDING_REVIEW" | "FAILED";

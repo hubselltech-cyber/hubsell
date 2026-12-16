@@ -96,9 +96,19 @@ export interface ShopeeAttribute {
   name?: string;
   display_name?: string;
   /** get_attribute_tree gói input_type/validation trong attribute_info. */
-  attribute_info?: { input_type?: string; input_validation_type?: string; format_type?: string; max_input_value_count?: number };
+  attribute_info?: {
+    input_type?: string | number;
+    /** Docs 16/12/2026 trả SỐ: 0 không kiểm, 1 INT, 2 STRING, 3 FLOAT, 4 DATE (bản cũ trả chữ INT_TYPE…). */
+    input_validation_type?: string | number;
+    /** 1 = thường, 2 = đo lường CÓ ĐƠN VỊ (phải gửi value_unit). */
+    format_type?: string | number;
+    attribute_unit_list?: string[];
+    /** Ô ngày: 0 = DD/MM/YYYY, 1 = MM/YYYY. */
+    date_format_type?: string | number;
+    max_value_count?: number;
+  };
   input_type?: string; // DROP_DOWN | TEXT_FILED | COMBO_BOX | MULTIPLE_SELECT | MULTIPLE_SELECT_COMBO_BOX
-  input_validation_type?: string; // INT_TYPE | STRING_TYPE | FLOAT_TYPE | DATE_TYPE...
+  input_validation_type?: string | number; // INT_TYPE | STRING_TYPE | FLOAT_TYPE | DATE_TYPE...
   attribute_value_list?: ShopeeAttributeValue[];
 }
 
@@ -320,7 +330,7 @@ export interface ShopeeAddItemBody {
   item_status: "NORMAL" | "UNLIST";
   image: { image_id_list: string[] };
   logistic_info: { logistic_id: number; enabled: boolean }[];
-  attribute_list?: { attribute_id: number; attribute_value_list: { value_id: number; original_value_name?: string }[] }[];
+  attribute_list?: { attribute_id: number; attribute_value_list: { value_id: number; original_value_name?: string; value_unit?: string }[] }[];
   brand?: { brand_id: number; original_brand_name?: string };
   dimension?: { package_length: number; package_width: number; package_height: number };
   item_sku?: string;

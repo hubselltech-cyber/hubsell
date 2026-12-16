@@ -123,6 +123,14 @@ const RULES: Rule[] = [
     test: /multi warehouse|location.?id/i,
     text: "Gian Shopee bật nhiều kho nên sàn đòi mã kho khi đăng tồn — Hubsell tự gửi kho lấy hàng đầu tiên; vẫn lỗi thì báo Hubsell kèm dòng chi tiết bên dưới.",
   },
+  // --- Danh mục bị hạn chế, phải có giấy phép (TikTok 12052223 "Operation Not Allowed. Cannot sell in this
+  //     category: the category is restricted. Please apply through the Qualification Center", lỗi thật 16/12/2026)
+  //     — đứng trước luật Ủy quyền vì có chữ "not allowed": khách bị bảo Kết nối lại gian, làm mãi không hết. ---
+  {
+    test: /category is restricted|cannot sell in this category|qualification center/i,
+    text: (_ctx, platform) =>
+      `Danh mục này ${PLATFORM_LABEL[platform]} hạn chế bán, gian phải được sàn duyệt giấy phép trước (không phải mất kết nối với Hubsell) — vào trang quản lý gian trên sàn, mục Qualification Center nộp hồ sơ, được duyệt rồi bấm Đăng lại; nếu danh mục đang chọn không đúng với sản phẩm thì chọn lại danh mục.`,
+  },
   // --- Ủy quyền / quyền ---
   {
     test: /invalid_access_token|access.?token|unauthori[sz]ed|error_auth|auth l[ỗo]i|token (expired|invalid)|refresh_token|error_permission|not allowed|no permission|forbidden/i,
@@ -181,6 +189,12 @@ const RULES: Rule[] = [
   {
     test: /brand/i,
     text: "Thương hiệu chưa hợp lệ với danh mục này — chọn lại ở ô Thương hiệu (không có thì chọn Không có thương hiệu).",
+  },
+  // --- Shopee "Your attribute info is invalid. Please fill in the category related attributes with correct
+  //     attribute value" (lỗi thật 11–16/12/2026) — có chữ "category" nhưng sai ở THUỘC TÍNH, đứng trước luật Danh mục ---
+  {
+    test: /attribute[\s\S]*categor|categor[\s\S]*attribute/i,
+    text: "Có ô thuộc tính điền chưa đúng (danh mục đã chọn không sai) — bấm Sửa bài đăng, xem lại các ô thuộc tính bên dưới danh mục, nhất là ô đo lường (dung tích, chiều rộng, tải trọng…) phải có cả số lẫn đơn vị, ô ngày phải là một ngày cụ thể; ô không bắt buộc có thể để trống, rồi đăng lại.",
   },
   // --- Danh mục ---
   {

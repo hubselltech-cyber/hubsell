@@ -1016,7 +1016,8 @@ export interface ShopeeItemBaseInfo {
     /** Mã thuộc tính / mã giá trị — sao chép cùng sàn ghép theo mã (02/12/2026). value_id 0 = giá trị gõ tay. */
     attribute_id?: number;
     original_attribute_name?: string;
-    attribute_value_list?: { value_id?: number; original_value_name?: string }[];
+    /** value_unit: đơn vị của thuộc tính đo lường ("ML", "CM"…) — thiếu khi đăng lại là Shopee từ chối (16/12/2026). */
+    attribute_value_list?: { value_id?: number; original_value_name?: string; value_unit?: string }[];
   }[];
   /** URL ảnh bảng size (docs get_item_base_info) — chép sang gian khác (sao chép SP, 02/11). */
   size_chart?: string;

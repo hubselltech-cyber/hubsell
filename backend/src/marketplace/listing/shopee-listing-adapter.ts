@@ -15,6 +15,7 @@ import { prisma } from "../../lib/prisma";
 import type { ShopeeItemBaseInfo, ShopeeModel, ShopeeTierVariation } from "../../integrations/shopee/client";
 import * as api from "../../integrations/shopee/listing-api";
 import { getValidShopeeAccessToken } from "../../integrations/shopee/service";
+import { quantityWithUnit, UNIX_SECONDS } from "./attribute-autofill";
 import { viAttributeName } from "./attribute-names-vi";
 import { mergeUsedBrands, rankBrands } from "./brand-search";
 import { attachListingErrorContext, isShopeeDescImageWhitelistError, isShopeeSizeChartRequiredError } from "./error-text";
@@ -169,11 +170,35 @@ function attrValueName(v: api.ShopeeAttributeValue): string {
   return v.display_name ?? v.name ?? v.display_value_name ?? v.original_value_name ?? "";
 }
 
-function attrDef(a: api.ShopeeAttribute): AttributeDef {
+/** Đơn vị sàn nhận của thuộc tính đo lường (format_type 2 = FORMAT_QUANTITATIVE_WITH_UNIT); null = thuộc tính thường. */
+function attrUnits(a: api.ShopeeAttribute): string[] | null {
+  const format = a.attribute_info?.format_type;
+  if (format !== 2 && !/QUANTITATIVE/i.test(String(format ?? ""))) return null;
+  return a.attribute_info?.attribute_unit_list ?? [];
+}
+
+const NUMBER_VALIDATION = new Set<string | number | undefined>([1, 3, "INT_TYPE", "FLOAT_TYPE"]);
+
+/** Ô ngày (DATE_TYPE = 4): docs add_item bắt gửi dấu thời gian, gõ chữ "24 tháng" là bị từ chối. */
+function attrDateFormat(a: api.ShopeeAttribute): "day" | "month" | null {
+  const validation = a.attribute_info?.input_validation_type ?? a.input_validation_type;
+  if (validation !== 4 && !/^(DATE|TIMESTAMP)_TYPE$/.test(String(validation ?? ""))) return null;
+  const format = a.attribute_info?.date_format_type;
+  return format === 1 || format === "YEAR_MONTH" ? "month" : "day";
+}
+
+export function attrDef(a: api.ShopeeAttribute): AttributeDef {
   const named = (a.attribute_value_list ?? []).map((v) => ({ id: v.value_id ? String(v.value_id) : "", name: attrValueName(v) })).filter((v) => v.name);
   const options = named.map((v) => v.name);
   const validation = a.attribute_info?.input_validation_type ?? a.input_validation_type;
-  const type: AttributeDef["type"] = options.length > 0 ? "select" : validation === "INT_TYPE" || validation === "FLOAT_TYPE" ? "number" : "text";
+  const type: AttributeDef["type"] = options.length > 0 ? "select" : NUMBER_VALIDATION.has(validation) ? "number" : "text";
+  // Ô đo lường gõ tay: giá trị lưu kèm đơn vị ("480 ML") nên là ô chữ, không phải ô số.
+  const units = attrUnits(a);
+  const dateFormat = attrDateFormat(a);
+  if (options.length === 0 && (units || dateFormat)) {
+    const base = { id: String(a.attribute_id), name: viAttributeName(a.display_name ?? a.name ?? String(a.attribute_id)), required: Boolean(a.mandatory), type: "text" as const };
+    return units ? { ...base, units } : { ...base, dateFormat: dateFormat! };
+  }
   return { id: String(a.attribute_id), name: viAttributeName(a.display_name ?? a.name ?? String(a.attribute_id)), required: Boolean(a.mandatory), type, options: options.length ? options : undefined, optionIds: options.length ? named.map((v) => v.id) : undefined };
 }
 
@@ -181,7 +206,7 @@ function attrDef(a: api.ShopeeAttribute): AttributeDef {
 export function shopeeSourceAttributes(list: ShopeeItemBaseInfo["attribute_list"]): ListingAttribute[] {
   const out: ListingAttribute[] = [];
   for (const a of list ?? []) {
-    const vals = (a.attribute_value_list ?? []).map((v) => ({ id: v.value_id ? String(v.value_id) : "", name: v.original_value_name?.trim() ?? "" })).filter((v) => v.name);
+    const vals = (a.attribute_value_list ?? []).map((v) => ({ id: v.value_id ? String(v.value_id) : "", name: v.original_value_name?.trim() ?? "", unit: v.value_unit?.trim() ?? "" })).filter((v) => v.name);
     const name = a.original_attribute_name?.trim() ?? "";
     if (!name || vals.length === 0) continue;
     out.push({
@@ -190,9 +215,57 @@ export function shopeeSourceAttributes(list: ShopeeItemBaseInfo["attribute_list"
       ...(a.attribute_id ? { id: String(a.attribute_id) } : {}),
       values: vals.map((v) => v.name),
       valueIds: vals.map((v) => v.id),
+      ...(vals.some((v) => v.unit) ? { units: vals.map((v) => v.unit) } : {}),
     });
   }
   return out;
+}
+
+/**
+ * Thuộc tính gửi add_item (thuần, có test). Kiểu chọn gửi value_id; kiểu gõ tay gửi value_id 0 + tên;
+ * ô ĐO LƯỜNG gõ tay bắt buộc kèm value_unit — lỗi thật 11–16/12/2026 "Your attribute info is invalid"
+ * (2 / 2 bài gửi số trơ "480.0", "4", "10" đều hỏng). Không rõ đơn vị: ô không bắt buộc thì bỏ ô đó
+ * (`dropped`) để bài vẫn lên, ô bắt buộc thì báo khách chọn đơn vị. Ô NGÀY không phải dấu thời gian: như trên.
+ */
+export function shopeeAttributePayload(
+  tree: api.ShopeeAttribute[],
+  attributes: Record<string, string>,
+  source: ListingAttribute[] = []
+): { list: NonNullable<api.ShopeeAddItemBody["attribute_list"]>; dropped: string[] } {
+  const list: NonNullable<api.ShopeeAddItemBody["attribute_list"]> = [];
+  const dropped: string[] = [];
+  for (const [id, raw] of Object.entries(attributes)) {
+    const value = String(raw ?? "").trim();
+    if (!value) continue;
+    const def = tree.find((a) => String(a.attribute_id) === id);
+    const found = def?.attribute_value_list?.find((v) => attrValueName(v).toLowerCase() === value.toLowerCase());
+    if (found?.value_id) {
+      list.push({ attribute_id: Number(id), attribute_value_list: [{ value_id: found.value_id }] });
+      continue;
+    }
+    const units = def ? attrUnits(def) : null;
+    if (def && units) {
+      const q = quantityWithUnit(value, units, source.find((a) => a.id === id)?.units?.[0]);
+      if (q) {
+        list.push({ attribute_id: Number(id), attribute_value_list: [{ value_id: 0, original_value_name: q.amount, value_unit: q.unit }] });
+        continue;
+      }
+      const name = viAttributeName(def.display_name ?? def.name ?? id);
+      if (def.mandatory) {
+        throw new Error(`Ô «${name}» phải là số kèm đơn vị${units.length ? ` (${units.join(", ")})` : ""} — bấm Sửa bài đăng, chọn đơn vị cho ô này rồi đăng lại.`);
+      }
+      dropped.push(`${name} "${value}"`);
+      continue;
+    }
+    if (def && attrDateFormat(def) && !UNIX_SECONDS.test(value)) {
+      const name = viAttributeName(def.display_name ?? def.name ?? id);
+      if (def.mandatory) throw new Error(`Ô «${name}» phải là một ngày cụ thể, không phải "${value}" — bấm Sửa bài đăng, chọn ngày cho ô này rồi đăng lại.`);
+      dropped.push(`${name} "${value}"`);
+      continue;
+    }
+    list.push({ attribute_id: Number(id), attribute_value_list: [{ value_id: 0, original_value_name: value }] });
+  }
+  return { list, dropped };
 }
 
 /** Toàn bộ thương hiệu của danh mục (đệm 6 giờ ở listing-api), đã đổi về dạng chung. */
@@ -401,18 +474,9 @@ export const shopeeListingAdapter: ListingAdapter = {
       }
     }
 
-    // Thuộc tính: cần value_id cho kiểu chọn; kiểu gõ tay gửi value_id 0 + tên.
     const tree = await api.getAttributeTree(accessToken, shopId, Number(draft.categoryId));
-    const attribute_list = Object.entries(draft.attributes)
-      .filter(([, v]) => String(v).trim())
-      .map(([id, value]) => {
-        const def = tree.find((a) => String(a.attribute_id) === id);
-        const found = def?.attribute_value_list?.find((v) => attrValueName(v).toLowerCase() === String(value).toLowerCase());
-        return {
-          attribute_id: Number(id),
-          attribute_value_list: [found?.value_id ? { value_id: found.value_id } : { value_id: 0, original_value_name: String(value) }],
-        };
-      });
+    const { list: attribute_list, dropped } = shopeeAttributePayload(tree, draft.attributes, draft.listing.attributes ?? []);
+    if (dropped.length) console.warn(`[listing-copy] ${channel.shopName}: bỏ ô đo lường không rõ đơn vị / ô ngày không hợp lệ khi đăng Shopee — ${dropped.join("; ")}`);
 
     // Gian bật nhiều kho → seller_stock phải kèm location_id (lỗi thật 29/10).
     const locationId = api.pickStockLocationId(

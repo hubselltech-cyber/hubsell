@@ -161,3 +161,21 @@ describe("TikTok: nhóm phân loại + bảng size", () => {
     expect(out).toMatch(/Kênh Người Bán Shopee › Quản lý bảng size/);
   });
 });
+
+describe("lỗi thật 16/12: hai câu từng dịch nhầm", () => {
+  it("Shopee 'attribute info is invalid … category related' → thuộc tính, không phải danh mục", () => {
+    const raw = "Shopee add_item lỗi: product.error_busi — Your attribute info is invalid. Please fill in the category related attributes with correct attribute value";
+    const { text, detail } = split(humanizeListingError("SHOPEE", raw));
+    expect(text).toMatch(/thuộc tính/);
+    expect(text).not.toMatch(/Danh mục chưa hợp lệ/);
+    expect(detail).toBe(raw);
+  });
+
+  it("TikTok 'category is restricted' → xin giấy phép, không bảo kết nối lại gian", () => {
+    const raw = "TikTok API lỗi (code 12052223): Operation Not Allowed. Cannot sell in this category: the category is restricted. Please apply through the Qualification Center";
+    const { text } = split(humanizeListingError("TIKTOK", raw));
+    expect(text).toMatch(/hạn chế bán/);
+    expect(text).not.toMatch(/Kết nối lại/);
+    expect(humanizeListingError("SHOPEE", "product.error_busi — Invalid category.")).toMatch(/Danh mục chưa hợp lệ/);
+  });
+});

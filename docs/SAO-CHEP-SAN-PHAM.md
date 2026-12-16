@@ -1339,3 +1339,26 @@ bài đăng của luồng chép gian → gian chưa từng có (đã soát `git 
   Lưu → DB đúng 14 mã, ô mã gốc trống lại. Bài 9 phân loại (1 có mã, 8 trống) — gõ `aokhoac` → 8 dòng trống nhận `AOKHOAC-DEN-L` …,
   dòng có mã giữ `AOKHOAC-CU-01`, hết dòng "8 phân loại chưa có mã". Soi sáng 1600 + tối 1280: không tràn ngang.
 - **CHƯA:** chạy trên gian thật; soi mobile (khung này chỉ có ở web); rào `sku_exists` (A) vẫn chặn nếu mã mới trùng mã đã có trên gian đích.
+
+## 39. Khách Nhà Bè: "cứ báo lỗi Danh mục chưa hợp lệ" ở Sắc Đẹp › Chăm sóc tóc › Dầu gội (16/12/2026 ~22:25, anh chuyển ảnh) — GỐC: Ô ĐO LƯỜNG GỬI THIẾU ĐƠN VỊ + câu lỗi dịch nhầm — ĐÃ SỬA, kiểm local, PUSH 16/12, CHƯA có lượt đăng thật
+
+- **Nguyên văn Shopee (đọc trên prod, SQL chỉ đọc):** `product.error_busi — Your attribute info is invalid. Please fill in the category
+  related attributes with correct attribute value`. Danh mục KHÔNG sai. Câu có chữ "category" nên `error-text.ts` bắt vào luật Danh mục
+  (cùng kiểu dịch nhầm với mục 31). Khách thử 4 lần đều hỏng.
+- **Số prod (đo 16/12, đừng đo lại):** 2 bài / 2 shop dính lỗi này (11/12 và 16/12), cả hai có ô đo lường gửi số trơ (`indication` 480.0;
+  `Width` 4 + `Supported Weight` 10). 123 bài Shopee đã lên có thuộc tính: 0 bài gửi ô loại này. Còn 4 bài đang chờ có số trơ.
+- **Docs Shopee đọc 16/12:** `get_attribute_tree.attribute_info`: `input_validation_type` là SỐ (1 INT, 3 FLOAT, 4 DATE), `format_type` 2 =
+  FORMAT_QUANTITATIVE_WITH_UNIT, `attribute_unit_list`, `date_format_type` (0 ngày, 1 tháng). `add_item`: `value_unit` cho thuộc tính đo
+  lường; ô ngày gửi dấu thời gian dạng chữ (prod: `Manufacture Date` = 1622480400, 0 giờ Việt Nam). Mã cũ không đọc và không gửi đơn vị.
+- **Suy luận, chưa có xác nhận của Shopee:** lời báo lỗi không nêu ô nào; kết luận "thiếu đơn vị" dựa vào docs + số đo trên. Ô `100061`
+  khách gõ "24 tháng" nhiều khả năng là ô ngày (chưa đọc cây thuộc tính thật của lá 100869).
+- **Đã sửa:**
+  - Đọc nguồn giữ đơn vị (`ListingAttribute.units`); ô đích khai `units` / `dateFormat`; tự điền "480 ML"; không chắc đơn vị thì để trống.
+  - `shopeeAttributePayload` (thuần, có test): tách số + `value_unit`; không rõ đơn vị hoặc ngày sai thì ô KHÔNG bắt buộc bị bỏ (có log) để
+    bài vẫn lên, ô bắt buộc thì báo tên ô + đơn vị. Nhờ vậy bài tạo trước bản sửa chỉ cần bấm Đăng lại.
+  - Giao diện: ô đo lường = số + ô chọn Đơn vị (viền vàng khi chưa chọn); ô ngày = ô chọn ngày. `NativeSelect` thiếu giá trị nay có viền vàng.
+  - Câu lỗi: luật thuộc tính đứng trước luật Danh mục. Thêm luật TikTok 12052223 "category is restricted … Qualification Center" (bài dầu xoa
+    bóp của chính khách này, 22:25) — trước đó rơi vào luật Ủy quyền, bảo khách Kết nối lại gian.
+- **Kiểm:** vitest listing 106 đạt, tsc + eslint + build web sạch. Local: lưu đúng "480.0 ML" và 1622480400; soi 1440, 1280 tối, 390.
+- **Chưa làm:** chạy trên gian thật; `language` gửi "vi" trong khi docs ghi "vn" (đổi thì tên lựa chọn đổi, lệch với bài đang chờ → để riêng);
+  thuộc tính nhiều giá trị vẫn gửi một giá trị.

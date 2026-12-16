@@ -29,8 +29,76 @@ import { cn } from "@/lib/utils";
 
 import { BrandCombobox } from "./brand-combobox";
 import { CategoryCascade } from "./category-cascade";
-import { RequiredPill, WARN_INPUT } from "./primitives";
+import { RequiredPill, WARN_INPUT, WARN_SELECT } from "./primitives";
 import { categoryHintText, isOpen } from "./shared";
+
+/** "480 ML" → ["480", "ML"]; "480.0" (bài cũ, chưa có đơn vị) → ["480.0", ""]. */
+function splitQuantity(v: string): [string, string] {
+  const m = /^\s*(\d+(?:[.,]\d+)?)\s*(.*)$/.exec(v);
+  return m ? [m[1].replace(",", "."), m[2].trim()] : ["", ""];
+}
+
+const VN_OFFSET_S = 7 * 3600;
+const UNIX_SECONDS = /^\d{9,10}$/;
+
+/** Dấu thời gian giây (sàn lưu 0 giờ Việt Nam) ↔ giá trị ô ngày / tháng của trình duyệt. */
+function unixToDateInput(v: string, format: "day" | "month"): string {
+  if (!UNIX_SECONDS.test(v)) return "";
+  return new Date((Number(v) + VN_OFFSET_S) * 1000).toISOString().slice(0, format === "month" ? 7 : 10);
+}
+
+function dateInputToUnix(v: string, format: "day" | "month"): string {
+  const ms = Date.parse(`${format === "month" ? `${v}-01` : v}T00:00:00+07:00`);
+  const unix = String(ms / 1000);
+  return UNIX_SECONDS.test(unix) ? unix : "";
+}
+
+/** Ô đo lường: số + đơn vị. Có số mà chưa chọn đơn vị thì viền vàng — sàn từ chối số trơ. */
+function QuantityInput({
+  value,
+  units,
+  className,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  units: string[];
+  className?: string;
+  disabled: boolean;
+  onChange: (v: string) => void;
+}) {
+  const [amount, unit] = splitQuantity(value);
+  const known = units.find((u) => u.toLowerCase() === unit.toLowerCase()) ?? (units.length === 1 ? units[0] : "");
+  const emit = (a: string, u: string) => onChange(a ? `${a} ${u}`.trim() : "");
+  return (
+    <div className="flex gap-2">
+      <Input
+        type="number"
+        min={0}
+        step="any"
+        className={cn("min-w-0 flex-1", className)}
+        value={amount}
+        disabled={disabled}
+        placeholder="Nhập số"
+        onChange={(e) => emit(e.target.value, known)}
+      />
+      <NativeSelect
+        aria-label="Đơn vị"
+        className={cn("w-28 shrink-0", amount && !known && WARN_SELECT)}
+        value={known}
+        disabled={disabled || !amount}
+        onChange={(e) => emit(amount, e.target.value)}
+      >
+        <option value="">Đơn vị</option>
+        {units.map((u) => (
+          <option key={u} value={u}>
+            {u}
+          </option>
+        ))}
+      </NativeSelect>
+    </div>
+  );
+}
 
 /**
  * Ô nhập: nhãn + viên "Bắt buộc" (sàn không cho đăng nếu trống) + ghi chú ngắn nói điền gì.
@@ -244,7 +312,7 @@ export function TargetEditor({
           return (
             <EditorField key={code} label={def.name} missing={missing.has(code)} required={def.required}>
               {def.type === "select" ? (
-                <NativeSelect className={inputCls(code)} value={attrs[def.id] ?? ""} disabled={!canEdit} onChange={(e) => setAttr(def.id, e.target.value)}>
+                <NativeSelect className={cn(missing.has(code) && WARN_SELECT)} value={attrs[def.id] ?? ""} disabled={!canEdit} onChange={(e) => setAttr(def.id, e.target.value)}>
                   <option value="">— Chọn —</option>
                   {(def.options ?? []).map((o) => (
                     <option key={o} value={o}>
@@ -252,6 +320,18 @@ export function TargetEditor({
                     </option>
                   ))}
                 </NativeSelect>
+              ) : def.units?.length ? (
+                <QuantityInput className={inputCls(code)} units={def.units} value={attrs[def.id] ?? ""} disabled={!canEdit} onChange={(v) => setAttr(def.id, v)} />
+              ) : def.dateFormat ? (
+                // Không điều khiển value: gõ năm từng số ("2" → năm 0002) mà ép lại giá trị thì ô tự xóa giữa chừng.
+                <Input
+                  key={t.attributes[def.id] ?? ""}
+                  type={def.dateFormat === "month" ? "month" : "date"}
+                  className={inputCls(code)}
+                  defaultValue={unixToDateInput(t.attributes[def.id] ?? "", def.dateFormat)}
+                  disabled={!canEdit}
+                  onChange={(e) => setAttr(def.id, dateInputToUnix(e.target.value, def.dateFormat ?? "day"))}
+                />
               ) : (
                 <Input
                   type={def.type === "number" ? "number" : "text"}

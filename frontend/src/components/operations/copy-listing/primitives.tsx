@@ -32,6 +32,8 @@ export const ACTION_GREEN = "bg-emerald-600 text-white hover:bg-emerald-700";
 export const EDIT_BTN_RED = "bg-red-600 text-white hover:bg-red-700";
 /** Ô nhập còn thiếu / chưa chuẩn — viền + nền vàng nhạt (đồng bộ chip Còn thiếu). */
 export const WARN_INPUT = "border-amber-300 bg-amber-50/40";
+/** Như trên cho NativeSelect — className của nó nằm ở khung bọc, viền ở thẻ select bên trong. */
+export const WARN_SELECT = "[&>select]:border-amber-300 [&>select]:bg-amber-50/40";
 /** Ô nhập sai hẳn (mã SKU lỗi) — đỏ. */
 export const BAD_INPUT = "border-red-300 bg-red-50/40";
 

@@ -131,6 +131,11 @@ function attributesFor(platform: ChannelName, leafPath: string[]): AttributeDef[
     });
     base.push({ id: "style", name: "Kiểu dáng", required: false, type: "text" });
   }
+  if (platform === ChannelName.SHOPEE) {
+    // Ô đo lường + ô ngày như Shopee thật (lỗi thật 16/12/2026, docs mục 39).
+    base.push({ id: "volume", name: "Dung tích", required: false, type: "text", units: ["ML", "L"] });
+    base.push({ id: "made", name: "Ngày sản xuất", required: false, type: "text", dateFormat: "day" });
+  }
   if (root === "Sức khỏe & Làm đẹp") {
     base.push({ id: "expiry", name: "Hạn sử dụng (tháng)", required: true, type: "number" });
     base.push({ id: "skin", name: "Loại da", required: false, type: "select", options: ["Mọi loại da", "Da dầu", "Da khô"] });
