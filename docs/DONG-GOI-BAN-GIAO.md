@@ -270,3 +270,19 @@ Anh gửi ảnh lưới chạy với đơn thật trên web và xin ba ý:
 - Kiểm: 5 test web; 4 cách xem × 320 / 375 / 640 / 768 / 1280 / 1366 / 1440 / 1700 / 1920 + nền tối, không tràn, 0 hàng thẻ lệch kẻ; build đạt. Máy chủ không đổi.
 
 Tệp: `frontend/src/lib/pick-groups.ts` (+ test), `components/orders/pick-product-table.tsx`, `pick-product-grid.tsx`, `pick-summary-dialog.tsx`.
+
+## 10. Khách nhập SKU sau khi đơn đã về: phiếu nhặt hàng báo "Không có SKU" (17/12/2026) — SỬA XONG Ở MÁY, chưa commit / push
+
+**Gốc (đã xác nhận trên prod, gian Shopee `cmvjbwjvk07ynkl3rt0zy9963`):** dòng đơn chốt `channelSku` một lần lúc tạo đơn. Lượt kéo 03:16 17/12 cả 384 phân loại trống SKU; lượt 14:26 có 8 phân loại mang mã (`1-size0…4`, `3-size1…3`), tồn 99 / 0 / 75 trùng ảnh khách. Dòng đơn vẫn giữ mã máy.
+
+**Đã sửa** (`backend/src/services/order-line-sku-refill.ts`, gọi ở cuối `marketplace/product-sync.ts`): lượt kéo danh mục thấy phân loại đổi từ mã máy sang mã người bán thì điền mã đó vào đơn chưa giao cho hãng.
+
+- Khớp theo `externalId`; chỉ thay mã máy, không đè mã đã có; chỉ ghi cột `channelSku` (giá vốn, nối kho, tiền không đổi). Bỏ qua đơn có hóa đơn điện tử. Lazada không áp dụng (dòng đơn không có id phân loại).
+- Phạm vi: Chờ xử lý 45 ngày, Đã xử lý 15 ngày (hai số tự chọn).
+- ⛔ Đừng cho đơn mới nhận SKU trước khi danh mục đổi: cùng một món sẽ thành hai dòng (có / không SKU) trên phiếu.
+- ⛔ Đừng tìm dòng đơn bằng `externalId = ANY(…)`: đo prod 12,5 giây / 345.000 khối ở gian 2.400 đơn một ngày. Đi từ đơn chưa giao ra: 65.000 khối, ~10 giây khi phải đọc đĩa; gian của khách 10 ms. Chỉ chạy khi có phân loại vừa được nhập SKU.
+- Không migration, không gọi thêm sàn, web và app không phải đổi.
+
+**Chạy bù:** danh mục đã có SKU từ trước bản sửa thì lượt kéo không thấy "vừa đổi mã" → `npx tsx scripts/order-line-sku-refill.ts <channelId>` (chỉ đếm), thêm `--apply` để ghi. Gian của khách cần chạy một lần: 13 trong 37 dòng có mã để điền; 24 dòng còn lại thuộc sản phẩm chưa có SKU trên Shopee lúc 14:26.
+
+**Kiểm:** 5 test trên database máy dev (`order-line-sku-refill-db.test.ts`). Toàn bộ test máy chủ còn 7 cái hỏng giống hệt bản chưa sửa.

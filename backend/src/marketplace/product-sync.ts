@@ -37,6 +37,8 @@ import type { Channel } from "@prisma/client";
 import { ChannelProductStatus, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { autoFillCostForNewSkus } from "../lib/cost-mapping";
+import { isMachineSku } from "../lib/order-line-display";
+import { refillOpenOrderLineSkus } from "../services/order-line-sku-refill";
 import {
   CATALOG_PLAN_REASON_LABEL,
   incrementalSettingFor,
@@ -333,6 +335,8 @@ export async function syncChannelProducts(
   let keptSuffixed = 0;
   let outsideWindow = 0;
   const createdIds: string[] = [];
+  /** Phân loại vừa đổi từ mã máy sang mã người bán (externalId → khóa mới) — điền cho đơn chưa giao. */
+  const gainedSku = new Map<string, string>();
   const seenIds = new Set<string>();
   const sinceSec = since ? Math.floor(since.getTime() / 1000) : null;
   const shadowSec = shadowSince ? Math.floor(shadowSince.getTime() / 1000) : null;
@@ -435,6 +439,9 @@ export async function syncChannelProducts(
         updated++;
         noteShadow(p, patch);
         if (patch.channelSku) {
+          if (p.externalId && isMachineSku(row.channelSku, p.externalId) && !isMachineSku(patch.channelSku, p.externalId)) {
+            gainedSku.set(p.externalId, patch.channelSku);
+          }
           byKey.delete(row.channelSku);
           byKey.set(patch.channelSku, row);
           renamed++;
@@ -519,6 +526,18 @@ export async function syncChannelProducts(
     costAutoFilled = await autoFillCostForNewSkus(channel.userId, createdIds);
   } catch (err) {
     console.error(`[product-sync] tự điền giá vốn lỗi (gian ${channel.id}):`, err);
+  }
+
+  // Khách vừa nhập SKU trên sàn → đơn chưa giao cũng có mã (17/12/2026). Tiện ích, hỏng không làm hỏng lượt kéo.
+  if (gainedSku.size > 0) {
+    try {
+      const lines = await refillOpenOrderLineSkus(channel.id, gainedSku);
+      console.log(
+        `[product-sync] gian ${channel.shopName} (${channel.id}): ${gainedSku.size} phân loại vừa có SKU người bán, điền cho ${lines} dòng của đơn chưa giao`
+      );
+    } catch (err) {
+      console.error(`[product-sync] điền SKU cho đơn chưa giao lỗi (gian ${channel.id}):`, err);
+    }
   }
 
   // Sàn chỉ bổ sung được ảnh cho một phần danh mục mỗi lượt (TikTok) → chạy nền

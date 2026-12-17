@@ -6,6 +6,12 @@
 
 ---
 
+## Phiên 17/12 (~14:20–14:50) — Khách nhập SKU trên Shopee mà phiếu nhặt hàng báo "Không có SKU" — "Sửa đi" — ĐÃ SỬA Ở MÁY, CHƯA commit / push
+
+- Gốc, đã xác nhận trên prod: dòng đơn chốt mã SKU lúc tạo đơn. Khách nhập SKU giữa 03:16 và 14:26 17/12, sau khi đơn đã về.
+- Nay lượt kéo danh mục thấy phân loại vừa có SKU thì điền luôn cho đơn chưa giao cho hãng, khớp theo id phân loại, không đè mã đã có. Không migration, không gọi thêm sàn, app không cần OTA.
+- ⏳ Anh cho push; push xong chạy `scripts/order-line-sku-refill.ts` một lần cho gian của khách (13 / 37 dòng có mã để điền). Chi tiết `docs/DONG-GOI-BAN-GIAO.md` mục 10.
+
 ## Phiên 17/12 (~14:15–15:00) — Ghi chú khách / người bán không lên phiếu — ĐÃ SỬA Ở MÁY, CHƯA commit / push
 
 - Đo prod: lời khách nhắn về đủ, tem SPX Express vẽ được 11 / 11. Hở hai chỗ: (1) người bán gõ ghi chú sau khi đơn về thì Hubsell không biết → nay hỏi lại sàn ngay trước khi in (1 lệnh / 50 đơn); (2) tem "Điểm nhận hàng" chưa có khuôn → thêm khuôn, vẽ thử 14 / 14 tem thật đạt.
