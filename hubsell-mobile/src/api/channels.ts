@@ -1,9 +1,9 @@
-import { api } from "./client";
+import { api, apiShared } from "./client";
 import type { CatalogPendingChannel, ChannelListItem } from "../types/api";
 
 /** DS gian hàng của shop — màn lọc đơn ("Lọc theo shop") và màn Gian hàng. */
 export function fetchChannels() {
-  return api<ChannelListItem[]>("/api/channels");
+  return apiShared<ChannelListItem[]>("/api/channels");
 }
 
 /** Ba sàn nối bằng ủy quyền thật; OFFLINE chỉ quản trị nền tảng tạo trên web. */

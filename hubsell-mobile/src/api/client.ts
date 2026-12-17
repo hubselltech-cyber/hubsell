@@ -5,6 +5,7 @@
 
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import { createSharedGet } from "../lib/shared-get";
 
 /**
  * Tiêu đề đánh dấu "app từ bản 14/12/2026 trở đi" — máy chủ đếm riêng lượt gọi của app mới / app cũ
@@ -77,7 +78,28 @@ interface ApiOptions {
   headers?: Record<string, string>;
 }
 
+const sharedGets = createSharedGet();
+
+/**
+ * GET cho số mà nhiều màn cùng xin một lúc (ba trang Trang chủ dựng cùng lúc khi mở app): lượt thứ hai dùng chung
+ * câu trả lời của lượt vừa bắt đầu dưới 2 giây. Nơi nhận KHÔNG được sửa tại chỗ dữ liệu trả về. Luật ở lib/shared-get.ts.
+ */
+export function apiShared<T>(path: string): Promise<T> {
+  return sharedGets.get(`${authToken ?? ""} ${path}`, () => api<T>(path));
+}
+
 export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+  if ((opts.method ?? "GET") === "GET") return send<T>(path, opts);
+  // Lượt GHI: quên các lượt đọc đang chạy cả lúc bắt đầu lẫn lúc xong, để số xin sau khi ghi luôn là số mới.
+  sharedGets.forgetAll();
+  try {
+    return await send<T>(path, opts);
+  } finally {
+    sharedGets.forgetAll();
+  }
+}
+
+async function send<T>(path: string, opts: ApiOptions): Promise<T> {
   // FormData (upload ảnh chat): để fetch TỰ đặt Content-Type multipart kèm
   // boundary — set tay là server không parse được phần file.
   const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;

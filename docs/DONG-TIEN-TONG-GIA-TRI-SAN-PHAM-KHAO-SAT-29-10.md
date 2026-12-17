@@ -391,7 +391,7 @@ báo cáo khách đang mở (worker vẫn tính phần còn lại nền).
 trì khởi động của worker sổ cái: `services/shopee-escrow-columns-backfill.ts` `backfillShopeeEscrowColumns` chép 3 cột từ
 `expectedIncome` theo từng NGÀY tạo (150 ngày, đi chỉ mục createdAt, nghỉ 800 ms giữa ngày có dòng, bỏ đơn hủy, idempotent,
 không đánh bẩn sổ); gọi sau `sweepFormulaVersion` (commit 8ec70634). Đơn chưa từng có snapshot escrow (trước khi có ước tính)
-vẫn "—". Cột voucher TikTok "—" tới khi worker đọc price_detail (200 đơn/gian/giờ).
+vẫn "—". (18/12/2026: đã điền xong, bước này GỠ khỏi worker — `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.12.) Cột voucher TikTok "—" tới khi worker đọc price_detail (200 đơn/gian/giờ).
 
 ## 14. Anh hỏi 11:20: "Thuế TNCN trong Lãi/Lỗ thực hiện tưởng 0,5%?" — cột trống ở đơn ƯỚC TÍNH
 

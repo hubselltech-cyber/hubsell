@@ -1,4 +1,4 @@
-import { api } from "./client";
+import { api, apiShared } from "./client";
 import type {
   AnalyticsResponse,
   CashFlowResponse,
@@ -35,12 +35,12 @@ function reportQuery(from: string, to: string, scope?: string | ReportScope): st
  * trend 14 ngày, đơn theo gian. Backend đòi shop đã có gian hàng (409 nếu chưa).
  */
 export function fetchOverview(from: string, to: string, scope?: string | ReportScope) {
-  return api<OverviewAnalytics>(`/api/analytics?${reportQuery(from, to, scope)}`);
+  return apiShared<OverviewAnalytics>(`/api/analytics?${reportQuery(from, to, scope)}`);
 }
 
 /** Thác nước 4 cột: Giá trị SP → Khấu trừ sàn → Doanh thu → Chi phí → LN. */
 export function fetchAnalytics(from: string, to: string, scope?: string | ReportScope) {
-  return api<AnalyticsResponse>(
+  return apiShared<AnalyticsResponse>(
     `/api/finance/analytics?${reportQuery(from, to, scope)}`
   );
 }

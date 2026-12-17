@@ -371,6 +371,10 @@ Ba lần chậm (25/11, 04/12, 11/12) đều phải mở SQL Editor đo tay "ch�
 
 **Cách đọc dòng `[Đo trùng]` (sau khi backend có bản này):** lọc log Render web theo `Đo trùng`. Mỗi dòng = 10 phút của MỘT tiến trình: `web N (trùng n), app mới N (trùng n), app cũ N (trùng n), khác N`. "App mới" = app đã nhận bản sửa (gửi tiêu đề `X-Hubsell-App`); "trùng" = lượt GET cùng người + cùng đường dẫn + cùng tham số tới khi lượt trước chưa trả lời xong. Nghiệm thu bản sửa app: "app mới" trùng gần 0; "app cũ" giảm dần theo số máy nhận OTA.
 
+## 18/12/2026 ~00:25–00:55 — Đo lại sau bản sửa app (anh: "Đo lại đi"; CHỈ ĐO)
+
+`P2028` ≈ 2.250 / 24 giờ (14/12: 2.135) → chưa giảm. Request ≥ 5 giây 2.593 (14/12: 2.760), phần từ app giảm 28 %. Khoảng 90 % `P2028` là webhook TikTok / Shopee không giành được kết nối database. Gốc mới: mỗi lần deploy worker quét lại 150 ngày bảng đơn (~3 GB, 4–6 phút). Máy web không đuối. Số đầy đủ và đề xuất: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.12.
+
 ## 5. Giao diện `/admin/health` (lá quyền mới `hq.health`, sidebar "Sức khỏe")
 
 1. **Hàng KPI** (StatCard sẵn): Gian hoạt động (chip theo sàn) · Chủ shop hoạt động ·

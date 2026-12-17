@@ -592,10 +592,10 @@ Cả họ đọc đĩa 481 GB trong hai tháng = **2,2 %** tổng đọc đĩa c
 | 4.0 | ✅ production | Đọc số giờ đỉnh |
 | 4.1 | ✅ production, bảng đã thu gọn | Số cả database |
 | 4.2 | Phần một ✅ production `d0e292a8` | Quét theo sự kiện + cột "lần bán cuối" (đụng mã kho + đổi DB — chờ anh); mốc `lastScanAt` vào database (đo: 214 lượt quét / giờ so với trần 564, hiện không trùng lặp đáng kể → em đề nghị hoãn tới khi chạy nhiều worker); bộ dò quảng cáo chưa lần từng câu |
-| 4.3 | ĐÓNG, không đổi mã (anh chốt 12/12) — bản thử đã rút (10.8(f)), câu cũ đang chạy, chỉ 2,2 % đọc đĩa (10.8(g)) | 304 trước khi tính: không làm (không có lượt trùng để tiết kiệm); nhịp 60 giây của app; 81 triệu UPDATE trên sổ. **14/12 đo lại (`docs/HQ-SUC-KHOE.md` mục 14/12):** đọc đĩa đã giảm ~một nửa nhưng nghiệm thu phía request CHƯA đạt — `P2028` ≈ 2.135 / ngày, `[Đo request]` 2.654 / ngày; 86 % từ app: `useAutoRefresh` bắn 20–28 request cùng giây mỗi lần mở lại app + mỗi 60 giây cho mọi màn đã mở. **Anh 14/12: "Khảo sát lại … rồi làm tiếp phần này" → MỞ LẠI phần app, xem 10.11** (commit `e123ffb0` + OTA cả bốn runtime 1.6.1 / 1.6.0 / 1.5.0 / 1.4.3 tối 14/12; master chưa push; nghiệm thu phía request đo lại sau ~24 giờ) |
+| 4.3 | ĐÓNG, không đổi mã (anh chốt 12/12) — bản thử đã rút (10.8(f)), câu cũ đang chạy, chỉ 2,2 % đọc đĩa (10.8(g)) | 304 trước khi tính: không làm (không có lượt trùng để tiết kiệm); nhịp 60 giây của app; 81 triệu UPDATE trên sổ. **14/12 đo lại (`docs/HQ-SUC-KHOE.md` mục 14/12):** đọc đĩa đã giảm ~một nửa nhưng nghiệm thu phía request CHƯA đạt — `P2028` ≈ 2.135 / ngày, `[Đo request]` 2.654 / ngày; 86 % từ app: `useAutoRefresh` bắn 20–28 request cùng giây mỗi lần mở lại app + mỗi 60 giây cho mọi màn đã mở. **Anh 14/12: "Khảo sát lại … rồi làm tiếp phần này" → MỞ LẠI phần app, xem 10.11** (commit `e123ffb0` + OTA cả bốn runtime 1.6.1 / 1.6.0 / 1.5.0 / 1.4.3 tối 14/12; master push 22:39 14/12; nghiệm thu phía request đo lại sau ~24 giờ) |
 | 4.4 | Kịch bản đã commit `dfd83e1f`; phần đo kế hoạch chung + tự kiểm ở máy, chưa commit | Thêm câu vào hàng rào dần |
 
-### 10.11. Mở lại phần còn lại của 4.3 — app chỉ tải lại màn ĐANG XEM, không bắn trùng (14/12/2026 ~21:05–21:45; rà lại + commit `e123ffb0` + OTA cả bốn runtime tối 14/12 — xem (f); master CHƯA push)
+### 10.11. Mở lại phần còn lại của 4.3 — app chỉ tải lại màn ĐANG XEM, không bắn trùng (14/12/2026 ~21:05–21:45; rà lại + commit `e123ffb0` + OTA cả bốn runtime tối 14/12 — xem (f); master push 22:39 14/12, web `/health` = `884bc863` lúc 22:41)
 
 Anh Trung 14/12: "Khảo sát lại một lần nữa xem nguyên nhân app lỗi từ đâu mà bị chậm, kế hoạch mô hình lớn là gì rồi làm tiếp phần này nhé".
 
@@ -644,7 +644,7 @@ Bộ đếm máy chủ chạy thật ở backend local: bắn 5 lượt GET y h�
 **(e) CHƯA làm / chưa kiểm:**
 
 - Chưa chạy trên điện thoại thật. Nhánh "vuốt sang trang" và chuỗi "active" của Android đã chạy trên máy ảo ở (f); iOS chưa có máy nào chạy.
-- Master CHƯA push (anh push): máy chủ chưa có dòng `[Đo trùng]` cho tới khi `e123ffb0` lên Render. App không phụ thuộc máy chủ mới — OTA đã chạy được với máy chủ hiện tại.
+- Master đã push 22:39:20 14/12 (anh: "Em push luôn nhé"), web `/health` = `884bc863` lúc 22:41:01. Dòng `[Đo trùng]` đầu tiên trên production CHƯA đọc (in mỗi 10 phút).
 - Runtime 1.4.1 (và cũ hơn) không nhận bản sửa — anh nói "3 phiên bản cũ", em hiểu là 1.6.0 / 1.5.0 / 1.4.3.
 - Lần MỞ app vẫn tải cả ba trang Trang chủ một lượt (ba trang dựng sẵn từ trước, mỗi trang tự tải lần đầu) — không đổi ở bản này.
 - Gộp lượt trùng ở máy chủ: CHƯA làm, có chủ ý. Dòng `[Đo trùng]` sẽ cho biết sau khi phát hành còn bao nhiêu lượt trùng đến từ app cũ; có số rồi mới quyết.
@@ -679,7 +679,47 @@ Bộ đếm máy chủ chạy thật ở backend local: bắn 5 lượt GET y h�
 
   Ba bản cũ không có phần `orders.tsx` (chưa có lượt tải khi app quay lại ở Đơn hàng). Mỗi nhánh: `tsc` sạch, 13 ca test xanh. Phụ thuộc: `node_modules` của master là tập CHA của cả ba nhánh (chỉ thêm gói); riêng 1.4.3 lệch `expo-file-system` 57.0.2 → 57.0.7 nhưng gói đó không nằm trong gói 1.4.3 (đã soát danh sách nguồn) nên không cần `npm ci`.
 - **★ Bẫy đóng gói bắt được:** nhiều cây sạch dùng chung một `node_modules` qua junction → bộ đệm của trình đóng gói có thể kéo thư mục màn hình (`src/app`) của cây KHÁC. Lượt dựng thử 1.4.3 kéo nhầm `src/app` của cây 1.5.0 (vỡ ngay vì thiếu `LabelTemplateScreen`, không có gì được đẩy). Ba gói đã phát hành trước đó được soát lại bằng cách so TỪNG tệp nguồn kèm trong gói (`sourcesContent`) với cây của nó: 214 / 161 / 148 tệp khớp hết, số màn khớp → sạch. 1.4.3 đẩy bằng `eas update --clear-cache` rồi soát lại: 128 tệp, 22 màn, khớp. Luật từ nay: OTA từ cây tạm phải `--clear-cache` và soát gói trước khi coi là xong.
-- **Việc nối tiếp:** anh push master → sau ~24 giờ đọc dòng `[Đo trùng]` (tỷ lệ app mới / app cũ, số trùng) và đo lại `P2028` / ngày + `[Đo request]` giờ đỉnh theo bảng 10.3.
+- **Việc nối tiếp:** sau ~24 giờ (từ ~22:41 15/12) đọc dòng `[Đo trùng]` (tỷ lệ app mới / app cũ, số trùng) và đo lại `P2028` / ngày + `[Đo request]` giờ đỉnh theo bảng 10.3.
+
+### 10.12. Nghiệm thu chặng 1 phía request — CHƯA ĐẠT (đo 00:25–00:55 18/12/2026, anh: "Đo lại đi"; chỉ đọc, chưa sửa gì)
+
+Khung đo: 24 giờ tới 00:25 18/12 (trọn ngày 17/12). Log Render web đếm theo mã dòng, `db_statement_samples`, Metrics Render.
+
+| Chỉ số | 14/12 (trước sửa app) | 17/12 | Đích |
+|---|---|---|---|
+| `P2028` / ngày | ≈ 2.135 | **≈ 2.250** | < 20 |
+| `[Đo request]` ≥ 5 giây (kể cả dòng bị trần bỏ) | 2.760 | **2.593** (2.245 + 348) | — |
+| · từ app / từ web | 2.281 / 373 | 1.645 / 600 | — |
+| · giờ nhiều nhất (dòng in ra) | 322 (17h) | 278 (15h) | < 30 |
+| Bản trùng trong cụm request chậm | 47 % | 30 % (289 / 968) | — |
+| Đọc đĩa / giờ | 26 GB (cả ngày 28,0) | 30,0 GB | giữ |
+
+**(a) Bản sửa app có tác dụng nhưng không chạm gốc của `P2028`.** Request chậm từ app giảm 28 %; web lại tăng. `[Đo trùng]` cả ngày: web 25.161 (trùng 212), app mới 35.799 (**trùng 3.039 = 8,5 %**), app cũ 7.626 (trùng 287), khác = webhook 189.504. App mới chiếm 82 % lượt gọi của app, nên phần còn lại KHÔNG phải do khách chưa nhận OTA.
+
+**(b) App mới còn trùng vì lúc MỞ app ba trang Trang chủ cùng tải** (đã ghi ở 10.11(e)): Tổng quan và Tài chính cùng mặc định "hôm nay" nên gọi trùng bốn request — `finance/analytics` hôm nay + hôm qua, `analytics`, `channels` (`OverviewPage.tsx`, `FinancePage.tsx`). Khớp đường dẫn trùng nhiều nhất: `finance/analytics` 1.222, `analytics` 671, `channels` 241.
+
+**(c) Người chịu `P2028` là webhook của sàn:** đếm được 2.012 dòng `Không ghi được vào hàng đợi bền` (TikTok 1.507, Shopee 505; đếm tới 08:09 thì dừng) ≈ 90 %. Tức ~1,1 % webhook bị trả 500, sàn gửi lại. Webhook là 73 % số request mà dùng chung 5 kết nối với request của khách; giao dịch chỉ chờ 2 giây, nên vài báo cáo 10–60 giây chạy cùng lúc là webhook rớt hàng loạt. Dồn theo cú: 19 phút chứa một nửa số lỗi (14:20 170 · 11:15 106 · 11:37 106 · 14:55 80).
+
+**(d) ★ Gốc mới: mỗi lần deploy worker quét lại 150 ngày bảng đơn.** `runStartupMaintenance` (`backend/src/workers/order-ledger.ts`) gọi `backfillShopeeEscrowColumns`: 150 câu `UPDATE "Order"`, 230–380 giây database và ~3 GB đọc đĩa MỖI lần khởi động, có ở mọi giờ deploy từ 11/12. Việc điền bù này của 29/10 đã xong: log worker 7 ngày không có dòng nào báo điền thêm. 616 / 2.250 `P2028` (27 %) rơi trong 10 phút quanh năm lần deploy 17/12 — trùng giờ, CHƯA tách được phần nào do câu này, phần nào do máy mới khởi động.
+
+**(e) Hai câu nặng khác thấy trong lượt đo:** vá giá vốn đơn cũ (`WITH lines AS MATERIALIZED`) 96 lượt 43 GB, đứng đầu đọc đĩa ngày 17/12, chạy khi khách sửa giá vốn (mã giá vốn, không tự sửa); `orders/lookup` trượt mã chờ tới 128 giây (đồng bộ mọi gian trong request, cố ý từ trước).
+
+**(f) Không phải thiếu máy:** CPU web dưới 25 % gần như cả ngày (một cú 50 % lúc ~13:45), RAM 40–60 %.
+
+**(g) Chưa biết:** gốc các cú 11:15, 11:37, 15:21, 16:12–16:19 (không gần deploy nào; 11:37 trùng một khách lưu giá vốn nhiều dòng, mỗi lượt 40 giây).
+
+**Đề xuất:** (1) bỏ lượt quét 150 ngày lúc khởi động; (2) app mở lên thì Tổng quan và Tài chính dùng chung một lượt tải (cần OTA); (3) lát thiết kế: webhook có làn kết nối riêng, không tranh với báo cáo của khách — phải kiểm trước tổng kết nối web + worker so với pooler Supabase (15). (1) và (2) chắc chắn giảm tải nhưng KHÔNG hứa đưa `P2028` về dưới 20; (3) mới là chỗ nhắm vào gốc. **Anh 18/12: "Sửa hai chỗ đó" → (1) + (2) xong, xem (h); (3) chờ anh gọi.**
+
+**(h) Đã sửa (18/12 ~00:40–01:05; anh: "Push + OTA 1.6.2"):**
+
+- **Worker:** gỡ `backfillShopeeEscrowColumns` khỏi `runStartupMaintenance` và xóa luôn tệp `services/shopee-escrow-columns-backfill.ts`. An toàn vì `Order.expectedIncome` chỉ có một nơi ghi (`escrowEstimateData`) và nơi đó ghi kèm đủ ba cột; log 7 ngày không điền thêm đơn nào. Không migration.
+- **App:** `hubsell-mobile/src/lib/shared-get.ts` (mới) + `apiShared` trong `api/client.ts`; dùng cho `fetchOverview`, `fetchAnalytics`, `fetchChannels`. Hai màn xin cùng đường dẫn + tham số + phiên trong 2 giây (số TỰ CHỌN, tính từ lúc bắt đầu) thì dùng chung một câu trả lời. App vừa ghi gì thì quên hết; lượt lỗi quên ngay. Không native, đi OTA được.
+- **Bản đầu chỉ ghép "lượt đang chạy" KHÔNG đủ:** máy ảo có độ trễ 100 ms vẫn trùng 1 / 2 lần vì trang Tài chính dựng trễ hơn câu trả lời → đổi sang cửa sổ 2 giây.
+- **Đo trên máy ảo Android, mở lạnh:** bản cũ 17 request (4 bản trùng) → bản mới **13, không trùng, 4 / 4 lần** (2 lần mạng thường, 2 lần thêm độ trễ 100 ms); đổi kỳ 30 ngày số trên màn khớp máy chủ.
+- Kiểm: 8 ca `shared-get.test.ts`, `tsc` app + `npm run build` backend sạch, 157 / 158 ca test worker. Ca đỏ `no-module-state` (`health-watch.ts` `lastAttemptAt`) có từ `0f481ca9` 15/12, không do lát này, chưa sửa.
+- Chưa: iPhone; điện thoại thật. Bốn bản cũ 1.6.1 / 1.6.0 / 1.5.0 / 1.4.3 cần nhánh `ota/*` riêng nếu anh muốn đẩy cả.
+
+---
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 
