@@ -6,6 +6,12 @@
 
 ---
 
+## Phiên 17/12 (~19:15–20:00) — Thông báo nổi có nút X tắt ngay — "Commit + push" — PUSH 17/12
+
+- Anh: "thêm nút tắt đi cho người dùng đỡ phải chờ". Sửa một chỗ `frontend/src/components/ui/sonner.tsx` nên áp cho mọi thông báo nổi trên web; riêng loại "đang chạy" không có nút. Khung rộng 356 → 386 px bù chỗ nút.
+- Kiểm local bằng đúng thông báo đơn hoàn: bấm X tắt ngay, không chuyển trang; đã nhìn nền sáng, tối, cỡ điện thoại. Chỉ đổi web, app không cần OTA.
+- Thử 8 thông báo tới cùng lúc: để yên thì gom một chồng, ẩn hết sau ~4 giây; rê chuột vào thì hiện 3 cái và NGỪNG tự ẩn (13 giây vẫn đủ 8), bấm X tại một chỗ thì tắt lần lượt từng cái, tức 8 lần bấm. Tắt khi đang mở hộp thoại: hộp thoại không bị đóng theo. Em đề xuất gom thành một thông báo, anh chốt GIỮ kiểu xếp chồng ("anh thích để chồng lên nhau như này") — ⛔ đừng đề xuất gom lại.
+
 ## Phiên 17/12 (~14:55–15:25) — Thuế GTGT quảng cáo: chia theo từng sàn + khách tự nhập % — "Dọn dẹp, commit và push" — PUSH 17/12
 
 - Trang Thuế bổ sung: Shopee 8 %, TikTok 10 %, Lazada 0 %, mỗi sàn một công tắc + ô %. Khách đang bật vẫn bật, khách mới bật sẵn. Để mặc định thì mức tự đổi theo luật (Shopee 10 % từ 01/01/2027).
