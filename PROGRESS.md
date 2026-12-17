@@ -6,6 +6,11 @@
 
 ---
 
+## Phiên 17/12 (~10:40–11:05) — Phiếu nhặt hàng: bỏ dòng "N phân loại", nút Bảng / Lưới, xếp nhiều phân loại trước — "Commit + push" — ĐÃ PUSH
+
+- Anh gửi ảnh lưới chạy với đơn thật, xin ba ý trên. Hỏa tốc tách thành khối riêng để các thẻ còn lại đều hàng. Thêm bảng theo sản phẩm. Chỉ đổi web, không OTA.
+- Kiểm: 5 test, build đạt, không tràn ở 9 cỡ màn + nền tối. Chi tiết `docs/DONG-GOI-BAN-GIAO.md` mục 9.1.
+
 ## Phiên 17/12 (~10:05–10:30) — Vercel build hỏng bản web `37b69cbc`, deploy lại — web LIVE 10:28 17/12
 
 - Tối 16/12 chỉ máy chủ + worker lên; bản WEB hỏng lúc 22:39. Gốc theo log: lúc build Vercel không tải được font Roboto từ Google Fonts (`sheet-preview.tsx`), không phải lỗi mã — bản sao sạch build đạt. Redeploy qua Chrome anh, đã kiểm mã web đang chạy có ô Đơn vị.

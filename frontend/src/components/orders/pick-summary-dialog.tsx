@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Printer } from "lucide-react";
+import { ArrowDown, ArrowUp, LayoutGrid, Loader2, Printer, Table2 } from "lucide-react";
 
 import { PickProductGrid, PickThumb } from "@/components/orders/pick-product-grid";
+import { PickProductTable } from "@/components/orders/pick-product-table";
 import { Button } from "@/components/ui/button";
 import { CopyIconButton } from "@/components/ui/copy-icon-button";
 import {
@@ -17,14 +18,13 @@ import {
   channelFilterToQuery,
   fetchChannels,
   fetchOrderPickSummary,
-  type PickProductGroup,
-  type PickSummary,
   type PickSummaryRow,
 } from "@/lib/api";
 import { CARRIER_OPTIONS } from "@/lib/carrier-meta";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import { formatNumber } from "@/lib/format";
 import { lineText } from "@/lib/order-lines";
+import { arrangePickGroups, groupOfRow, productGroupsOf } from "@/lib/pick-groups";
 import { printPickSummary } from "@/lib/print-pick-summary";
 import { qk } from "@/lib/query-keys";
 import { TEXT_SUB } from "@/lib/typography";
@@ -35,7 +35,8 @@ import { cn } from "@/lib/utils";
  * POPUP THỐNG KÊ BỐC HÀNG (04/11/2026): kho nhìn một bảng là biết mỗi SKU / sản
  * phẩm phải lấy bao nhiêu, theo đúng bộ lọc đang xem trên bảng đơn.
  * Mặc định hỏa tốc lên đầu (backend xếp); bấm tiêu đề cột để xếp lại.
- * 16/12/2026: tab Theo sản phẩm là DẠNG LƯỚI (pick-product-grid.tsx), tab Theo SKU giữ bảng.
+ * 16/12/2026: thêm DẠNG LƯỚI (pick-product-grid.tsx). 17/12/2026: cả hai tab đều chọn được
+ * Bảng / Lưới (anh Trung: "có tùy chọn cho khách dùng").
  */
 
 type Mode = "sku" | "product";
@@ -44,26 +45,24 @@ type Sort = { key: "sku" | "qty"; dir: "asc" | "desc" } | null;
 /** Nhớ tab kho dùng lần trước, để người quen xem lưới không phải bấm lại mỗi lần mở. */
 const MODE_STORAGE_KEY = "hubsell-pick-summary-mode";
 
-/**
- * Web có thể lên trước máy chủ vài phút lúc phát hành: chưa có `productGroups` thì mỗi dòng
- * `byProduct` thành một thẻ, còn hơn báo nhầm là không có hàng cần lấy.
- */
-function productGroupsOf(data: PickSummary | null | undefined): PickProductGroup[] {
-  if (!data) return [];
-  const groups = data.productGroups as PickProductGroup[] | undefined;
-  if (groups) return groups;
-  return data.byProduct.map((r) => {
-    const { baseName, variantName, sellerSku } = rowText(r);
-    const { qty, expressQty, imageUrl } = r;
-    return {
-      key: r.name,
-      baseName,
-      qty,
-      expressQty,
-      imageUrl,
-      variants: [{ variantName, sellerSku, qty, expressQty, imageUrl }],
-    };
-  });
+/** Cách xem nhớ RIÊNG từng tab: mặc định như trước nay, Theo SKU là bảng, Theo sản phẩm là lưới. */
+type View = "table" | "grid";
+type Views = Record<Mode, View>;
+const VIEW_STORAGE_KEY = "hubsell-pick-summary-view";
+const DEFAULT_VIEWS: Views = { sku: "table", product: "grid" };
+
+const VIEW_OPTIONS: { key: View; label: string; Icon: typeof Table2 }[] = [
+  { key: "table", label: "Bảng", Icon: Table2 },
+  { key: "grid", label: "Lưới", Icon: LayoutGrid },
+];
+
+function readViews(): Views {
+  const saved = JSON.parse(window.localStorage.getItem(VIEW_STORAGE_KEY) ?? "{}") as Partial<Views> | null;
+  const pick = (m: Mode): View => {
+    const v = saved?.[m];
+    return v === "table" || v === "grid" ? v : DEFAULT_VIEWS[m];
+  };
+  return { sku: pick("sku"), product: pick("product") };
 }
 
 type Params = Parameters<typeof fetchOrderPickSummary>[0];
@@ -163,11 +162,14 @@ export function PickSummaryDialog({
   scopeLabel: string;
 }) {
   const [mode, setMode] = useState<Mode>("sku");
+  const [views, setViews] = useState<Views>(DEFAULT_VIEWS);
   const [sort, setSort] = useState<Sort>(null);
+  const view = views[mode];
 
   useEffect(() => {
     try {
       if (window.localStorage.getItem(MODE_STORAGE_KEY) === "product") setMode("product");
+      setViews(readViews());
     } catch {
       // Trình duyệt chặn localStorage (ẩn danh): dùng tab mặc định.
     }
@@ -179,6 +181,16 @@ export function PickSummaryDialog({
       window.localStorage.setItem(MODE_STORAGE_KEY, next);
     } catch {
       // Không nhớ được thì lần sau về tab mặc định, không ảnh hưởng số liệu.
+    }
+  }
+
+  function pickView(next: View) {
+    const all = { ...views, [mode]: next };
+    setViews(all);
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(all));
+    } catch {
+      // Như trên: chỉ mất phần nhớ lựa chọn.
     }
   }
 
@@ -199,6 +211,12 @@ export function PickSummaryDialog({
   const data = query.data;
   const rows = sortRows(data?.bySku ?? [], sort);
   const groups = productGroupsOf(data);
+  // Bảng theo sản phẩm chỉ xếp theo số lượng: một sản phẩm có nhiều mã nên không xếp theo mã được.
+  const arranged = arrangePickGroups(groups);
+  const tableGroups =
+    sort?.key === "qty"
+      ? [...groups].sort((a, b) => (sort.dir === "asc" ? a.qty - b.qty : b.qty - a.qty))
+      : [...arranged.express, ...arranged.rest];
 
   // Tên nhóm đơn + các bộ lọc đang bật: tờ in không có thanh lọc nên phải ghi rõ.
   const scope = [
@@ -284,17 +302,38 @@ export function PickSummaryDialog({
               </button>
             );
           })}
-          <Button
-            variant="outline"
-            size="sm"
-            className="ml-auto"
-            disabled={!data || data.bySku.length === 0}
-            onClick={handleExport}
-            title="In bảng theo SKU gồm 3 cột: mã SKU, tên sản phẩm, số lượng"
-          >
-            <Printer className="size-4" />
-            Xuất phiếu nhặt hàng
-          </Button>
+          <div className="ml-auto flex items-center gap-2">
+            <div className="flex rounded-lg bg-muted p-0.5" role="group" aria-label="Cách xem">
+              {VIEW_OPTIONS.map(({ key, label, Icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={view === key}
+                  onClick={() => pickView(key)}
+                  className={cn(
+                    "flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors",
+                    view === key
+                      ? "bg-background text-foreground ring-1 ring-foreground/10"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Icon className="size-4" />
+                  {/* Điện thoại chỉ còn biểu tượng, để nút Xuất đứng cùng hàng */}
+                  <span className="max-sm:sr-only">{label}</span>
+                </button>
+              ))}
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!data || data.bySku.length === 0}
+              onClick={handleExport}
+              title="In bảng theo SKU gồm 3 cột: mã SKU, tên sản phẩm, số lượng"
+            >
+              <Printer className="size-4" />
+              Xuất phiếu nhặt hàng
+            </Button>
+          </div>
         </div>
 
         {query.loading ? (
@@ -308,9 +347,25 @@ export function PickSummaryDialog({
           <p className="py-12 text-center text-muted-foreground">
             Không có sản phẩm nào cần lấy trong nhóm đơn này.
           </p>
-        ) : mode === "product" ? (
+        ) : view === "grid" ? (
           <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1">
-            <PickProductGrid groups={groups} />
+            <PickProductGrid groups={mode === "sku" ? data!.bySku.map(groupOfRow) : groups} />
+          </div>
+        ) : mode === "product" ? (
+          <div className="min-h-0 flex-1 overflow-auto rounded-lg border">
+            <PickProductTable
+              groups={tableGroups}
+              qtyHeader={
+                <SortHeader
+                  label="Số lượng"
+                  sortKey="qty"
+                  sort={sort}
+                  onSort={setSort}
+                  align="right"
+                  firstDir="desc"
+                />
+              }
+            />
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-auto rounded-lg border">

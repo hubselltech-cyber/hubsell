@@ -229,7 +229,7 @@ Bản `74da6ae2` tự động ở hai chỗ (thử lại 3 lần ngay sau khi in
 - Kiểm local: lệnh rớt cả 4 lần của lượt in + 2 lần đầu của nhịp ngầm → lần kế ghi được sau ~6 giây, cảnh báo tự tắt, chip 51 → 49 / 16 → 18, chỗ nhớ sạch, không bấm gì. tsc + eslint sạch, 11 ca test cũ xanh (lib không đổi).
 - `next build` frontend sạch trước khi push. Push `d3c7cea5` 10:26; 10:28:56 tệp JS của trang Đơn hàng trên `app.hubsell.vn` đã có chuỗi `print-unmarked` → bản web mới ĐÃ LÊN (app.hubsell.tech chuyển hướng 307 sang app.hubsell.vn nên phải dò ở tên miền .vn). CHƯA: ca máy chủ sập lâu (mỗi máy còn đơn chờ gửi tối đa 4 lệnh / 30 giây — chưa mô phỏng nhiều máy); hai tab cùng mở cùng ghi bù (lệnh ghi dấu chạy lại không hại, chỉ có thể báo hai lần).
 
-## 9. Phiếu nhặt hàng dạng lưới (16/12/2026) — ĐÃ PUSH 16/12
+## 9. Phiếu nhặt hàng dạng lưới (16/12/2026) — LIVE 22:06 16/12 (`efd40f34`)
 
 **Khách xin (anh gửi ảnh Salework):** popup Thống kê có dạng lưới, mỗi sản phẩm một thẻ, trong thẻ là từng phân loại × số lượng. Anh duyệt 16/12: "ok em làm đi. chú ý tới tỉ lệ màn hình và làm đẹp chút nhé".
 
@@ -253,3 +253,20 @@ Popup rộng tối đa 80rem: 4 thẻ một hàng từ màn 1280 trở lên, 2 �
 App chưa có dạng lưới; khi làm thì dùng `productGroups`.
 
 Tệp: `backend/src/lib/pick-summary.ts` (+ test), `frontend/src/components/orders/pick-product-grid.tsx`, `pick-summary-dialog.tsx`, `frontend/src/lib/api.ts`.
+
+### 9.1 Chỉnh theo ảnh đơn thật (17/12/2026) — ĐÃ PUSH 17/12
+
+Anh gửi ảnh lưới chạy với đơn thật trên web và xin ba ý:
+
+| Ý của anh | Đã làm |
+|---|---|
+| Bỏ dòng "N phân loại" để đường kẻ các thẻ thẳng nhau | Bỏ. Tên tối đa 3 dòng, vừa bằng chiều cao ảnh, nên mọi thẻ cùng hàng có đường kẻ cùng mức |
+| Có tùy chọn xem bảng / lưới | Nút Bảng / Lưới cạnh nút Xuất, dùng được ở CẢ hai tab, nhớ riêng từng tab (khóa `hubsell-pick-summary-view`). Mặc định như cũ: Theo SKU = bảng, Theo sản phẩm = lưới. Thay quyết định "không có nút Bảng / Lưới" của ngày 16/12 |
+| Sản phẩm nhiều phân loại đứng cạnh nhau, xếp nhiều tới ít | `arrangePickGroups`: số phân loại giảm dần, rồi số lượng, rồi tên |
+
+- **Hỏa tốc thành khối riêng ở trên** (tiêu đề "Hỏa tốc" / "Còn lại"; phiếu không có hỏa tốc thì không hiện tiêu đề): trộn chung thì thẻ hỏa tốc một phân loại lại nằm cạnh thẻ bốn phân loại, so le như cũ.
+- **Bảng theo sản phẩm (mới):** dòng sản phẩm có tổng, phân loại thụt bên dưới; xếp được theo số lượng.
+- ⛔ Đừng gộp cột (`colSpan`) trong bảng này: cột SKU ẩn trên điện thoại, gộp là sinh cột ma làm tràn.
+- Kiểm: 5 test web; 4 cách xem × 320 / 375 / 640 / 768 / 1280 / 1366 / 1440 / 1700 / 1920 + nền tối, không tràn, 0 hàng thẻ lệch kẻ; build đạt. Máy chủ không đổi.
+
+Tệp: `frontend/src/lib/pick-groups.ts` (+ test), `components/orders/pick-product-table.tsx`, `pick-product-grid.tsx`, `pick-summary-dialog.tsx`.
