@@ -495,6 +495,31 @@ Riêng tệp script đã commit `0430b7e0` + push master (anh: "Em commit và pu
 - Em đề xuất bù tên riêng cho hai gian này (script đọc lại đúng các bản kê đã lưu, ước khoảng 10 call) — anh: **"Không cần"**. Không làm.
 - CHƯA làm: nhìn màn hình prod bằng tài khoản có đơn phụ phí (tài khoản công ty không có đơn loại này); mở tệp bằng ứng dụng Excel.
 
+## 10. Đơn TikTok hủy TRƯỚC khi gửi vẫn hiện cước "Chờ sao kê" (17/12/2026 — PUSH 17/12; anh: "Dọn dẹp, commit và push đi em")
+
+Khách hỏi: đơn 587864252821309068 chưa gửi đi (đặt 18:46, người mua hủy 19:00 ngày 17/12) sao bị trừ 12.600 đ. Anh Trung: "Khảo sát lại và sửa cho chắc em nhé".
+
+**Số đo prod 17/12 (chỉ đọc, đừng đo lại).** "Hủy trước khi gửi" = đã hủy + không có mã vận đơn + `returnStatus = NONE`.
+
+- Sao kê thật: 114.725 / 114.725 đơn loại này ở 256 gian trong 90 ngày đều 0 đ cước, phí, thuế, tiền về; giá hàng hoàn đủ. Không có ngoại lệ.
+- Số ước tính (Get Unsettled Transactions) thì sai theo ba dạng:
+  - (a) TikTok trả cước chiều đi dù đã hủy: 31 đơn mới (348.000 đ, 14 gian) + 9 đơn cũ (152.100 đ, 6 gian). Đây là ca khách hỏi.
+  - (b) Chỉ có dòng hoàn, thiếu dòng bán → tiền về âm gần bằng giá hàng: 3 đơn, lỗ ảo 616.418 đ.
+  - (c) Số từ trước lúc hủy nằm nguyên: 337 đơn còn giữ phí (khoảng 16,2 tr); tiền về đã được Lãi/Lỗ chặn về 0, chỉ cột phí hiện sai.
+- 9 đơn cũ kẹt vì gian đã ngắt kết nối hoặc ngừng đồng bộ, không còn lượt nào ghi đè.
+- Shopee 30 ngày: 0 đơn hủy lệch cước. Đơn hủy Shopee vẫn giữ phí ước tính cũ (dạng c, 955 đơn không vận đơn / 71 tr phí), không vào tổng nào vì đơn hủy đã bị loại — CHƯA sửa, chỉ ghi lại. Lazada không có số ước tính.
+
+**Đã làm** (`backend/src/integrations/tiktok/cancelled-before-ship.ts`, không migration, không gọi thêm sàn, web và app không đổi):
+
+- Lượt lấy số ước tính: đơn khớp luật thì ghi đúng hình của sao kê thật (giá hàng hoàn đủ, còn lại 0).
+- Lúc đơn chuyển sang hủy (webhook, quét lô, làn đọc mới đều qua `upsertOrderTx`): đưa số ước tính đang lưu về 0 ngay trong giao dịch ghi đơn.
+- Script chạy bù `backend/scripts/tiktok-cancelled-before-ship-sweep.ts` (mặc định chỉ đếm, `--apply` mới ghi; chạy lại vô hại).
+- ⛔ Không áp cho đơn đã có mã vận đơn hoặc có trục hoàn: riêng nhóm hủy khi đang giao có 197 đơn / 7,84 tr cước ước tính, có thể là thật. Sao kê thật vẫn ghi đè như cũ.
+
+**Kiểm:** 12 test mới đạt; gỡ bản sửa thì 4 ca đỏ. Toàn bộ backend 4.093 đạt, 7 đỏ đúng bằng 7 ca đỏ trên mã gốc. Quảng cáo: hòa vốn chỉ đọc đơn đã có sao kê thật và loại đơn hủy nên không đổi số. CHƯA chạy trên prod.
+
+**Sau khi push:** chạy script trên Shell worker (đếm trước, rồi `--apply`), kỳ vọng khoảng 380 đơn; soi lại đơn 587864252821309068 phải biến khỏi danh sách Truy thu phí ship.
+
 ## 5. SQL đã chạy (chỉ đọc, chạy lại được)
 
 ```sql

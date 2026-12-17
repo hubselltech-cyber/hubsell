@@ -54,6 +54,11 @@ import { touchesAutoArrange } from "../../lib/auto-arrange";
 import { pokeAutoArrangeForOrder } from "../../services/auto-arrange-poke";
 import { cancelledAfterShipReturnFields, platformTimeOr } from "../cancelled-after-ship";
 import {
+  cancelledBeforeShipSettlement,
+  clearCancelledBeforeShipEstimateTx,
+  isCancelledBeforeShip,
+} from "./cancelled-before-ship";
+import {
   describeTiktokFeeTax,
   groupTiktokLinesByOrder,
   mapTiktokBreakdownToSettlement,
@@ -701,6 +706,8 @@ async function upsertOrderTx(
       }
       // Đơn đã chuẩn bị / đang giao mà sàn báo hủy → chuông (23/10 tối).
       if (data.shippingStatus === ShippingStatus.CANCELLED) {
+        // Hủy khi kiện chưa rời shop: bỏ ngay cước / phí ước tính từ trước lúc hủy (cancelled-before-ship.ts).
+        await clearCancelledBeforeShipEstimateTx(tx, existing.id);
         void notifyOrderCancelledAfterPrepare(channel, orderCode, {
           prevStatus: existing.shippingStatus,
           by: order.cancellation_initiator ?? null,
@@ -1220,10 +1227,14 @@ async function writeTiktokSettlement(
     statementIds?: string[];
     estimatedSettlementAt?: Date | null;
     unsettledReason?: string | null;
+    /** Đơn hủy khi kiện chưa rời shop → số ước tính của sàn không có giá trị, ghi 0 (cancelled-before-ship.ts). */
+    cancelledBeforeShip?: boolean;
   },
   stored?: StoredSettlement
 ): Promise<number> {
-  const { detail, order: cols } = mapTiktokBreakdownToSettlement(lines);
+  const mapped = mapTiktokBreakdownToSettlement(lines);
+  const { detail, order: cols } =
+    meta.estimated && meta.cancelledBeforeShip ? cancelledBeforeShipSettlement(mapped.detail) : mapped;
   // Giá trong giỏ của computePnlRow tin đẳng thức revenue_amount(ORDER) = giá gốc
   // + chiết khấu NBH (29/10/2026). Lệch quá 1đ = bản kê có dòng lạ → cảnh báo
   // kèm mã đơn sàn để đọc payload thô; số vẫn ghi nguyên như sàn trả.
@@ -1434,7 +1445,14 @@ export async function syncTiktokUnsettledEstimates(
   for (const [orderId, lines] of byOrder) {
     const order = await prisma.order.findUnique({
       where: { channelId_orderCode: { channelId: channel.id, orderCode: orderId } },
-      select: { id: true, shippingDisputeStatus: true, isSettled: true },
+      select: {
+        id: true,
+        shippingDisputeStatus: true,
+        isSettled: true,
+        shippingStatus: true,
+        returnStatus: true,
+        trackingCode: true,
+      },
     });
     if (!order) {
       result.ordersNotFound++;
@@ -1449,6 +1467,7 @@ export async function syncTiktokUnsettledEstimates(
       estimated: true,
       estimatedSettlementAt: parseEstimatedSettlement(first?.estimated_settlement),
       unsettledReason: first?.unsettled_reason ?? null,
+      cancelledBeforeShip: isCancelledBeforeShip(order),
     });
     if (writes > 0) result.ordersUpdated++;
     else result.ordersUnchanged++;

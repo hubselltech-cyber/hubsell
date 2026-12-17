@@ -6,6 +6,13 @@
 
 ---
 
+## Phiên 17/12 (tối) — Đơn TikTok hủy chưa gửi vẫn hiện bị trừ cước — "Khảo sát lại và sửa cho chắc" + "Dọn dẹp, commit và push" — PUSH 17/12
+
+- Gốc: TikTok vẫn trả cước / phí ước tính cho đơn đã hủy. Sao kê thật 114.725 / 114.725 đơn loại này đều 0 đ.
+- Sửa: đơn hủy + chưa có mã vận đơn + không có hàng hoàn thì mọi khoản ước tính = 0, áp cả lúc nhận số từ sàn lẫn lúc đơn chuyển sang hủy. Không migration, web và app không đổi.
+- 12 test mới đạt; 7 test đỏ có sẵn trên mã gốc.
+- ⏳ Sau khi bản mới chạy: chạy `scripts/tiktok-cancelled-before-ship-sweep.ts` cho khoảng 380 đơn cũ. Chi tiết `docs/DOI-SOAT-PHI-SHIP-NGUYEN-NHAN-KHAO-SAT-31-10.md` mục 10.
+
 ## Phiên 17/12 (tối) — Phí TikTok "Tối ưu hóa doanh số thuần (NSO)" — "Sửa luôn voucher", "Mô phỏng rồi sửa" → "dọn dẹp, commit và push" — PUSH 17/12
 
 - NSO = tiền quảng cáo GMV Max thu theo đơn: doanh thu ÷ ROI mục tiêu × 1,15, đơn hủy không mất. Lợi nhuận từng đơn vẫn đúng; lệch ở tổng chi phí quảng cáo (tính cả đơn hủy) và lời khuyên chiến dịch.
