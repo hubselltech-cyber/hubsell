@@ -6,6 +6,12 @@
 
 ---
 
+## Phiên 17/12 (~10:05–10:30) — Vercel build hỏng bản web `37b69cbc`, deploy lại — web LIVE 10:28 17/12
+
+- Tối 16/12 chỉ máy chủ + worker lên; bản WEB hỏng lúc 22:39. Gốc theo log: lúc build Vercel không tải được font Roboto từ Google Fonts (`sheet-preview.tsx`), không phải lỗi mã — bản sao sạch build đạt. Redeploy qua Chrome anh, đã kiểm mã web đang chạy có ô Đơn vị.
+- Anh: "Làm đi" → font đã vào dự án (`frontend/public/fonts/v1`, khai báo `src/styles/fonts.css` + `font-roboto.css`), bỏ `next/font/google`; `next.config.ts` cho lưu đệm 1 năm. Kiểm: build đạt khi chặn mạng ra Google; bề rộng chữ 16 / 16 số đo trùng trang thật. Trang Mẫu in mới kiểm tệp, chưa nhìn màn. PUSH 17/12.
+- Băng thông Render 01–17/12: 111,48 GB (Service-Initiated 104,39; HTTP 7,09) ≈ 6,8 GB / ngày, tháng 11 ≈ 9,8 GB / ngày.
+
 ## Phiên 16/12 (~22:25–22:37) — Khách Nhà Bè sao chép sang Shopee cứ báo "Danh mục chưa hợp lệ" — ĐÃ SỬA, anh: "Commit + push" — PUSH 16/12
 
 - Gốc: Shopee từ chối THUỘC TÍNH, không phải danh mục — Hubsell gửi ô đo lường (dung tích, rộng, tải trọng) thiếu đơn vị; câu lỗi lại dịch nhầm thành danh mục. Prod: 2 / 2 bài có ô loại này đều hỏng, 4 bài đang chờ cũng dính.

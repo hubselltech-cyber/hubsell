@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { Roboto } from "next/font/google";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, Printer } from "lucide-react";
 import { toast } from "sonner";
@@ -37,6 +36,7 @@ import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
 import { LabelArt } from "./label-art";
+import "@/styles/font-roboto.css";
 
 /**
  * TỜ IN XEM TRƯỚC (09/12/2026, docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.14)
@@ -50,7 +50,7 @@ import { LabelArt } from "./label-art";
  * Phông Roboto = phông máy chủ nhúng vào tệp in, để bề rộng chữ trên màn khớp tờ giấy.
  */
 
-const roboto = Roboto({ subsets: ["latin", "vietnamese"], weight: ["400", "700"], display: "swap" });
+const ROBOTO = '"Roboto", "Roboto Fallback"';
 
 const INK: Record<PrintInk, string> = { black: "#000000", white: "#ffffff", gray: "#8c8c8c" };
 const ZONE_MARK = "#10b981";
@@ -116,7 +116,7 @@ function LabelSheet({
       role="img"
       aria-label="Tờ vận đơn xem trước"
       className="block h-auto w-full rounded-sm shadow-md ring-1 ring-black/10"
-      style={{ fontFamily: roboto.style.fontFamily, background: "#ffffff" }}
+      style={{ fontFamily: ROBOTO, background: "#ffffff" }}
     >
       <rect width={page.width} height={page.height} fill="#ffffff" />
       {(cover || !keep) && <LabelArt platform={platform} preview={preview} id={`${id}-a`} />}
@@ -204,7 +204,7 @@ function ExtraSheet({ sheet }: { sheet: PrintComposed }) {
       role="img"
       aria-label="Tờ kèm xem trước"
       className="block h-auto w-full rounded-sm shadow-md ring-1 ring-black/10"
-      style={{ fontFamily: roboto.style.fontFamily, background: "#ffffff" }}
+      style={{ fontFamily: ROBOTO, background: "#ffffff" }}
     >
       <rect width="100%" height="100%" fill="#ffffff" />
       <g transform={`translate(${margin} ${margin})`}>

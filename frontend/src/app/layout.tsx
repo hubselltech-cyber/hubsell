@@ -1,28 +1,18 @@
 import type { Metadata } from "next";
-import { Inter, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { QueryProvider } from "@/components/shell/query-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
+import "@/styles/fonts.css";
 // Bộ icon Material Symbols (Rounded) — variable font có trục FILL: sidebar
 // đổi icon outline ↔ filled khi active đúng kiểu YouTube Studio.
 import "material-symbols/rounded.css";
 
-// Inter là font hiếm hoi có bộ ký tự TIẾNG VIỆT đầy đủ trên Google Fonts.
-// Font trước đó (Geist) chỉ có subset latin nên mọi chữ có dấu bị rơi về font
-// hệ thống — hai font trộn lẫn trên cùng một dòng là lý do chữ nhìn lởm chởm.
-const inter = Inter({
-  variable: "--font-sans",
-  subsets: ["latin", "latin-ext", "vietnamese"],
-});
-
-// Font mono chỉ dùng cho mã SKU / token / mã vận đơn — toàn ký tự ASCII nên
-// không cần subset tiếng Việt.
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+// Inter có bộ ký tự TIẾNG VIỆT đầy đủ; Geist (dùng trước đó) thiếu nên chữ có dấu rơi về font hệ
+// thống, hai font trộn trên cùng một dòng. Geist Mono chỉ dùng cho mã SKU / token / mã vận đơn.
+// Font nằm trong public/fonts (khai báo ở styles/fonts.css); các tệp dưới đây tải trước để chữ không nháy.
+const PRELOAD_FONTS = ["inter-latin", "inter-vietnamese", "inter-latin-ext", "geist-mono-latin"];
 
 export const metadata: Metadata = {
   // 15/10/2026 anh Trung chốt định vị lại: Trợ lý quảng cáo đa sàn.
@@ -48,9 +38,12 @@ export default function RootLayout({
     <html
       lang="vi"
       suppressHydrationWarning
-      className={`${inter.variable} ${geistMono.variable} h-full antialiased`}
+      className="h-full antialiased"
     >
       <head>
+        {PRELOAD_FONTS.map((name) => (
+          <link key={name} rel="preload" href={`/fonts/v1/${name}.woff2`} as="font" type="font/woff2" crossOrigin="anonymous" />
+        ))}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col">
