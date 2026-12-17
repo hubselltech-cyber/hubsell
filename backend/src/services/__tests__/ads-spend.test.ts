@@ -327,3 +327,55 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
     expect(run(rows, OFF)).toBe("");
   });
 });
+
+// ============================================================
+// CHIẾN DỊCH TIKTOK THU PHÍ THEO ĐƠN (17/12/2026, docs/ADS-TIKTOK-GMV-MAX.md mục 17): tiền thật nằm trong phí của đơn.
+// ============================================================
+describe("summarizeAdsSpend — chiến dịch thu phí theo đơn", () => {
+  const base = { tiktokChannels: [{ id: "tt", shopName: "T", adsLinked: true }], dateKey: key, adsVat: DEFAULT_ADS_VAT_SETTINGS };
+  const tt = (date: string, amount: number, inOrderAmount = 0): AdSpendRow => ({
+    channelId: "tt", channelName: "TIKTOK", shopName: "T", date: d(date), amount, inOrderAmount,
+  });
+
+  it("gian chỉ chạy loại này: cột Chi phí không cộng đồng nào, kể cả phần của đơn hủy", () => {
+    // 10 đơn đặt × 100.000, ROI 5: sàn báo 200.000; 6 đơn giao bị trừ 6 × 100.000 ÷ 5 × 1,15 = 138.000.
+    const s = summarizeAdsSpend({ ...base, rows: [tt("2026-12-01", 200_000, 200_000)], chargedInOrderByChannel: new Map([["tt", -138_000]]) });
+    expect(s.total).toBe(0);
+    expect(s.vat).toBe(0);
+    expect(s.notes).toEqual(["TikTok đã trừ một phần tiền quảng cáo trong đơn, ở đây chỉ cộng phần còn lại"]);
+  });
+
+  it("chạy cả hai loại: cộng ĐÚNG phần trả bằng số dư, đúng ngày, có thuế của phần đó", () => {
+    const s = summarizeAdsSpend({
+      ...base,
+      rows: [tt("2026-12-01", 500_000, 200_000), tt("2026-12-02", 700_000)],
+      chargedInOrderByChannel: new Map([["tt", -138_000]]),
+    });
+    expect(s.total).toBeCloseTo(1_000_000, 6);
+    expect(s.byDay.get("2026-12-01")).toBeCloseTo(300_000, 6);
+    expect(s.byDay.get("2026-12-02")).toBeCloseTo(700_000, 6);
+    expect(s.vat).toBeCloseTo(100_000, 6);
+  });
+
+  it("đơn chưa có bản kê hoặc phí còn nằm trong Phí khác (khoản trừ đọc được = 0) → vẫn không cộng trùng", () => {
+    const s = summarizeAdsSpend({ ...base, rows: [tt("2026-12-01", 500_000, 200_000)], chargedInOrderByChannel: new Map() });
+    expect(s.total).toBeCloseTo(300_000, 6);
+  });
+
+  it("khoản trừ trong đơn vượt phí của các chiến dịch này (voucher GMV Max) → phần vượt cấn như cũ", () => {
+    const s = summarizeAdsSpend({
+      ...base,
+      rows: [tt("2026-12-01", 500_000, 200_000)],
+      chargedInOrderByChannel: new Map([["tt", -280_000]]),
+    });
+    // 280.000 − 200.000 × 1,15 = 50.000 cấn vào 300.000 tự nạp.
+    expect(s.total).toBeCloseTo(250_000, 6);
+  });
+
+  it("chưa nhận diện được chiến dịch (inOrderAmount 0 hoặc thiếu) → y hệt phép tính cũ", () => {
+    for (const row of [tt("2026-12-01", 500_000), { ...tt("2026-12-01", 500_000), inOrderAmount: undefined }]) {
+      const s = summarizeAdsSpend({ ...base, rows: [row], chargedInOrderByChannel: new Map([["tt", -138_000]]) });
+      expect(s.total).toBeCloseTo(362_000, 6);
+    }
+  });
+});

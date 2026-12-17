@@ -4204,6 +4204,8 @@ export interface TiktokAdsCampaignRow {
   biddingMethod: string;
   /** Lúc Hubsell thấy chiến dịch chuyển sang Phân phối tối đa (ISO); null = ROI mục tiêu. Vắng = backend cũ. */
   maxDeliverySince?: string | null;
+  /** true = chiến dịch Doanh số thuần: TikTok trừ phí thẳng vào đơn giao được, không trừ số dư quảng cáo. */
+  perOrderBilling?: boolean;
   roasTarget: number | null;
   budget: number;
   spend: number;
@@ -4238,12 +4240,14 @@ export interface TiktokAdsAutoStatus {
 
 /**
  * ROI HÒA VỐN GMV Max = 1 ÷ biên lãi TRƯỚC quảng cáo, CHỈ trên đơn đã có kết cục cuối (đã đối soát thật:
- * giao thành công / hoàn xong — 60 ngày gần nhất); đã cộng ngược phí GMV Max TikTok trừ trong đơn; đơn hủy
+ * giao thành công / hoàn xong — 60 ngày gần nhất); đã cộng ngược phí quảng cáo GMV Max TikTok trừ trong đơn (không gồm voucher); đơn hủy
  * cùng lứa vẫn nằm trong doanh thu như cách TikTok đếm.
  */
 export interface TiktokAdsBreakeven {
   /** null = chưa tính được, hoặc biên lãi ≤ 0 (xem negativeMargin). */
   roi: number | null;
+  /** true = mức hòa vốn của chiến dịch Doanh số thuần (phí trừ trong đơn). Vắng = backend cũ. */
+  perOrderBilling?: boolean;
   margin: number | null;
   /** Bán đã lỗ trước cả quảng cáo. */
   negativeMargin: boolean;
@@ -4417,6 +4421,8 @@ export interface TiktokAdsCampaignVideos {
     biddingMethod: string;
     /** Lúc Hubsell thấy chiến dịch chuyển sang Phân phối tối đa (ISO); null = ROI mục tiêu. Vắng = backend cũ. */
     maxDeliverySince?: string | null;
+  /** true = chiến dịch Doanh số thuần: TikTok trừ phí thẳng vào đơn giao được, không trừ số dư quảng cáo. */
+  perOrderBilling?: boolean;
     /** true = lệnh loại / khôi phục gần nhất bị TikTok từ chối vì chiến dịch để chế độ tự chọn video. Vắng = backend cũ. */
     videoSelectionCustom?: boolean;
     /** Lời giải thích + việc khách cần làm (chỉ có khi videoSelectionCustom). */

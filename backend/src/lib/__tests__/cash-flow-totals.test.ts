@@ -135,9 +135,9 @@ function breakdownInMemory(rows: OrderLedgerRow[]): LedgerCashFlowBreakdown {
   for (const r of rows) {
     if (!r.countsAsRevenue) continue;
     cogsByChannelName.set(r.channelName, (cogsByChannelName.get(r.channelName) ?? 0) + r.costSnapshot);
-    // Cùng biểu thức với câu SQL: sum("feeGmvMax" - "adWalletTopup") WHERE một trong hai ≠ 0.
+    // Cùng biểu thức với câu SQL của sổ (ADS_CHARGED_IN_ORDER_SQL), WHERE một trong hai ≠ 0.
     if (r.feeGmvMax !== 0 || r.adWalletTopup !== 0) {
-      adsChargedByChannelId.set(r.channelId, (adsChargedByChannelId.get(r.channelId) ?? 0) + r.feeGmvMax - r.adWalletTopup);
+      adsChargedByChannelId.set(r.channelId, (adsChargedByChannelId.get(r.channelId) ?? 0) + r.feeGmvMax - r.feeGmvMaxVoucher - r.adWalletTopup);
     }
     const d = byDay.get(r.createdDate) ?? { platformRevenue: 0, costSnapshot: 0 };
     d.platformRevenue += r.platformRevenue;

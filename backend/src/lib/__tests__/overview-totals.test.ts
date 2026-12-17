@@ -30,7 +30,7 @@ function breakdownInMemory(rows: OrderLedgerRow[]): LedgerOverviewBreakdown {
     const ch = byChannelId.get(r.channelId) ?? { count: 0, revenueGross: 0, adsCharged: 0 };
     ch.count += 1;
     ch.revenueGross += r.revenueGross;
-    ch.adsCharged += r.feeGmvMax - r.adWalletTopup; // như câu SQL của sổ
+    ch.adsCharged += r.feeGmvMax - r.feeGmvMaxVoucher - r.adWalletTopup; // như câu SQL của sổ
     byChannelId.set(r.channelId, ch);
     const d = byDay.get(r.createdDate) ?? { count: 0, revenueGross: 0, costSnapshot: 0, platformDeduction: 0 };
     d.count += 1;

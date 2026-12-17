@@ -24,8 +24,8 @@
 // khách đã xóa — sàn bỏ hẳn lịch sử của chúng khỏi báo cáo). Kiểm số thật 26/09/2026 (gian ANO, 692
 // đơn): sàn KHÔNG trừ GMV Max trong đơn (gmv_max_ad_fee_amount = 0), tiền ads trả
 // bằng số dư tài khoản quảng cáo → không ghi AdSpend thì dòng tiền THIẾU hẳn ads
-// TikTok. Gian nào sàn thu theo đơn (feeGmvMax ≠ 0) → services/ads-spend.ts chỉ
-// hiện tham chiếu, không cộng — tránh trừ hai lần.
+// TikTok. Chiến dịch sàn thu THEO ĐƠN (mục tiêu Doanh số thuần, per-order-billing.ts)
+// được tách sang AdSpend.inOrderAmount → services/ads-spend.ts không cộng lại.
 //
 // Một lượt = 1 call (campaign × ngày, ≤1000 dòng/trang). Tầng sản phẩm/video
 // không lưu DB — soi sống khi chủ shop mở campaign (routes/ads-tiktok.ts).
@@ -36,6 +36,7 @@ import { prisma } from "../../lib/prisma";
 import { dateKeyToDbDate, vnDateKey, vnDayStart } from "../../lib/ads-dates";
 import { notify } from "../../services/notifications";
 import { NOTIFY_TYPE_TIKTOK_ADVICE } from "./advice-alerts";
+import { detectPerOrderBilling, TIKTOK_UNLIMITED_BUDGET_MIN } from "./per-order-billing";
 import {
   TIKTOK_AD_TYPE_LIVE,
   TIKTOK_AD_TYPE_PRODUCT,
@@ -306,12 +307,15 @@ export async function syncTiktokAdsCampaigns(
   // được GMV Max qua API) và ghi mốc roasTargetChangedAt: gợi ý hạ mục tiêu khóa 48 giờ sau mỗi lần đổi (cùng luật Shopee).
   const prevTargetOf = new Map<string, number | null>();
   const prevModeOf = new Map<string, MaxDeliveryPrev>();
+  /** Chiến dịch cần xét "thu phí theo đơn" ở lượt này: ngân sách không giới hạn, hoặc đang được đánh dấu. */
+  const billingCandidates = new Set<string>();
   if (latest.size > 0) {
     const prevRows = await prisma.adsCampaign.findMany({
       where: { channelId: channel.id, campaignId: { in: [...latest.keys()] } },
-      select: { campaignId: true, roasTarget: true, biddingMethod: true, maxDeliverySince: true },
+      select: { campaignId: true, roasTarget: true, biddingMethod: true, maxDeliverySince: true, perOrderBilling: true },
     });
     for (const r of prevRows) {
+      if (r.perOrderBilling) billingCandidates.add(r.campaignId);
       prevTargetOf.set(r.campaignId, r.roasTarget != null ? Number(r.roasTarget) : null);
       prevModeOf.set(r.campaignId, { biddingMethod: r.biddingMethod, maxDeliverySince: r.maxDeliverySince });
     }
@@ -350,6 +354,7 @@ export async function syncTiktokAdsCampaigns(
       create: { channelId: channel.id, campaignId, ...data },
     });
     rowIdByCampaignId.set(campaignId, row.id);
+    if (c.budget >= TIKTOK_UNLIMITED_BUDGET_MIN) billingCandidates.add(campaignId);
     result.campaignsUpserted++;
     if (data.status === "ongoing") result.liveCampaigns++;
     if (md.switched && data.status === "ongoing") {
@@ -391,29 +396,80 @@ export async function syncTiktokAdsCampaigns(
   // DB là nơi duy nhất còn giữ. Trước 20/10 lấy Σ dòng lượt này → dòng 0₫ của chiến dịch còn sống đè ngày của
   // chiến dịch đã xóa về 0 (khách 69Minh Đương: 13–18/10 mất 5,3tr, dòng tiền 3,75tr vs màn quảng cáo 9,75tr).
   // Ngày sàn có trả dòng (dù 0₫) hoặc DB có số thì ghi; ngày khác để nguyên.
-  const perfByDay = await prisma.adsCampaignDailyPerf.groupBy({
-    by: ["date"],
-    where: {
-      adsCampaign: { channelId: channel.id },
-      date: { gte: dateKeyToDbDate(reportScope.startDate), lte: dateKeyToDbDate(reportScope.endDate) },
-    },
-    _sum: { expense: true },
-  });
-  const dbTotals = new Map(perfByDay.map((p) => [p.date.toISOString().slice(0, 10), Number(p._sum.expense ?? 0)]));
+  const billingChanged = await refreshPerOrderBilling([...billingCandidates].flatMap((id) => rowIdByCampaignId.get(id) ?? []));
+  const perfByDay = await prisma.$queryRaw<{ date: Date; total: unknown; inOrder: unknown }[]>`
+    SELECT p."date", SUM(p."expense") AS total, COALESCE(SUM(p."expense") FILTER (WHERE c."perOrderBilling"), 0) AS "inOrder"
+    FROM "AdsCampaign" c
+    JOIN "AdsCampaignDailyPerf" p ON p."adsCampaignId" = c."id"
+    WHERE c."channelId" = ${channel.id}
+      AND p."date" >= ${dateKeyToDbDate(reportScope.startDate)}::date AND p."date" <= ${dateKeyToDbDate(reportScope.endDate)}::date
+    GROUP BY p."date"`;
+  const dayKeyOf = (p: { date: Date }) => p.date.toISOString().slice(0, 10);
+  const dbTotals = new Map(perfByDay.map((p) => [dayKeyOf(p), Number(p.total ?? 0)]));
+  const inOrderOf = new Map(perfByDay.map((p) => [dayKeyOf(p), Number(p.inOrder ?? 0)]));
   for (const [date, amount] of tiktokAdSpendByDay(rows, dbTotals)) {
+    const inOrderAmount = inOrderOf.get(date) ?? 0;
     await prisma.adSpend.upsert({
       where: { channelId_date: { channelId: channel.id, date: dateKeyToDbDate(date) } },
-      update: { amount },
-      create: { channelId: channel.id, date: dateKeyToDbDate(date), amount },
+      update: { amount, inOrderAmount },
+      create: { channelId: channel.id, date: dateKeyToDbDate(date), amount, inOrderAmount },
     });
     result.adSpendDaysUpserted++;
   }
+  // Vừa đổi kết luận về cách thu tiền → sửa luôn những ngày cũ hơn cửa sổ đồng bộ, để kỳ báo cáo cũ không lệch với kỳ mới.
+  if (billingChanged) await rebuildInOrderAmount(channel.id);
 
   await prisma.tiktokAdsStoreLink.update({
     where: { id: scope.linkId },
     data: { lastSyncedAt: new Date(), lastSyncError: "" },
   });
   return result;
+}
+
+/**
+ * Xét lại cờ "thu phí theo đơn" của các chiến dịch trên TOÀN BỘ số đã lưu (per-order-billing.ts). Gọi SAU khi ghi số ngày.
+ * Hầu hết gian không có chiến dịch ngân sách không giới hạn → danh sách rỗng, không chạm DB. Trả true khi có cờ đổi.
+ */
+export async function refreshPerOrderBilling(campaignRowIds: string[]): Promise<boolean> {
+  if (campaignRowIds.length === 0) return false;
+  const campaigns = await prisma.adsCampaign.findMany({
+    where: { id: { in: campaignRowIds } },
+    select: {
+      id: true,
+      budget: true,
+      roasTarget: true,
+      roasTargetPrev: true,
+      perOrderBilling: true,
+      dailyPerf: { where: { expense: { gt: 0 } }, select: { expense: true, broadOrder: true, broadGmv: true } },
+    },
+  });
+  let changed = false;
+  for (const c of campaigns) {
+    const next = detectPerOrderBilling({
+      budget: Number(c.budget),
+      roasTarget: c.roasTarget != null ? Number(c.roasTarget) : null,
+      roasTargetPrev: c.roasTargetPrev != null ? Number(c.roasTargetPrev) : null,
+      days: c.dailyPerf.map((d) => ({ expense: Number(d.expense), orders: d.broadOrder, gmv: Number(d.broadGmv) })),
+    });
+    if (next == null || next === c.perOrderBilling) continue;
+    await prisma.adsCampaign.update({ where: { id: c.id }, data: { perOrderBilling: next } });
+    changed = true;
+  }
+  return changed;
+}
+
+/** Tính lại AdSpend.inOrderAmount MỌI ngày của gian từ số chiến dịch trong DB; `amount` không đụng. Trả số ngày đổi. */
+export async function rebuildInOrderAmount(channelId: string): Promise<number> {
+  return prisma.$executeRaw`
+    UPDATE "AdSpend" a SET "inOrderAmount" = s."v", "updatedAt" = now()
+    FROM (
+      SELECT p."date", COALESCE(SUM(p."expense") FILTER (WHERE c."perOrderBilling"), 0) AS "v"
+      FROM "AdsCampaign" c
+      JOIN "AdsCampaignDailyPerf" p ON p."adsCampaignId" = c."id"
+      WHERE c."channelId" = ${channelId}
+      GROUP BY p."date"
+    ) s
+    WHERE a."channelId" = ${channelId} AND a."date" = s."date" AND a."inOrderAmount" <> s."v"`;
 }
 
 export interface MaxDeliveryPrev {

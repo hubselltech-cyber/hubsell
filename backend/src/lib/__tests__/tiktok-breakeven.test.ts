@@ -36,7 +36,7 @@ function row(over: Partial<BreakevenPnlRow> & { sku?: string }): BreakevenPnlRow
     actualRevenue: 250_000,
     profit: 30_000,
     missingCostPrice: false,
-    tiktok: { feeGmvMax: -20_000 },
+    tiktok: { adFee: -20_000 },
     ...over,
   };
 }
@@ -58,7 +58,7 @@ describe("tiktokBreakevenBase", () => {
         row({}),
         row({ shippingStatus: ShippingStatus.SHIPPING, isSettled: false, tiktok: null, profit: 140_000 }),
         row({ isSettled: false, tiktok: null, profit: 140_000 }), // giao xong, chưa có bản kê
-        row({ isSettled: false, tiktok: { feeGmvMax: -20_000 }, profit: 60_000 }), // bản kê ước tính
+        row({ isSettled: false, tiktok: { adFee: -20_000 }, profit: 60_000 }), // bản kê ước tính
       ],
       null
     );
@@ -110,8 +110,8 @@ describe("tiktokBreakevenBase", () => {
     expect(base.adFee).toBeCloseTo(5_000);
   });
 
-  it("sàn HOÀN lại phí quảng cáo (feeGmvMax dương) thì trừ ra, không cộng", () => {
-    expect(tiktokBreakevenBase([row({ profit: 40_000, tiktok: { feeGmvMax: 5_000 } })], null).profitBeforeAds).toBe(35_000);
+  it("sàn HOÀN lại phí quảng cáo (adFee dương) thì trừ ra, không cộng", () => {
+    expect(tiktokBreakevenBase([row({ profit: 40_000, tiktok: { adFee: 5_000 } })], null).profitBeforeAds).toBe(35_000);
   });
 });
 
@@ -183,8 +183,8 @@ describe("toTiktokBreakeven", () => {
     const giftItem = { sku: "QUA", itemId: "99", price: 0, quantity: 1, costPriceAtSale: 730_000 };
     const items = [{ sku: "TC054", itemId: "54", price: 250_000, quantity: 1, costPriceAtSale: 50_000 }, giftItem];
     const rows = [
-      row({ actualRevenue: 250_000, profit: 100_000, tiktok: { feeGmvMax: 0 } }),
-      row({ items, actualRevenue: 250_000, profit: -600_000, tiktok: { feeGmvMax: 0 } }),
+      row({ actualRevenue: 250_000, profit: 100_000, tiktok: { adFee: 0 } }),
+      row({ items, actualRevenue: 250_000, profit: -600_000, tiktok: { adFee: 0 } }),
       row({ items, actualRevenue: 250_000, profit: 0, shippingStatus: ShippingStatus.CANCELLED, isSettled: false, tiktok: null }),
     ];
     const base = tiktokBreakevenBase(rows, null);
@@ -214,7 +214,7 @@ describe("tiktokBreakevenBaseByGroup — hòa vốn từng sản phẩm", () => 
       items: [line("A-den", "A"), line("B", "B", 250_000, 3)],
       actualRevenue: 1_000_000,
       profit: 180_000,
-      tiktok: { feeGmvMax: -20_000 },
+      tiktok: { adFee: -20_000 },
     }),
     row({ items: [line("khong-co-trong-bang", "Z")] }),
   ];

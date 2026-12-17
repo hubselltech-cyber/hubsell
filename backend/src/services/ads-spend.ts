@@ -14,6 +14,7 @@
 // Max, có ở gian trả ads bằng tài khoản quảng cáo) → khách 69Minh Đương trả ads
 // bằng hóa đơn tài khoản quảng cáo (9,7tr) mà dòng tiền chỉ thấy 3tr. Gian trả
 // TRỌN ads qua đơn: |feeGmvMax| ≈ AdSpend → phần cộng thêm ≈ 0, vẫn không trừ hai lần.
+// 17/12/2026: voucher GMV Max (coupon_fee) thôi không cấn nữa — TikTok thu riêng, không nằm trong AdSpend.
 // Gian TikTok chưa nối quảng cáo: một gạch đầu dòng ngắn trong tooltip dòng Ads
 // (anh Trung 26/09: không nhắc nhở dài trong thẻ, seller tự hiểu).
 // 30/10/2026: gian Shopee chưa ủy quyền app Hubsell Ads cũng ghi chú như vậy —
@@ -27,6 +28,11 @@
 // khỏi `total` để dòng Ads vẫn đối chiếu được với Seller Center). Phần sàn đã trừ trong đơn
 // không cộng thuế lần nữa; riêng Shopee khoản trừ trong đơn ĐÃ gồm thuế nên bóc thuế ra
 // trước khi so với chi phí sàn báo (hai vế cùng gốc chưa thuế).
+//
+// 17/12/2026 — CHIẾN DỊCH TIKTOK THU PHÍ THEO ĐƠN (docs/ADS-TIKTOK-GMV-MAX.md mục 17): sàn báo chi phí trên MỌI đơn đặt
+// nhưng chỉ thu ở đơn giao được, trừ thẳng trong đơn. Phép "phần vượt" ở trên biến phí của đơn hủy thành tiền tự nạp. Nay
+// AdSpend.inOrderAmount tách sẵn phần đó: không cộng vào cột Chi phí đồng nào, và khoản trừ trong đơn tương ứng cũng không
+// đem đi cấn vào quảng cáo tự nạp. Gian chưa nhận diện được chiến dịch → inOrderAmount = 0 → đúng phép tính cũ.
 // ============================================================
 
 import type { Prisma } from "@prisma/client";
@@ -36,6 +42,7 @@ import {
   adsChargedInOrderIncludesVat,
   adsVatGloballyOff,
   shopAdsVatRate,
+  TIKTOK_PER_ORDER_FEE_TAX_RATE,
   type AdsVatSettings,
 } from "../config/ads-vat";
 import { isHubsellAdsConfigured } from "../integrations/hubsell-ads";
@@ -48,8 +55,14 @@ export interface AdSpendRow {
   channelName: string;
   shopName: string;
   date: Date;
+  /** Chi phí sàn báo trong ngày, gồm cả phần inOrderAmount. */
   amount: number;
+  /** Phần của `amount` sàn thu ngay trong đơn (chiến dịch TikTok thu phí theo đơn); thiếu = 0. */
+  inOrderAmount?: number;
 }
+
+/** Chi phí sàn báo trả bằng SỐ DƯ quảng cáo — phần duy nhất có thể là tiền ngoài đơn. */
+const balanceSpendOf = (r: AdSpendRow) => Math.max(0, r.amount - (r.inOrderAmount ?? 0));
 
 export interface TiktokAdsChannel {
   id: string;
@@ -136,16 +149,24 @@ export function summarizeAdsSpend(input: {
   const spendByChannel = new Map<string, number>();
   const fullVatByChannel = new Map<string, number>();
   const platformOf = new Map<string, string>();
+  // Phí (đã gồm thuế) mà các chiến dịch thu theo đơn có thể đã trừ trong đơn — cận trên, vì gồm cả đơn hủy.
+  const perOrderFeeByChannel = new Map<string, number>();
   for (const r of input.rows) {
-    spendByChannel.set(r.channelId, (spendByChannel.get(r.channelId) ?? 0) + r.amount);
+    spendByChannel.set(r.channelId, (spendByChannel.get(r.channelId) ?? 0) + balanceSpendOf(r));
     platformOf.set(r.channelId, r.channelName);
-    const v = r.amount * rateOf(r.channelName, input.dateKey(r.date));
+    if (r.inOrderAmount) {
+      perOrderFeeByChannel.set(
+        r.channelId,
+        (perOrderFeeByChannel.get(r.channelId) ?? 0) + r.inOrderAmount * (1 + TIKTOK_PER_ORDER_FEE_TAX_RATE)
+      );
+    }
+    const v = balanceSpendOf(r) * rateOf(r.channelName, input.dateKey(r.date));
     fullVatByChannel.set(r.channelId, (fullVatByChannel.get(r.channelId) ?? 0) + v);
   }
 
   // Hệ số cộng của từng gian: 1 = cộng đủ; gian bị thu trong đơn = phần vượt / Σ AdSpend (0 khi thu trọn).
   const factorOf = new Map<string, number>();
-  const offsetChannels = new Set<string>();
+  const offsetChannels = new Set<string>(perOrderFeeByChannel.keys());
   for (const [channelId, fee] of input.chargedInOrderByChannel) {
     if (fee === 0) continue;
     offsetChannels.add(channelId);
@@ -154,13 +175,15 @@ export function summarizeAdsSpend(input: {
     // Sàn tắt thuế → avgRate = 0 → không bóc gì.
     const avgRate = spend > 0 ? (fullVatByChannel.get(channelId) ?? 0) / spend : 0;
     const includesVat = adsChargedInOrderIncludesVat(platformOf.get(channelId) ?? "");
-    const charged = includesVat ? Math.abs(fee) / (1 + avgRate) : Math.abs(fee);
+    // Phí của chiến dịch thu theo đơn không đụng tới số dư quảng cáo → không được cấn vào phần tự nạp.
+    const chargedGross = Math.max(0, Math.abs(fee) - (perOrderFeeByChannel.get(channelId) ?? 0));
+    const charged = includesVat ? chargedGross / (1 + avgRate) : chargedGross;
     const extra = Math.max(0, spend - charged);
     factorOf.set(channelId, spend > 0 ? extra / spend : 0);
   }
 
   for (const r of input.rows) {
-    const amount = r.amount * (factorOf.get(r.channelId) ?? 1);
+    const amount = balanceSpendOf(r) * (factorOf.get(r.channelId) ?? 1);
     if (amount === 0) continue;
     summary.total += amount;
     const day = input.dateKey(r.date);
@@ -217,6 +240,7 @@ export async function loadAdSpendRows(
       channelId: true,
       date: true,
       amount: true,
+      inOrderAmount: true,
       channel: { select: { channelName: true, shopName: true } },
     },
   });
@@ -226,6 +250,7 @@ export async function loadAdSpendRows(
     shopName: r.channel.shopName,
     date: r.date,
     amount: Number(r.amount),
+    inOrderAmount: Number(r.inOrderAmount),
   }));
 }
 

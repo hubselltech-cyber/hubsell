@@ -239,7 +239,7 @@ export async function breakevenRowsFromOrders(
         actualRevenue: r.actualRevenue,
         profit: r.profit,
         missingCostPrice: r.missingCostPrice,
-        tiktok: r.tiktok ? { feeGmvMax: Number((r.tiktok as Record<string, unknown>).feeGmvMax) || 0 } : null,
+        tiktok: r.tiktok ? { adFee: r.feeGmvMax - r.feeGmvMaxVoucher } : null,
       });
     }
   });

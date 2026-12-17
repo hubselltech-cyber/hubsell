@@ -6,6 +6,15 @@
 
 ---
 
+## Phiên 17/12 (tối) — Phí TikTok "Tối ưu hóa doanh số thuần (NSO)" — "Sửa luôn voucher", "Mô phỏng rồi sửa" → "dọn dẹp, commit và push" — PUSH 17/12
+
+- NSO = tiền quảng cáo GMV Max thu theo đơn: doanh thu ÷ ROI mục tiêu × 1,15, đơn hủy không mất. Lợi nhuận từng đơn vẫn đúng; lệch ở tổng chi phí quảng cáo (tính cả đơn hủy) và lời khuyên chiến dịch.
+- Sửa: tự nhận diện chiến dịch bằng bốn dấu hiệu (API không có cờ), tách phần đó khỏi chi phí. Không đụng sổ cái, không thêm lệnh gọi sàn, hòa vốn chiến dịch khác không đổi. Có migration, app không cần OTA.
+- ⏳ Chờ anh: push + chạy script cho gian đã ngừng quảng cáo.
+- Voucher GMV Max (anh: "Sửa luôn voucher"): thôi cấn vào tiền quảng cáo vì TikTok thu riêng; thêm cột con trên sổ cái, không tăng phiên bản. Lãi/Lỗ tab TikTok có hai cột riêng "Phí tối ưu hóa doanh số thuần (NSO)" và "Voucher GMV Max".
+- Mô phỏng cả hai phần: 34 gian đổi số, 28 gian chi phí tăng tổng 65,7 tr / 30 ngày (uvucz +18,3 tr), 6 gian giảm.
+- ROI hòa vốn (anh: "Mô phỏng rồi sửa"): thôi cộng ngược voucher. 105 chiến dịch đang chạy ở 51 gian: 39 cái hòa vốn tăng ≥ 5 %, 0 cái thành lỗ sẵn; 7 chiến dịch tự loại video thật theo hòa vốn gần như không đổi (nhiều nhất 3,33 → 3,38). Không thêm migration. Chi tiết `docs/ADS-TIKTOK-GMV-MAX.md` mục 16–19.
+
 ## Phiên 17/12 (~19:15–20:00) — Thông báo nổi có nút X tắt ngay — "Commit + push" — PUSH 17/12
 
 - Anh: "thêm nút tắt đi cho người dùng đỡ phải chờ". Sửa một chỗ `frontend/src/components/ui/sonner.tsx` nên áp cho mọi thông báo nổi trên web; riêng loại "đang chạy" không có nút. Khung rộng 356 → 386 px bù chỗ nút.

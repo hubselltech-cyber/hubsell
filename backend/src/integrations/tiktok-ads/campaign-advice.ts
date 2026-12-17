@@ -38,6 +38,7 @@ import {
   type TiktokBreakeven,
 } from "../../lib/tiktok-breakeven";
 import { profitPer100AtRoi } from "./breakeven";
+import { perOrderBreakevenTarget, perOrderRealCost, tiktokDailyBudget } from "./per-order-billing";
 import {
   DEFAULT_MIN_KEEP_PER_100,
   TARGET_BINDING_BAND,
@@ -112,8 +113,10 @@ export type CampaignAdviceKind =
 export interface CampaignAdviceInput {
   status: string;
   roasTarget: number | null;
-  /** Ngân sách ngày; 0 = không rõ / không giới hạn. */
+  /** Ngân sách ngày như sàn trả; 0 hoặc số "không giới hạn" của TikTok = không có trần để so. */
   budget: number;
+  /** Chiến dịch thu phí theo đơn (AdsCampaign.perOrderBilling) → nhánh kết luận riêng. Bỏ trống = không. */
+  perOrderBilling?: boolean;
   breakeven: TiktokBreakeven | null;
   /**
    * Vì sao hòa vốn CHƯA tin được ("" = tin được). Bỏ trống → xét theo luật của hòa vốn CHIẾN DỊCH (breakevenUnusableReason). Tab Hòa
@@ -203,7 +206,8 @@ const num = (n: number, d = 2) => n.toLocaleString("vi-VN", { maximumFractionDig
 
 const vnd = (n: number) => `${Math.round(n).toLocaleString("vi-VN")}đ`;
 
-export function campaignAdvice(i: CampaignAdviceInput): CampaignAdvice {
+export function campaignAdvice(input: CampaignAdviceInput): CampaignAdvice {
+  const i = { ...input, budget: tiktokDailyBudget(input.budget) };
   const budgetUsedPct = i.avgDailySpend != null && i.budget > 0 ? Math.round((i.avgDailySpend / i.budget) * 100) : null;
   const minKeepPer100 = i.minKeepPer100 ?? DEFAULT_MIN_KEEP_PER_100;
   const make = (
@@ -277,7 +281,11 @@ export function campaignAdvice(i: CampaignAdviceInput): CampaignAdvice {
     const beEarly = (i.breakevenProblem ?? breakevenUnusableReason(i.breakeven)) ? null : i.breakeven;
     const floorEarly =
       beEarly && beEarly.margin != null && beEarly.breakevenRoi != null
-        ? Math.max(profitFloorRoas(beEarly.margin, minKeepPer100) ?? 0, Math.ceil(beEarly.breakevenRoi * 10 - 1e-9) / 10)
+        ? Math.max(
+            profitFloorRoas(beEarly.margin, minKeepPer100) ?? 0,
+            Math.ceil(beEarly.breakevenRoi * 10 - 1e-9) / 10,
+            i.perOrderBilling ? Math.ceil((perOrderBreakevenTarget(beEarly) ?? 0) * 10 - 1e-9) / 10 : 0
+          )
         : null;
     const hoursLeft = targetWatchHoursLeft(i.roasTargetChangedAt, i.now ?? new Date());
     if (i.roasTarget != null && hoursLeft > 0) {
@@ -291,7 +299,8 @@ export function campaignAdvice(i: CampaignAdviceInput): CampaignAdvice {
       );
     }
     const nextTarget = i.roasTarget != null ? nextRoiTargetStep(i.roasTarget, floorEarly ?? 0) : null;
-    const maxDelivery = `thêm video mới hoặc chạy Phân phối tối đa ${MIN_FULL_DAYS}–5 ngày để TikTok có dữ liệu (cách TikTok khuyên cho sản phẩm chưa có lịch sử)`;
+    // Chiến dịch Doanh số thuần không có chế độ Phân phối tối đa.
+    const maxDelivery = i.perOrderBilling ? "thêm video mới để TikTok có cái phân phối" : `thêm video mới hoặc chạy Phân phối tối đa ${MIN_FULL_DAYS}–5 ngày để TikTok có dữ liệu (cách TikTok khuyên cho sản phẩm chưa có lịch sử)`;
     const conclusion =
       i.roasTarget == null
         ? `Chiến dịch Phân phối tối đa mà vẫn không tiêu, không đơn — vấn đề ở video hoặc sản phẩm, không phải mục tiêu: thêm video, xem lại giá và ảnh.`
@@ -335,6 +344,26 @@ export function campaignAdvice(i: CampaignAdviceInput): CampaignAdvice {
         ? `Đang Phân phối tối đa mà chưa có hòa vốn thì không ai biết đang lỗ hay lãi — nhập đủ giá vốn cho sản phẩm của chiến dịch ngay. ${MAX_DELIVERY_END_DATE_NOTE}`
         : "Chưa nói được chiến dịch đang lãi hay lỗ. Nhập đủ giá vốn cho sản phẩm của chiến dịch là có kết luận."
     );
+  }
+
+  // THU PHÍ THEO ĐƠN (17/12/2026): không ngân sách, không bảo vệ ROI, ROI luôn đúng bằng mục tiêu → chỉ còn một câu hỏi có
+  // nghĩa: mục tiêu đang đặt có trả nổi phí không. Không khuyên hạ mục tiêu / tăng ngân sách như chiến dịch thường.
+  const minTarget = i.perOrderBilling && i.roasTarget != null ? perOrderBreakevenTarget(be) : null;
+  if (i.roasTarget != null && minTarget != null) {
+    const left = be.margin * 100 - perOrderRealCost(100 / i.roasTarget, be);
+    // Làm tròn LÊN một số lẻ: TikTok nhận ROI một số lẻ, làm tròn xuống là vẫn lỗ.
+    const minTargetText = num(Math.ceil(minTarget * 10 - 1e-9) / 10);
+    const points = [
+      "Chiến dịch Doanh số thuần: TikTok trừ phí thẳng vào đơn giao được, đơn hủy không mất phí.",
+      `ROI mục tiêu đang đặt ${num(i.roasTarget)} · hòa vốn ${minTargetText} (đã tính thuế trong phí).`,
+      `Mỗi 100đ doanh thu ${left >= 0 ? "còn lãi" : "lỗ"} khoảng ${num(Math.abs(left), 1)}đ sau quảng cáo.`,
+    ];
+    return i.roasTarget < minTarget
+      ? make("losing", "Quảng cáo đang lỗ", "warn", points, `Phí mỗi đơn đang cao hơn phần lãi. Nâng ROI mục tiêu lên ít nhất ${minTargetText}.`, {
+          keepPer100: left,
+          editInSellerCenter: true,
+        })
+      : make("healthy", "Đang lãi", "ok", points, "Quảng cáo đang có lãi, chưa thấy gì cần sửa.", { keepPer100: left });
   }
 
   const beRoi = be.breakevenRoi;

@@ -44,6 +44,8 @@ import { toBusinessDateKey } from "./date-range";
  *      cột `comboDiscount` (dòng khấu trừ "Combo / mua kèm"); actualRevenue trừ thêm
  *      combo. Tiền về / lợi nhuận đơn đã có sao kê không đổi (docs/DONG-TIEN-TONG-GIA-
  *      TRI-SAN-PHAM-KHAO-SAT-29-10.md mục 18–19).
+ *   (v5, 17/12/2026 — thêm cột con `feeGmvMaxVoucher`, KHÔNG tăng phiên bản: không cột cũ nào đổi, số cũ bù
+ *      bằng scripts/ledger-gmv-voucher-backfill.ts.)
  *
  * Đổi số này, cờ missingCostPrice hoặc cách tính profit/actualRevenue: chạy scripts/sql/ads-margin-impact.sql
  * và báo anh bảng kết quả TRƯỚC khi push. Đêm 04/11 v4 đổi cờ mà không đo, Hellokityhh sang "Lỗ sẵn".
@@ -103,6 +105,7 @@ export interface OrderLedgerRow {
   feeService: number;
   feeSellerProtection: number;
   feeGmvMax: number;
+  feeGmvMaxVoucher: number;
   feeAffiliate: number;
   adWalletTopup: number;
   platformTax: number;
@@ -183,6 +186,7 @@ export const ORDER_LEDGER_MONEY_COLUMNS = [
   "feeService",
   "feeSellerProtection",
   "feeGmvMax",
+  "feeGmvMaxVoucher",
   "feeAffiliate",
   "adWalletTopup",
   "platformTax",
@@ -320,6 +324,7 @@ export function buildLedgerRows(o: LedgerOrder): {
     feeService: round2(r.feeService),
     feeSellerProtection: round2(r.feeSellerProtection),
     feeGmvMax: round2(r.feeGmvMax),
+    feeGmvMaxVoucher: round2(r.feeGmvMaxVoucher),
     feeAffiliate: round2(r.feeAffiliate),
     adWalletTopup: round2(r.adWalletTopup),
     platformTax: round2(r.platformTax),

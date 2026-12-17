@@ -145,6 +145,7 @@ const CAMPAIGN_COLUMNS: ColumnDef<TiktokAdsCampaignRow>[] = [
             {c.biddingMethod === "max_delivery" &&
               ` · phân phối tối đa${c.maxDeliverySince ? ` từ ${new Date(c.maxDeliverySince).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}` : ""}`}
             {c.biddingMethod === "target_roi" && " · ROI mục tiêu"}
+            {c.perOrderBilling && " · phí trừ trong đơn"}
             {c.budget > 0 && ` · ngân sách ${formatVND(c.budget)}/ngày`}
           </p>
         </>

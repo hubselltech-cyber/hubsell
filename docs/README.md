@@ -78,7 +78,7 @@
 - [HUBSELL-ADS.md](HUBSELL-ADS.md) — app Hubsell Ads (Shopee)
 - [ADS-NHIP-CANH-BAO.md](ADS-NHIP-CANH-BAO.md) — nhịp xung và cảnh báo
 - [ADS-SHOPEE-KHAI-THAC-API.md](ADS-SHOPEE-KHAI-THAC-API.md) — API Ads Shopee
-- [ADS-TIKTOK-GMV-MAX.md](ADS-TIKTOK-GMV-MAX.md) · [TIKTOK-ADS-XIN-QUYEN-CAMPAIGN.md](TIKTOK-ADS-XIN-QUYEN-CAMPAIGN.md) — GMV Max TikTok, xin quyền
+- [ADS-TIKTOK-GMV-MAX.md](ADS-TIKTOK-GMV-MAX.md) · [TIKTOK-ADS-XIN-QUYEN-CAMPAIGN.md](TIKTOK-ADS-XIN-QUYEN-CAMPAIGN.md) — GMV Max TikTok, xin quyền; mục 16–19 (17/12/2026): chiến dịch Doanh số thuần thu phí theo đơn (NSO), voucher GMV Max, cách tính vào chi phí quảng cáo và ROI hòa vốn
 - [ADS-KHAO-SAT-ROI-MUC-TIEU-NGAN-SACH.md](ADS-KHAO-SAT-ROI-MUC-TIEU-NGAN-SACH.md) — khảo sát 15/10: ROI mục tiêu + ngân sách khởi điểm có căn cứ (TikTok/Shopee/ngành/đối thủ)
 - [KHAO-SAT-TRO-LY-QUANG-CAO-MOBILE.md](KHAO-SAT-TRO-LY-QUANG-CAO-MOBILE.md) — trợ lý quảng cáo trên mobile
 - [DANG-NHAP-GOOGLE-APPLE-TRONG-APP.md](DANG-NHAP-GOOGLE-APPLE-TRONG-APP.md) — bản 1.3.0: nút Google + Sign in with Apple trong app, luật 4.8 / 5.1.1(v), id_token → backend, cấu hình Google Cloud + Apple key (18/10/2026)

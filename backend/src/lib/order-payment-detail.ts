@@ -105,13 +105,14 @@ export function orderPaymentDetail(o: PaymentOrder): OrderPaymentDetail {
           { label: "Phí Freeship Xtra", amount: n(t.feeSfp) },
           { label: "Phí Voucher Xtra", amount: n(t.feeVoucherXtra) },
           { label: "Phí Flash Sale", amount: n(t.feeFlashSale) },
-          // Tên theo Báo cáo kinh doanh Seller Center (31/10/2026). feeGmvMaxVoucher là
-          // cột con của feeGmvMax → KHÔNG liệt kê kẻo cộng đôi vào tổng nhóm.
+          // Tên theo Báo cáo kinh doanh Seller Center (31/10/2026). feeGmvMax gồm cả
+          // feeGmvMaxVoucher → trừ ra thành hai dòng như Seller Center, tổng nhóm không đổi.
           { label: "Hoa hồng liên kết", amount: n(t.feeAffiliate) },
           { label: "Hoa hồng liên kết Quảng cáo cửa hàng", amount: n(t.feeAffiliateAds) },
           { label: "Hoa hồng của đối tác liên kết", amount: n(t.feeAffiliatePartner) },
           { label: "Hoa hồng quảng cáo cửa hàng của Đối tác liên kết", amount: n(t.feeAffiliatePartnerAds) },
-          { label: "Chi phí GMV Max trừ trong đơn", amount: n(t.feeGmvMax) },
+          { label: "Phí tối ưu hóa doanh số thuần (NSO)", amount: n(t.feeGmvMax) - n(t.feeGmvMaxVoucher) },
+          { label: "Voucher GMV Max", amount: n(t.feeGmvMaxVoucher) },
           { label: "Phí dịch vụ Bonus Cashback", amount: n(t.feeBonusCashback) },
           { label: "Phí Bảo đảm phí vận chuyển", amount: n(t.feeShipGuarantee) },
           { label: "Phí khác", amount: n(t.feeOther) },

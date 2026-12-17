@@ -6,7 +6,8 @@
 // Hòa vốn = 1 ÷ biên lãi TRƯỚC quảng cáo, tính ở backend (integrations/tiktok-ads/
 // breakeven.ts) CHỈ trên đơn đã có kết cục cuối — đã đối soát thật: giao thành
 // công / hoàn xong (anh Trung 18/09: TikTok đối soát lâu, đơn chưa chốt không
-// được tính). Đã cộng ngược phí GMV Max TikTok trừ trong từng đơn; đơn hủy cùng
+// được tính). Đã cộng ngược phí quảng cáo GMV Max TikTok trừ trong từng đơn (voucher
+// GMV Max thì không — không nằm trong ROI của TikTok, 17/12/2026); đơn hủy cùng
 // lứa vẫn nằm trong doanh thu như cách TikTok đếm.
 // Mỗi căn cứ một gạch đầu dòng cho seller dễ đọc (anh Trung 18/09).
 // ============================================================
@@ -26,8 +27,13 @@ export function breakevenPoints(b: TiktokAdsBreakeven): string[] {
     out.push(`Bán đang lỗ ${pct(Math.abs(b.margin))} trên doanh thu TRƯỚC cả quảng cáo — ROI nào cũng lỗ`);
     out.push("Xem lại giá bán, giá vốn và phí sàn của sản phẩm trước khi chạy tiếp");
   } else if (b.roi != null && b.margin != null) {
-    out.push(`Biên lãi trước quảng cáo ${pct(b.margin)} → hòa vốn = 1 ÷ ${pct(b.margin)} = ${formatRoi(b.roi)}`);
-    out.push(`ROI thực dưới ${formatRoi(b.roi)} là quảng cáo đang ăn vào vốn`);
+    if (b.perOrderBilling) {
+      out.push(`Biên lãi trước quảng cáo ${pct(b.margin)}. TikTok trừ phí thẳng vào đơn giao được: phí đã gồm 15% thuế, đơn hủy không mất phí → hòa vốn ${formatRoi(b.roi)}`);
+      out.push(`Đặt ROI mục tiêu dưới ${formatRoi(b.roi)} là mỗi đơn đều lỗ`);
+    } else {
+      out.push(`Biên lãi trước quảng cáo ${pct(b.margin)} → hòa vốn = 1 ÷ ${pct(b.margin)} = ${formatRoi(b.roi)}`);
+      out.push(`ROI thực dưới ${formatRoi(b.roi)} là quảng cáo đang ăn vào vốn`);
+    }
   } else {
     out.push("Chưa có đơn nào trong 60 ngày vừa ĐÃ ĐỐI SOÁT vừa đủ giá vốn");
   }
@@ -43,8 +49,8 @@ export function breakevenPoints(b: TiktokAdsBreakeven): string[] {
   if (b.pendingOrders > 0) out.push(`${formatNumber(b.pendingOrders)} đơn đang giao / chờ đối soát / đang hoàn chưa được tính — kết cục chưa chốt`);
   if (b.source != null) {
     out.push(
-      `Đã cộng ngược phí GMV Max TikTok trừ trong từng đơn${
-        b.cancelledOrders > 0 ? `; ${formatNumber(b.cancelledOrders)} đơn hủy cùng kỳ vẫn tính vào doanh thu như cách TikTok đếm` : ""
+      `Đã cộng ngược phí quảng cáo GMV Max TikTok trừ trong từng đơn; voucher GMV Max tính là chi phí của đơn${
+        b.cancelledOrders > 0 && !b.perOrderBilling ? `; ${formatNumber(b.cancelledOrders)} đơn hủy cùng kỳ vẫn tính vào doanh thu như cách TikTok đếm` : ""
       }`
     );
   }

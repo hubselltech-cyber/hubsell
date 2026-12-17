@@ -25,6 +25,7 @@
 // ============================================================
 
 import { Prisma, type ShippingStatus } from "@prisma/client";
+import { ADS_CHARGED_IN_ORDER_SQL } from "../lib/finance-definitions";
 import { prisma } from "../lib/prisma";
 import {
   buildLedgerRows,
@@ -980,7 +981,7 @@ export async function ledgerCashFlowBreakdown(
       GROUP BY "channelName"
     `),
     prisma.$queryRaw<{ key: string; v: unknown }[]>(Prisma.sql`
-      SELECT "channelId" AS key, COALESCE(sum("feeGmvMax" - "adWalletTopup"), 0) AS v
+      SELECT "channelId" AS key, COALESCE(sum(${Prisma.raw(ADS_CHARGED_IN_ORDER_SQL)}), 0) AS v
       FROM "order_ledger" WHERE ${where} AND ("feeGmvMax" <> 0 OR "adWalletTopup" <> 0)
       GROUP BY "channelId"
     `),
@@ -1132,7 +1133,7 @@ export async function ledgerOverviewBreakdown(
   const [channels, days] = await Promise.all([
     prisma.$queryRaw<{ key: string; n: unknown; rev: unknown; gmv: unknown }[]>(Prisma.sql`
       SELECT "channelId" AS key, count(*) AS n,
-             COALESCE(sum("revenueGross"), 0) AS rev, COALESCE(sum("feeGmvMax" - "adWalletTopup"), 0) AS gmv
+             COALESCE(sum("revenueGross"), 0) AS rev, COALESCE(sum(${Prisma.raw(ADS_CHARGED_IN_ORDER_SQL)}), 0) AS gmv
       FROM "order_ledger" WHERE ${where}
       GROUP BY "channelId"
     `),
@@ -1933,8 +1934,10 @@ export interface LedgerCompactOrder {
   actualRevenue: number;
   profit: number;
   missingCostPrice: boolean;
-  /** Phí GMV Max TikTok sàn trừ trong đơn (số có dấu, âm = bị trừ). */
+  /** Phí GMV Max TikTok sàn trừ trong đơn (số có dấu, âm = bị trừ), gồm cả voucher. */
   feeGmvMax: number;
+  /** Phần voucher GMV Max nằm trong feeGmvMax. */
+  feeGmvMaxVoucher: number;
   /** Bản kê TikTok của đơn (null = chưa có); estimated = mới là số ước tính của sàn. Chỉ nạp khi withTiktokSettlement. */
   tiktok: { estimated: boolean } | null;
   /** `itemId` = SPU của dòng (cột itemId của sổ, Lát 1a); null = dòng chưa có id — phép gom khớp theo mã. */
@@ -1956,7 +1959,7 @@ export async function ledgerCompactOrders(
   const limit = Math.max(1, Math.floor(max));
   const heads = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
     SELECT l."orderId", l."createdAt", l."shippingStatus"::text AS "shippingStatus", l."isSettled",
-           l."actualRevenue", l."profit", l."missingCostPrice", l."feeGmvMax"
+           l."actualRevenue", l."profit", l."missingCostPrice", l."feeGmvMax", l."feeGmvMaxVoucher"
            ${opts.withTiktokSettlement
              ? Prisma.sql`, (s."orderId" IS NOT NULL) AS "hasTiktok", COALESCE(s."estimated", FALSE) AS "estimated"`
              : Prisma.empty}
@@ -1982,6 +1985,7 @@ export async function ledgerCompactOrders(
       profit: Number(r.profit),
       missingCostPrice: Boolean(r.missingCostPrice),
       feeGmvMax: Number(r.feeGmvMax),
+      feeGmvMaxVoucher: Number(r.feeGmvMaxVoucher),
       tiktok: opts.withTiktokSettlement && r.hasTiktok ? { estimated: Boolean(r.estimated) } : null,
       items: [],
     };
@@ -2301,7 +2305,8 @@ export async function ledgerPlacedRevenueByGroup(
  *     mốc cùng lứa; còn lại đếm vào pendingOrders;
  *   · trong đơn có kết cục cuối: thiếu giá vốn (cờ cấp đơn) → doanh thu dồn vào
  *     missingCostRevenue; còn lại cộng doanh thu; đơn không hủy cộng thêm lãi
- *     trước quảng cáo (profit − feeGmvMax) và phí quảng cáo (−feeGmvMax);
+ *     trước quảng cáo (profit − phí quảng cáo GMV Max) và phí quảng cáo; phí
+ *     quảng cáo = feeGmvMax TRỪ phần voucher GMV Max (17/12/2026);
  *   · dòng CHƯA CÓ id lá (itemId NULL) chỉ khớp nhóm bằng mã thô (mapSku): trong
  *     đơn có kết cục cuối thì doanh thu dồn vào unlinkedRevenue — không vào
  *     doanh thu / lãi / số đơn đã đối soát hay hủy, chỉ còn đếm vào pendingOrders
@@ -2399,7 +2404,7 @@ function tiktokBreakevenByGroupQuery(
   const version = Prisma.sql`${LEDGER_FORMULA_VERSION}::int`;
   const sql = Prisma.sql`
     WITH "settled" AS (
-      SELECT o."orderId", o."createdAt"
+      SELECT o."orderId", o."createdAt", o."feeGmvMaxVoucher"
       FROM "order_ledger" o
       JOIN "tiktok_order_settlements" s ON s."orderId" = o."orderId" AND NOT s."estimated"
       WHERE ${ledgerScopeSql(scope, range, { alias: "o" })}
@@ -2422,8 +2427,9 @@ function tiktokBreakevenByGroupQuery(
       SELECT l."orderId", l."itemId", l."channelSku", COALESCE('i:' || l."itemId", l."channelSku") AS "sku",
              (l."itemId" IS NOT NULL) AS "linked",
              l."quantity", l."actualRevenue",
-             (l."profit" - l."feeGmvMax") AS "profitBeforeAds",
-             (-l."feeGmvMax") AS "adFee",
+             -- Voucher GMV Max nằm trong feeGmvMax nhưng không phải tiền quảng cáo → không cộng ngược; chia về dòng theo tỷ trọng.
+             (l."profit" - l."feeGmvMax" + COALESCE(st."feeGmvMaxVoucher", 0) * l."share") AS "profitBeforeAds",
+             (COALESCE(st."feeGmvMaxVoucher", 0) * l."share" - l."feeGmvMax") AS "adFee",
              (l."lineGross" > 0) AS "paid",
              (l."share" = 1) AS "sole",
              (CASE WHEN NOT (CASE WHEN l."shippingStatus" = 'CANCELLED'

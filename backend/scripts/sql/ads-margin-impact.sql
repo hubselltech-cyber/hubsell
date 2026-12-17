@@ -19,7 +19,7 @@
 WITH
 "l" AS (
   SELECT "orderId", "channelId", "channelName", "itemId", "createdAt", "shippingStatus", "isSettled",
-         "lineGross", "costPriceAtSale", "quantity", "actualRevenue", "profit", "feeGmvMax"
+         "lineGross", "costPriceAtSale", "quantity", "actualRevenue", "profit", "feeGmvMax", "share"
   FROM "order_line_ledger"
   WHERE "formulaVersion" = (SELECT max("formulaVersion") FROM "order_ledger" WHERE "createdDate" >= current_date - 1)
     AND "createdDate" >= current_date - 61
@@ -46,7 +46,7 @@ WITH
   FROM "don"
 ),
 "st" AS (
-  SELECT o."orderId", o."channelId", o."createdAt"
+  SELECT o."orderId", o."channelId", o."createdAt", o."feeGmvMaxVoucher"
   FROM "order_ledger" o
   JOIN "tiktok_order_settlements" t ON t."orderId" = o."orderId" AND NOT t."estimated"
   WHERE o."channelName" = 'TIKTOK' AND o."createdDate" >= current_date - 61
@@ -61,7 +61,8 @@ WITH
 ),
 "x" AS (
   SELECT m."id", m."name", m."channelId" AS "ch", l."channelName" AS "san", l."actualRevenue" AS "dt",
-         l."profit" - l."feeGmvMax" AS "lai", r."loai_cu", r."loai_moi",
+         -- Voucher GMV Max không phải tiền quảng cáo → không cộng ngược (17/12/2026).
+         l."profit" - l."feeGmvMax" + COALESCE(s."feeGmvMaxVoucher", 0) * l."share" AS "lai", r."loai_cu", r."loai_moi",
          -- "tinh_dt": đơn vào mẫu số; "tinh_lai": đơn vào tử số. TikTok: đã đối soát + hủy cùng lứa, 60 ngày. Shopee: không hủy, 30 ngày. Lazada: thêm đã đối soát.
          CASE l."channelName"
            WHEN 'TIKTOK' THEN (s."orderId" IS NOT NULL OR (l."shippingStatus" = 'CANCELLED' AND l."createdAt" <= c."at"))

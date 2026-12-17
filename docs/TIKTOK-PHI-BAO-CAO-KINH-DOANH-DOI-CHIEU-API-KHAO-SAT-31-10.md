@@ -172,6 +172,7 @@ nhãn dài nhất xuống 4 dòng ở header (các cột khác 3 dòng), cuộn 
   trước quảng cáo), `ads-spend.ts` (20/10) chỉ cộng phần AdSpend vượt khoản đã trừ trong đơn → không tính chồng. Chỗ chưa chắc: cả hai
   phép coi **voucher GMV Max** như tiền quảng cáo; nếu "cost" chiến dịch TikTok không gồm coupon thì hòa vốn hơi lạc quan và dòng Ads
   hơi thấp đúng bằng tiền voucher (dấu vết: ca 69Minh Đương 20/10). Nay đã có cột `feeGmvMaxVoucher` nên tách được nếu cần.
+- > 17/12/2026 anh mở lại ("Sửa luôn voucher"): dòng Ads đã sửa, hòa vốn chờ anh — `ADS-TIKTOK-GMV-MAX.md` mục 18.
 - **⛔ Anh chốt: "lệch nhỏ không sao cả" — KHÔNG sửa, đừng đề xuất lại.** Nếu sau này khách có voucher GMV Max lớn kêu hòa vốn sai thì
   mở lại: kiểm docs Ads API xem `cost` có gồm coupon không, rồi đổi hai phép trên sang `feeGmvMax − feeGmvMaxVoucher`.
 

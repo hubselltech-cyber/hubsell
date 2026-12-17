@@ -181,8 +181,9 @@ function tiktokDetail(t: NonNullable<PnlOrder["tiktokSettlement"]>): Detail {
     { label: "Phí dịch vụ Freeship Xtra", amount: n(t.feeSfp) },
     { label: "Phí dịch vụ Voucher Xtra", amount: n(t.feeVoucherXtra) },
     { label: "Phí dịch vụ Flash Sale", amount: n(t.feeFlashSale) },
-    // feeGmvMaxVoucher là cột con của feeGmvMax → không liệt kê kẻo cộng đôi.
-    { label: "Chi phí GMV Max trừ trong đơn", amount: n(t.feeGmvMax) },
+    // feeGmvMax gồm cả feeGmvMaxVoucher → trừ ra thành hai dòng như Seller Center, tổng không đổi.
+    { label: "Phí tối ưu hóa doanh số thuần (NSO)", amount: n(t.feeGmvMax) - n(t.feeGmvMaxVoucher) },
+    { label: "Voucher GMV Max", amount: n(t.feeGmvMaxVoucher) },
     { label: "Phí dịch vụ Bonus Cashback", amount: n(t.feeBonusCashback) },
     { label: "Phí Bảo đảm phí vận chuyển", amount: n(t.feeShipGuarantee) },
     { label: "Phí khác", amount: n(t.feeOther) },

@@ -80,7 +80,8 @@ import {
   computeTiktokProductBreakevens,
   saveCampaignProductIds,
 } from "../integrations/tiktok-ads/breakeven";
-import { TIKTOK_MARGIN_WINDOW_DAYS, tiktokEstProfit, type TiktokBreakeven } from "../lib/tiktok-breakeven";
+import { campaignEstProfit, perOrderBreakevenTarget, tiktokDailyBudget } from "../integrations/tiktok-ads/per-order-billing";
+import { TIKTOK_MARGIN_WINDOW_DAYS, type TiktokBreakeven } from "../lib/tiktok-breakeven";
 import { avgDailySpendOf, campaignAdvice, type CampaignAdvice, noOrdersWindowOk } from "../integrations/tiktok-ads/campaign-advice";
 import { loadCampaignFullDays, loadMinKeepPer100, loadStepChecks, saveMinKeepPer100 } from "../integrations/tiktok-ads/advice-inputs";
 import { MIN_ORDERS_FOR_MARGIN } from "../integrations/shopee/ads-insights";
@@ -125,12 +126,14 @@ function parseDays(raw: unknown): number {
 }
 
 /** ROI hòa vốn gửi cho UI (số làm tròn ở FE). null = gian chưa tính được gì. */
-function breakevenForUi(b: TiktokBreakeven | undefined | null) {
+/** `perOrderBilling`: chiến dịch thu phí theo đơn có mức hòa vốn riêng — cùng số với nhận định (per-order-billing.ts). */
+function breakevenForUi(b: TiktokBreakeven | undefined | null, perOrderBilling = false) {
   if (!b) return null;
   // Lát 0 (18/10) từng trả `problem` + `check` (so với doanh thu TikTok) — bỏ 28/10/2026: phần chưa nối được sản phẩm nằm trong
   // costCoveragePct / unlinkedRevenue; mobile đọc `problem` tùy chọn nên thiếu trường vẫn chạy.
   return {
-    roi: b.breakevenRoi,
+    roi: perOrderBilling ? perOrderBreakevenTarget(b) : b.breakevenRoi,
+    perOrderBilling,
     margin: b.margin,
     negativeMargin: b.negativeMargin,
     source: b.source,
@@ -206,7 +209,7 @@ adsTiktokRouter.get("/product-breakeven/ads", async (req: AuthRequest, res, next
       where: { channelId: selected.id, status: "ongoing", adType: { not: TIKTOK_AD_TYPE_LIVE } },
       orderBy: { lastSyncedAt: "desc" },
       take: PRODUCT_ADS_MAX_CAMPAIGNS,
-      select: { id: true, campaignId: true, itemIds: true, name: true, roasTarget: true, budget: true, roasTargetChangedAt: true, roasTargetPrev: true, maxDeliverySince: true },
+      select: { id: true, campaignId: true, itemIds: true, name: true, roasTarget: true, budget: true, perOrderBilling: true, roasTargetChangedAt: true, roasTargetPrev: true, maxDeliverySince: true },
     });
     const range = { accessToken: scope.accessToken, advertiserId: scope.advertiserId, storeId: scope.storeId, startDate: from, endDate: to };
     const products: Record<string, { cost: number; orders: number; gmv: number; roi: number | null; advice: CampaignAdvice | null; adviceCampaign: string }> = {};
@@ -274,6 +277,7 @@ adsTiktokRouter.get("/product-breakeven/ads", async (req: AuthRequest, res, next
         status: "ongoing",
         roasTarget: main.roasTarget != null ? Number(main.roasTarget) : null,
         budget: Number(main.budget),
+        perOrderBilling: main.perOrderBilling,
         breakeven: row.breakeven,
         breakevenProblem: row.verdict === "ok" || row.verdict === "target_below" ? "" : row.reason,
         spend: p.cost,
@@ -414,17 +418,20 @@ adsTiktokRouter.get("/", async (req: AuthRequest, res, next) => {
         /** Lúc Hubsell thấy chiến dịch chuyển sang Phân phối tối đa (08/11/2026); null = ROI mục tiêu / chưa có mốc. */
         maxDeliverySince: c.maxDeliverySince,
         roasTarget,
-        budget: Number(c.budget),
+        /** 0 = không giới hạn. */
+        budget: tiktokDailyBudget(Number(c.budget)),
+        /** true = chiến dịch Doanh số thuần: TikTok trừ phí thẳng vào đơn, không trừ số dư quảng cáo (per-order-billing.ts). */
+        perOrderBilling: c.perOrderBilling,
         spend,
         orders,
         gmv,
         roi,
         costPerOrder: orders > 0 ? spend / orders : null,
-        /** Đang chạy, có tiêu tiền, mà ROI thực thấp hơn ROI mục tiêu đã đặt. */
-        belowTarget: c.status === "ongoing" && roasTarget != null && roi != null && roi < roasTarget,
-        breakeven: breakevenForUi(breakeven?.byCampaignRowId.get(c.id)),
+        /** Đang chạy, có tiêu tiền, mà ROI thực thấp hơn ROI mục tiêu đã đặt (thu phí theo đơn thì ROI luôn bằng mục tiêu, chỉ lệch do làm tròn). */
+        belowTarget: c.status === "ongoing" && !c.perOrderBilling && roasTarget != null && roi != null && roi < roasTarget,
+        breakeven: breakevenForUi(breakeven?.byCampaignRowId.get(c.id), c.perOrderBilling),
         /** Lãi/lỗ ước tính trong kỳ xem = doanh thu × biên lãi trước quảng cáo − chi phí (lib/tiktok-breakeven.ts). null = chưa có biên lãi. */
-        estProfit: tiktokEstProfit(gmv, spend, breakeven?.byCampaignRowId.get(c.id)),
+        estProfit: campaignEstProfit(c.perOrderBilling, gmv, spend, breakeven?.byCampaignRowId.get(c.id)),
         /** Loại video tự động: chế độ + lượt xét gần nhất (null = chưa cấu hình = Tắt). */
         auto: c.tiktokAutoRule ? autoStatusOf(c.tiktokAutoRule) : null,
         /** Nhận định (campaign-advice.ts) — cùng bộ chẩn đoán với trang chiến dịch và tab Hòa vốn sản phẩm (anh Trung 08/10:
@@ -434,6 +441,7 @@ adsTiktokRouter.get("/", async (req: AuthRequest, res, next) => {
           status: c.status,
           roasTarget,
           budget: Number(c.budget),
+          perOrderBilling: c.perOrderBilling,
           breakeven: breakeven?.byCampaignRowId.get(c.id) ?? null,
           spend,
           gmv,
@@ -633,6 +641,7 @@ adsTiktokRouter.get("/campaigns/:id/videos", async (req: AuthRequest, res, next)
         roasTargetPrev: true,
         maxDeliverySince: true,
         budget: true,
+        perOrderBilling: true,
         biddingMethod: true,
         itemIds: true,
         adType: true,
@@ -760,18 +769,21 @@ adsTiktokRouter.get("/campaigns/:id/videos", async (req: AuthRequest, res, next)
           orders: products.reduce((s, x) => s + x.orders, 0),
           gmv: products.reduce((s, x) => s + x.gmv, 0),
           auto: campaign.tiktokAutoRule ? autoStatusOf(campaign.tiktokAutoRule) : null,
-          breakeven: breakevenForUi(campaignBreakeven),
-          estProfit: tiktokEstProfit(
+          breakeven: breakevenForUi(campaignBreakeven, campaign.perOrderBilling),
+          estProfit: campaignEstProfit(
+            campaign.perOrderBilling,
             products.reduce((s, x) => s + x.gmv, 0),
             products.reduce((s, x) => s + x.cost, 0),
             campaignBreakeven
           ),
-          budget: Number(campaign.budget),
+          budget: tiktokDailyBudget(Number(campaign.budget)),
+          perOrderBilling: campaign.perOrderBilling,
           /** Chẩn đoán + việc nên làm (campaign-advice.ts) — khách tự sửa trong Seller Center, Hubsell không sửa được qua API. */
           advice: campaignAdvice({
             status: campaign.status,
             roasTarget: campaign.roasTarget != null ? Number(campaign.roasTarget) : null,
             budget: Number(campaign.budget),
+            perOrderBilling: campaign.perOrderBilling,
             breakeven: campaignBreakeven ?? null,
             spend: products.reduce((s, x) => s + x.cost, 0),
             gmv: products.reduce((s, x) => s + x.gmv, 0),

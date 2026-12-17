@@ -115,7 +115,7 @@ describe.skipIf(!ledgerReady)("Quảng cáo — dòng gọn từ sổ cái = dò
         expect(a.isSettled, `${tag} #${i} đối soát thật`).toBe(b.isSettled);
         expect(a.missingCostPrice, `${tag} #${i} thiếu giá vốn`).toBe(b.missingCostPrice);
         expect(a.tiktok === null, `${tag} #${i} có bản kê`).toBe(b.tiktok === null);
-        expect(near(a.tiktok?.feeGmvMax ?? 0, b.tiktok?.feeGmvMax ?? 0, 0.01), `${tag} #${i} phí GMV Max`).toBe(true);
+        expect(near(a.tiktok?.adFee ?? 0, b.tiktok?.adFee ?? 0, 0.01), `${tag} #${i} phí quảng cáo GMV Max`).toBe(true);
         expect(near(a.actualRevenue, b.actualRevenue, 0.01), `${tag} #${i} doanh thu`).toBe(true);
         expect(near(a.profit, b.profit, 0.01), `${tag} #${i} lợi nhuận`).toBe(true);
         expect(itemsKey(a.items), `${tag} #${i} dòng hàng`).toBe(itemsKey(b.items));

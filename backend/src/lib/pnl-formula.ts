@@ -486,6 +486,8 @@ export function computePnlRow(o: PnlOrder) {
     // Phí GMV Max TikTok sàn trừ TRONG ĐƠN (số có dấu, đã nằm trong feeService).
     // ≠ 0 ⇒ sàn thu ads theo đơn → Báo cáo dòng tiền không cộng AdSpend gian đó nữa.
     feeGmvMax: tt ? Number(tt.feeGmvMax) : 0,
+    // Voucher GMV Max nằm trong feeGmvMax: TikTok thu riêng, không thuộc tiền quảng cáo.
+    feeGmvMaxVoucher: tt ? Number(tt.feeGmvMaxVoucher) : 0,
     feeAffiliate,
     // Khấu trừ lúc giải ngân — bóc tách hiển thị, đã nằm trong actualPayout
     adWalletTopup: Number(o.adWalletTopup),

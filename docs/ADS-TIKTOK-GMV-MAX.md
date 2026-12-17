@@ -756,6 +756,8 @@ ngân sách cụ thể = max(10 × AOV, 1–5 × chi tiêu thực); C. Đo trư�
 
 ## 13. ĐƠN HOÀN / HỦY CÓ ĐƯỢC TIKTOK TRẢ LẠI TIỀN QUẢNG CÁO GMV MAX KHÔNG — kiểm 13/11/2026 (anh Trung hỏi)
 
+> ⚠️ 17/12/2026: khoản trừ theo đơn = phí NSO của chiến dịch mục tiêu "Net Sales", KHÔNG phải nạp tiền. Đọc mục 16, phần "nạp" dưới đây đã sai.
+
 **Kết luận: tùy cách shop trả tiền quảng cáo.**
 
 | Cách trả | Đơn hủy / hoàn toàn bộ | Căn cứ |
@@ -875,3 +877,121 @@ lệnh báo cáo có `cost` + `net_cost` trên gian có tín dụng thật (ch�
 - `roi_protection_compensation_status`: chỉ là trạng thái, không có số tiền.
 - Nhập tay: khoản **Thu** ở Thu chi vận hành (`OperatingExpense.direction = INCOME`) được CỘNG vào lãi ròng (`lib/net-profit.ts`: lãi gộp −
   phí sàn − chi vận hành + thu vận hành) → lãi ròng đúng; dòng chi phí quảng cáo và ROI theo chiến dịch giữ nguyên. Chưa chạy thử trên báo cáo.
+
+## 16. PHÍ TỐI ƯU HÓA DOANH SỐ THUẦN (NSO) — tra + đo prod 17/12/2026 (anh Trung gửi ảnh, hỏi phí gì, ảnh hưởng gì) — CHỈ KHẢO SÁT, chưa sửa mã
+
+**Là gì:** tiền quảng cáo GMV Max của chiến dịch chọn mục tiêu **"Net Sales"** (Doanh số thuần), thu theo từng đơn, trừ lúc quyết toán. Không phải
+phí sàn mới. Công thức chính chủ: `(khách trả + sàn trợ giá) × (1 ÷ ROI mục tiêu) × (1 + thuế)`. Đơn hủy / hoàn được trả lại phí. Không có ngân sách
+ngày, không có Bảo vệ ROI. Mục tiêu đặt lúc tạo chiến dịch, không đổi được sau đó. Chỉ shop được TikTok mở quyền.
+
+**Ảnh của anh:** 224.608 × 1/8 × 1,15 = 32.287,4 ≈ 32.288 đ → ROI mục tiêu 8, phụ trội 15 % (em suy từ số; TikTok chỉ ghi "tax rate", không nêu mức cho VN).
+Phí thật = 14,375 % doanh thu đơn, không phải 12,5 %. Nấc 1,15 % đo hôm 17/11 (mục 13) nay có lời giải: = 1,15 ÷ ROI mục tiêu.
+
+**Nguồn:** ads.tiktok.com/resources/help/article/ `about-maximize-net-sales-for-shop-ads` (11/2026, có công thức) · `how-to-set-up-a-shop-ads-campaign-with-maximize-net-sales` ·
+`best-practices-for-maximizing-net-sales` (chỉ số riêng Refunded Ad Cost / Refund GMV; ROI gộp 10 + hoàn 10 % → đặt ROI thuần 9) · `troubleshoot-net-sales-optimization-campaigns`.
+Tokopedia Academy (Indonesia) mô tả cùng cơ chế. Không tìm thấy trang tiếng Việt. Partner Center (đọc JSON api_meta): `gmv_max_ad_fee_amount` = "A percentage
+deducted from your net sales per order for GMV Max (net sales performance goal) advertising" → **chính là trường Hubsell đã có cột** (`feeGmvMax`).
+`cps_shop_ads_commission_tax_amount` = thuế trên phí này; bản kê ước tính (202507) nay đã có cả hai trường.
+
+**Đính chính mục 13:** khoản trừ trong đơn KHÔNG phải "nạp tiền quảng cáo từ tiền hàng"; là phí theo đơn, đơn hủy thật sự không tốn tiền.
+Câu "đơn hủy không bị trừ ≠ được hoàn" chỉ đúng với chiến dịch Doanh thu gộp (Gross Revenue).
+
+**Đo prod 17/12 (SQL chỉ đọc, đơn tạo 30 ngày, không hoàn, doanh thu > 20.000):**
+- Đã quyết toán: 686 đơn / 23 gian có phí, 13,37 tr; 564 / 684 đơn khớp 1,15 ÷ ROI (ROI làm tròn 0,1). Ước tính: 346 đơn / 10 gian, 3,09 tr, khớp 316.
+- Chiến dịch NSO nhận ra được trong DB: `budget` = 99.999.999.900 (có chiến dịch 0) và chi phí = doanh thu ÷ ROI mục tiêu đúng tới 2 số lẻ.
+  56 chiến dịch / 19 gian có ngân sách kiểu này và có chi phí, 29 cái khớp ROI tuyệt đối, 11 đang chạy. ⚠️ Ngân sách chỉ là dấu hiệu gián tiếp, chưa có trường `optimization_goal` từ API.
+- `cost` Marketing API của chiến dịch NSO là số CHƯA thuế, tính trên đơn ĐẶT: gian uc8sc 106 đơn trong báo cáo, mới 66 đơn bị trừ phí.
+
+**Hubsell đang đúng:** phí trong từng đơn, lợi nhuận đơn, tiền về ví — đủ và đúng cột; hòa vốn cộng ngược đúng khoản này.
+
+**Hubsell đang lệch:**
+1. **Chi phí quảng cáo** (`services/ads-spend.ts`, vào Dòng tiền / Tổng quan / Lãi Lỗ): AdSpend gồm cả `cost` của chiến dịch NSO rồi mới trừ phí đã thu trong đơn.
+   Phần của đơn hủy (TikTok trả lại) và đơn chưa có bản kê vẫn bị tính là tiền tự nạp, còn cộng thêm thuế GTGT 10 % → chi phí CAO hơn thật. Ngược chiều: phí trong đơn đã gồm 15 % mà
+   `adsChargedInOrderIncludesVat("TIKTOK")` = false → trừ dư ~13 % khoản phí. uc8sc: 2,77 tr − 1,95 tr = thừa ~0,8 tr, +10 % thuế ≈ 0,9 tr / 30 ngày.
+2. **Gian biopv, xmabs:** bản kê ước tính ghi lần cuối 03/12 chưa có trường riêng → NSO nằm trong `feeOther` (23,2 % = 1,15 ÷ 6,5 + 5,5 % Voucher Xtra) → không trừ khỏi AdSpend, quảng cáo bị tính HAI lần.
+   biopv: 247 đơn, Phí khác 35,8 tr (ước ~27 tr là NSO), AdSpend 68,8 tr. Gian không có đơn mới từ 02/12. Bản kê ghi từ sau đó (uc8sc, h1ugb, kc9xh) vào đúng cột.
+3. **Lời khuyên chiến dịch** (`campaign-advice.ts`): chia cho ngân sách 99,9 tỷ → "tiêu khoảng 0 % ngân sách" → kết luận "Mục tiêu đang ghìm phân phối, giảm ROI mục tiêu" / "TikTok không phân phối".
+   11 chiến dịch đang chạy: 2 target_binding, 1 target_watching, 2 no_delivery, 2 losing, 2 healthy, 1 learning, 1 trống.
+4. **So với hòa vốn:** NSO ROI 8 thì tiền mất như ROI 6,96 (8 ÷ 1,15) → mục tiêu phải ≥ hòa vốn × 1,15 mới không lỗ. Hubsell so thẳng. Hòa vốn của mình lại đang phạt tỷ lệ hủy, mà NSO đơn hủy không tốn tiền.
+5. Nhãn: Seller Center nay ghi "Phí tối ưu hóa doanh số thuần (NSO)", Hubsell ghi "Chi phí GMV Max trừ trong đơn".
+
+> ⚠️ Đề xuất dưới đây đã được kiểm lại và thay bằng mục 17 (a và cách nhận diện bằng ngân sách đều sai).
+
+**Đề xuất (cũ):** (a) thử một lệnh đọc API lấy mục tiêu tối ưu của chiến dịch thay cho nhận diện bằng ngân sách; (b) chiến dịch NSO KHÔNG vào AdSpend, chỉ lấy phí trong đơn;
+(c) lời khuyên NSO bỏ phần ngân sách, so hòa vốn × 1,15 không phạt đơn hủy; (d) đổi nhãn + tooltip. Mô phỏng trước / sau từng gian, từng chiến dịch rồi mới push. Không đụng công thức của chiến dịch thường.
+
+**Chưa kiểm:** mức 15 % gồm những thuế gì; Hubsell đổi ROI qua API với chiến dịch NSO có chạy không; câu gom phí NSO ↔ AdSpend cho cả 23 gian (hai lần quá giờ, không chạy lại).
+
+## 17. SỬA CHIẾN DỊCH THU PHÍ THEO ĐƠN — thiết kế + đo 17/12/2026 tối (anh: "suy luận kỹ lại… như một senior cấu trúc") — PUSH 17/12/2026
+
+**Ba điều mục 16 đề xuất mà số thật bác bỏ:**
+- Nhận diện bằng ngân sách 99.999.999.900: SAI một mình. 83 chiến dịch có ngân sách đó, 20 cái có ngày tiêu tiền mà 0 đơn (gian hhm77 mục tiêu 15, không đồng phí nào trong đơn) = chiến dịch thường. Làm theo là xóa mất chi phí thật.
+- Đọc cờ từ API: KHÔNG có. Tài liệu `/campaign/gmv_max/info/` chỉ khai báo `optimization_goal` = VALUE (Gross revenue); báo cáo không có chỉ số nào về mục tiêu. `net_cost` = số tiêu trừ tín dụng / coupon, không liên quan.
+- `cost` gồm cả đơn hủy: ĐÚNG, kiểm bằng số: h1ugb 18 đơn trong báo cáo = 12 đơn bị trừ phí + 6 đơn hủy; 5 gian khác không đơn hủy nào bị trừ phí.
+
+**Nhận diện** (`per-order-billing.ts`, thuần): ngân sách không giới hạn + có ROI mục tiêu + không ngày nào tiêu tiền mà 0 đơn + từ 2 ngày và từ nửa số ngày có doanh thu ÷ chi phí lệch ROI mục tiêu (hiện tại hoặc ngay trước) ≤ 0,5 %.
+Thử ngược: 6.662 chiến dịch có ngân sách thường chỉ 2 cái khớp hai dấu hiệu về số, đều mới 1 ngày. Kết quả có ba giá trị: đúng / sai / chưa đủ căn cứ (giữ cờ cũ vì mục tiêu này không đổi được sau khi tạo).
+
+**Dữ liệu:** `AdsCampaign.perOrderBilling` + `AdSpend.inOrderAmount` (migration `20261217220000`, hai cột có DEFAULT, tức thì). `AdSpend.amount` giữ nguyên số sàn báo. Lượt đồng bộ tự nhận diện, tự sửa cả ngày cũ khi cờ đổi.
+
+**Công thức** (`summarizeAdsSpend`, dùng chung Dòng tiền / Tổng quan / Lãi Lỗ / Trợ lý): ngoài đơn = (số sàn báo − inOrderAmount) − phần trừ trong đơn VƯỢT inOrderAmount × 1,15. Chưa nhận diện được → inOrderAmount = 0 → đúng phép cũ.
+
+**Vì sao hợp mô hình lớn:** không đụng sổ cái đơn, không tăng `LEDGER_FORMULA_VERSION` (không tính lại dòng nào); không thêm lệnh gọi TikTok; báo cáo vẫn chỉ đọc một bảng theo ngày; câu gom lúc đồng bộ thay câu cũ, không thêm câu; gian không có chiến dịch loại này không chạm thêm DB.
+
+**Quảng cáo:** hòa vốn, biên lãi của mọi chiến dịch KHÔNG đổi (không sửa `tiktok-breakeven.ts` hay sổ). Chỉ chiến dịch thu theo đơn có mức riêng = hòa vốn × 1,15 × tỷ lệ đơn không hủy, chỉ hai kết luận lỗ / lãi, không khuyên hạ ROI hay tăng ngân sách.
+Chiến dịch thường để ngân sách không giới hạn: hết báo "tiêu 0 % ngân sách". Chi tiết đơn tách hai dòng "Phí tối ưu hóa doanh số thuần (NSO)" và "Voucher GMV Max".
+
+**Mô phỏng prod 30 ngày** (SQL chỉ đọc, đúng công thức mới, gồm thuế 10 %): 29 chiến dịch / 11 gian được nhận diện, 9 đang chạy. Cột Chi phí: biopv 75,63 tr → 0,10 tr; uc8sc −0,50 tr; b9qpf −0,40 tr; h1ugb −0,19 tr; zh5t8 −0,08 tr; 92ek9 −0,05 tr; kc9xh **+1,14 tr** (trước đây phần thuế 15 % và phí theo đơn bị cấn nhầm vào quảng cáo tự nạp); còn lại ≈ 0. Mọi gian khác không đổi.
+
+**Kiểm:** 15 test luật + 5 test công thức + 4 test chạy trọn đồng bộ trên DB dev (TikTok giả); tsc hai bên sạch; soi màn Dòng tiền + Quảng cáo TikTok trên local, số khớp tính tay. Chưa chạy với TikTok thật.
+
+**Lên prod:** migration tự áp → gian đang đồng bộ tự sửa ở lượt kế. Gian đã ngừng tiêu quảng cáo (biopv từ 03/12) không tự sửa → `npx tsx scripts/tiktok-per-order-billing.ts` (xem trước) rồi `--apply`.
+
+**Còn hở, chấp nhận:** chiến dịch mới khớp 1 ngày, hoặc khách đổi ROI nhiều lần trước khi có bản này → chưa nhận diện, giữ phép cũ. Đơn vừa đặt chưa có bản kê ước tính thì phí chưa hiện, như mọi phí khác của đơn.
+
+### 17.1 ★ Voucher GMV Max đang bị cấn vào tiền quảng cáo — ĐÃ SỬA ở mục 18
+
+Trang "About GMV Max Coupon" (12/2026): "Coupon costs are charged separately from ad spend" → voucher KHÔNG nằm trong chi phí quảng cáo. `ads-spend.ts` vẫn lấy cả voucher đi trừ → chi phí quảng cáo THẤP hơn thật.
+Prod 30 ngày: 40 gian có quảng cáo, **≈ 62,7 tr** (uvucz 16,6 tr trên 53,2 tr; kiasr 8,8 / 32,0; lxz20 8,2 / 42,6). Anh chốt 01/11 "lệch nhỏ, không sửa", mở lại khi voucher lớn + có tài liệu; nay đủ cả hai.
+Sửa thì cần cột `feeGmvMaxVoucher` trên `order_ledger` (cột con, không đổi công thức cũ → không tăng phiên bản; bù số cũ bằng UPDATE theo lô). Hòa vốn quảng cáo cũng đang cộng ngược voucher như tiền quảng cáo → là lát riêng, phải mô phỏng từng chiến dịch.
+
+## 18. VOUCHER GMV MAX THÔI CẤN VÀO TIỀN QUẢNG CÁO + tách cột ở Lãi/Lỗ — 17/12/2026 đêm (anh: "Sửa luôn voucher") — PUSH 17/12/2026
+
+**Căn cứ:** trang "About GMV Max Coupon" (12/2026): "Coupon costs are charged separately from ad spend". Khớp ca 69Minh Đương 20/10: hóa đơn tài khoản quảng cáo 9,7 tr = chi phí chiến dịch, không gồm voucher.
+
+**Sửa:** `adsChargedInOrder` = feeGmvMax − voucher − nạp ví Shopee; cột con `order_ledger.feeGmvMaxVoucher` (không tăng phiên bản công thức: không cột cũ nào đổi).
+Migration `20261217230000` chỉ thêm cột (khóa ngắn, có thử lại). Số cũ (prod 17/12: 53.406 đơn) bù bằng `backend/scripts/ledger-gmv-voucher-backfill.ts --apply` SAU khi deploy, theo lô có nghỉ: để trong migration thì chạy quá 10 giây, dịch vụ deploy sau dính P1002.
+Bản kê đồng bộ trước 31/10/2026 và chưa đồng bộ lại không tách voucher → kỳ cũ giữ số cũ.
+
+**Lãi/Lỗ thực hiện, tab TikTok:** trước có cột gộp "Chi phí GMV Max trừ trong đơn" + cột con "Trong đó: Voucher GMV Max". Nay là hai cột độc lập đúng tên Seller Center: "Phí tối ưu hóa doanh số thuần (NSO)" và "Voucher GMV Max" (bảng + Excel). Tổng phí, lợi nhuận đơn không đổi.
+
+**Mô phỏng prod 30 ngày, gộp cả mục 17** (cột Chi phí, gồm thuế 10 %): 144 gian TikTok có quảng cáo, 34 gian đổi. **28 gian tăng, +65,7 tr**; 6 gian giảm, −76,7 tr (biopv −75,5). Tăng nhiều nhất: uvucz 39,8 → 58,1 tr; lxz20 36,1 → 45,1; kiasr 26,6 → 34,8; kc9xh 42,5 → 46,2; 26e0i 24,3 → 27,4; clays 36,3 → 39,3.
+
+**Kiểm:** test worker ghi cột mới, hai câu bóc theo gian; script bù chạy thử trên DB dev; cả bộ backend 7 ca đỏ đều đỏ sẵn trên bản gốc; soi màn Lãi/Lỗ trên local.
+
+### 18.1 ROI hòa vốn vẫn cộng ngược voucher như tiền quảng cáo — ĐÃ SỬA ở mục 19 (số dưới đây đo ở mức gian, trước khi sửa)
+Hòa vốn = 1 ÷ biên lãi trước quảng cáo, mà "trước quảng cáo" đang cộng lại cả voucher → hòa vốn THẤP hơn thật, Trợ lý quảng cáo lạc quan. Đo prod 60 ngày ở mức GIAN (câu theo từng chiến dịch quá giờ): 59 gian có voucher, 50 gian đang chạy quảng cáo, **23 gian hòa vốn tăng ≥ 5 %**, không gian nào sang lỗ sẵn.
+Ví dụ: 1cel9 6,13 → 7,39; wckjf 11,36 → 13,68; z4ux9 4,99 → 5,73; kiasr 19,23 → 25,57 (5 chiến dịch đang tự loại video THẬT); lxz20 3,98 → 4,34.
+15 chiến dịch đang tự loại video thật nằm ở các gian này → sửa là máy loại nhiều video hơn. Phải có lời anh + mô phỏng từng chiến dịch (cần cột voucher trên `order_line_ledger`).
+
+## 19. ROI HÒA VỐN KHÔNG CÒN CỘNG NGƯỢC VOUCHER — 17/12/2026 đêm (anh: "Mô phỏng rồi sửa") — PUSH 17/12/2026
+
+**Vì sao:** ROI của TikTok = doanh thu ÷ chi phí quảng cáo, mà voucher không nằm trong chi phí đó (mục 18) → voucher là chi phí của đơn như mọi phí khác, không được cộng ngược vào "lãi trước quảng cáo".
+
+**Sửa:** câu gom hòa vốn (`ledgerTiktokBreakevenByGroup`) lấy `feeGmvMaxVoucher` ngay ở CTE "settled" vốn đã đọc `order_ledger`, chia về dòng theo `share`. Không thêm cột, không migration, không thêm phép nối. Đường duyệt mảng (lưới đỡ) sửa cùng: `BreakevenPnlRow.tiktok.adFee` = phí GMV Max trừ voucher.
+
+**Mô phỏng prod từng chiến dịch TRƯỚC khi sửa** (đơn 60 ngày đã đối soát, chiến dịch đang chạy, ≥ 5 đơn, bỏ đơn thiếu giá vốn; chưa áp rào quà tặng): 51 gian có voucher, 105 chiến dịch.
+
+| | Số chiến dịch |
+|---|---|
+| Đang có lãi trước quảng cáo | 101 |
+| Hòa vốn tăng ≥ 5 % | 39 |
+| Thành "lỗ sẵn" | 0 |
+| ROI 7 ngày đang trên hòa vốn cũ, dưới hòa vốn mới | 1 |
+| ROI mục tiêu đang trên hòa vốn cũ, dưới hòa vốn mới (sẽ có nhận định "Mục tiêu dưới hòa vốn") | 5 |
+| **Đang tự loại video THẬT theo hòa vốn** | **7 — tăng nhiều nhất 3,33 → 3,38, còn lại ≤ 0,02** |
+
+Lệch nhiều nhất: b46c8 18,98 → 32,37; kiasr 19,39 → 26,23; f5d64 17,31 → 23,23; hhm77 15,59 → 18,49; wrg75 5,97 → 7,05; 1cel9 5,56 → 6,64. Các chiến dịch tự loại thật ở những gian này dùng mức % mục tiêu, không dùng hòa vốn → lệnh loại không đổi.
+5 chiến dịch mục tiêu rơi xuống dưới hòa vốn mới: 1cel9 (6,5 < 6,64), hhm77 × 2 (17 < 18,49; 16,6 < 18,32), xedfz (5 < 5,5), qaooa (10 < 11,11). Chúng có thể nhận chuông kết luận mới sau khi lên prod.
+
+**Kiểm:** hai đường cộng (SQL / duyệt mảng) cùng kết quả với đơn có cả phí quảng cáo lẫn voucher, đơn nhiều dòng; test riêng khẳng định voucher không vào `adFee`.

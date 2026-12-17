@@ -31,6 +31,8 @@
 //      Gian trả bằng số dư tài khoản quảng cáo (and.not.or: 0/692 đơn có phí,
 //      kiểm 26/09/2026) thì feeGmvMax = 0 và phép cộng ngược không đổi gì —
 //      đính chính 18/10: chú thích cũ viết như thể sàn luôn trừ.
+//      VOUCHER GMV MAX KHÔNG cộng ngược (17/12/2026): cũng nằm trong feeGmvMax nhưng TikTok thu tách khỏi chi phí quảng
+//      cáo, tức không có mặt trong ROI của sàn → là chi phí của đơn như mọi phí khác. Trước đó hòa vốn thấp hơn thật.
 //   2. MẪU SỐ PHẢI CÙNG ĐỊNH NGHĨA VỚI "DOANH THU" CỦA TIKTOK. ROI của TikTok =
 //      gross_revenue ÷ chi phí, mà gross_revenue tính trên đơn ĐẶT — đơn hủy /
 //      hoàn về sau KHÔNG bị rút ra (tiền quảng cáo cho đơn đó vẫn mất). Nên đơn
@@ -141,8 +143,8 @@ export interface BreakevenPnlRow {
   actualRevenue: number;
   profit: number;
   missingCostPrice: boolean;
-  /** Bản kê TikTok của đơn (null = chưa có). feeGmvMax có dấu, âm = bị trừ. */
-  tiktok: { feeGmvMax: number } | null;
+  /** Bản kê TikTok của đơn (null = chưa có). adFee = phí quảng cáo GMV Max trừ trong đơn, KHÔNG gồm voucher; có dấu, âm = bị trừ. */
+  tiktok: { adFee: number } | null;
 }
 
 export interface BreakevenBase {
@@ -152,7 +154,7 @@ export interface BreakevenBase {
   cancelledOrders: number;
   /** Mẫu số: doanh thu (giá gốc − chiết khấu shop) của đơn được tính, gồm đơn hủy cùng lứa. */
   revenue: number;
-  /** Tử số: lợi nhuận đã cộng ngược phí GMV Max. */
+  /** Tử số: lợi nhuận đã cộng ngược phí quảng cáo GMV Max (voucher thì không). */
   profitBeforeAds: number;
   /** Phí GMV Max sàn đã trừ trong các đơn này (số dương). */
   adFee: number;
@@ -246,10 +248,10 @@ export function tiktokBreakevenBase(rows: BreakevenPnlRow[], skuSet: ReadonlySet
       base.cancelledOrders++;
       continue;
     }
-    const feeGmvMax = row.tiktok?.feeGmvMax ?? 0;
+    const adFee = row.tiktok?.adFee ?? 0;
     base.settledOrders++;
-    base.profitBeforeAds += (row.profit - feeGmvMax) * ratio;
-    base.adFee += -feeGmvMax * ratio;
+    base.profitBeforeAds += (row.profit - adFee) * ratio;
+    base.adFee += -adFee * ratio;
   }
   return base;
 }
@@ -283,7 +285,7 @@ export function tiktokBreakevenBaseByGroup(rows: BreakevenPnlRow[], groupOfKey: 
     }
     const cancelled = isCancelled(row);
     const final = cancelled ? cutoff != null && row.createdAt <= cutoff : isSettledFinal(row);
-    const feeGmvMax = row.tiktok?.feeGmvMax ?? 0;
+    const adFee = row.tiktok?.adFee ?? 0;
     for (const [g, { linked, unlinked }] of matchByGroup) {
       if (linked + unlinked <= 0) continue;
       const base = baseOf(g);
@@ -310,8 +312,8 @@ export function tiktokBreakevenBaseByGroup(rows: BreakevenPnlRow[], groupOfKey: 
         continue;
       }
       base.settledOrders++;
-      base.profitBeforeAds += (row.profit - feeGmvMax) * ratio;
-      base.adFee += -feeGmvMax * ratio;
+      base.profitBeforeAds += (row.profit - adFee) * ratio;
+      base.adFee += -adFee * ratio;
     }
   }
   return out;
@@ -375,7 +377,7 @@ export function toTiktokBreakeven(base: BreakevenBase, source: "campaign" | "sho
 //   lãi ước tính = doanh thu GMV Max × biên lãi TRƯỚC quảng cáo − chi phí quảng cáo
 //
 // Cùng rổ số với "ROI thực" (doanh thu ÷ chi phí): ROI trên hòa vốn thì số dương, dưới thì âm, đổi dấu đúng tại hòa vốn.
-// Không trừ ads hai lần: phí GMV Max sàn trừ trong quyết toán đơn đã được cộng ngược khi tính biên lãi.
+// Không trừ ads hai lần: phí quảng cáo GMV Max sàn trừ trong quyết toán đơn đã được cộng ngược khi tính biên lãi.
 // Là ƯỚC TÍNH vì: biên lãi lấy từ đơn ĐÃ ĐỐI SOÁT 60 ngày (lứa cũ) áp vào doanh thu kỳ xem (đơn chưa đối soát); doanh thu
 // GMV Max gồm cả đơn tự nhiên của sản phẩm trong chiến dịch (định nghĩa của TikTok) nên đây là lãi của SẢN PHẨM sau quảng
 // cáo, không phải phần lãi "quảng cáo đẻ thêm". Mẫu số (gross_revenue có rút đơn hủy hay không) là giả định chưa kiểm bằng

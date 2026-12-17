@@ -145,8 +145,9 @@ export interface TiktokProfitRow {
   feeAffiliateAds: number;
   feeAffiliatePartner: number;
   feeAffiliatePartnerAds: number;
-  feeGmvMax: number;
-  /** Cột con của feeGmvMax (voucher GMV Max) — chỉ để đối chiếu Seller Center, không cộng thêm. */
+  /** Phí tối ưu hóa doanh số thuần (NSO) = phí GMV Max trên bản kê trừ phần voucher. */
+  feeGmvMaxNso: number;
+  /** Voucher GMV Max — khoản riêng, cộng cùng cột NSO ra tổng phí GMV Max của bản kê. */
   feeGmvMaxVoucher: number;
   feeBonusCashback: number;
   feeShipGuarantee: number;
@@ -199,7 +200,7 @@ export function toTiktokRow(r: PnlDetailRow): TiktokProfitRow {
       feeAffiliateAds: d.feeAffiliateAds,
       feeAffiliatePartner: d.feeAffiliatePartner,
       feeAffiliatePartnerAds: d.feeAffiliatePartnerAds ?? 0,
-      feeGmvMax: d.feeGmvMax,
+      feeGmvMaxNso: d.feeGmvMax - (d.feeGmvMaxVoucher ?? 0),
       feeGmvMaxVoucher: d.feeGmvMaxVoucher ?? 0,
       feeBonusCashback: d.feeBonusCashback ?? 0,
       feeShipGuarantee: d.feeShipGuarantee ?? 0,
@@ -249,7 +250,7 @@ export function toTiktokRow(r: PnlDetailRow): TiktokProfitRow {
     feeAffiliateAds: 0,
     feeAffiliatePartner: 0,
     feeAffiliatePartnerAds: 0,
-    feeGmvMax: 0,
+    feeGmvMaxNso: 0,
     feeGmvMaxVoucher: 0,
     feeBonusCashback: 0,
     feeShipGuarantee: 0,
@@ -338,10 +339,10 @@ export const TIKTOK_COLUMNS: TiktokColumnDef[] = [
   { key: "feeAffiliatePartner", label: "Hoa hồng của đối tác liên kết", group: "fee", hint: "Hoa hồng trả cho đối tác liên kết (đơn vị quản lý nhà sáng tạo)." },
   // API: tap_shop_ads_commission (cột riêng từ 31/10/2026)
   { key: "feeAffiliatePartnerAds", label: "Hoa hồng quảng cáo cửa hàng của Đối tác liên kết", group: "fee", hint: "Hoa hồng quảng cáo cửa hàng trả cho đối tác liên kết. Bản kê đồng bộ trước tháng 11/2026 còn gộp khoản này vào Phí khác." },
-  // API: gmv_max_ad_fee_amount + gmv_max_coupon_fee
-  { key: "feeGmvMax", label: "Chi phí GMV Max trừ trong đơn", group: "fee", hint: "Tiền quảng cáo GMV Max và voucher GMV Max mà sàn trừ thẳng vào đơn, không qua ví quảng cáo." },
-  // API: gmv_max_coupon_fee (cột con, không cộng thêm)
-  { key: "feeGmvMaxVoucher", label: "Trong đó: Voucher GMV Max", group: "fee", hint: "Phần voucher GMV Max đã nằm trong Chi phí GMV Max, tách ra để đối chiếu với dòng cùng tên trên Seller Center." },
+  // API: gmv_max_ad_fee_amount
+  { key: "feeGmvMaxNso", label: "Phí tối ưu hóa doanh số thuần (NSO)", group: "fee", hint: "Tiền quảng cáo GMV Max của chiến dịch Doanh số thuần, TikTok trừ thẳng vào đơn giao được: doanh thu ÷ ROI mục tiêu, cộng 15% thuế. Đơn hủy không mất phí. Bản kê đồng bộ trước tháng 11/2026 còn gộp cả voucher GMV Max vào đây." },
+  // API: gmv_max_coupon_fee
+  { key: "feeGmvMaxVoucher", label: "Voucher GMV Max", group: "fee", hint: "Tiền voucher TikTok tự phát cho khách trong chiến dịch GMV Max, shop chịu. Tính riêng, không nằm trong chi phí quảng cáo." },
   // API: bonus_cashback_service_fee_amount
   { key: "feeBonusCashback", label: "Phí dịch vụ Bonus Cashback", group: "fee", hint: "Phí tham gia chương trình Bonus Cashback, khoảng 1,5% doanh thu sau giảm giá." },
   // API: shipping_fee_guarantee_service_fee

@@ -544,12 +544,18 @@ export function TiktokCampaignPage() {
                   <span
                     className={cn(
                       "font-semibold tabular-nums",
-                      target != null && campaignRoi != null && campaignRoi < target ? "text-red-500" : "text-slate-900"
+                      target != null && campaignRoi != null && campaignRoi < target && !c.perOrderBilling ? "text-red-500" : "text-slate-900"
                     )}
                   >
                     {formatRoi(campaignRoi)}
                   </span>{" "}
                   · chi {formatVND(c.spend)} · {formatNumber(c.orders)} đơn
+                  {c.perOrderBilling && (
+                    <span title="Chiến dịch Doanh số thuần: TikTok trừ phí thẳng vào đơn giao được, không trừ số dư quảng cáo. Số chi ở đây tính trên mọi đơn đặt, gồm cả đơn hủy, và chưa gồm thuế.">
+                      {" "}
+                      · phí trừ trong đơn
+                    </span>
+                  )}
                   {advice?.budgetUsedPct != null && (
                     <span title="Chi tiêu trung bình của những ngày trọn có tiêu tiền trong khoảng xem ÷ ngân sách ngày">
                       {" "}

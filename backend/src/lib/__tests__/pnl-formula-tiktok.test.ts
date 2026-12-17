@@ -16,7 +16,7 @@ function ttSettlement(over: Record<string, unknown>) {
   return {
     estimated: false, estimatedSettlementAt: null, unsettledReason: null, adjustmentTypes: null,
     grossSales: D(0), sellerDiscount: D(0), refundGross: D(0), sellerDiscountRefund: D(0),
-    revenueAmount: D(0), platformDiscount: D(0), customerRefund: D(0), feeGmvMax: D(0),
+    revenueAmount: D(0), platformDiscount: D(0), customerRefund: D(0), feeGmvMax: D(0), feeGmvMaxVoucher: D(0),
     ...over,
   } as unknown as NonNullable<ReturnType<typeof mkOrder>["tiktokSettlement"]>;
 }

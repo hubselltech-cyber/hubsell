@@ -663,6 +663,9 @@ model AdSpend {
   channelId String
   date      DateTime @db.Date // ngày chi tiêu (theo múi giờ sàn)
   amount    Decimal  @db.Decimal(12, 2) // tiền ads đã tiêu trong ngày
+  /// Phần của `amount` thuộc chiến dịch TikTok thu phí THEO ĐƠN (AdsCampaign.perOrderBilling) — tiền thật đã nằm trong
+  /// phí của đơn nên báo cáo không cộng lại (services/ads-spend.ts). Sàn khác luôn 0.
+  inOrderAmount Decimal @default(0) @db.Decimal(12, 2)
   updatedAt DateTime @updatedAt
 
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
@@ -698,6 +701,9 @@ model AdsCampaign {
   /// chiến dịch thấy lần đầu đã là NO_BID → ngày sớm nhất có dòng NO_BID trong báo cáo (cận dưới). Mốc tính "N ngày trọn" cho
   /// campaign-advice (khởi động < 3 ngày, lỗ từ 3 ngày, đánh giá từ 5 ngày).
   maxDeliverySince    DateTime?
+  /// TikTok GMV Max mục tiêu "Doanh số thuần" (Net Sales): phí trừ thẳng trong đơn lúc quyết toán, không trừ số dư quảng
+  /// cáo. Đồng bộ tự nhận diện bằng số (integrations/tiktok-ads/per-order-billing.ts) — API không có trường nào cho biết.
+  perOrderBilling     Boolean   @default(false)
   startTime           DateTime? // campaign_duration.start_time
   endTime             DateTime? // campaign_duration.end_time; NULL = không hẹn ngày tắt
   /// item_id_list của campaign, nối bằng dấu phẩy ("8027...,8031...") — dùng để
@@ -2910,6 +2916,8 @@ model OrderLedger {
   feeService          Decimal @default(0) @db.Decimal(14, 2)
   feeSellerProtection Decimal @default(0) @db.Decimal(14, 2)
   feeGmvMax           Decimal @default(0) @db.Decimal(14, 2)
+  /// Phần voucher GMV Max nằm TRONG feeGmvMax (17/12/2026) — phí của đơn, không phải tiền quảng cáo.
+  feeGmvMaxVoucher    Decimal @default(0) @db.Decimal(14, 2)
   feeAffiliate        Decimal @default(0) @db.Decimal(14, 2)
   adWalletTopup       Decimal @default(0) @db.Decimal(14, 2)
   platformTax         Decimal @default(0) @db.Decimal(14, 2)

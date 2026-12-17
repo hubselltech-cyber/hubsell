@@ -98,6 +98,8 @@ Tính lúc ĐỌC (không lưu cột VAT vào `AdSpend`): sửa mức hay thêm 
 | K3 | Lazada thu VAT mức nào, lúc nào | Ảnh màn nạp tiền / hóa đơn Sponsored Solutions của một gian Lazada | Không có nguồn chính chủ nêu % |
 | K4 | Số trước / sau từng shop | Em tự chạy bằng SQL chỉ đọc sau khi có K1–K2, gửi anh bảng 20 shop đổi nhiều nhất | Luật "đo trước / sau rồi mới push" |
 
+> **K1 có lời giải 17/12/2026:** phí GMV Max trừ trong đơn (NSO) ĐÃ gồm thuế, hệ số 1,15 (công thức TikTok `× (1 + tax rate)`, khớp 564 / 684 đơn prod). Đã tách riêng trong phép tính từ 17/12 (`ADS-TIKTOK-GMV-MAX.md` mục 17).
+
 Còn mở từ trước, liên quan: Shopee chưa trả lời ticket 20/11 (tiền ưu đãi quảng cáo có nằm trong `expense` không) — nếu có thì chi phí và VAT ước sẽ cao hơn thật ở gian dùng tiền ưu đãi.
 
 ## 6. Lát làm (sau khi anh chốt)

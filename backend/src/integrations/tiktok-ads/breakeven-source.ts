@@ -111,7 +111,7 @@ export async function loadBreakevenRows(
       actualRevenue: o.actualRevenue,
       profit: o.profit,
       missingCostPrice: o.missingCostPrice,
-      tiktok: o.tiktok ? { feeGmvMax: o.feeGmvMax } : null,
+      tiktok: o.tiktok ? { adFee: o.feeGmvMax - o.feeGmvMaxVoucher } : null,
     });
   }
   return rows;

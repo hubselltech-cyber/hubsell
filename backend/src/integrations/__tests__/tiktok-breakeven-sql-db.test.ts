@@ -64,6 +64,7 @@ describe.skipIf(!ledgerReady)("Quảng cáo TikTok — gom hòa vốn trong data
       isSettled?: boolean;
       settlement?: "real" | "estimated";
       feeGmvMax?: number;
+      voucher?: number;
       sellerVoucher?: number;
     } = {}
   ) {
@@ -89,7 +90,7 @@ describe.skipIf(!ledgerReady)("Quảng cáo TikTok — gom hòa vốn trong data
           })),
         },
         ...(data.settlement
-          ? { tiktokSettlement: { create: { estimated: data.settlement === "estimated", feeGmvMax: data.feeGmvMax ?? 0 } } }
+          ? { tiktokSettlement: { create: { estimated: data.settlement === "estimated", feeGmvMax: data.feeGmvMax ?? 0, feeGmvMaxVoucher: data.voucher ?? 0 } } }
           : {}),
       },
     });
@@ -133,7 +134,7 @@ describe.skipIf(!ledgerReady)("Quảng cáo TikTok — gom hòa vốn trong data
 
     // ---- Đã đối soát THẬT ----
     // S1: hai phân loại của CÙNG sản phẩm → nhóm sản phẩm / chiến dịch đếm một đơn.
-    await order("S1", [a1(), a2(2)], { daysAgo: 25, settlement: "real", feeGmvMax: -10_000 });
+    await order("S1", [a1(), a2(2)], { daysAgo: 25, settlement: "real", feeGmvMax: -10_000, voucher: -4_000 }); // 6.000 quảng cáo + 4.000 voucher, hai dòng
     await order("S2", [a1()], { daysAgo: 24, settlement: "real", feeGmvMax: -5_000 });
     // S3: hàng + quà giá 0 → nhóm quà không có đơn hòa vốn, nhóm hàng nhận trọn đơn.
     await order("S3", [a1(), gift], { daysAgo: 23, settlement: "real", feeGmvMax: -5_000 });

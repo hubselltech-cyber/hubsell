@@ -100,13 +100,20 @@ export function shopAdsVatRate(settings: AdsVatSettings, channelName: string, da
  * hay không.
  *   SHOPEE: CÓ — tiền trích từ đơn nạp ví quảng cáo = % × 1,08 (soi đơn thật 10/11/2026,
  *           docs/SHOPEE-NAP-VI-QUANG-CAO-TRU-TRUNG.md).
- *   TIKTOK: CHƯA BIẾT (gmv_max_ad_fee_amount trên bản kê) → coi là CHƯA gồm, giữ phép trừ
- *           như trước 26/11/2026 (docs TAI-CHINH-VAT-QUANG-CAO mục 5, K1). Chỉ ảnh hưởng
- *           gian trả GMV Max bằng tiền đơn (≈ 3 % tiền quảng cáo TikTok trên prod 11/2026).
+ *   TIKTOK: phí thu theo đơn gồm 15 % thuế (TIKTOK_PER_ORDER_FEE_TAX_RATE), không phải mức GTGT của shop →
+ *           không bóc ở đây. Chiến dịch đã nhận diện được tách riêng ở services/ads-spend.ts; chiến dịch chưa
+ *           nhận diện giữ phép trừ cũ.
  */
 export function adsChargedInOrderIncludesVat(channelName: string): boolean {
   return channelName === "SHOPEE";
 }
+
+/**
+ * Phần thuế TikTok cộng vào phí GMV Max thu theo đơn (mục tiêu Doanh số thuần): phí = doanh thu ÷ ROI × (1 + 15 %).
+ * Công thức ở trang "About Maximize Net Sales" (11/2026) chỉ ghi "tax rate"; 15 % SUY TỪ SỐ: 564 / 684 đơn đã quyết toán
+ * trên prod 17/12/2026 khớp đúng 1,15 ÷ ROI. Không phụ thuộc công tắc thuế của shop vì sàn đã trừ thật.
+ */
+export const TIKTOK_PER_ORDER_FEE_TAX_RATE = 0.15;
 
 /** Đường lui toàn hệ thống: ADS_VAT_OFF=1 → mọi báo cáo quay về số trước 26/11/2026. */
 export function adsVatGloballyOff(): boolean {
