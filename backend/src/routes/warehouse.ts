@@ -7,6 +7,7 @@ import { shipStockTx } from "../integrations/order-stock";
 import { parseDateRange } from "../lib/date-range";
 import { complaintDueOf, complaintDueView } from "../lib/return-complaint-due";
 import { loadComplaintDueSoon } from "../lib/return-complaint-due-sql";
+import { withValuePlan } from "../lib/value-plan";
 import { attachItemImages } from "../services/item-images";
 import { scopeChannelsSql } from "../services/order-list";
 import { orderIdsByReturnCode } from "../services/order-return-codes";
@@ -90,6 +91,13 @@ const SCANNED_STATUSES = Object.values(ReturnStatus).filter(
   (s) => s !== ReturnStatus.NONE && s !== ReturnStatus.AWAITING
 );
 
+/**
+ * Mọi đơn CÓ phát sinh hoàn. ⚠️ Viết `in: [...]`, ĐỪNG đổi về `not: NONE` dù cùng nghĩa: Postgres chỉ đi được chỉ mục
+ * Order(channelId, returnStatus) với điều kiện "bằng một trong các giá trị"; `<>` thì đọc MỌI đơn của shop rồi mới lọc
+ * (cùng withValuePlan; đo production 18/12/2026: 3,35 giây, 9.209 trang để ra 546 dòng — docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md mục 10.12 (i)).
+ */
+const RETURN_FLOW_STATUSES = Object.values(ReturnStatus).filter((s) => s !== ReturnStatus.NONE);
+
 type AgingLevel = "unknown" | "ok" | "warning" | "overdue";
 
 /**
@@ -154,7 +162,7 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
     const scope: Prisma.OrderWhereInput = {
       channel: channelScope(req),
       // Chỉ những đơn thật sự có phát sinh hoàn
-      returnStatus: { not: ReturnStatus.NONE },
+      returnStatus: { in: RETURN_FLOW_STATUSES },
       ...(range ? { returnRequestedAt: range } : {}),
     };
 
@@ -237,47 +245,60 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
       },
     };
 
-    const [dueSoon, total0, rows0, byStatus, awaiting, searchedAwaiting] = await Promise.all([
+    // Tổng số dòng: chỉ lọc theo tình trạng kho thì cộng từ số đếm theo trạng thái (`byStatus`, cùng nền `base`), khỏi
+    // thêm một câu — web chỉ có 5 kết nối database. Có chip vận chuyển / quá hạn thì phải đếm riêng.
+    const needsOwnCount = !dueSoonOnly && (shipQ !== null || overdueOnly);
+
+    // Các câu theo trạng thái hoàn đi chung withValuePlan: lần lượt trên MỘT kết nối và ép kế hoạch theo giá trị thật —
+    // thiếu nó Postgres bỏ chỉ mục (channelId, returnStatus), xem lib/value-plan.ts.
+    const [dueSoon, loaded] = await Promise.all([
       loadComplaintDueSoon(channelScope(req), now),
-      dueSoonOnly ? 0 : prisma.order.count({ where }),
-      dueSoonOnly
-        ? []
-        : prisma.order.findMany({
-            where,
-            // Mặc định đơn chờ lâu nhất lên đầu — đó là thứ cần đi đòi trước. Đơn chưa rõ
-            // mốc sàn báo hoàn xếp cuối ở cả hai chiều.
-            orderBy: newestFirst
-              ? [{ returnRequestedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }]
-              : [{ returnRequestedAt: "asc" }, { createdAt: "asc" }],
-            skip: (page - 1) * pageSize,
-            take: pageSize,
-            include,
-          }),
-      // Đếm theo trạng thái, KHÔNG áp bộ lọc trạng thái để mọi thẻ đều có số
-      prisma.order.groupBy({
-        by: ["returnStatus"],
-        _count: { _all: true },
-        // Tổng tiền đền bù để module Tài chính hạch toán dòng tiền thu về
-        _sum: { compensationAmount: true },
-        where: base,
+      withValuePlan({
+        ownCount: needsOwnCount ? prisma.order.count({ where }) : null,
+        rows: dueSoonOnly
+          ? null
+          : prisma.order.findMany({
+              where,
+              // Mặc định đơn chờ lâu nhất lên đầu — đó là thứ cần đi đòi trước. Đơn chưa rõ
+              // mốc sàn báo hoàn xếp cuối ở cả hai chiều.
+              orderBy: newestFirst
+                ? [{ returnRequestedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }]
+                : [{ returnRequestedAt: "asc" }, { createdAt: "asc" }],
+              skip: (page - 1) * pageSize,
+              take: pageSize,
+              include,
+            }),
+        // Đếm theo trạng thái, KHÔNG áp bộ lọc trạng thái để mọi thẻ đều có số
+        byStatus: prisma.order.groupBy({
+          by: ["returnStatus"],
+          orderBy: { returnStatus: "asc" },
+          _count: { _all: true },
+          // Tổng tiền đền bù để module Tài chính hạch toán dòng tiền thu về
+          _sum: { compensationAmount: true },
+          where: base,
+        }),
+        // Riêng nhóm chờ nhận: cần biết bao nhiêu đơn đã quá hạn
+        awaiting: prisma.order.findMany({
+          where: { ...scope, returnStatus: ReturnStatus.AWAITING },
+          select: awaitingSelect,
+        }),
+        searchedAwaiting:
+          search && statusAllowsAwaiting
+            ? prisma.order.findMany({
+                where: { ...base, returnStatus: ReturnStatus.AWAITING },
+                select: awaitingSelect,
+              })
+            : null,
       }),
-      // Riêng nhóm chờ nhận: cần biết bao nhiêu đơn đã quá hạn
-      prisma.order.findMany({
-        where: { ...scope, returnStatus: ReturnStatus.AWAITING },
-        select: awaitingSelect,
-      }),
-      search && statusAllowsAwaiting
-        ? prisma.order.findMany({
-            where: { ...base, returnStatus: ReturnStatus.AWAITING },
-            select: awaitingSelect,
-          })
-        : null,
     ]);
+    const { byStatus, awaiting, searchedAwaiting } = loaded;
 
     // Bộ lọc "Sắp hết hạn khiếu nại": danh sách đi từ tập đã sắp theo hạn (nhỏ, có trần), vẫn tôn trọng
     // ô tìm + chip vận chuyển + phạm vi gian; bỏ qua bộ lọc ngày (việc gấp không biến mất vì đang xem kỳ khác).
-    let total = total0;
-    let rows = rows0;
+    let total = needsOwnCount
+      ? (loaded.ownCount ?? 0)
+      : byStatus.reduce((n, g) => n + (!statuses || statuses.includes(g.returnStatus) ? g._count._all : 0), 0);
+    let rows = loaded.rows ?? [];
     if (dueSoonOnly) {
       const rank = new Map(dueSoon.map((d, i) => [d.id, i]));
       const matched = dueSoon.length

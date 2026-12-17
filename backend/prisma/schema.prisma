@@ -1988,6 +1988,9 @@ model Order {
   // kéo cùng một đơn nhiều lần thì upsert đúng bản ghi đó, không tạo trùng.
   @@unique([channelId, orderCode])
   @@index([channelId])
+  // Đơn hoàn của gian (Đối soát đơn hoàn + thẻ Hàng hoàn ở Tổng quan app, 18/12/2026). Chỉ dùng được khi điều kiện là
+  // `returnStatus in [...]`, KHÔNG phải `not: NONE` — xem RETURN_FLOW_STATUSES ở routes/warehouse.ts.
+  @@index([channelId, returnStatus])
   // Đếm "đơn phát sinh trong tháng" của trần gói (GĐ2 cưỡng chế) — createdAt
   // là NGÀY SÀN (mọi luồng upsert đều override default), không phải ngày ghi DB.
   @@index([channelId, createdAt])

@@ -710,7 +710,7 @@ Khung đo: 24 giờ tới 00:25 18/12 (trọn ngày 17/12). Log Render web đế
 
 **Đề xuất:** (1) bỏ lượt quét 150 ngày lúc khởi động; (2) app mở lên thì Tổng quan và Tài chính dùng chung một lượt tải (cần OTA); (3) lát thiết kế: webhook có làn kết nối riêng, không tranh với báo cáo của khách — phải kiểm trước tổng kết nối web + worker so với pooler Supabase (15). (1) và (2) chắc chắn giảm tải nhưng KHÔNG hứa đưa `P2028` về dưới 20; (3) mới là chỗ nhắm vào gốc. **Anh 18/12: "Sửa hai chỗ đó" → (1) + (2) xong, xem (h); (3) chờ anh gọi.**
 
-**(h) Đã sửa (18/12 ~00:40–01:05; anh: "Push + OTA 1.6.2"):**
+**(h) Đã sửa, LIVE `f6b32d11` 01:07 18/12 + OTA runtime 1.6.2 nhóm `9f389a31` (rút = republish `c21dc440`); anh: "Push + OTA 1.6.2". Sau deploy 01:07–01:11 câu quét không chạy lượt nào (trước: 150 lượt mỗi lần). ⏳ Đo lại `P2028` + `[Đo trùng]` trọn ngày 18/12:**
 
 - **Worker:** gỡ `backfillShopeeEscrowColumns` khỏi `runStartupMaintenance` và xóa luôn tệp `services/shopee-escrow-columns-backfill.ts`. An toàn vì `Order.expectedIncome` chỉ có một nơi ghi (`escrowEstimateData`) và nơi đó ghi kèm đủ ba cột; log 7 ngày không điền thêm đơn nào. Không migration.
 - **App:** `hubsell-mobile/src/lib/shared-get.ts` (mới) + `apiShared` trong `api/client.ts`; dùng cho `fetchOverview`, `fetchAnalytics`, `fetchChannels`. Hai màn xin cùng đường dẫn + tham số + phiên trong 2 giây (số TỰ CHỌN, tính từ lúc bắt đầu) thì dùng chung một câu trả lời. App vừa ghi gì thì quên hết; lượt lỗi quên ngay. Không native, đi OTA được.
@@ -718,6 +718,18 @@ Khung đo: 24 giờ tới 00:25 18/12 (trọn ngày 17/12). Log Render web đế
 - **Đo trên máy ảo Android, mở lạnh:** bản cũ 17 request (4 bản trùng) → bản mới **13, không trùng, 4 / 4 lần** (2 lần mạng thường, 2 lần thêm độ trễ 100 ms); đổi kỳ 30 ngày số trên màn khớp máy chủ.
 - Kiểm: 8 ca `shared-get.test.ts`, `tsc` app + `npm run build` backend sạch, 157 / 158 ca test worker. Ca đỏ `no-module-state` (`health-watch.ts` `lastAttemptAt`) có từ `0f481ca9` 15/12, không do lát này, chưa sửa.
 - Chưa: iPhone; điện thoại thật. Bốn bản cũ 1.6.1 / 1.6.0 / 1.5.0 / 1.4.3 cần nhánh `ota/*` riêng nếu anh muốn đẩy cả.
+
+**(i) ★ Một mình anh mở app lúc vắng mà vẫn chậm 8,6 giây — gốc là câu đếm ĐƠN HOÀN (18/12 ~01:13–01:18; anh: "anh thấy lúc đầu vào load hơi chậm"):**
+
+- 01:12:54–01:13:03: shop của anh (21.635 đơn, 6 gian) mở app; `warehouse/returns`, `analytics`, `quang-cao/shopee` cùng xong ở 8,5–8,6 giây, `finance/analytics` 5,2 giây; kèm 3 webhook TikTok rớt `P2028` lúc 01:12:58. Không shop nào khác có request chậm lúc đó.
+- Tổng quan trên app gọi `fetchReturnsSummary` = `GET /api/warehouse/returns?page=1&pageSize=1` chỉ để lấy `summary`, nhưng route này bắn cùng lúc khoảng sáu câu trên `Order` (`Promise.all`, `backend/src/routes/warehouse.ts`), tức chiếm hết 5 kết nối của web. Mở app, và mỗi 60 giây khi đứng ở Tổng quan.
+- Mỗi câu đọc MỌI đơn của shop rồi mới lọc đơn hoàn: `EXPLAIN ANALYZE` trên shop của anh 3.350 ms, 9.209 trang, để ra 546 dòng. Từ 01:00 tới ~01:25 cả hệ thống: bốn câu cùng họ, mỗi câu 12 lượt, trung bình 763–819 ms, lượt chậm nhất từng ghi 34–55 giây. Bảng `Order` không có chỉ mục (gian, trạng thái hoàn).
+- Đây là lời giải đầu tiên có số cho "cái gì giữ hết kết nối" ở (c); CHƯA chứng minh nó là gốc của các cú 11:15, 11:37, 16:12.
+- Anh lúc đó còn chạy bản app CŨ (hai lượt `analytics` trùng): OTA tải ngầm ở lần mở đầu, áp từ lần mở sau.
+- **Đã sửa (18/12 ~01:18–01:45; anh: "Sửa luôn bây giờ" → "Làm luôn"):** (1) chỉ mục `Order_channelId_returnStatus_idx`, đã tạo tay trên prod 01:28 (`CONCURRENTLY`, < 1 phút, 12 MB, hợp lệ), migration `20261218020000_order_channel_return_status_idx` chỉ để môi trường khác có theo; (2) `routes/warehouse.ts` đổi `not: NONE` thành `in: RETURN_FLOW_STATUSES`; (3) `lib/value-plan.ts` (mới) ép kế hoạch theo giá trị thật; (4) các câu theo trạng thái hoàn chạy lần lượt trên MỘT kết nối thay vì năm, bỏ câu `count` khi cộng được từ số đếm theo trạng thái. Web và app không đổi.
+- **★ Bẫy bắt được trước khi push:** (1) + (2) đạt trên 1,7 triệu đơn giả ở máy nhưng trên PROD kế hoạch chung vẫn bỏ chỉ mục: 3.478 ms, 9.211 trang. Vì 97,4 % đơn là `NONE`, kế hoạch chung không nhìn giá trị nên đoán sáu trạng thái hoàn = mọi đơn; dữ liệu giả rải đều nên không lộ. Ép theo giá trị thật: **20 ms, 480 trang** trên chính shop của anh. Luật: cột lệch hẳn về một giá trị thì phải `EXPLAIN` cả hai kế hoạch TRÊN PROD, không chỉ ở máy.
+- **So trả lời cũ / mới của route:** 4.680 lượt, 0 lệch (chạy lại sau khi thêm (3) + (4)).
+- **Thấy thêm, chưa đụng:** prod có một chỉ mục HỎNG `Order_returnTrackingCode_idx` (`indisvalid = false`, 2,5 MB): Postgres vẫn ghi vào nhưng không dùng để đọc → quét mã vận đơn chiều hoàn không được chỉ mục đỡ. Sửa = xóa rồi dựng lại `CONCURRENTLY`, chờ anh.
 
 ---
 

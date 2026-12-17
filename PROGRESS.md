@@ -11,7 +11,8 @@
 - **Chưa đạt:** lỗi nghẽn kết nối `P2028` ≈ 2.250 / ngày (14/12: 2.135, đích < 20). Request chậm từ app giảm 28 %, tổng chỉ giảm ~6 %.
 - ~90 % lỗi là webhook của sàn: dùng chung 5 kết nối với báo cáo của khách. Sàn gửi lại sau khi nhận lỗi.
 - Gốc mới: mỗi lần deploy worker chạy lại việc điền bù cũ (29/10), quét 150 ngày bảng đơn ~3 GB. App mở lên còn gọi trùng bốn request giữa Tổng quan và Tài chính.
-- Anh: "Sửa hai chỗ đó" → **xong 01:05 18/12, "Push + OTA 1.6.2":** worker thôi quét 150 ngày mỗi lần deploy (xóa tệp điền bù); app dùng chung lượt tải giữa Tổng quan và Tài chính (`lib/shared-get.ts`), mở lạnh 17 → 13 request, hết trùng trên máy ảo Android.
+- Anh: "Sửa hai chỗ đó" → **LIVE `f6b32d11` 01:07 18/12 + OTA 1.6.2 nhóm `9f389a31` (rút = republish `c21dc440`), đã xác nhận worker mới hết quét:** worker thôi quét 150 ngày mỗi lần deploy (xóa tệp điền bù); app dùng chung lượt tải giữa Tổng quan và Tài chính (`lib/shared-get.ts`), mở lạnh 17 → 13 request, hết trùng trên máy ảo Android.
+- Anh: "lúc đầu vào load hơi chậm" → đo ra gốc: câu đếm đơn hoàn ở Tổng quan đọc mọi đơn của shop (3,35 giây / câu, khoảng sáu câu cùng lúc, chiếm hết 5 kết nối). Anh: "Sửa luôn bây giờ" → "Làm luôn": chỉ mục mới tạo trên prod 01:28 18/12 + mã ép kế hoạch theo giá trị thật; câu đếm trên shop của anh 3.478 → 20 ms, 4.680 lượt so không lệch; mục 10.12 (i).
 - **Chờ anh gọi:** làn kết nối riêng cho webhook (chỗ nhắm vào gốc `P2028`). Chi tiết `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.12.
 
 ## Phiên 17/12 (tối) — Đơn TikTok hủy chưa gửi vẫn hiện bị trừ cước — "Khảo sát lại và sửa cho chắc" + "Dọn dẹp, commit và push" — PUSH 17/12
