@@ -22,8 +22,9 @@
  * Công thức chốt: Lợi nhuận ròng = Lợi nhuận trước thuế − Thuế sàn − Thuế bổ sung.
  */
 
-import { TaxCalculationBase, TaxFilterPeriod } from "@prisma/client";
+import { TaxCalculationBase, TaxFilterPeriod, type Prisma, type ShopTaxSetting } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import { DEFAULT_ADS_VAT_SETTINGS, type AdsVatPlatform, type AdsVatSettings } from "./ads-vat";
 
 /** Thuế sàn TMĐT khấu trừ tại nguồn — NĐ 252/2026 ấn định 1% GTGT + 0.5% TNCN với hàng hóa. */
 export const PLATFORM_TAX_RATE = 0.015;
@@ -103,11 +104,11 @@ export interface ShopTaxConfig {
   calculationBase: TaxCalculationBase;
   filterPeriod: TaxFilterPeriod;
   /**
-   * Tính thuế GTGT sàn thu thêm trên tiền quảng cáo vào CHI PHÍ (26/11/2026,
-   * docs/TAI-CHINH-VAT-QUANG-CAO.md). Mặc định true: hộ / cá nhân kinh doanh không khấu
-   * trừ được thuế đầu vào nên đó là tiền thật mất. Công ty kê khai khấu trừ thì tắt.
+   * Tính thuế GTGT sàn thu thêm trên tiền quảng cáo vào CHI PHÍ, theo TỪNG SÀN: công tắc +
+   * mức % (docs/TAI-CHINH-VAT-QUANG-CAO.md mục 10). Mặc định bật: hộ / cá nhân kinh doanh không
+   * khấu trừ được thuế đầu vào nên đó là tiền thật mất. Công ty kê khai khấu trừ thì tắt.
    */
-  adsVatAsCost: boolean;
+  adsVat: AdsVatSettings;
 }
 
 /** Mặc định khi shop CHƯA lưu cấu hình lần nào — khớp default của schema. */
@@ -115,8 +116,44 @@ export const DEFAULT_TAX_CONFIG: ShopTaxConfig = {
   customTaxRate: 0,
   calculationBase: TaxCalculationBase.PROFIT,
   filterPeriod: TaxFilterPeriod.MONTH,
-  adsVatAsCost: true,
+  adsVat: DEFAULT_ADS_VAT_SETTINGS,
 };
+
+/** Các cột thuế GTGT quảng cáo của một dòng ShopTaxSetting → lựa chọn theo sàn. */
+export function adsVatSettingsOf(
+  s: Pick<
+    ShopTaxSetting,
+    | "adsVatShopeeOn"
+    | "adsVatShopeeRate"
+    | "adsVatTiktokOn"
+    | "adsVatTiktokRate"
+    | "adsVatLazadaOn"
+    | "adsVatLazadaRate"
+  >
+): AdsVatSettings {
+  const rate = (v: Prisma.Decimal | null) => (v === null ? null : Number(v));
+  return {
+    SHOPEE: { enabled: s.adsVatShopeeOn, customRate: rate(s.adsVatShopeeRate) },
+    TIKTOK: { enabled: s.adsVatTiktokOn, customRate: rate(s.adsVatTiktokRate) },
+    LAZADA: { enabled: s.adsVatLazadaOn, customRate: rate(s.adsVatLazadaRate) },
+  };
+}
+
+/** Chiều ghi của adsVatSettingsOf: các cột của MỘT sàn. Trường undefined = Prisma bỏ qua (giữ nguyên). */
+export function adsVatColumns(
+  platform: AdsVatPlatform,
+  patch: { enabled?: boolean; rate?: number | null }
+): Omit<Prisma.ShopTaxSettingUncheckedCreateInput, "ownerId"> {
+  const { enabled, rate } = patch;
+  switch (platform) {
+    case "SHOPEE":
+      return { adsVatShopeeOn: enabled, adsVatShopeeRate: rate };
+    case "TIKTOK":
+      return { adsVatTiktokOn: enabled, adsVatTiktokRate: rate };
+    case "LAZADA":
+      return { adsVatLazadaOn: enabled, adsVatLazadaRate: rate };
+  }
+}
 
 /** Đọc cấu hình thuế của một shop; chưa có bản ghi thì trả mặc định. */
 export async function getShopTaxConfig(
@@ -128,7 +165,7 @@ export async function getShopTaxConfig(
     customTaxRate: Number(s.customTaxRate),
     calculationBase: s.calculationBase,
     filterPeriod: s.filterPeriod,
-    adsVatAsCost: s.adsVatAsCost,
+    adsVat: adsVatSettingsOf(s),
   };
 }
 

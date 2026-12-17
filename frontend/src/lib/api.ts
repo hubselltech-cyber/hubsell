@@ -1165,6 +1165,8 @@ export interface PnlProfitBridge {
   adsSpend: number;
   /** Trong đó: thuế GTGT quảng cáo (0 khi shop tắt; bản backend cũ không trả). */
   adsVat?: number;
+  /** Mức thuế đã áp trong kỳ: "Shopee 8%, TikTok 10%" (bản backend cũ không trả). */
+  adsVatRateLabel?: string;
   adsNotes: string[];
   operatingExpense: number;
   operatingIncome: number;
@@ -6039,8 +6041,20 @@ export interface TaxSettingsDTO {
   calculationBase: TaxCalculationBase;
   filterPeriod: TaxFilterPeriod;
   platformTaxPercent: number; // thuế sàn TMĐT — hằng số luật 1.5, chỉ đọc
-  /** Tính thuế GTGT sàn cộng thêm trên tiền quảng cáo vào chi phí của báo cáo (mặc định bật). */
-  adsVatAsCost: boolean;
+  /** Thuế GTGT sàn cộng thêm trên tiền quảng cáo, theo từng sàn (máy chủ bản cũ không trả). */
+  adsVat?: AdsVatPlatformDTO[];
+}
+
+/** Thuế GTGT quảng cáo của một sàn: công tắc + mức %. */
+export interface AdsVatPlatformDTO {
+  platform: "SHOPEE" | "TIKTOK" | "LAZADA";
+  enabled: boolean;
+  /** Mức đang áp: mức shop tự nhập, hoặc mức mặc định hôm nay. */
+  ratePercent: number;
+  isCustom: boolean;
+  defaultPercent: number;
+  /** Lần đổi mức mặc định kế tiếp theo luật ("yyyy-mm-dd"); null = chưa có. */
+  nextDefault: { from: string; percent: number } | null;
 }
 
 export function fetchTaxSettings() {
@@ -6051,9 +6065,20 @@ export function saveTaxSettings(input: {
   customTaxPercent: number;
   calculationBase: TaxCalculationBase;
   filterPeriod: TaxFilterPeriod;
-  adsVatAsCost?: boolean;
 }) {
   return apiFetch<{ settings: TaxSettingsDTO }>("/api/tax/settings", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Lưu thuế GTGT quảng cáo của MỘT sàn; trường bỏ trống giữ nguyên, ratePercent null = về mặc định. */
+export function saveAdsVatSetting(input: {
+  platform: AdsVatPlatformDTO["platform"];
+  enabled?: boolean;
+  ratePercent?: number | null;
+}) {
+  return apiFetch<{ adsVat: AdsVatPlatformDTO[] }>("/api/tax/settings/ads-vat", {
     method: "PUT",
     body: JSON.stringify(input),
   });

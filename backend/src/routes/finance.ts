@@ -778,6 +778,8 @@ router.get("/realized-pnl/insights", async (req: AuthRequest, res, next) => {
       adsSpend: number;
       /** Trong đó: thuế GTGT sàn cộng thêm trên tiền quảng cáo (đã nằm trong adsSpend). */
       adsVat: number;
+      /** Mức thuế đã áp trong kỳ: "Shopee 8%, TikTok 10%". */
+      adsVatRateLabel: string;
       adsNotes: string[];
       operatingExpense: number;
       operatingIncome: number;
@@ -786,7 +788,7 @@ router.get("/realized-pnl/insights", async (req: AuthRequest, res, next) => {
     } = null;
     if (cash && offOrder) {
       const t = cash.totals;
-      const ads = offOrder.adsSummary(t.adsChargedByChannelId, taxCfg.adsVatAsCost);
+      const ads = offOrder.adsSummary(t.adsChargedByChannelId, taxCfg.adsVat);
       // Quảng cáo trừ vào lợi nhuận = số sàn báo (phần ngoài đơn) + thuế GTGT sàn cộng thêm.
       const adsWithVat = ads.total + ads.vat;
       const gd = computeGrossDeductionsFromTotals(t.active);
@@ -813,6 +815,7 @@ router.get("/realized-pnl/insights", async (req: AuthRequest, res, next) => {
         activeOrderProfit,
         adsSpend: adsWithVat,
         adsVat: ads.vat,
+        adsVatRateLabel: ads.vatRateLabel,
         adsNotes: ads.notes,
         operatingExpense,
         operatingIncome: offOrder.operatingIncomeTotal,
@@ -2949,7 +2952,7 @@ router.get("/analytics", async (req: AuthRequest, res, next) => {
     // tay). Gian bị sàn thu tiền quảng cáo ngay trong đơn (TikTok GMV Max, Shopee
     // nạp ví quảng cáo — đã nằm trong cột Khấu trừ) thì chỉ cộng phần AdSpend vượt
     // khoản đó — không trừ hai lần (lib/finance-definitions.ts adsChargedInOrder).
-    const adsSpend = offOrder.adsSummary(totals.adsChargedByChannelId, taxCfg.adsVatAsCost);
+    const adsSpend = offOrder.adsSummary(totals.adsChargedByChannelId, taxCfg.adsVat);
     const adsSpendTotal = adsSpend.total;
     const adsByDay = adsSpend.byDay;
     // + THUẾ GTGT sàn cộng thêm lúc nạp tiền quảng cáo (26/11/2026, config/ads-vat.ts) — dòng
@@ -3256,9 +3259,9 @@ router.get("/analytics", async (req: AuthRequest, res, next) => {
                     key: "adsVat",
                     label: "Thuế GTGT quảng cáo",
                     hint: [
-                      "Thuế sàn cộng thêm khi bạn nạp tiền quảng cáo (TikTok 10%, Shopee 8%). Hubsell ước theo chi phí quảng cáo sàn báo × thuế suất.",
+                      `Thuế sàn cộng thêm khi bạn nạp tiền quảng cáo (${adsSpend.vatRateLabel}). Hubsell ước theo chi phí quảng cáo sàn báo × thuế suất.`,
                       "• Phần quảng cáo sàn trừ thẳng trong đơn đã gồm thuế, không cộng lại ở đây",
-                      "• Shop là công ty được khấu trừ thuế: tắt ở Hóa đơn & Thuế › Cấu hình thuế",
+                      "• Tắt hoặc đổi mức từng sàn ở Hóa đơn & Thuế › Thuế bổ sung",
                     ].join("\n"),
                     amount: adsVatTotal,
                     percent: pct(adsVatTotal, totalCostColumn),

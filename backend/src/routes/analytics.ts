@@ -10,6 +10,7 @@ import {
   type DateRangeFilter,
 } from "../lib/date-range";
 import { channelScope, manualTxnScope, type ChannelScope } from "../lib/channel-filter";
+import { DEFAULT_ADS_VAT_SETTINGS } from "../config/ads-vat";
 import { additionalTaxOn, getShopTaxConfig } from "../config/tax-config";
 import { netProfitAfterProvision } from "../lib/net-profit";
 // NGUỒN SỐ GỐC dùng chung (SSOT): mọi con số tiền của Tổng quan là SUM các
@@ -268,9 +269,9 @@ router.get("/", async (req: AuthRequest, res, next) => {
     // quan KHÔNG trừ khoản này nên lợi nhuận cao hơn Báo cáo dòng tiền đúng bằng
     // tiền quảng cáo sàn (tháng 8 tài khoản demo lệch 617.858 ₫). Gộp vào nhóm
     // ADS của chi phí hoạt động để thác nước, donut và thẻ Tổng Chi phí cùng đổi.
-    const adsVatAsCost = taxCfg?.adsVatAsCost ?? true;
+    const adsVat = taxCfg?.adsVat ?? DEFAULT_ADS_VAT_SETTINGS;
     const platformAds = seesFinancials
-      ? await platformAdsSpend(scope, range, adsChargedRowsOf(totals), adsVatAsCost)
+      ? await platformAdsSpend(scope, range, adsChargedRowsOf(totals), adsVat)
       : null;
     // Gồm cả thuế GTGT sàn cộng thêm trên tiền quảng cáo (26/11/2026) — cùng số với Báo cáo
     // dòng tiền (dòng Ads + dòng Thuế GTGT quảng cáo). Phần thuế trả riêng ở platformAdsVat.
@@ -423,7 +424,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
           scope,
           trendRange,
           adsChargedRowsOf(trendTotals),
-          adsVatAsCost
+          adsVat
         );
         for (const [day, amount] of trendAds.byDay) bump(tCost, day, amount);
         for (const [day, amount] of trendAds.vatByDay) bump(tCost, day, amount);

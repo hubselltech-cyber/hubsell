@@ -20,6 +20,10 @@
 //
 // Thêm / sửa mức: chỉ sửa bảng này — báo cáo tính lúc ĐỌC nên số quá khứ tự đúng theo
 // ngày, không phải chạy lại dữ liệu.
+//
+// 17/12/2026 — chủ shop chỉnh được THEO TỪNG SÀN (trang Thuế bổ sung): công tắc + mức % riêng.
+// Bảng trên là mức MẶC ĐỊNH; shop nhập mức riêng thì mức đó áp cho mọi ngày của sàn ấy. Tắt một
+// sàn = thuế suất 0 — cùng một công thức, không có nhánh tính riêng (shopAdsVatRate).
 // ============================================================
 
 interface AdsVatBand {
@@ -43,6 +47,51 @@ export function adsVatRate(channelName: string, dayKey: string): number {
     if (!b.from || dayKey >= b.from) return b.rate;
   }
   return 0;
+}
+
+/** Lần đổi mức mặc định kế tiếp sau ngày `dayKey` (Shopee 8 % → 10 % từ 01/01/2027); không có → null. */
+export function nextAdsVatChange(
+  channelName: string,
+  dayKey: string
+): { from: string; rate: number } | null {
+  // Mốc xếp mới nhất trước → duyệt từ cũ lên mới, lấy mốc đầu tiên còn ở tương lai.
+  for (const b of [...(ADS_VAT_BANDS[channelName] ?? [])].reverse()) {
+    if (b.from && b.from > dayKey) return { from: b.from, rate: b.rate };
+  }
+  return null;
+}
+
+/** Các sàn có dòng riêng ở trang Thuế bổ sung, theo thứ tự hiển thị. */
+export const ADS_VAT_PLATFORMS = ["SHOPEE", "TIKTOK", "LAZADA"] as const;
+export type AdsVatPlatform = (typeof ADS_VAT_PLATFORMS)[number];
+
+export function isAdsVatPlatform(v: unknown): v is AdsVatPlatform {
+  return ADS_VAT_PLATFORMS.includes(v as AdsVatPlatform);
+}
+
+/** Lựa chọn của chủ shop cho MỘT sàn. */
+export interface AdsVatPlatformSetting {
+  /** Tính thuế GTGT quảng cáo của sàn này vào chi phí. */
+  enabled: boolean;
+  /** Mức shop tự nhập (phân số: 0.08 = 8 %). null = theo mức mặc định của ngày tiêu. */
+  customRate: number | null;
+}
+
+export type AdsVatSettings = Record<AdsVatPlatform, AdsVatPlatformSetting>;
+
+/** Shop chưa chỉnh gì: bật cả ba sàn, theo mức mặc định (Lazada mặc định 0 % nên chưa cộng gì). */
+export const DEFAULT_ADS_VAT_SETTINGS: AdsVatSettings = {
+  SHOPEE: { enabled: true, customRate: null },
+  TIKTOK: { enabled: true, customRate: null },
+  LAZADA: { enabled: true, customRate: null },
+};
+
+/** Thuế suất áp cho shop: sàn tắt → 0; có mức tự nhập → mức đó; còn lại theo bảng mặc định. */
+export function shopAdsVatRate(settings: AdsVatSettings, channelName: string, dayKey: string): number {
+  const s = isAdsVatPlatform(channelName) ? settings[channelName] : undefined;
+  if (!s) return adsVatRate(channelName, dayKey);
+  if (!s.enabled) return 0;
+  return s.customRate ?? adsVatRate(channelName, dayKey);
 }
 
 /**

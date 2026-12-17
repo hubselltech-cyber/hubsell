@@ -2,6 +2,7 @@
 
 > 26/11/2026. Anh Trung: "lên phương án xem thêm VAT quảng cáo, anh muốn đưa vào báo cáo tài chính, báo cáo dòng tiền. Anh nhớ không nhầm là 10% đối với TikTok và 8% với Shopee thì phải".
 > Hiện trạng: anh bấm "Làm theo đề xuất" ~10:33 26/11 → **lát 1 (báo cáo) + công tắc ĐÃ CODE và LÊN PROD `67995ff1` 10:56 26/11 (anh: "Push luôn")** — xem **mục 8** (cái đã làm, bảng trước / sau, việc còn lại). Mục 1–7 là khảo sát + đề xuất gốc. Ba ảnh K1–K3 ở mục 5 vẫn cần.
+> **17/12/2026:** công tắc chung đã tách THEO TỪNG SÀN + khách tự nhập % — **mục 10**; đọc mục 10 trước, mục 4.5 / 8.1 nói về công tắc chung là bản cũ.
 > Đây là chuyện thuế: mỗi ý ghi mức chắc; chưa phải ý kiến của cơ quan thuế hay kế toán.
 
 ## 1. Kết luận ngắn
@@ -170,3 +171,39 @@ Dòng "Chi phí quảng cáo sàn (Ads)" GIỮ số sàn báo (chưa thuế) đ�
 - **Sửa kèm:** chuông web trước cắt nội dung còn 2 dòng → thông báo loại `system` nay hiện đủ chữ (`frontend/src/components/shell/notification-bell.tsx`); các loại khác vẫn 2 dòng. App mobile vẫn cắt 3 dòng với loại này (chưa OTA).
 - **Mã gửi:** việc một lần, đã chạy xong nên ĐÃ GỠ khỏi repo (worker + dịch vụ + test nằm ở commit `1cda64e4`, gỡ ở commit kế). Dòng `maintenance_jobs` giữ lại làm dấu đã gửi. Muốn gửi một đợt thông báo khác: lấy lại khuôn ở `1cda64e4` (giữ việc bằng UPDATE có điều kiện + bỏ qua người đã có chuông).
 - **Chưa làm:** shop bắt đầu chạy quảng cáo SAU hôm nay sẽ không có chuông này (chỉ thấy tooltip ở dòng thuế).
+
+## 10. Công tắc + mức % THEO TỪNG SÀN (17/12/2026) — ĐÃ PUSH 17/12
+
+Anh Trung: "chia theo từng sàn kèm theo đó là nút bật tắt", "cho khách nhập được số phần trăm chịu thuế, mặc định cứ để 8% với shopee và 10% với tiktok", "khách đang bật thì cứ để bật chỉ chia ra thôi, mặc định khách mới cũng bật luôn".
+
+### 10.1 Luật tính
+
+- Mỗi sàn (Shopee, TikTok, Lazada) có công tắc + mức tự nhập. Mức tự nhập trống = theo bảng mặc định của NGÀY TIÊU (mục 4.2). Nhập mức riêng thì áp cho mọi ngày, kể cả khi xem lại kỳ cũ.
+- **Tắt = thuế suất 0**, cùng một công thức (`shopAdsVatRate`), không có nhánh tính riêng. Đúng cả với Shopee trích từ đơn: tổng tiền quảng cáo luôn = chi phí sàn báo × (1 + mức).
+- **Nhập đúng bằng mức mặc định hôm nay = về mặc định** (lưu NULL). Không thế thì khách gõ lại "8" sẽ bị ghim 8 % sau 31/12/2026 mà không biết.
+- Lazada: mặc định bật, mức 0 % (chưa có nguồn chính chủ) → không báo cáo nào đổi số; khách có hóa đơn thì tự nhập.
+- Gõ trên 10 % chỉ nhắc, không chặn (10 % là mức cao nhất của Luật Thuế GTGT 48/2024). Giới hạn cứng 0–99,99.
+- ⚠️ Shopee mặc định tự thành 10 % từ 01/01/2027. Tìm nhanh 17/12/2026: chưa thấy văn bản kéo dài mức 8 %; có thì sửa mốc trong `config/ads-vat.ts`, dòng chữ trên trang tự đổi theo.
+
+### 10.2 Tệp
+
+| Lớp | Tệp | Việc |
+|---|---|---|
+| Dữ liệu | migration `20261217160000_shop_tax_ads_vat_per_platform` | 6 cột `adsVat{Shopee,Tiktok,Lazada}{On,Rate}`; shop đang tắt → tắt cả ba. Cột cũ `adsVatAsCost` đóng băng, **gỡ ở migration sau lần deploy này** |
+| Luật | `config/ads-vat.ts`, `config/tax-config.ts` | `AdsVatSettings`, `shopAdsVatRate`, `nextAdsVatChange`; đọc / ghi cột theo sàn: `adsVatSettingsOf`, `adsVatColumns` |
+| Phép tính | `services/ads-spend.ts` | nhận `adsVat` thay `vatAsCost`; thêm `vatRateLabel` = mức ĐÃ ÁP trong kỳ, thay chữ "TikTok 10%, Shopee 8%" viết cứng |
+| API | `routes/tax.ts` | `PUT /api/tax/settings/ads-vat` { platform, enabled?, ratePercent? } lưu một sàn; `GET /settings` trả `adsVat[]`. Tab web cũ gửi `adsVatAsCost` → gạt cả ba sàn |
+| Web | `components/invoicing/ads-vat-card.tsx` | công tắc lưu ngay; ô % có nút Lưu / Enter; "Về mặc định" |
+| App | không sửa | app không có trang này; dòng thuế + chú thích ở Dòng tiền lấy từ API |
+
+### 10.3 Đã kiểm
+
+- So công thức cũ với mới trên 40.000 ca ngẫu nhiên (17.946 ca có thuế, ba sàn, vắt qua các mốc đổi mức, có và không trích từ đơn): 0 ca lệch → khách chưa chỉnh gì thì số không đổi.
+- Migration chạy thử trong giao dịch: dòng đang tắt → tắt cả ba, dòng đang bật → bật cả ba.
+- Local, ba gian × 1.000.000 ₫: mặc định thuế 180.000; TikTok tắt + Shopee 5,5 % + Lazada 8 % → 135.000; Dòng tiền = Tổng quan = Lãi/Lỗ ở mọi bước. Soi 1440, 360, nền tối. Dữ liệu gieo đã xóa.
+- Test: 55 ca thuế / quảng cáo xanh; cả bộ 4.051 xanh, 8 đỏ không thuộc phần này (DB máy dev thiếu migration cũ; `health-watch.ts` có biến cấp module chưa khai trong danh sách cho phép). Build web đạt.
+
+### 10.4 Chưa làm
+
+- Chưa nhìn màn bằng tài khoản khách thật. Lùi gấp vẫn là `ADS_VAT_OFF=1`.
+- Lần deploy sau: gỡ cột `adsVatAsCost` + phần nhận / trả trường này cho tab web cũ trong `routes/tax.ts`. ROI / ROAS hòa vốn có thuế (lát 3) vẫn chưa đụng.

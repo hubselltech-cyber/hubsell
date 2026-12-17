@@ -6,6 +6,12 @@
 
 ---
 
+## Phiên 17/12 (~14:55–15:25) — Thuế GTGT quảng cáo: chia theo từng sàn + khách tự nhập % — "Dọn dẹp, commit và push" — PUSH 17/12
+
+- Trang Thuế bổ sung: Shopee 8 %, TikTok 10 %, Lazada 0 %, mỗi sàn một công tắc + ô %. Khách đang bật vẫn bật, khách mới bật sẵn. Để mặc định thì mức tự đổi theo luật (Shopee 10 % từ 01/01/2027).
+- So công thức cũ / mới 40.000 ca: 0 lệch. Dòng tiền = Tổng quan = Lãi/Lỗ ở mọi cách chỉnh. Có một migration thêm cột, app không cần OTA. Chi tiết `docs/TAI-CHINH-VAT-QUANG-CAO.md` mục 10.
+- Thấy thêm: test `no-module-state` đỏ sẵn trên master vì `workers/health-watch.ts:25 lastAttemptAt`.
+
 ## Phiên 17/12 (~14:20–14:50) — Khách nhập SKU trên Shopee mà phiếu nhặt hàng báo "Không có SKU" — "Sửa đi" — ĐÃ SỬA Ở MÁY, CHƯA commit / push
 
 - Gốc, đã xác nhận trên prod: dòng đơn chốt mã SKU lúc tạo đơn. Khách nhập SKU giữa 03:16 và 14:26 17/12, sau khi đơn đã về.

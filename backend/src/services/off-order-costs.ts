@@ -11,6 +11,7 @@
 // ============================================================
 
 import { ExpenseType, TransactionDirection, type Prisma } from "@prisma/client";
+import type { AdsVatSettings } from "../config/ads-vat";
 import { prisma } from "../lib/prisma";
 import type { ChannelScope } from "../lib/channel-filter";
 import { toBusinessDateKey, type DateRangeFilter } from "../lib/date-range";
@@ -45,10 +46,10 @@ export interface OffOrderCostInputs {
   shopeeChannels: ShopeeAdsChannel[];
   /**
    * Gom AdSpend theo luật summarizeAdsSpend (gian bị sàn thu tiền quảng cáo trong đơn chỉ cộng
-   * phần vượt). `vatAsCost` = shop tính thuế GTGT quảng cáo vào chi phí (cấu hình thuế của shop,
+   * phần vượt). `adsVat` = công tắc + mức thuế GTGT quảng cáo theo từng sàn (cấu hình thuế của shop,
    * nạp song song với hàm này nên truyền lúc gọi).
    */
-  adsSummary: (chargedInOrderByChannel: Map<string, number>, vatAsCost: boolean) => AdsSpendSummary;
+  adsSummary: (chargedInOrderByChannel: Map<string, number>, adsVat: AdsVatSettings) => AdsSpendSummary;
 }
 
 export async function loadOffOrderCostInputs(input: {
@@ -95,14 +96,14 @@ export async function loadOffOrderCostInputs(input: {
     adSpendRows,
     tiktokChannels,
     shopeeChannels,
-    adsSummary: (chargedInOrderByChannel, vatAsCost) =>
+    adsSummary: (chargedInOrderByChannel, adsVat) =>
       summarizeAdsSpend({
         rows: adSpendRows,
         chargedInOrderByChannel,
         tiktokChannels,
         shopeeChannels,
         dateKey: toBusinessDateKey,
-        vatAsCost,
+        adsVat,
       }),
   };
 }

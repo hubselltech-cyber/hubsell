@@ -22,8 +22,8 @@
 //
 // 26/11/2026 — THUẾ GTGT QUẢNG CÁO (docs/TAI-CHINH-VAT-QUANG-CAO.md): AdSpend là số sàn
 // báo, CHƯA gồm thuế sàn cộng thêm lúc nạp tiền (TikTok 10 %, Shopee 8 % — config/ads-vat.ts).
-// Khi shop để "tính thuế GTGT quảng cáo vào chi phí" (mặc định), phần quảng cáo NGOÀI ĐƠN
-// được cộng thêm thuế = phần ngoài đơn × thuế suất của ngày tiêu, trả ở trường `vat` (tách
+// Sàn nào shop để bật "tính thuế GTGT quảng cáo" (mặc định, chỉnh theo từng sàn từ 17/12/2026)
+// thì phần quảng cáo NGOÀI ĐƠN được cộng thêm thuế = phần ngoài đơn × thuế suất của ngày tiêu, trả ở trường `vat` (tách
 // khỏi `total` để dòng Ads vẫn đối chiếu được với Seller Center). Phần sàn đã trừ trong đơn
 // không cộng thuế lần nữa; riêng Shopee khoản trừ trong đơn ĐÃ gồm thuế nên bóc thuế ra
 // trước khi so với chi phí sàn báo (hai vế cùng gốc chưa thuế).
@@ -31,7 +31,13 @@
 
 import type { Prisma } from "@prisma/client";
 import { ChannelAppKind } from "@prisma/client";
-import { adsChargedInOrderIncludesVat, adsVatGloballyOff, adsVatRate } from "../config/ads-vat";
+import {
+  ADS_VAT_PLATFORMS,
+  adsChargedInOrderIncludesVat,
+  adsVatGloballyOff,
+  shopAdsVatRate,
+  type AdsVatSettings,
+} from "../config/ads-vat";
 import { isHubsellAdsConfigured } from "../integrations/hubsell-ads";
 import { dateKeyToDbDate } from "../lib/ads-dates";
 import { toBusinessDateKey } from "../lib/date-range";
@@ -73,8 +79,20 @@ export interface AdsSpendSummary {
   vat: number;
   vatByDay: Map<string, number>;
   vatByChannel: Map<string, number>;
+  /** Mức thuế ĐÃ ÁP trong kỳ để ghi vào chú thích: "Shopee 8%, TikTok 10%". Không có thuế → "". */
+  vatRateLabel: string;
   /** Gạch đầu dòng ngắn nối vào tooltip dòng Ads (gian chưa nối / khoản chỉ tham chiếu). */
   notes: string[];
+}
+
+const PLATFORM_LABEL = { SHOPEE: "Shopee", TIKTOK: "TikTok", LAZADA: "Lazada" } as const;
+
+/** {0.08} → "8%"; kỳ vắt qua ngày đổi mức {0.08, 0.1} → "8% và 10%". Dấu thập phân kiểu Việt. */
+function formatRates(rates: Set<number>): string {
+  return [...rates]
+    .sort((a, b) => a - b)
+    .map((r) => `${String(Math.round(r * 10_000) / 100).replace(".", ",")}%`)
+    .join(" và ");
 }
 
 /**
@@ -93,10 +111,10 @@ export function summarizeAdsSpend(input: {
   shopeeChannels?: ShopeeAdsChannel[];
   dateKey: (d: Date) => string;
   /**
-   * Shop tính thuế GTGT quảng cáo vào chi phí (ShopTaxSetting.adsVatAsCost). Thiếu / false
-   * hoặc env ADS_VAT_OFF=1 → y như trước 26/11/2026: `vat` = 0, phép trừ không bóc thuế.
+   * Công tắc + mức thuế GTGT quảng cáo theo từng sàn (cấu hình thuế của shop). Thiếu, sàn tắt
+   * hoặc env ADS_VAT_OFF=1 → thuế suất 0: `vat` = 0, phép trừ không bóc thuế (như trước 26/11/2026).
    */
-  vatAsCost?: boolean;
+  adsVat?: AdsVatSettings;
 }): AdsSpendSummary {
   const summary: AdsSpendSummary = {
     total: 0,
@@ -105,9 +123,13 @@ export function summarizeAdsSpend(input: {
     vat: 0,
     vatByDay: new Map(),
     vatByChannel: new Map(),
+    vatRateLabel: "",
     notes: [],
   };
-  const vatOn = input.vatAsCost === true && !adsVatGloballyOff();
+  const adsVat = adsVatGloballyOff() ? undefined : input.adsVat;
+  const rateOf = (channelName: string, day: string) =>
+    adsVat ? shopAdsVatRate(adsVat, channelName, day) : 0;
+  const ratesApplied = new Map<string, Set<number>>();
 
   // Mỗi gian: Σ chi phí sàn báo (chưa thuế) + Σ thuế nếu TỰ NẠP hết (theo thuế suất từng ngày)
   // → thuế suất bình quân của gian trong kỳ, dùng để bóc thuế khỏi khoản đã trừ trong đơn.
@@ -117,10 +139,8 @@ export function summarizeAdsSpend(input: {
   for (const r of input.rows) {
     spendByChannel.set(r.channelId, (spendByChannel.get(r.channelId) ?? 0) + r.amount);
     platformOf.set(r.channelId, r.channelName);
-    if (vatOn) {
-      const v = r.amount * adsVatRate(r.channelName, input.dateKey(r.date));
-      fullVatByChannel.set(r.channelId, (fullVatByChannel.get(r.channelId) ?? 0) + v);
-    }
+    const v = r.amount * rateOf(r.channelName, input.dateKey(r.date));
+    fullVatByChannel.set(r.channelId, (fullVatByChannel.get(r.channelId) ?? 0) + v);
   }
 
   // Hệ số cộng của từng gian: 1 = cộng đủ; gian bị thu trong đơn = phần vượt / Σ AdSpend (0 khi thu trọn).
@@ -131,8 +151,9 @@ export function summarizeAdsSpend(input: {
     offsetChannels.add(channelId);
     const spend = spendByChannel.get(channelId) ?? 0;
     // Khoản trừ trong đơn đã gồm thuế (Shopee) → bóc thuế để so cùng gốc với chi phí sàn báo.
+    // Sàn tắt thuế → avgRate = 0 → không bóc gì.
     const avgRate = spend > 0 ? (fullVatByChannel.get(channelId) ?? 0) / spend : 0;
-    const includesVat = vatOn && adsChargedInOrderIncludesVat(platformOf.get(channelId) ?? "");
+    const includesVat = adsChargedInOrderIncludesVat(platformOf.get(channelId) ?? "");
     const charged = includesVat ? Math.abs(fee) / (1 + avgRate) : Math.abs(fee);
     const extra = Math.max(0, spend - charged);
     factorOf.set(channelId, spend > 0 ? extra / spend : 0);
@@ -145,13 +166,18 @@ export function summarizeAdsSpend(input: {
     const day = input.dateKey(r.date);
     summary.byDay.set(day, (summary.byDay.get(day) ?? 0) + amount);
     summary.byChannel.set(r.channelName, (summary.byChannel.get(r.channelName) ?? 0) + amount);
-    if (!vatOn) continue;
-    const vat = amount * adsVatRate(r.channelName, day);
+    const rate = rateOf(r.channelName, day);
+    const vat = amount * rate;
     if (vat === 0) continue;
+    ratesApplied.set(r.channelName, (ratesApplied.get(r.channelName) ?? new Set()).add(rate));
     summary.vat += vat;
     summary.vatByDay.set(day, (summary.vatByDay.get(day) ?? 0) + vat);
     summary.vatByChannel.set(r.channelName, (summary.vatByChannel.get(r.channelName) ?? 0) + vat);
   }
+
+  summary.vatRateLabel = ADS_VAT_PLATFORMS.filter((p) => ratesApplied.has(p))
+    .map((p) => `${PLATFORM_LABEL[p]} ${formatRates(ratesApplied.get(p)!)}`)
+    .join(", ");
 
   const hasOffset = input.tiktokChannels.some((ch) => offsetChannels.has(ch.id));
   const hasShopeeOffset = (input.shopeeChannels ?? []).some((ch) => offsetChannels.has(ch.id));
@@ -208,13 +234,13 @@ export async function loadAdSpendRows(
  * Tổng quan và Trợ lý hỏi đáp, cùng luật với Báo cáo dòng tiền: gian bị sàn thu
  * tiền quảng cáo ngay trong đơn (TikTok GMV Max, Shopee nạp ví quảng cáo) thì
  * khoản đó đã nằm trong tiền về ví, không cộng lần nữa.
- * `vatAsCost`: shop có tính thuế GTGT quảng cáo vào chi phí không (cấu hình thuế của shop).
+ * `adsVat`: công tắc + mức thuế GTGT quảng cáo theo từng sàn (cấu hình thuế của shop).
  */
 export async function platformAdsSpend(
   scope: Prisma.ChannelWhereInput,
   range: { gte: Date; lte: Date } | undefined,
   revenueRows: { channelId: string; adsCharged: number }[],
-  vatAsCost: boolean
+  adsVat: AdsVatSettings
 ): Promise<AdsSpendSummary> {
   const [rows, tiktokChannels, shopeeChannels] = await Promise.all([
     loadAdSpendRows(scope, range),
@@ -235,7 +261,7 @@ export async function platformAdsSpend(
     tiktokChannels,
     shopeeChannels,
     dateKey: toBusinessDateKey,
-    vatAsCost,
+    adsVat,
   });
 }
 

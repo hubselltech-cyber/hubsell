@@ -291,10 +291,10 @@ export async function buildPeriodReport(
   const curTotals = curData.totals;
   const prevTotals = prevData.totals;
   // Thuế GTGT quảng cáo tính vào chi phí theo cấu hình thuế của shop (26/11/2026).
-  const { adsVatAsCost } = await getShopTaxConfig(ownerId);
+  const { adsVat } = await getShopTaxConfig(ownerId);
   const [curAds, prevAds, curDamaged, prevDamaged] = await Promise.all([
-    platformAdsSpend(scope, range, adsChargedRowsOf(curTotals), adsVatAsCost),
-    platformAdsSpend(scope, prevRange, adsChargedRowsOf(prevTotals), adsVatAsCost),
+    platformAdsSpend(scope, range, adsChargedRowsOf(curTotals), adsVat),
+    platformAdsSpend(scope, prevRange, adsChargedRowsOf(prevTotals), adsVat),
     ledgerDamagedLoss(scope, range),
     ledgerDamagedLoss(scope, prevRange),
   ]);
@@ -462,12 +462,12 @@ const INTENTS: IntentDef[] = [
       // Đơn chưa có giá vốn tính như giá vốn 0 (04/11/2026) — chỉ đếm để nhắc nhập.
       const missing = totals.active.missingCostCount;
       // Quảng cáo sàn trừ vào lợi nhuận — cùng luật Tổng quan / Báo cáo dòng tiền.
-      const { adsVatAsCost } = await getShopTaxConfig(ownerId);
+      const { adsVat: adsVatSettings } = await getShopTaxConfig(ownerId);
       const adsSummary = await platformAdsSpend(
         scope,
         period.range,
         adsChargedRowsOf(totals),
-        adsVatAsCost
+        adsVatSettings
       );
       const adsVat = adsSummary.vat;
       const ads = adsSummary.total + adsVat;

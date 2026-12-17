@@ -1290,8 +1290,18 @@ model ShopTaxSetting {
   /// khớp với bộ lọc thời gian đang chọn.
   filterPeriod TaxFilterPeriod @default(MONTH)
 
-  /// Tính thuế GTGT sàn thu thêm trên tiền quảng cáo (TikTok 10 %, Shopee 8 % — config/ads-vat.ts)
-  /// vào chi phí của báo cáo. Mặc định BẬT; công ty kê khai khấu trừ thuế thì tắt (26/11/2026).
+  /// Thuế GTGT sàn thu thêm trên tiền quảng cáo tính vào chi phí của báo cáo, theo TỪNG SÀN
+  /// (17/12/2026, config/ads-vat.ts). On: mặc định BẬT, công ty kê khai khấu trừ thì tắt.
+  /// Rate: mức shop tự nhập (phân số), NULL = theo mức mặc định của ngày tiêu.
+  adsVatShopeeOn   Boolean  @default(true)
+  adsVatShopeeRate Decimal? @db.Decimal(5, 4)
+  adsVatTiktokOn   Boolean  @default(true)
+  adsVatTiktokRate Decimal? @db.Decimal(5, 4)
+  adsVatLazadaOn   Boolean  @default(true)
+  adsVatLazadaRate Decimal? @db.Decimal(5, 4)
+
+  /// BỎ từ 17/12/2026 — công tắc chung cũ, đã chép sang ba cột On ở trên. Không nơi nào đọc / ghi;
+  /// giữ cột qua một lần deploy vì máy chủ bản cũ còn SELECT, gỡ ở migration sau.
   adsVatAsCost Boolean @default(true)
 
   createdAt DateTime @default(now())

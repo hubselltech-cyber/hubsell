@@ -195,7 +195,7 @@ Ký hiệu cột **Gác** (middleware trong `backend/src/middleware/auth.ts`):
 | `/api/notifications` | `services/notifications` | JWT · chủ shop | chuông thông báo; stream SSE đứng trước router, token đi qua query |
 | `/api/assistant` | `assistant` | JWT · chủ shop · gói mở | Trợ lý Hubsell hỏi số liệu (tầng luật + AI) |
 | `/api/command-center` | `command-center` | JWT · chủ shop | Trung tâm điều hành trên Tổng quan |
-| `/api/invoice-config` · `/api/tax` | `invoice-config`, `tax` | JWT · quyền `invoicing` · gói mở | Hóa đơn & Thuế (MISA meInvoice): cấu hình, tờ nháp, phát hành, tờ khai; không gác có gian |
+| `/api/invoice-config` · `/api/tax` | `invoice-config`, `tax` | JWT · quyền `invoicing` · gói mở | Hóa đơn & Thuế (MISA meInvoice): cấu hình, tờ nháp, phát hành, tờ khai; thuế bổ sung + thuế GTGT quảng cáo theo từng sàn (`PUT /api/tax/settings/ads-vat`); không gác có gian |
 | `/api/sao-chep-san-pham` | `listing-copy` | JWT · quyền `operations.copy-listing` · gói mở · có gian | Sao chép sản phẩm lên nhiều gian 3 sàn: nguồn (gian đã nối / kho), đợt N SP × M gian, cây danh mục gian đích, đăng qua hàng đợi `listing.copy` (tránh chữ ads — adblock) |
 | `/api/test/misa-sandbox` | `test-misa-sandbox` | JWT · chủ shop · env `MISA_SANDBOX_TEST_ENABLED=1` trên production | cụm thử sandbox MISA, mặc định 503 trên production |
 | `/api/operations` | `operations` | JWT · quyền `operations.*` · gói mở · có gian | Trợ lý vận hành: đánh giá (chat đang ẩn) |

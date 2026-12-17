@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_ADS_VAT_SETTINGS, type AdsVatSettings } from "../../config/ads-vat";
 import { adSpendDateRange, summarizeAdsSpend, type AdSpendRow } from "../ads-spend";
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const key = (x: Date) => x.toISOString().slice(0, 10);
+
+const OFF: AdsVatSettings = {
+  SHOPEE: { enabled: false, customRate: null },
+  TIKTOK: { enabled: false, customRate: null },
+  LAZADA: { enabled: false, customRate: null },
+};
 
 const rows: AdSpendRow[] = [
   { channelId: "sp", channelName: "SHOPEE", shopName: "DarkMan", date: d("2026-09-25"), amount: 100_000 },
@@ -145,9 +152,9 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
     dateKey: key,
   };
 
-  it("không truyền vatAsCost (hoặc false) → y như trước: vat = 0, total không đổi", () => {
-    for (const vatAsCost of [undefined, false]) {
-      const s = summarizeAdsSpend({ ...base, rows, chargedInOrderByChannel: new Map(), vatAsCost });
+  it("không truyền cấu hình (hoặc tắt cả ba sàn) → y như trước: vat = 0, total không đổi", () => {
+    for (const adsVat of [undefined, OFF]) {
+      const s = summarizeAdsSpend({ ...base, rows, chargedInOrderByChannel: new Map(), adsVat });
       expect(s.total).toBe(943_529);
       expect(s.vat).toBe(0);
       expect(s.vatByDay.size).toBe(0);
@@ -155,7 +162,7 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
   });
 
   it("tự nạp hết: TikTok 10 %, Shopee 8 % trên số sàn báo; total vẫn là số CHƯA thuế", () => {
-    const s = summarizeAdsSpend({ ...base, rows, chargedInOrderByChannel: new Map(), vatAsCost: true });
+    const s = summarizeAdsSpend({ ...base, rows, chargedInOrderByChannel: new Map(), adsVat: DEFAULT_ADS_VAT_SETTINGS });
     expect(s.total).toBe(943_529);
     expect(s.vatByChannel.get("TIKTOK")).toBeCloseTo(84_352.9, 6);
     expect(s.vatByChannel.get("SHOPEE")).toBeCloseTo(8_000, 6);
@@ -175,7 +182,7 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
       ...base,
       rows: sp,
       chargedInOrderByChannel: new Map([["sp", -5_400_000]]),
-      vatAsCost: true,
+      adsVat: DEFAULT_ADS_VAT_SETTINGS,
     });
     expect(s.total).toBeCloseTo(5_000_000, 4); // ngoài đơn, chưa thuế
     expect(s.vat).toBeCloseTo(400_000, 4); // 8 % của phần ngoài đơn
@@ -186,7 +193,7 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
       ...base,
       rows: sp,
       chargedInOrderByChannel: new Map([["sp", -5_400_000]]),
-      vatAsCost: false,
+      adsVat: OFF,
     });
     expect(off.total).toBeCloseTo(4_600_000, 4);
     expect(off.vat).toBe(0);
@@ -200,7 +207,7 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
       ...base,
       rows: sp,
       chargedInOrderByChannel: new Map([["sp", -1_080_000]]),
-      vatAsCost: true,
+      adsVat: DEFAULT_ADS_VAT_SETTINGS,
     });
     expect(s.total).toBeCloseTo(0, 4);
     expect(s.vat).toBeCloseTo(0, 4);
@@ -211,7 +218,7 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
       ...base,
       rows,
       chargedInOrderByChannel: new Map([["tt", -120_000]]),
-      vatAsCost: true,
+      adsVat: DEFAULT_ADS_VAT_SETTINGS,
     });
     expect(s.byChannel.get("TIKTOK")).toBeCloseTo(723_529, 6);
     expect(s.vatByChannel.get("TIKTOK")).toBeCloseTo(72_352.9, 6);
@@ -222,7 +229,7 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
       { channelId: "sp", channelName: "SHOPEE", shopName: "DarkMan", date: d("2026-12-31"), amount: 1_000_000 },
       { channelId: "sp", channelName: "SHOPEE", shopName: "DarkMan", date: d("2027-01-01"), amount: 1_000_000 },
     ];
-    const s = summarizeAdsSpend({ ...base, rows: sp, chargedInOrderByChannel: new Map(), vatAsCost: true });
+    const s = summarizeAdsSpend({ ...base, rows: sp, chargedInOrderByChannel: new Map(), adsVat: DEFAULT_ADS_VAT_SETTINGS });
     expect(s.vatByDay.get("2026-12-31")).toBeCloseTo(80_000, 6);
     expect(s.vatByDay.get("2027-01-01")).toBeCloseTo(100_000, 6);
     expect(s.vat).toBeCloseTo(180_000, 6);
@@ -232,7 +239,7 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
     const lz: AdSpendRow[] = [
       { channelId: "lz", channelName: "LAZADA", shopName: "L", date: d("2026-10-10"), amount: 1_000_000 },
     ];
-    const s = summarizeAdsSpend({ ...base, rows: lz, chargedInOrderByChannel: new Map(), vatAsCost: true });
+    const s = summarizeAdsSpend({ ...base, rows: lz, chargedInOrderByChannel: new Map(), adsVat: DEFAULT_ADS_VAT_SETTINGS });
     expect(s.total).toBe(1_000_000);
     expect(s.vat).toBe(0);
   });
@@ -240,11 +247,83 @@ describe("summarizeAdsSpend — thuế GTGT quảng cáo", () => {
   it("ADS_VAT_OFF=1 (đường lui toàn hệ thống) → như tắt, kể cả khi shop bật", () => {
     process.env.ADS_VAT_OFF = "1";
     try {
-      const s = summarizeAdsSpend({ ...base, rows, chargedInOrderByChannel: new Map(), vatAsCost: true });
+      const s = summarizeAdsSpend({ ...base, rows, chargedInOrderByChannel: new Map(), adsVat: DEFAULT_ADS_VAT_SETTINGS });
       expect(s.vat).toBe(0);
       expect(s.total).toBe(943_529);
     } finally {
       delete process.env.ADS_VAT_OFF;
     }
+  });
+
+  // ---- Từng sàn một công tắc + mức % riêng (17/12/2026, docs mục 10) ----
+
+  it("tắt riêng Shopee → chỉ TikTok còn thuế; dòng Ads không đổi", () => {
+    const s = summarizeAdsSpend({
+      ...base,
+      rows,
+      chargedInOrderByChannel: new Map(),
+      adsVat: { ...DEFAULT_ADS_VAT_SETTINGS, SHOPEE: { enabled: false, customRate: 0.08 } },
+    });
+    expect(s.total).toBe(943_529);
+    expect(s.vatByChannel.has("SHOPEE")).toBe(false);
+    expect(s.vat).toBeCloseTo(84_352.9, 6);
+    expect(s.vatRateLabel).toBe("TikTok 10%");
+  });
+
+  it("mức shop tự nhập đè mức mặc định ở mọi ngày, kể cả sau mốc đổi luật", () => {
+    const sp: AdSpendRow[] = [
+      { channelId: "sp", channelName: "SHOPEE", shopName: "DarkMan", date: d("2026-12-31"), amount: 1_000_000 },
+      { channelId: "sp", channelName: "SHOPEE", shopName: "DarkMan", date: d("2027-01-01"), amount: 1_000_000 },
+    ];
+    const s = summarizeAdsSpend({
+      ...base,
+      rows: sp,
+      chargedInOrderByChannel: new Map(),
+      adsVat: { ...DEFAULT_ADS_VAT_SETTINGS, SHOPEE: { enabled: true, customRate: 0.055 } },
+    });
+    expect(s.vat).toBeCloseTo(110_000, 6);
+    expect(s.vatRateLabel).toBe("Shopee 5,5%");
+  });
+
+  it("Lazada: shop nhập mức theo hóa đơn → cộng thuế", () => {
+    const lz: AdSpendRow[] = [
+      { channelId: "lz", channelName: "LAZADA", shopName: "L", date: d("2026-10-10"), amount: 1_000_000 },
+    ];
+    const s = summarizeAdsSpend({
+      ...base,
+      rows: lz,
+      chargedInOrderByChannel: new Map(),
+      adsVat: { ...DEFAULT_ADS_VAT_SETTINGS, LAZADA: { enabled: true, customRate: 0.08 } },
+    });
+    expect(s.vatByChannel.get("LAZADA")).toBeCloseTo(80_000, 6);
+  });
+
+  it("Shopee trích một phần từ đơn: mức nào thì tổng tiền quảng cáo cũng = chi phí sàn báo × (1 + mức); tắt = mức 0", () => {
+    const sp: AdSpendRow[] = [
+      { channelId: "sp", channelName: "SHOPEE", shopName: "DarkMan", date: d("2026-10-10"), amount: 10_000_000 },
+    ];
+    const tong = (shopee: { enabled: boolean; customRate: number | null }) => {
+      const s = summarizeAdsSpend({
+        ...base,
+        rows: sp,
+        chargedInOrderByChannel: new Map([["sp", -5_400_000]]),
+        adsVat: { ...DEFAULT_ADS_VAT_SETTINGS, SHOPEE: shopee },
+      });
+      return 5_400_000 + s.total + s.vat;
+    };
+    expect(tong({ enabled: true, customRate: null })).toBeCloseTo(10_800_000, 4);
+    expect(tong({ enabled: true, customRate: 0.1 })).toBeCloseTo(11_000_000, 4);
+    expect(tong({ enabled: true, customRate: 0 })).toBeCloseTo(10_000_000, 4);
+    expect(tong({ enabled: false, customRate: 0.1 })).toBeCloseTo(10_000_000, 4);
+  });
+
+  it("nhãn mức thuế: theo đúng mức đã áp trong kỳ, kỳ vắt qua ngày đổi mức ghi cả hai", () => {
+    const run = (r: AdSpendRow[], adsVat?: AdsVatSettings) =>
+      summarizeAdsSpend({ ...base, rows: r, chargedInOrderByChannel: new Map(), adsVat }).vatRateLabel;
+    expect(run(rows, DEFAULT_ADS_VAT_SETTINGS)).toBe("Shopee 8%, TikTok 10%");
+    expect(
+      run([rows[0], { ...rows[0], date: d("2027-01-05") }], DEFAULT_ADS_VAT_SETTINGS)
+    ).toBe("Shopee 8% và 10%");
+    expect(run(rows, OFF)).toBe("");
   });
 });

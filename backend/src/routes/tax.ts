@@ -10,7 +10,7 @@ import {
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
 import { channelScope, readChannelId, readChannelName, type ChannelScope } from "../lib/channel-filter";
-import { parseDateRange, type DateRangeFilter } from "../lib/date-range";
+import { parseDateRange, toBusinessDateKey, type DateRangeFilter } from "../lib/date-range";
 import type { TaxReportTotals } from "../lib/tax-totals";
 import { missingCostApiSummary } from "../lib/finance-definitions";
 import { ensureLedgerFresh, ledgerTaxReportTotals } from "../services/order-ledger";
@@ -50,11 +50,20 @@ import {
 import { isTaxPilotUser, MISA_SANDBOX_TAX_CODE } from "../services/tax-pilot";
 import { buildTaxDeclaration, parseDeclarationPeriod } from "../services/tax-declaration";
 import { buildRevenueBook, rangeDays, REVENUE_BOOK_MAX_DAYS } from "../services/tax-revenue-book";
+import {
+  ADS_VAT_PLATFORMS,
+  adsVatRate,
+  isAdsVatPlatform,
+  nextAdsVatChange,
+  type AdsVatSettings,
+} from "../config/ads-vat";
 // NGUỒN SỐ GỐC dùng chung (SSOT) — doanh thu/khấu trừ/giá vốn của đơn đều
 // bóc qua computePnlRow, không tự cộng totalAmount − phí riêng nữa. Từ
 // 30/09/2026 đọc kết quả đó từ SỔ CÁI ĐƠN (đường cũ kéo đơn đã gỡ 14/10/2026).
 import {
   additionalTaxOn,
+  adsVatColumns,
+  adsVatSettingsOf,
   getShopTaxConfig,
   PLATFORM_TAX_RATE,
   platformTaxOn,
@@ -65,6 +74,7 @@ import {
  *
  *   GET /settings — cấu hình thuế của shop (mặc định khi chưa lưu lần nào).
  *   PUT /settings — lưu % thuế bổ sung, cơ sở tính (lợi nhuận/doanh thu), kỳ áp dụng.
+ *   PUT /settings/ads-vat — công tắc + mức % thuế GTGT quảng cáo của MỘT sàn.
  *   GET /report   — tổng hợp thuế sàn trích hộ + thuế bổ sung ước tính theo
  *                   khoảng ngày, kèm nhật ký hóa đơn điện tử (InvoiceLog).
  *
@@ -130,18 +140,41 @@ async function invoiceChannelWhere(
 const CALCULATION_BASES = Object.values(TaxCalculationBase);
 const FILTER_PERIODS = Object.values(TaxFilterPeriod);
 
+/** Phân số → phần trăm, khử đuôi số thực (0.07 × 100 = 7.000000000000001). */
+const toPercent = (rate: number) => Math.round(rate * 10_000) / 100;
+
+/** Thuế GTGT quảng cáo theo từng sàn cho trang Thuế bổ sung: lựa chọn của shop + mức mặc định hôm nay. */
+function serializeAdsVat(settings: AdsVatSettings) {
+  const today = toBusinessDateKey(new Date());
+  return ADS_VAT_PLATFORMS.map((platform) => {
+    const { enabled, customRate } = settings[platform];
+    const defaultRate = adsVatRate(platform, today);
+    const next = nextAdsVatChange(platform, today);
+    return {
+      platform,
+      enabled,
+      ratePercent: toPercent(customRate ?? defaultRate),
+      isCustom: customRate !== null,
+      defaultPercent: toPercent(defaultRate),
+      nextDefault: next ? { from: next.from, percent: toPercent(next.rate) } : null,
+    };
+  });
+}
+
 function serializeSettings(s: {
   customTaxRate: number;
   calculationBase: TaxCalculationBase;
   filterPeriod: TaxFilterPeriod;
-  adsVatAsCost: boolean;
+  adsVat: AdsVatSettings;
 }) {
   return {
     customTaxPercent: s.customTaxRate * 100,
     calculationBase: s.calculationBase,
     filterPeriod: s.filterPeriod,
-    // Tính thuế GTGT quảng cáo sàn thu thêm vào chi phí của báo cáo (docs/TAI-CHINH-VAT-QUANG-CAO.md).
-    adsVatAsCost: s.adsVatAsCost,
+    // Thuế GTGT quảng cáo sàn thu thêm, theo từng sàn (docs/TAI-CHINH-VAT-QUANG-CAO.md mục 10).
+    adsVat: serializeAdsVat(s.adsVat),
+    // Tab web mở từ trước 17/12/2026 chỉ biết một công tắc chung.
+    adsVatAsCost: ADS_VAT_PLATFORMS.some((p) => s.adsVat[p].enabled),
     platformTaxPercent: PLATFORM_TAX_RATE * 100,
   };
 }
@@ -158,7 +191,7 @@ router.get("/settings", async (req: AuthRequest, res, next) => {
 
 // PUT /api/tax/settings — lưu cấu hình.
 // Body: { customTaxPercent, calculationBase, filterPeriod, adsVatAsCost? }
-// adsVatAsCost bỏ trống = giữ nguyên (bản web / app cũ không gửi trường này).
+// adsVatAsCost: công tắc chung của tab web mở từ trước 17/12/2026 → gạt cả ba sàn; bỏ trống = giữ nguyên.
 router.put("/settings", async (req: AuthRequest, res, next) => {
   try {
     const ownerId = req.ownerId!;
@@ -184,6 +217,10 @@ router.put("/settings", async (req: AuthRequest, res, next) => {
         .json({ error: "% thuế bổ sung phải là số từ 0 đến 99.99" });
       return;
     }
+    const adsVatOn =
+      adsVatAsCost !== undefined
+        ? { adsVatShopeeOn: adsVatAsCost, adsVatTiktokOn: adsVatAsCost, adsVatLazadaOn: adsVatAsCost }
+        : {};
     // Làm tròn 2 chữ số phần trăm (= 4 chữ số phân số) khớp Decimal(5,4).
     const customTaxRate = Math.round(percent * 100) / 10000;
 
@@ -194,13 +231,13 @@ router.put("/settings", async (req: AuthRequest, res, next) => {
         customTaxRate,
         calculationBase,
         filterPeriod,
-        ...(adsVatAsCost !== undefined ? { adsVatAsCost } : {}),
+        ...adsVatOn,
       },
       update: {
         customTaxRate,
         calculationBase,
         filterPeriod,
-        ...(adsVatAsCost !== undefined ? { adsVatAsCost } : {}),
+        ...adsVatOn,
       },
     });
 
@@ -209,9 +246,49 @@ router.put("/settings", async (req: AuthRequest, res, next) => {
         customTaxRate: Number(saved.customTaxRate),
         calculationBase: saved.calculationBase,
         filterPeriod: saved.filterPeriod,
-        adsVatAsCost: saved.adsVatAsCost,
+        adsVat: adsVatSettingsOf(saved),
       }),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/tax/settings/ads-vat — thuế GTGT quảng cáo của MỘT sàn.
+// Body: { platform, enabled?, ratePercent? } — trường bỏ trống giữ nguyên. ratePercent = null, hoặc
+// bằng đúng mức mặc định hôm nay → về mặc định: shop không chủ ý chọn mức khác thì vẫn tự đổi theo
+// luật (Shopee 8 % hết hiệu lực 31/12/2026) thay vì bị ghim ở mức cũ.
+router.put("/settings/ads-vat", async (req: AuthRequest, res, next) => {
+  try {
+    const ownerId = req.ownerId!;
+    const { platform, enabled, ratePercent } = req.body ?? {};
+    if (!isAdsVatPlatform(platform)) {
+      res.status(400).json({ error: "Sàn không hợp lệ" });
+      return;
+    }
+    if (enabled !== undefined && typeof enabled !== "boolean") {
+      res.status(400).json({ error: "Lựa chọn thuế GTGT quảng cáo không hợp lệ" });
+      return;
+    }
+    let rate: number | null | undefined = undefined;
+    if (ratePercent === null) {
+      rate = null;
+    } else if (ratePercent !== undefined) {
+      if (typeof ratePercent !== "number" || !Number.isFinite(ratePercent) || ratePercent < 0 || ratePercent > 99.99) {
+        res.status(400).json({ error: "% thuế quảng cáo phải là số từ 0 đến 99,99" });
+        return;
+      }
+      const rounded = Math.round(ratePercent * 100) / 10_000;
+      rate = rounded === adsVatRate(platform, toBusinessDateKey(new Date())) ? null : rounded;
+    }
+
+    const columns = adsVatColumns(platform, { enabled, rate });
+    const saved = await prisma.shopTaxSetting.upsert({
+      where: { ownerId },
+      create: { ownerId, ...columns },
+      update: columns,
+    });
+    res.json({ adsVat: serializeAdsVat(adsVatSettingsOf(saved)) });
   } catch (err) {
     next(err);
   }

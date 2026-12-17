@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   Loader2,
-  Megaphone,
   Percent,
   Save,
   ShieldCheck,
@@ -12,16 +11,17 @@ import {
   Wallet,
 } from "lucide-react";
 
+import { AdsVatCard } from "@/components/invoicing/ads-vat-card";
 import { SettingsShell } from "@/components/settings/settings-shell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   ApiError,
   fetchTaxSettings,
   saveTaxSettings,
+  type AdsVatPlatformDTO,
   type TaxCalculationBase,
   type TaxFilterPeriod,
 } from "@/lib/api";
@@ -29,14 +29,15 @@ import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
 /**
- * THUẾ BỔ SUNG — trang cấu hình TINH GỌN 2 khối (đã bỏ khối "Đối tượng chịu
+ * THUẾ BỔ SUNG — trang cấu hình TINH GỌN 3 khối (đã bỏ khối "Đối tượng chịu
  * thuế" trung gian; chủ shop chọn thẳng cơ sở tính):
  *
  *   1. THUẾ BỔ SUNG ƯỚC TÍNH (trọng tâm): ô nhập %, cơ sở tính
  *      [% Lợi nhuận (mặc định) | % Doanh thu], kỳ áp dụng [Tháng/Quý/Năm].
  *      Lưu về backend để helper tài chính (tax-config.ts) đọc khi tính Lợi
  *      nhuận ròng ở Báo cáo dòng tiền và Lãi/Lỗ Thực Hiện.
- *   2. THUẾ SÀN TMĐT 1.5% (chỉ đọc, dưới cùng): hằng số theo luật, hệ thống
+ *   2. THUẾ GTGT QUẢNG CÁO theo từng sàn (components/invoicing/ads-vat-card.tsx).
+ *   3. THUẾ SÀN TMĐT 1.5% (chỉ đọc, dưới cùng): hằng số theo luật, hệ thống
  *      tự trích trên doanh thu gốc — người dùng không cần tương tác.
  */
 
@@ -76,16 +77,9 @@ export default function TaxSettingsPage() {
     useState<TaxCalculationBase>("PROFIT");
   const [filterPeriod, setFilterPeriod] = useState<TaxFilterPeriod>("MONTH");
   const [platformTaxPercent, setPlatformTaxPercent] = useState(1.5);
-  // Thuế GTGT quảng cáo tính vào chi phí — lưu ngay khi gạt (không chờ nút Lưu của khối trên).
-  const [adsVatAsCost, setAdsVatAsCost] = useState(true);
-  const [savingAdsVat, setSavingAdsVat] = useState(false);
-  // Cấu hình ĐÃ LƯU gần nhất của khối "Thuế bổ sung" — công tắc bên dưới gửi kèm đúng các số
-  // này (API lưu cả bộ), để gạt công tắc không vô tình lưu luôn số đang gõ dở ở khối trên.
-  const [savedCore, setSavedCore] = useState<{
-    customTaxPercent: number;
-    calculationBase: TaxCalculationBase;
-    filterPeriod: TaxFilterPeriod;
-  }>({ customTaxPercent: 0, calculationBase: "PROFIT", filterPeriod: "MONTH" });
+  // Thuế GTGT quảng cáo theo từng sàn — lưu riêng (không chờ nút Lưu của khối trên). Rỗng khi
+  // máy chủ chưa lên bản mới → ẩn thẻ.
+  const [adsVat, setAdsVat] = useState<AdsVatPlatformDTO[]>([]);
 
   useEffect(() => {
     fetchTaxSettings()
@@ -94,12 +88,7 @@ export default function TaxSettingsPage() {
         setCalculationBase(r.settings.calculationBase);
         setFilterPeriod(r.settings.filterPeriod);
         setPlatformTaxPercent(r.settings.platformTaxPercent);
-        setAdsVatAsCost(r.settings.adsVatAsCost ?? true);
-        setSavedCore({
-          customTaxPercent: r.settings.customTaxPercent,
-          calculationBase: r.settings.calculationBase,
-          filterPeriod: r.settings.filterPeriod,
-        });
+        setAdsVat(r.settings.adsVat ?? []);
       })
       .catch((err) => {
         if (!(err instanceof ApiError && err.status === 401)) {
@@ -126,11 +115,6 @@ export default function TaxSettingsPage() {
         filterPeriod,
       });
       setCustomPercentInput(String(r.settings.customTaxPercent));
-      setSavedCore({
-        customTaxPercent: r.settings.customTaxPercent,
-        calculationBase: r.settings.calculationBase,
-        filterPeriod: r.settings.filterPeriod,
-      });
       toast.success(
         "Đã lưu cấu hình thuế — Báo cáo dòng tiền và Lãi/Lỗ Thực Hiện sẽ dùng số mới"
       );
@@ -140,25 +124,6 @@ export default function TaxSettingsPage() {
       );
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleToggleAdsVat(next: boolean) {
-    const prev = adsVatAsCost;
-    setAdsVatAsCost(next);
-    setSavingAdsVat(true);
-    try {
-      await saveTaxSettings({ ...savedCore, adsVatAsCost: next });
-      toast.success(
-        next
-          ? "Đã bật — báo cáo cộng thuế GTGT quảng cáo vào chi phí"
-          : "Đã tắt — báo cáo không cộng thuế GTGT quảng cáo"
-      );
-    } catch (err) {
-      setAdsVatAsCost(prev);
-      toast.error(err instanceof ApiError ? err.message : "Không lưu được lựa chọn");
-    } finally {
-      setSavingAdsVat(false);
     }
   }
 
@@ -301,39 +266,17 @@ export default function TaxSettingsPage() {
             </CardContent>
           </Card>
 
-          {/* ===== THUẾ GTGT QUẢNG CÁO (26/11/2026) — sàn cộng thêm lúc nạp tiền quảng cáo ===== */}
-          <Card className="max-w-2xl shadow-sm">
-            <CardHeader className="border-b pb-3">
-              <CardTitle className="flex flex-wrap items-center gap-2">
-                <Megaphone className="size-5 text-slate-500" />
-                Thuế GTGT quảng cáo
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 pt-5">
-              <div className="flex items-start justify-between gap-4">
-                <div className="space-y-1">
-                  <Label htmlFor="ads-vat-as-cost">Tính thuế GTGT quảng cáo vào chi phí</Label>
-                  <p className={TEXT_SUB}>
-                    Khi bạn nạp tiền quảng cáo, sàn cộng thêm thuế GTGT (TikTok 10%, Shopee 8%)
-                    ngoài số tiền quảng cáo. Bật: Báo cáo dòng tiền, Tổng quan và Lãi/Lỗ cộng
-                    thêm khoản thuế này vào chi phí — đúng với tiền thật bạn bỏ ra.
-                  </p>
-                  <p className={TEXT_SUB}>
-                    Shop là công ty kê khai khấu trừ thuế GTGT (thuế này được trừ lại khi kê
-                    khai) thì tắt.
-                  </p>
-                </div>
-                <Switch
-                  id="ads-vat-as-cost"
-                  checked={adsVatAsCost}
-                  disabled={savingAdsVat}
-                  onCheckedChange={handleToggleAdsVat}
-                />
-              </div>
-            </CardContent>
-          </Card>
+          {/* ===== THUẾ GTGT QUẢNG CÁO — theo từng sàn, sàn cộng thêm lúc nạp tiền quảng cáo ===== */}
+          {adsVat.length > 0 && (
+            <AdsVatCard
+              items={adsVat}
+              onSaved={(saved) =>
+                setAdsVat((list) => list.map((x) => (x.platform === saved.platform ? saved : x)))
+              }
+            />
+          )}
 
-          {/* ===== KHỐI 2 (CHỈ ĐỌC): THUẾ SÀN TMĐT — PHÍ CỨNG THEO LUẬT ===== */}
+          {/* ===== KHỐI 3 (CHỈ ĐỌC): THUẾ SÀN TMĐT — PHÍ CỨNG THEO LUẬT ===== */}
           <Card className="max-w-2xl shadow-sm">
             <CardHeader className="border-b pb-3">
               <CardTitle className="flex flex-wrap items-center gap-2">
