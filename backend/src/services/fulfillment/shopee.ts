@@ -40,6 +40,7 @@ import {
   downloadShippingDocument,
   getMassShippingParameter,
   getMassTrackingNumber,
+  getOrderDetail,
   getOrderPackages,
   getShippingDocumentParameter,
   getShippingDocumentResult,
@@ -586,6 +587,12 @@ export const shopeeFulfillment: FulfillmentAdapter = {
       }
     }
     return out;
+  },
+
+  async fetchOrderNotes(channel, orderCodes) {
+    const { accessToken, shopId } = await getValidShopeeAccessToken(channel);
+    const details = await getOrderDetail(accessToken, shopId, orderCodes);
+    return new Map(details.map((d) => [d.order_sn, { buyer: d.message_to_seller, seller: d.note }]));
   },
 
   async fetchLabels(channel, orders, opts?: LabelFetchOptions): Promise<LabelFetchResult> {

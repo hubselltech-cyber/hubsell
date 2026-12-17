@@ -68,14 +68,15 @@ describe("khối chú thích — chỉ in khi có", () => {
     expect(table(buildBlocks(facts(), ON)).rows[0]).toEqual({
       quantity: 1,
       parts: [
-        { text: "AT01", bold: true },
-        { text: "Đen, L", bold: false },
+        { role: "variant", text: "Đen, L", bold: false },
+        { role: "sku", text: "AT01", bold: true },
       ],
       location: null,
     });
     const full = { ...ON, pickTable: { on: true, sku: true, variant: true, name: true, location: true } };
     expect(table(buildBlocks(facts(), full)).rows[0].location).toBe("Kệ A1");
-    expect(table(buildBlocks(facts(), full)).rows[0].parts).toHaveLength(3);
+    // Thứ tự anh Trung chốt 17/12/2026: tên sản phẩm → phân loại → SKU.
+    expect(table(buildBlocks(facts(), full)).rows[0].parts.map((p) => p.text)).toEqual(["Áo thun", "Đen, L", "AT01"]);
     expect(types(buildBlocks(facts(), { ...ON, pickTable: { ...ON.pickTable, on: false } }))).toEqual([]);
   });
 
@@ -89,14 +90,14 @@ describe("rowParts — không bao giờ in dòng trống", () => {
   const opts = DEFAULT_PRINT_TEMPLATE.pickTable; // mã + phân loại
   const base = { quantity: 1, location: null };
   it("thiếu mã người bán → phân loại", () => {
-    expect(rowParts({ ...base, sku: null, variant: "Đen", name: "Áo" }, opts)).toEqual([{ text: "Đen", bold: false }]);
+    expect(rowParts({ ...base, sku: null, variant: "Đen", name: "Áo" }, opts)).toEqual([{ role: "variant", text: "Đen", bold: false }]);
   });
   it("thiếu cả mã lẫn phân loại → tên, dù cột tên đang tắt", () => {
-    expect(rowParts({ ...base, sku: null, variant: null, name: "Áo" }, opts)).toEqual([{ text: "Áo", bold: false }]);
+    expect(rowParts({ ...base, sku: null, variant: null, name: "Áo" }, opts)).toEqual([{ role: "name", text: "Áo", bold: false }]);
   });
   it("tắt hết cột mà dòng có đủ → lùi về phân loại", () => {
     const off = { on: true, sku: false, variant: false, name: false, location: false };
-    expect(rowParts({ ...base, sku: "A", variant: "Đen", name: "Áo" }, off)).toEqual([{ text: "Đen", bold: false }]);
+    expect(rowParts({ ...base, sku: "A", variant: "Đen", name: "Áo" }, off)).toEqual([{ role: "variant", text: "Đen", bold: false }]);
   });
 });
 

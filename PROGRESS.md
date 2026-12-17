@@ -6,6 +6,17 @@
 
 ---
 
+## Phiên 17/12 (~14:15–15:00) — Ghi chú khách / người bán không lên phiếu — ĐÃ SỬA Ở MÁY, CHƯA commit / push
+
+- Đo prod: lời khách nhắn về đủ, tem SPX Express vẽ được 11 / 11. Hở hai chỗ: (1) người bán gõ ghi chú sau khi đơn về thì Hubsell không biết → nay hỏi lại sàn ngay trước khi in (1 lệnh / 50 đơn); (2) tem "Điểm nhận hàng" chưa có khuôn → thêm khuôn, vẽ thử 14 / 14 tem thật đạt.
+- Chưa có mã đơn cụ thể khách báo. Chi tiết `docs/CHU-THICH-VAN-DON-KHAO-SAT.md` mục 10.49.
+
+## Phiên 17/12 (~13:20–14:10) — Thiết lập phiếu in: SKU bị cắt "…", sai thứ tự — ĐÃ SỬA Ở MÁY, CHƯA commit / push / OTA
+
+- Gốc: mỗi sản phẩm bị ép một dòng, SKU tối đa 55 % bề rộng. Nay thứ tự tên → phân loại → SKU, tự xuống dòng, SKU + phân loại không bao giờ bị cắt; thiếu chỗ thì tên nhường. Web + app đổi thứ tự ô tích, thêm đơn mẫu "Tên, SKU dài". Không migration, không gọi sàn.
+- Kiểm: 212 test máy chủ, 2.400 khung ngẫu nhiên, soi màn web. Chưa in giấy / tem thật. Chi tiết `docs/CHU-THICH-VAN-DON-KHAO-SAT.md` mục 10.48.
+- ⏳ Anh cho push (máy chủ + web); app chỉ đổi thứ tự ô tích, cần OTA riêng.
+
 ## Phiên 17/12 (~10:40–11:05) — Phiếu nhặt hàng: bỏ dòng "N phân loại", nút Bảng / Lưới, xếp nhiều phân loại trước — "Commit + push" — ĐÃ PUSH
 
 - Anh gửi ảnh lưới chạy với đơn thật, xin ba ý trên. Hỏa tốc tách thành khối riêng để các thẻ còn lại đều hàng. Thêm bảng theo sản phẩm. Chỉ đổi web, không OTA.

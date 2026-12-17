@@ -2164,3 +2164,39 @@ trên tờ xem trước chưa bấm tới (hai điểm sau đã soi ở lượt 
   ghi chú của đơn ở Chi tiết đơn hàng. Máy còn 1.6.0 trở xuống không nhận. Cách in không đổi.
 - **Rút lại:** `npx eas-cli update:republish --channel production` chọn nhóm `5bd93617`; khách mở lại app hai lần là về bản cũ.
 - **Chưa:** máy thật iOS / Android, cỡ chữ lớn 1,2× — bản đẩy đi mới soi trên bản web của app ở máy.
+
+### 10.48 Mã SKU bị cắt "…" + sai thứ tự (17/12) — Ở MÁY, CHƯA PUSH / CHƯA OTA
+
+Anh Trung 17/12 (kèm ảnh tem SPX in khổ 76 × 100): "Khách báo là mã sku hoặc mã đơn hàng bị cắt ngắn dẫn tới không đọc được… thứ tự
+phải là Tên sản phẩm --> Tên phân loại --> SKU".
+
+- **Gốc:** `drawRow` cũ ép mỗi sản phẩm vào MỘT dòng, mẩu đứng đầu (SKU) tối đa 55 % bề rộng → mã 26 ký tự thành "XẢ HYGIENE 1L-CA…"
+  dù ô còn trống hơn 80 %. Thứ tự SKU → phân loại → tên ghi cứng trong `rowParts`. Mã ĐƠN HÀNG trên tem là chữ của sàn, Hubsell không cắt.
+- **Sửa:** tệp mới `layout/rows.ts` thay `drawRow` / `fitTable`; luật ở `docs/CHU-THICH-VAN-DON.md` mục 2. Không bỏ phân loại kể cả khi có SKU
+  (có shop đặt chung một SKU cho nhiều phân loại). Cỡ chữ trần 9 → 11 pt; từ 9 pt ưu tiên cỡ mà SKU nằm trọn một dòng; mã dài hơn cả
+  dòng ngắt sau dấu nối. Vị trí kệ dài lấy dòng riêng. Bộ chèn cũ (`label-overlay`, TikTok) dùng chung bộ xếp này.
+- **Màn web + app:** ô tích theo đúng thứ tự in; thêm đơn mẫu "Tên, SKU dài" (dãy mẫu cũ toàn mã ngắn nên xem trước không lộ lỗi).
+- **Không đổi:** khách đang tắt cột Tên thì vẫn tắt (có shop tắt vì hàng nhạy cảm); mặc định cột Tên vẫn TẮT. Không migration, không gọi sàn.
+- **Đã kiểm:** tem mẫu × năm kiểu; 2.400 khung dữ liệu ngẫu nhiên (1 → 45 món, phông thật): không mất SKU / phân loại, không đè chữ, không lọt
+  khung; mô phỏng 76 mm, 203 dpi, ngưỡng 200 đọc được; đơn 1–3 món dưới 3 ms. **Chưa:** tem thật, in ra giấy, app trên máy thật.
+
+### 10.49 "Chú thích của khách và người bán vẫn không in được" (17/12) — Ở MÁY, CHƯA PUSH
+
+Anh Trung 17/12: "chú thích của khách và người bán ghi nhập trên sàn vẫn không thể in được lên phiếu đơn". Đã đo trên production (chỉ đọc,
+không in nội dung ghi chú) — **đừng đo lại:**
+
+| Kiểm | Kết quả |
+|---|---|
+| Lời khách nhắn có về Hubsell không | CÓ. 300 đơn gần nhất của shop báo lỗi: sàn 9, Hubsell đủ 9 |
+| Ghi chú người bán Shopee | 23.000+ đơn tạo từ 11/12: 0 ghi chú. KHÔNG phải hỏng: công tắc bật, sàn trả khóa `note` 50 / 50 (gian ANO), và 300 đơn của shop báo lỗi trên CHÍNH Shopee cũng không có ghi chú nào |
+| Có ghi chú thì tem thật có vẽ được không | 12 tem đã in của shop đó, chạy qua bộ in bản production: 11 tem SPX Express vẽ đủ (cỡ 13, không cắt); 1 tem "Điểm nhận hàng" không có khuôn → in nguyên phiếu sàn |
+
+Chưa chỉ ra được ĐÚNG đơn khách nói (chưa có mã đơn). Hai chỗ hở có thật, đã sửa cả hai:
+1. **Ghi chú gõ sau khi đơn về (10.40, hướng 1):** `label-print/refresh-notes.ts` hỏi lại sàn trước khi chia đường. 1 lệnh / 50 đơn / gian mỗi
+   lượt in; đơn không có chỗ in ghi chú thì không hỏi. Mức 2 (bảng đơn thấy sớm) vẫn chưa làm.
+2. **Khuôn `shopee-pickup-point` (Điểm nhận hàng):** 14 tem / 4 gian trùng nhau tới từng số, chân tem L7,9 B5,8 R288,4 T33,3; vẽ thử trên cả 14
+   tem thật: ghi chú 27 ký tự cỡ 14, 116 ký tự cỡ 9, không cắt dòng nào của sàn, cách mã gần nhất 155 pt.
+
+**Vẫn không in ghi chú:** SPX Instant (233 đơn / 4 ngày; nét kẻ 17,7 và 8,3, dòng chỉ dẫn giao hàng ngay đáy → hết chỗ), Giao Hàng Nhanh, GHN -
+Hàng Cồng Kềnh, Viettel Post; TikTok khi shop tắt "In thêm thông tin đóng hàng" (anh chốt 10/12: phiếu TikTok đã có sẵn).
+**Kiểm:** 218 ca xanh; in trọn một lượt 4 đơn với sàn giả lập: trước 0 tờ, sau đúng 2 tờ có ghi chú, 1 lệnh hỏi. **Chưa:** chạy với sàn thật, in giấy.

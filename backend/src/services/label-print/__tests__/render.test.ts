@@ -186,7 +186,7 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(resolveMold(ChannelName.LAZADA, A6, { ...real, carrier: "J&T VN" })).toBeNull();
     // Khổ trang lạ (A5, tem 100 × 150 xoay ngang…) → không vẽ.
     expect(resolveMold(ChannelName.TIKTOK, { width: 420, height: 595 }, real)).toBeNull();
-    expect(realMoldCarriers(ChannelName.SHOPEE)).toEqual(["SPX Express", "SPX Express - Trong Ngày", "Giao Hàng Nhanh", "GHN - Hàng Cồng Kềnh", "Viettel Post"]);
+    expect(realMoldCarriers(ChannelName.SHOPEE)).toEqual(["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng", "Giao Hàng Nhanh", "GHN - Hàng Cồng Kềnh", "Viettel Post"]);
     expect(realMoldCarriers(ChannelName.TIKTOK)).toBeNull();
     expect(realMoldCarriers(ChannelName.LAZADA)).toBeNull();
     // Máy dev / xem trước (cho dùng khuôn mẫu) vẫn gặp khuôn mẫu trước.

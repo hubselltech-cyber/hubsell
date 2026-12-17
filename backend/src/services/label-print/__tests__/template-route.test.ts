@@ -293,7 +293,7 @@ describe("mẫu chỉ in ghi chú", () => {
     order(platform, { shippingCarrierName: SPX, sellerNote: "Tặng kèm 1 móc khóa", ...over });
 
   it("hãng hiện trên màn cho shop bật in thêm: Shopee chỉ hãng có chân tem / mẫu khuyết (mẫu Chuẩn chỉ chèn ở đuôi), TikTok mọi hãng", () => {
-    expect(annotatableCarriers("SHOPEE")).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
+    expect(annotatableCarriers("SHOPEE")).toEqual(["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng"]);
     expect(annotatableCarriers("TIKTOK")).toBeNull();
     expect(annotatableCarriers("LAZADA")).toBeNull();
     expect(tailOnlyFor("SHOPEE", "inside", "SPX Express", { allowSample: false })).toEqual({ hasFooter: true });
@@ -310,7 +310,7 @@ describe("mẫu chỉ in ghi chú", () => {
   });
 
   it("sàn / hãng nào có mẫu này: PRODUCTION chỉ Shopee · SPX (khuôn có chân tem)", () => {
-    expect(notesOnlyScope("SHOPEE", { allowSample: false })).toEqual({ carriers: ["SPX Express", "SPX Express - Trong Ngày"] });
+    expect(notesOnlyScope("SHOPEE", { allowSample: false })).toEqual({ carriers: ["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng"] });
     expect(notesOnlyScope("TIKTOK", { allowSample: false })).toBeNull();
     expect(notesOnlyScope("LAZADA", { allowSample: false })).toBeNull();
     expect(notesOnlyFits("SHOPEE", "SPX Express - Trong Ngày", { allowSample: false })).toBe(true);

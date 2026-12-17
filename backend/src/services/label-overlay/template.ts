@@ -12,6 +12,7 @@
 // ============================================================
 
 import { ChannelName } from "@prisma/client";
+import type { TableRow } from "../label-print/layout/content";
 
 export interface LabelTemplate {
   /** Bật thay bảng sản phẩm của sàn bằng bảng gọn của Hubsell. */
@@ -104,17 +105,17 @@ export interface OverlayRow {
 }
 
 /**
- * Chữ của một dòng theo các cột đang bật. Dòng không có mã người bán mà chỉ bật SKU thì
+ * Chữ của một dòng theo các cột đang bật, thứ tự TÊN · PHÂN LOẠI · SKU (cùng thứ tự với mẫu mới). Dòng không có mã người bán mà chỉ bật SKU thì
  * lùi về phân loại rồi tên — không bao giờ in dòng trống (kho không biết lấy món gì).
  */
-export function rowText(row: OverlayRow, t: Pick<LabelTemplate, "showSku" | "showVariant" | "showName">) {
-  const parts: { text: string; bold: boolean }[] = [];
-  if (t.showSku && row.sku) parts.push({ text: row.sku, bold: true });
-  if (t.showVariant && row.variant) parts.push({ text: row.variant, bold: parts.length === 0 });
-  if (t.showName && row.name) parts.push({ text: row.name, bold: false });
-  if (parts.length === 0) {
-    const fallback = row.sku ?? row.variant ?? row.name;
-    parts.push({ text: fallback || "(không có mã)", bold: true });
-  }
-  return parts;
+export function rowText(row: OverlayRow, t: Pick<LabelTemplate, "showSku" | "showVariant" | "showName">): TableRow["parts"] {
+  const parts: TableRow["parts"] = [];
+  const sku = t.showSku && row.sku ? row.sku : null;
+  if (t.showName && row.name) parts.push({ role: "name", text: row.name, bold: false });
+  if (t.showVariant && row.variant) parts.push({ role: "variant", text: row.variant, bold: !sku });
+  if (sku) parts.push({ role: "sku", text: sku, bold: true });
+  if (parts.length > 0) return parts;
+  if (row.sku) return [{ role: "sku", text: row.sku, bold: true }];
+  if (row.variant) return [{ role: "variant", text: row.variant, bold: true }];
+  return [{ role: "name", text: row.name || "(không có mã)", bold: true }];
 }

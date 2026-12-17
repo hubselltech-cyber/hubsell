@@ -158,6 +158,11 @@ export interface FulfillmentAdapter {
    * sẵn ngay (kênh offline / sàn cấp mã ngay lúc sắp xếp).
    */
   probeLabelReadiness?(channel: Channel, orders: FulfillOrderRef[]): Promise<LabelReadiness>;
+  /**
+   * Ghi chú HIỆN TẠI trên sàn của các đơn (tối đa 50 mã / lượt = 1 lệnh đọc), theo mã đơn: lời nhắn người mua + ghi chú
+   * người bán. `undefined` = sàn không trả trường đó. Không cài = in theo ghi chú đang lưu.
+   */
+  fetchOrderNotes?(channel: Channel, orderCodes: string[]): Promise<Map<string, { buyer?: string; seller?: string }>>;
   /** Tải vận đơn PDF chính chủ cho nhiều đơn của cùng gian. */
   fetchLabels(channel: Channel, orders: FulfillOrderRef[], opts?: LabelFetchOptions): Promise<LabelFetchResult>;
 }

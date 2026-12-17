@@ -141,10 +141,11 @@ export const BLOCK_OPTIONS: { key: BlockKey; title: string; hint: string }[] = [
 
 export type TableColumnKey = "sku" | "variant" | "name" | "location";
 
+/** Thứ tự = ĐÚNG thứ tự in trên phiếu (anh Trung 17/12/2026): tên → phân loại → SKU. */
 export const TABLE_COLUMNS: { key: TableColumnKey; title: string }[] = [
-  { key: "sku", title: "Mã SKU" },
-  { key: "variant", title: "Phân loại" },
   { key: "name", title: "Tên sản phẩm" },
+  { key: "variant", title: "Phân loại" },
+  { key: "sku", title: "Mã SKU" },
   { key: "location", title: "Vị trí kệ" },
 ];
 
@@ -295,6 +296,7 @@ const FEATURED_SAMPLES: { key: string; label: string }[] = [
   { key: "C", label: "3 món" },
   { key: "E", label: "20 món" },
   { key: "F", label: "45 món" },
+  { key: "G", label: "Tên, SKU dài" },
   { key: "O", label: "Ghi chú ngắn" },
   { key: "K", label: "Ghi chú dài" },
   { key: "L", label: "Hỏa tốc" },

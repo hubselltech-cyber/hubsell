@@ -79,7 +79,7 @@ export const PRINT_SAMPLES: PrintSample[] = [
   {
     key: "G",
     title: "Tên rất dài",
-    hint: "Cắt … đúng chỗ, không đè cột",
+    hint: "Tự xuống dòng; SKU in đủ, tên mới được rút",
     facts: facts("G", [
       line(0, { sku: "BO-THE-THAO-NAM-NU-MUA-HE-2026-XANH-NAVY-XL", variant: "Xanh navy, XL, Cổ tròn", name: LONG_NAME }),
       line(1, { name: LONG_NAME, quantity: 2 }),

@@ -22,6 +22,7 @@ import {
   templateOf,
   type PrintTemplate,
   type PrintTemplateState,
+  TABLE_COLUMNS,
 } from "../label-template";
 
 /** Chạy (không cần RN): từ backend/  npx tsx --test ../hubsell-mobile/src/lib/__tests__/label-template.test.ts */
@@ -245,4 +246,8 @@ test("câu báo sau in: in gọn thì không nói gì; có tờ kèm / vận đ�
   assert.match(both[1], /^1\.200 vận đơn chưa in được chú thích/);
   // Máy chủ cũ không trả hai mục này.
   assert.deepEqual(annotateNotices({}), []);
+});
+
+test("cột của bảng: thứ tự trên màn đúng bằng thứ tự in — tên → phân loại → SKU (anh Trung 17/12/2026)", () => {
+  assert.deepEqual(TABLE_COLUMNS.map((c) => c.key), ["name", "variant", "sku", "location"]);
 });

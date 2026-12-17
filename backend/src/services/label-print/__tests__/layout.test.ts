@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { BlockContent, TableRow } from "../layout/content";
 import { composeFooter, composeSheets, composeZone, planFooter } from "../layout/compose";
-import { fitTable, SIZES_TWO_COL } from "../layout/fit";
 import { printable, truncateEnd, truncateStart, wrapText } from "../layout/measure";
 import { expectInside, fakeMeasurer } from "./helpers";
 import type { Composed, DrawOp, Frame } from "../layout/ops";
+import { fitRows } from "../layout/rows";
 
 const ZONE: Frame = { width: 280, height: 124 };
 const row = (i: number, over: Partial<TableRow> = {}): TableRow => ({
   quantity: (i % 3) + 1,
   parts: [
-    { text: `SKU-${i}`, bold: true },
-    { text: "Đen, L", bold: false },
+    { role: "variant", text: "Đen, L", bold: false },
+    { role: "sku", text: `SKU-${i}`, bold: true },
   ],
   location: null,
   ...over,
@@ -24,20 +24,87 @@ const tableOf = (n: number, over: Partial<TableRow> = {}): BlockContent => {
 const texts = (ops: DrawOp[]) => ops.filter((o): o is Extract<DrawOp, { op: "text" }> => o.op === "text");
 const skuCount = (c: Composed) => texts(c.ops).filter((t) => t.bold && t.text.startsWith("SKU-")).length;
 
-describe("fitTable", () => {
-  it("ít dòng: một cột cỡ lớn nhất; nhiều hơn: co chữ rồi mới chia cột; quá nữa: null", () => {
-    expect(fitTable(3, 100)).toEqual({ columns: 1, size: 9, rowHeight: 11.6 });
-    expect(fitTable(10, 100)?.columns).toBe(1);
-    expect(fitTable(10, 100)!.size).toBeLessThan(9);
-    expect(fitTable(20, 100)?.columns).toBe(2);
-    expect(fitTable(200, 100)).toBeNull();
-    expect(fitTable(1, 2)).toBeNull();
+describe("fitRows — SKU không bao giờ bị cắt (khách báo 17/12)", () => {
+  const m = fakeMeasurer;
+  const NAME = "Nước xả vải Hygiene Thái Lan đậm đặc hương thơm lâu, mềm vải, chống nhăn, an toàn cho da nhạy cảm";
+  const full = (i: number, sku: string | null, variant: string | null = `Hương số ${i}, Chai 1 lít`): TableRow => ({
+    quantity: 1 + (i % 3),
+    parts: [
+      { role: "name", text: NAME, bold: false },
+      ...(variant ? [{ role: "variant" as const, text: variant, bold: false }] : []),
+      ...(sku ? [{ role: "sku" as const, text: sku, bold: true }] : []),
+    ],
+    location: null,
   });
-  it("biên: đúng số dòng tối đa của hai cột cỡ nhỏ nhất thì vừa, thêm một dòng thì tràn", () => {
-    const min = SIZES_TWO_COL[SIZES_TWO_COL.length - 1];
-    const max = Math.floor(100 / (min + 2.6)) * 2;
-    expect(fitTable(max, 100)).not.toBeNull();
-    expect(fitTable(max + 1, 100)).toBeNull();
+  const area = (width: number, height: number) => ({ x: 4, y: 4, width, bottom: 4 + height });
+  const boldText = (ops: DrawOp[]) => texts(ops).filter((t) => t.bold && !/^x\d+$/.test(t.text)).map((t) => t.text).join(" ");
+  const allText = (ops: DrawOp[]) => texts(ops).map((t) => t.text).join(" ");
+
+  it("ca của khách: ô hàng hóa tem Shopee, một món SKU 26 ký tự → SKU nằm trọn một dòng, thứ tự tên → phân loại → SKU", () => {
+    const fit = fitRows(m, [full(1, "XẢ HYGIENE 1L-CAM SUNSHINE")], area(192, 112))!;
+    const t = texts(fit.ops);
+    expect(allText(fit.ops)).not.toContain("…");
+    const nameY = t.find((x) => x.text.startsWith("Nước xả"))!.y;
+    const variantY = t.find((x) => x.text.startsWith("Hương số"))!.y;
+    const sku = t.find((x) => x.text === "XẢ HYGIENE 1L-CAM SUNSHINE")!;
+    expect(nameY).toBeLessThan(variantY);
+    expect(variantY).toBeLessThanOrEqual(sku.y);
+    expect(sku.size).toBeGreaterThanOrEqual(9);
+    // Ô số lượng nằm cùng dòng với SKU.
+    expect(t.find((x) => x.text === "x2")!.y).toBeCloseTo(sku.y, 5);
+  });
+
+  it.each([1, 2, 3, 5, 8, 12, 16])("%i món, mọi bề rộng khung: hoặc in đủ SKU + phân loại từng món, hoặc báo tràn", (n) => {
+    const rows = Array.from({ length: n }, (_, i) => full(i, `BO-THE-THAO-NAM-NU-2026-XANH-NAVY-${i}`));
+    for (const [w, h] of [[192, 112], [231, 36], [269, 120], [270, 210]]) {
+      const fit = fitRows(m, rows, area(w, h));
+      if (!fit) continue;
+      const glued = boldText(fit.ops).replace(/ /g, "");
+      const plain = allText(fit.ops);
+      for (let i = 0; i < n; i++) {
+        expect(glued, `${w}×${h}`).toContain(`BO-THE-THAO-NAM-NU-2026-XANH-NAVY-${i}`);
+        expect(plain.replace(/ · /g, " "), `${w}×${h}`).toMatch(new RegExp(`Hương số ${i}, Chai 1 lít`.replace(/ /g, "\\s")));
+      }
+      for (const t of texts(fit.ops)) {
+        expect(t.x + m.width(t.text, t.size, t.bold)).toBeLessThanOrEqual(4 + w + 0.01);
+        expect(t.y).toBeLessThanOrEqual(4 + h + 0.01);
+      }
+    }
+  });
+
+  it("SKU dài hơn cả dòng: ngắt sau dấu nối, ghép lại đủ từng ký tự", () => {
+    const sku = "BO-THE-THAO-NAM-NU-MUA-HE-2026-XANH-NAVY-XL";
+    const fit = fitRows(m, [full(1, sku)], area(192, 112))!;
+    const lines = texts(fit.ops).filter((t) => t.bold && !/^x\d+$/.test(t.text));
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.map((l) => l.text).join("")).toBe(sku);
+    for (const l of lines.slice(0, -1)) expect(l.text.endsWith("-")).toBe(true);
+  });
+
+  it("chật chỗ: TÊN nhường trước (rút …); dòng không có SKU vẫn còn tên để nhận ra món", () => {
+    const rows = [full(0, "SKU-0"), full(1, "SKU-1"), full(2, null, null), full(3, null, "Đen")];
+    const fit = fitRows(m, rows, area(192, 60))!;
+    const cut = texts(fit.ops).filter((t) => t.text.endsWith("…"));
+    expect(cut.length).toBeGreaterThan(0);
+    for (const t of cut) expect(t.text.startsWith("Nước")).toBe(true);
+    expect(texts(fit.ops).filter((t) => t.text.startsWith("Nước")).length).toBeGreaterThanOrEqual(2);
+    expect(boldText(fit.ops)).toContain("SKU-1");
+  });
+
+  it("vị trí kệ dài: lấy dòng riêng, không cắt; SKU vẫn đủ", () => {
+    const row = { ...full(1, "AT01-DEN-L", "Đen, L"), location: "Kho Bình Tân › Kệ A1 › Tầng 2" };
+    const fit = fitRows(m, [row], area(192, 112))!;
+    expect(texts(fit.ops).some((t) => t.text === "Kho Bình Tân › Kệ A1 › Tầng 2")).toBe(true);
+    expect(boldText(fit.ops)).toContain("AT01-DEN-L");
+  });
+
+  it("chữ co dần khi nhiều dòng; quá sức chứa → null", () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => row(i));
+    expect(fitRows(m, rows(3), area(272, 100))).toMatchObject({ columns: 1, size: 11 });
+    expect(fitRows(m, rows(10), area(272, 100))!.size).toBeLessThan(9);
+    expect(fitRows(m, rows(20), area(272, 100))!.columns).toBe(2);
+    expect(fitRows(m, rows(200), area(272, 100))).toBeNull();
+    expect(fitRows(m, rows(1), area(272, 2))).toBeNull();
   });
 });
 
@@ -108,13 +175,19 @@ describe("composeZone", () => {
     expect(texts(one.ops).find((t) => t.text === "x1")?.ink).toBe("black");
   });
 
-  it("số lượng nằm ở CUỐI dòng: mã SKU bắt đầu sát mép trái, ô số lượng sát mép phải (anh Trung 10/12)", () => {
+  it("số lượng nằm ở CUỐI dòng SKU, sát mép phải; dòng bắt đầu sát mép trái bằng phân loại (anh Trung 10/12, 17/12)", () => {
     const c = composeZone([tableOf(3, { quantity: 2 })], ZONE, m);
     const sku = texts(c.ops).filter((t) => t.text.startsWith("SKU-"));
     const qty = texts(c.ops).filter((t) => t.text === "x2");
     expect(sku).toHaveLength(3);
     expect(qty).toHaveLength(3);
-    for (const t of sku) expect(t.x).toBeLessThan(8);
+    const variant = texts(c.ops).filter((t) => t.text === "Đen, L");
+    expect(variant).toHaveLength(3);
+    for (const t of variant) expect(t.x).toBeLessThan(8);
+    sku.forEach((t, i) => {
+      expect(t.x).toBeGreaterThan(variant[i].x);
+      expect(t.y).toBe(qty[i].y);
+    });
     for (const t of qty) expect(t.x).toBeGreaterThan(ZONE.width - 30);
     const boxes = c.ops.filter((o): o is Extract<DrawOp, { op: "rect" }> => o.op === "rect" && o.fill === "black");
     for (const b of boxes) expect(b.x + b.w).toBeGreaterThan(ZONE.width - 6);
@@ -241,7 +314,7 @@ describe("composeZone", () => {
     expectInside(c, m);
   });
 
-  it("tên rất dài + mã rất dài: cắt …, phân loại vẫn có chỗ, không lọt khung", () => {
+  it("tên rất dài + mã rất dài + hai vị trí kệ: SKU + phân loại in ĐỦ (xuống dòng), chỉ tên bị rút, không lọt khung", () => {
     const long: BlockContent = {
       type: "table",
       totalQuantity: 1,
@@ -249,9 +322,9 @@ describe("composeZone", () => {
         {
           quantity: 1,
           parts: [
-            { text: "MA-RAT-DAI-".repeat(8), bold: true },
-            { text: "Xanh navy, XL", bold: false },
-            { text: "tên ".repeat(60), bold: false },
+            { role: "name", text: "tên ".repeat(200), bold: false },
+            { role: "variant", text: "Xanh navy, XL", bold: false },
+            { role: "sku", text: "MA-RAT-DAI-".repeat(8), bold: true },
           ],
           location: "Kho Bình Tân › Kệ A1 › T2 ×1; Kệ B3 › T4 ×2",
         },
@@ -260,8 +333,10 @@ describe("composeZone", () => {
     const c = composeZone([long], ZONE, m);
     expectInside(c, m);
     const t = texts(c.ops).map((x) => x.text);
-    expect(t.some((x) => x.startsWith("MA-RAT") && x.endsWith("…"))).toBe(true);
-    expect(t.some((x) => x.startsWith("Xanh"))).toBe(true);
+    expect(c.overflow).toBe(false);
+    expect(texts(c.ops).filter((x) => x.bold && x.text !== "x1").map((x) => x.text).join("")).toBe("MA-RAT-DAI-".repeat(8));
+    expect(t).toContain("Xanh navy, XL");
+    expect(t.some((x) => x.startsWith("tên") && x.endsWith("…"))).toBe(true);
     expect(t.some((x) => x.endsWith("T4 ×2"))).toBe(true);
   });
 
@@ -348,7 +423,7 @@ describe("composeZone — cách đặt theo dáng khung (strip / panel)", () => 
   it("strip: đơn một món (không có dấu số món) → không có ô, bảng dùng trọn bề ngang", () => {
     const c = composeZone([tableOf(1, { quantity: 1 })], STRIP, m, "strip");
     expect(blackBoxes(c)).toHaveLength(0);
-    expect(skuTexts(c)[0].x).toBeLessThan(30);
+    expect(texts(c.ops).find((t) => t.text === "Đen, L")!.x).toBeLessThan(30);
   });
 
   it("strip: dấu khác (hỏa tốc) vẫn nằm trên hàng dấu, bên phải ô số món", () => {
@@ -359,7 +434,12 @@ describe("composeZone — cách đặt theo dáng khung (strip / panel)", () => 
   });
 
   it("panel: ô số món ở góc trên-phải; dòng nằm ngang ô đó né sang trái, dòng bên dưới dùng trọn bề ngang", () => {
-    const long = { parts: [{ text: "SKU-X", bold: true }, { text: "phân loại rất dài ".repeat(12), bold: false }] };
+    const long: Partial<TableRow> = {
+      parts: [
+        { role: "name", text: "tên sản phẩm rất dài ".repeat(6), bold: false },
+        { role: "sku", text: "SKU-X", bold: true },
+      ],
+    };
     const c = composeZone([COUNT, tableOf(8, long)], PANEL, m, "panel");
     expectInside(c, m);
     const box = blackBoxes(c).sort((a, b) => b.w * b.h - a.w * a.h)[0];

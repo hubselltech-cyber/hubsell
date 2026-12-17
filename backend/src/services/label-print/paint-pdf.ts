@@ -26,8 +26,29 @@ export async function embedPrintFonts(doc: PDFDocument): Promise<PrintFonts> {
 /** Bộ đo chữ theo đúng phông sẽ in. */
 export function pdfMeasurer(fonts: PrintFonts): TextMeasurer {
   const sets = { regular: new Set(fonts.regular.getCharacterSet()), bold: new Set(fonts.bold.getCharacterSet()) };
+  // Bộ xếp dòng thử nhiều cỡ chữ trên cùng một câu, mà mỗi lần đo của pdf-lib phải dàn lại cả chuỗi. Bề rộng tỉ lệ
+  // thuận với cỡ chữ và chữ ghép không vắt qua dấu cách → đo từng TỪ một lần ở cỡ 1, rồi cộng lại và nhân cỡ chữ.
+  const unitWidths = (font: PDFFont) => {
+    const seen = new Map<string, number>();
+    const space = font.widthOfTextAtSize(" ", 1);
+    return (text: string) => {
+      const words = text.split(" ");
+      let sum = space * (words.length - 1);
+      for (const word of words) {
+        if (!word) continue;
+        let w = seen.get(word);
+        if (w === undefined) {
+          w = font.widthOfTextAtSize(word, 1);
+          seen.set(word, w);
+        }
+        sum += w;
+      }
+      return sum;
+    };
+  };
+  const unit = { regular: unitWidths(fonts.regular), bold: unitWidths(fonts.bold) };
   return {
-    width: (text, size, bold) => (bold ? fonts.bold : fonts.regular).widthOfTextAtSize(text, size),
+    width: (text, size, bold) => (bold ? unit.bold : unit.regular)(text) * size,
     has: (codePoint, bold) => (bold ? sets.bold : sets.regular).has(codePoint),
   };
 }

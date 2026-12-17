@@ -584,7 +584,7 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
         <Card className="px-4" style={{ opacity: draft.enabled ? 1 : 0.6 }}>
           <ToggleRow
             title="Bảng sản phẩm cần nhặt"
-            hint="Số lượng đứng cuối dòng. Đơn nhiều sản phẩm tự co chữ, chia hai cột; vẫn không vừa thì in thêm tờ kèm"
+            hint="In tên sản phẩm, phân loại rồi tới SKU; dài thì tự xuống dòng, SKU luôn in đủ. Đơn nhiều sản phẩm tự co chữ; vẫn không vừa thì in thêm tờ kèm"
             value={table.on}
             disabled={locked}
             onToggle={() => patch({ ...draft, pickTable: { ...table, on: !table.on } })}

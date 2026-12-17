@@ -75,6 +75,15 @@ export function wrapText(
       const chars = [...word];
       let take = chars.length;
       while (take > 1 && m.width(chars.slice(0, take).join(""), size, bold) > maxW) take--;
+      // Mã dài ("BO-THE-THAO-NAM-XL") ngắt SAU dấu nối gần nhất, miễn dòng không hụt quá nửa — đọc được từng cụm.
+      if (take < chars.length) {
+        for (let k = take; k > take / 2; k--) {
+          if ("-_/".includes(chars[k - 1])) {
+            take = k;
+            break;
+          }
+        }
+      }
       lines.push(chars.slice(0, take).join(""));
       const rest = chars.slice(take).join("");
       if (rest) words[i] = rest;

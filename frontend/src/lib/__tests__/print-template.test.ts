@@ -26,6 +26,7 @@ import {
   printsNothing,
   sameTemplate,
   setNotesSwitch,
+  TABLE_COLUMNS,
 } from "../print-template";
 
 const T: PrintTemplate = {
@@ -285,4 +286,8 @@ test("lối vào ở hộp In: tùy chỉnh tắt mà còn in ghi chú của đ�
   const off = { ...T, enabled: false };
   assert.equal(notesPrintingOn(state({ template: off })), true);
   assert.equal(notesPrintingOn(state({ template: setNotesSwitch(off, false) })), false);
+});
+
+test("cột của bảng: thứ tự trên màn đúng bằng thứ tự in — tên → phân loại → SKU (anh Trung 17/12/2026)", () => {
+  assert.deepEqual(TABLE_COLUMNS.map((c) => c.key), ["name", "variant", "sku", "location"]);
 });

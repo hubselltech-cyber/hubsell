@@ -362,6 +362,21 @@ export const LABEL_MOLDS: LabelMold[] = [
     sampleOnly: false,
   },
   {
+    // Shopee — Điểm nhận hàng. 14 tem / 4 gian (17/12, bản lưu tem đã in): trùng nhau tới từng số. Đuôi tem giống SPX
+    // nhưng dời lên 3 pt: nét kẻ 34,1 … viền dưới 5,0 (x 7 … 289), ba dòng quảng cáo của hãng chân chữ 26,3 / 18,8 /
+    // 9,8 → chân tem cho ghi chú. GIỮ dòng "Chỉ dẫn giao hàng" (45,0 / 39,0). Vẽ thử 14 / 14 đạt: docs mục 10.49.
+    // `zone` (ô hàng hóa giữa hai nét kẻ 103,7 và 257,8, QR từ x = 215) CHƯA vẽ thử — chỉ dùng tới nếu gỡ Shopee
+    // khỏi TAIL_ONLY_INSIDE. Chưa có Rút gọn / mẫu khuyết: shop chọn các mẫu đó thì đơn này in ghi chú ở chân tem.
+    key: "shopee-pickup-point",
+    platform: ChannelName.SHOPEE,
+    page: { width: 297.1, height: 419 },
+    zone: { left: 8, bottom: 132, right: 210, top: 257 },
+    footer: { left: 7.9, bottom: 5.8, right: 288.4, top: 33.3 },
+    dropExtraPages: false,
+    carriers: ["Điểm nhận hàng"],
+    sampleOnly: false,
+  },
+  {
     // Shopee — Giao Hàng Nhanh. Đo 4 đơn / 1 gian (đều 1 món): ô nằm giữa hai nét kẻ 79,0 và
     // 268,3 pt; cột phải bắt đầu ở x = 208 pt (QR từ 211,7 pt); dòng lưu ý của sàn có đỉnh chữ
     // 99 pt → đáy khung 101,5 (cùng khoảng hở với khuôn SPX). Soi 17 tem / 3 gian (10/12).

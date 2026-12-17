@@ -28,6 +28,7 @@ import {
   type AnnotateStats,
 } from "./annotate";
 import { collectLabels, type PrintFailure } from "./collect";
+import { refreshNotesForPrint } from "./refresh-notes";
 import { loadOwnerTemplateSet } from "./template-store";
 import type { OwnerTemplateSet } from "./template/resolve";
 
@@ -117,6 +118,8 @@ export async function buildPrintFile(input: {
   // chỉ-in-ghi-chú) thì báo adapter tải riêng; đơn còn lại vẫn đi tệp gộp. Trước 10/12/2026 bước này chạy SAU khi
   // lấy tem nên lượt in nhiều đơn Shopee không kèm phiếu xuất hàng ra tệp gộp, không tờ nào được chèn.
   const templates = wantLabels ? await loadTemplatesForPrint(ownerId) : null;
+  // Ghi chú người bán gõ sau khi đơn về không tự đồng bộ → hỏi lại sàn ngay trước khi chia đường (1 lệnh / 50 đơn).
+  if (templates) await refreshNotesForPrint(templates, orders);
   const planned = templates ? routeOrders(templates, orders) : EMPTY_ROUTES;
 
   // Không in kèm phiếu xuất hàng → cho sàn trả MỘT tệp cho nhiều đơn.

@@ -32,8 +32,8 @@ export interface LineContent {
 
 export interface TableRow {
   quantity: number;
-  /** Các mẩu chữ của dòng, nối bằng " · " (mã người bán in đậm). */
-  parts: { text: string; bold: boolean }[];
+  /** Các mẩu chữ theo thứ tự in (tên → phân loại → SKU in đậm). `role` để bộ xếp dòng biết cái nào được rút ngắn. */
+  parts: { role: "name" | "variant" | "sku"; text: string; bold: boolean }[];
   /** Vị trí kệ — canh phải, cắt từ ĐẦU (giữ đoạn cuối là ngăn cụ thể nhất). */
   location: string | null;
 }

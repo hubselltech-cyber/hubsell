@@ -470,6 +470,11 @@ export const tiktokFulfillment: FulfillmentAdapter = {
     return out;
   },
 
+  async fetchOrderNotes(channel, orderCodes) {
+    const details = await getOrderDetail({ ...(await getValidAccessToken(channel)), orderIds: orderCodes });
+    return new Map(details.map((d) => [String(d.id), { buyer: d.buyer_message, seller: d.seller_note }]));
+  },
+
   async fetchLabels(channel, orders): Promise<LabelFetchResult> {
     const result: LabelFetchResult = { pdfs: new Map(), discovered: new Map(), failed: [] };
     const auth = await getValidAccessToken(channel);

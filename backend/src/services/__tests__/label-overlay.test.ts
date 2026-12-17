@@ -16,6 +16,8 @@ import {
 import { autoDetectEnabled, closeLabelReader, planOverlay } from "../label-overlay";
 import { groupLines, manualZone, zoneFromLines } from "../label-overlay/locate";
 import { mergePdfParts } from "../fulfillment/merge-pdf";
+import { fakeMeasurer } from "../label-print/__tests__/helpers";
+import type { DrawOp } from "../label-print/layout/ops";
 
 // Luồng phụ đọc PDF tự tắt khi rảnh; tắt hẳn khi xong tệp test cho gọn.
 afterAll(() => closeLabelReader());
@@ -89,7 +91,9 @@ describe("rowText / toOverlayRows", () => {
       { productName: "Áo - Đen", variantName: "Đen", channelSku: "1729384756102938475", quantity: 1 },
     ]);
     expect(row.sku).toBeNull();
-    expect(rowText(row, { showSku: true, showVariant: false, showName: false })).toEqual([{ text: "Đen", bold: true }]);
+    expect(rowText(row, { showSku: true, showVariant: false, showName: false })).toEqual([
+      { role: "variant", text: "Đen", bold: true },
+    ]);
   });
 
   it("hàng nhạy cảm: tắt tên + phân loại thì chỉ còn SKU", () => {
@@ -97,30 +101,49 @@ describe("rowText / toOverlayRows", () => {
       { productName: "Tên nhạy cảm - Đỏ", variantName: "Đỏ", channelSku: "NC-01", quantity: 2 },
     ]);
     expect(rowText(row, { showSku: true, showVariant: false, showName: false })).toEqual([
-      { text: "NC-01", bold: true },
+      { role: "sku", text: "NC-01", bold: true },
     ]);
   });
 });
 
+describe("rowText — thứ tự tên → phân loại → SKU (17/12)", () => {
+  it("bật cả ba cột", () => {
+    const row = { sku: "AT01", variant: "Đen, L", name: "Áo thun", quantity: 1 };
+    expect(rowText(row, { showSku: true, showVariant: true, showName: true }).map((p) => p.text)).toEqual(["Áo thun", "Đen, L", "AT01"]);
+  });
+});
+
 describe("layoutTable", () => {
-  it("ít dòng: một cột, chữ to nhất", () => {
-    expect(layoutTable(4, 110)).toMatchObject({ columns: 1, size: 9, fit: 4 });
+  const m = fakeMeasurer;
+  const SKU = "XẢ HYGIENE 1L-CAM SUNSHINE";
+  const rows = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({
+      quantity: 1,
+      parts: rowText({ sku: `${SKU} ${i}`, variant: "Cam, 1 lít", name: "", quantity: 1 }, { showSku: true, showVariant: true, showName: false }),
+      location: null,
+    }));
+  const words = (ops: DrawOp[]) => ops.map((o) => (o.op === "text" ? o.text : "")).join(" ");
+
+  it("vừa vùng: in đủ mọi dòng, SKU không bị cắt, không có câu 'còn N dòng'", () => {
+    for (const n of [1, 4, 8]) {
+      const t = layoutTable(m, rows(n), 280, 110);
+      expect(t.fit).toBe(n);
+      expect(t.moreY).toBeNull();
+      expect(words(t.ops)).not.toContain("…");
+    }
+    expect(words(layoutTable(m, rows(1), 280, 110).ops)).toContain(`${SKU} 0`);
   });
 
-  it("nhiều dòng: thu chữ rồi mới chia hai cột", () => {
-    expect(layoutTable(12, 110).columns).toBe(1);
-    expect(layoutTable(12, 110).size).toBeLessThan(9);
-    expect(layoutTable(20, 110)).toMatchObject({ columns: 2, fit: 20 });
-  });
-
-  it("quá nhiều: cắt bớt và chừa đúng một ô cho câu 'còn N dòng'", () => {
-    const l = layoutTable(80, 110);
-    const perCol = Math.floor(110 / l.rowHeight);
-    expect(l.fit).toBe(perCol * 2 - 1);
+  it("quá nhiều: in bớt dòng và chừa chỗ dưới cùng cho câu 'còn N dòng'", () => {
+    const t = layoutTable(m, rows(80), 280, 110);
+    expect(t.fit).toBeGreaterThan(0);
+    expect(t.fit).toBeLessThan(80);
+    expect(t.moreY).not.toBeNull();
+    for (const o of t.ops) if (o.op === "text") expect(o.y).toBeLessThan(t.moreY! - 4);
   });
 
   it("vùng không đủ cao cho dòng nào: không in dòng nào, không số âm", () => {
-    expect(layoutTable(5, 3).fit).toBe(0);
+    expect(layoutTable(m, rows(5), 280, 3).fit).toBe(0);
   });
 });
 

@@ -18,10 +18,10 @@
 //            đó tự thu hẹp), bảng thử chữ to trước, ghi chú chữ to hơn và có nét kẻ ngăn.
 // ============================================================
 
-import type { AsideContent, BadgeContent, BlockContent, LineContent, NoteContent, TableContent, TableRow } from "./content";
-import { fitTable, rowsThatFit, ROW_EXTRA, SIZES_ONE_COL, SIZES_ONE_COL_ROOMY, type TableFit } from "./fit";
-import { printable, truncateEnd, truncateStart, wrapText, type TextMeasurer } from "./measure";
+import type { AsideContent, BadgeContent, BlockContent, LineContent, NoteContent, TableContent } from "./content";
+import { printable, truncateEnd, wrapText, type TextMeasurer } from "./measure";
 import type { Composed, DrawOp, Frame, Ink } from "./ops";
+import { fillTwoColumns, fitRows } from "./rows";
 
 const PAD = 4;
 const GAP = 3;
@@ -35,11 +35,6 @@ const MSG_MAX_LINES: Record<"stack" | "strip" | "panel" | "notes", number> = { s
 /** Ghi chú: thử cỡ lớn trước, không đủ chỗ thì co dần rồi mới cắt bằng "…". */
 const NOTE_SIZES = [7, 6.5, 6, 5.5];
 const noteLineHeight = (size: number) => size + 1.8;
-const COL_GAP = 8;
-/** Phần bề rộng một dòng dành cho vị trí kệ (còn lại cho mã / phân loại / tên). */
-const LOCATION_SHARE = 0.6;
-/** Mã người bán quá dài: chừa chỗ cho phân loại / tên đứng sau. */
-const LEAD_PART_SHARE = 0.55;
 /** Tờ kèm: cỡ chữ bảng khi phải chia nhiều tờ. */
 const SHEET_PAGED_SIZE = 7;
 const SHEET_NOTE_MAX_LINES = 8;
@@ -207,81 +202,6 @@ const messageBoxHeight = (p: MsgPrep) => p.lines.length * msgLineHeight(p.size) 
 function drawMessageBox(pen: Pen, p: MsgPrep, x: number, y: number, width: number) {
   pen.line(x, y + 0.3, x + width, y + 0.3, 0.6);
   p.lines.forEach((line, i) => pen.text(x + 1.5, y + p.size + 2.2 + i * msgLineHeight(p.size), line, p.size, true));
-}
-
-// ---------- bảng nhặt hàng ----------
-
-function drawRow(pen: Pen, m: TextMeasurer, row: TableRow, x: number, top: number, width: number, fit: TableFit) {
-  const { size, rowHeight } = fit;
-  const baseline = top + (rowHeight + size) / 2 - size * 0.22;
-  // Ô số lượng ở CUỐI dòng (anh Trung 10/12/2026: "chuyển số lượng xuống cuối dòng của SKU"), có chữ
-  // "x" để không lẫn với chữ phân loại đứng trước. Từ 2 trở lên in ĐẢO MÀU — người đóng hàng liếc là
-  // thấy đơn lấy nhiều hơn một.
-  const qty = `x${row.quantity}`;
-  const qtyW = Math.max(size * 2.3, m.width(qty, size, true) + 5);
-  const qtyX = x + width - qtyW;
-  if (row.quantity > 1) pen.rect(qtyX, top + 0.8, qtyW, rowHeight - 1.6, { fill: "black" });
-  pen.text(qtyX + (qtyW - m.width(qty, size, true)) / 2, baseline, qty, size, true, row.quantity > 1 ? "white" : "black");
-
-  let cursor = x + 1.5;
-  let right = qtyX - 4;
-  const textStart = cursor;
-  if (row.location) {
-    const locSize = Math.max(5.5, size - 1);
-    const loc = truncateStart(m, printable(m, row.location, false), locSize, false, (width - qtyW - 4) * LOCATION_SHARE);
-    if (loc) {
-      const locW = m.width(loc, locSize, false);
-      pen.text(right - locW, baseline, loc, locSize, false);
-      right -= locW + 5;
-    }
-  }
-  for (const [i, part] of row.parts.entries()) {
-    if (i > 0) {
-      const sep = " · ";
-      const sepW = m.width(sep, size, false);
-      if (cursor + sepW >= right) break;
-      pen.text(cursor, baseline, sep, size, false);
-      cursor += sepW;
-    }
-    const isLast = i === row.parts.length - 1;
-    const room = isLast ? right - cursor : Math.min(right - cursor, (right - textStart) * LEAD_PART_SHARE);
-    const text = truncateEnd(m, printable(m, part.text, part.bold), size, part.bold, room);
-    if (!text) break;
-    pen.text(cursor, baseline, text, size, part.bold);
-    cursor += m.width(text, size, part.bold);
-  }
-}
-
-/** Vẽ bảng theo cột; trả chiều cao đã dùng. */
-function drawTable(
-  pen: Pen,
-  m: TextMeasurer,
-  rows: TableRow[],
-  x: number,
-  y: number,
-  width: number,
-  fit: TableFit,
-  /** Mép phải được phép của một dòng có đỉnh ở `top` (ô số món chiếm góc trên-phải). */
-  rightLimit: (top: number) => number = () => Infinity
-): number {
-  const perCol = fit.columns === 2 ? Math.ceil(rows.length / 2) : rows.length;
-  const colW = fit.columns === 2 ? (width - COL_GAP) / 2 : width;
-  rows.forEach((row, i) => {
-    const col = fit.columns === 2 ? Math.floor(i / perCol) : 0;
-    const idx = fit.columns === 2 ? i % perCol : i;
-    const cx = x + col * (colW + COL_GAP);
-    const top = y + idx * fit.rowHeight;
-    // Đường kẻ mảnh giữa các dòng — mắt không trượt dòng khi nhặt hàng.
-    const rowW = Math.min(cx + colW, rightLimit(top)) - cx;
-    if (idx > 0) pen.line(cx, top, cx + rowW, top, 0.25, "gray");
-    drawRow(pen, m, row, cx, top, rowW, fit);
-  });
-  const height = perCol * fit.rowHeight;
-  if (fit.columns === 2) {
-    const mid = x + colW + COL_GAP / 2;
-    pen.line(mid, y, mid, y + height, 0.25, "gray");
-  }
-  return height;
 }
 
 // ---------- ghi chú ----------
@@ -553,11 +473,19 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
   let tableInfo: Composed["table"] = null;
   if (table && table.rows.length > 0) {
     const rowCount = table.rows.length;
-    const sizes = roomy ? SIZES_ONE_COL_ROOMY : SIZES_ONE_COL;
+    const fitAbove = (reserved: number, comfortable = false) =>
+      fitRows(m, table.rows, { x, y, width, bottom: bottom - reserved, rightLimit: rightAt }, { comfortable });
+    /** Chỗ để ghi chú in ĐỦ ở cỡ nhỏ nhất (không lấy quá 2 dòng mỗi ghi chú của cỡ gốc). */
+    const smallest = noteSizes[noteSizes.length - 1];
+    const smallNotes = Math.min(
+      reserve(2),
+      rawNotes.reduce((sum, n) => sum + prepNote(m, n, width, smallest).needed * noteLineHeight(smallest), 0) + GAP + noteRule
+    );
     const tryFit = () =>
-      (roomy ? fitTable(rowCount, bottom - y - reserve(4), sizes) : null) ??
-      fitTable(rowCount, bottom - y - reserve(2), sizes) ??
-      fitTable(rowCount, bottom - y - reserve(1), sizes);
+      // Đơn có ghi chú: chữ bảng còn từ 8 pt thì chừa đủ chỗ cho ghi chú in trọn, rồi mới bớt chỗ của ghi chú.
+      (rawNotes.length > 0 ? (fitAbove(reserve(20), true) ?? fitAbove(reserve(4), true)) : null) ??
+      fitAbove(reserve(2)) ??
+      (rawNotes.length > 0 ? (fitAbove(smallNotes) ?? fitAbove(reserve(1))) : null);
     let fit = tryFit();
     if (!fit && msgPrep.some((p) => p.lines.length > 1)) {
       msgPrep = prepMessages(1);
@@ -565,7 +493,8 @@ export function composeZone(contents: BlockContent[], frame: Frame, m: TextMeasu
       fit = tryFit();
     }
     if (fit) {
-      y += drawTable(pen, m, table.rows, x, y, width, fit, rightAt) + GAP;
+      pen.ops.push(...fit.ops);
+      y += fit.height + GAP;
       tableInfo = { columns: fit.columns, size: fit.size, rows: rowCount };
     } else {
       overflow = true;
@@ -695,23 +624,22 @@ export function composeSheets(contents: BlockContent[], header: SheetHeader, fra
     notes.reduce((s, n) => s + Math.min(n.needed, SHEET_NOTE_MAX_LINES) * noteLineHeight(n.size), 0) +
     (notes.length > 0 ? GAP + 2 : 0);
 
-  const firstAvail = frame.height - HEAD_H - notesH;
-  const restAvail = frame.height - HEAD_H;
-  const single = fitTable(table.rows.length, firstAvail);
-  const paged: TableFit = { columns: 2, size: SHEET_PAGED_SIZE, rowHeight: SHEET_PAGED_SIZE + ROW_EXTRA };
-  const chunks: TableRow[][] = [];
-  if (single) chunks.push(table.rows);
+  const at = (y: number) => ({ x: 0, y, width, bottom: frame.height });
+  const single = fitRows(m, table.rows, at(HEAD_H + notesH));
+  /** Mỗi tờ: số dòng + lệnh vẽ bảng. Một tờ không đủ thì chia nhiều tờ, hai cột. */
+  const chunks: { rows: number; columns: 1 | 2; size: number; ops: DrawOp[] }[] = [];
+  if (single) chunks.push({ rows: table.rows.length, ...single });
   else {
     let from = 0;
     while (from < table.rows.length) {
-      const avail = chunks.length === 0 ? firstAvail : restAvail;
-      const cap = Math.max(2, rowsThatFit(avail, SHEET_PAGED_SIZE) * 2);
-      chunks.push(table.rows.slice(from, from + cap));
-      from += cap;
+      const y = HEAD_H + (chunks.length === 0 ? notesH : 0);
+      const part = fillTwoColumns(m, table.rows.slice(from), at(y), SHEET_PAGED_SIZE, { nameLines: 1, atLeastOne: true });
+      chunks.push({ rows: part.count, columns: 2, size: SHEET_PAGED_SIZE, ops: part.ops });
+      from += part.count;
     }
   }
 
-  return chunks.map((rows, page) => {
+  return chunks.map((chunk, page) => {
     const pen = new Pen();
     pen.text(0, 10, truncateEnd(m, printable(m, `TỜ KÈM · Đơn ${header.orderCode}`, true), 11, true, width), 11, true);
     const sub = [
@@ -736,13 +664,12 @@ export function composeSheets(contents: BlockContent[], header: SheetHeader, fra
       pen.line(0, y - 1, width, y - 1, 0.25, "gray");
       y += 1;
     }
-    const fit = single ?? paged;
-    drawTable(pen, m, rows, 0, y, width, fit);
+    pen.ops.push(...chunk.ops);
     return {
       frame,
       ops: pen.ops,
       overflow: false,
-      table: { columns: fit.columns, size: fit.size, rows: rows.length },
+      table: { columns: chunk.columns, size: chunk.size, rows: chunk.rows },
       truncatedNotes,
       dropped: [],
     };
