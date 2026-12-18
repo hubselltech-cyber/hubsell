@@ -2,7 +2,7 @@
 
 > Anh Trung 18/12: "Hubsell hiện tại chưa phân biệt đâu là hàng đặt trước trên sàn… khảo sát API của 3 sàn
 > xem sàn có cung cấp loại API này để phân biệt hay không?"
-> Trạng thái: **lát 1–4 ĐÃ CODE và ĐÃ PUSH 18/12 chiều (hiện trạng + việc còn lại ở mục 11).** Mục 1–6 = đọc tài liệu (18/12 trưa). **Mục 7 = đo trên
+> Trạng thái: **lát 1–4 LIVE 18/12 15:37 `bf2a9ad2` (máy chủ + web); app chưa OTA; hiện trạng + việc còn lại ở mục 11.** Mục 1–6 = đọc tài liệu (18/12 trưa). **Mục 7 = đo trên
 > gian thật 18/12 chiều — SỬA kết luận về TikTok ở mục 1 và 2.2: đơn đặt trước TikTok VN CÓ dấu trên từng dòng
 > hàng (`sku_type = PRE_ORDER`).** Mục 8 = mã vận đơn Shopee. Mục 9 = thiết kế đề xuất, chờ anh chốt.
 
@@ -246,7 +246,8 @@ bản đầu viết bằng một câu JOIN còn bị ngắt ở 5 giây; đừng
 
 ## 11. Hiện trạng mã (18/12/2026 chiều) — anh Trung: "Em cứ làm trên local hết các lát đi. Anh sẽ quay lại kiểm tra"
 
-Lát 1–4 đã code và **đã commit + push master 18/12 chiều** (anh: "Dọn dẹp commit và push đi em"). App CHƯA OTA.
+Lát 1–4 **LIVE 18/12: commit `bf2a9ad2`, máy chủ lên bản mới 15:37 (`/health`), web Vercel success 15:40** (anh:
+"Dọn dẹp commit và push đi em"). App CHƯA OTA.
 Chỉ mục cho bộ lọc CHƯA có trên production, script điền bù CHƯA chạy (mục 11.5). Lát 5 (Lazada) chưa làm vì
 chưa có đơn thật.
 
@@ -290,8 +291,12 @@ Luật màu + chữ của Hạn gửi chép tay ở BA nơi (backend / web / app
   `npm run build` backend sạch, eslint các tệp đã sửa sạch (màn Đơn hàng của app còn 6 lỗi có từ trước).
 - ✅ Soi màn trên local bằng shop thử: web 1440 px sáng + tối (nhãn, ba mức màu hạn, đơn trộn, đơn xin hủy ghim đầu,
   lọc "Hàng đặt trước" ra đúng 14 đơn và số từng tab khớp); bản web của app 375 px (thẻ đơn, bảng Bộ lọc, lọc ra 14 đơn).
-- ❌ Chưa chạy trên đơn thật của sàn: việc ghi ba cột từ gói đơn thật, script điền bù, lượt Tự chuẩn bị hàng, hộp
-  Chuẩn bị hàng của app (shop thử không có token sàn).
+- ✅ Kiểm production sau deploy (15:42, câu chỉ đọc trong Shell worker, đơn tạo trong 25 phút gần nhất — gồm cả đơn
+  về trước lúc deploy): migration đã áp, worker chạy bản mới; TikTok 199 đơn → 46 đã có hạn gửi, **13 đơn đặt
+  trước, 8 dòng hàng mang cờ**; Shopee 48 đơn → 19 có số ngày chuẩn bị, 11 có hạn gửi (đơn chưa thanh toán sàn
+  chưa tính hạn), 0 đơn đặt trước; Lazada 2 đơn, không ghi gì (đúng thiết kế).
+- ❌ Chưa kiểm trên production: màn web với đơn thật (em không có tài khoản khách), script điền bù, lượt Tự chuẩn
+  bị hàng gặp đơn đặt trước, hộp Chuẩn bị hàng của app.
 - ❌ Chưa soi: web 1280 / 1700 px, app ở cỡ chữ 1,2×, app giao diện tối, máy thật.
 - ❌ Chưa đo kế hoạch chạy của câu lọc trên production (bảng lớn) — bẫy "kế hoạch chung": phải EXPLAIN cả hai kế
   hoạch sau khi dựng chỉ mục, trước khi push.
@@ -317,7 +322,7 @@ Luật màu + chữ của Hạn gửi chép tay ở BA nơi (backend / web / app
 - Web gộp bộ lọc nên không lọc được "đơn 1 sản phẩm + hàng thường" cùng lúc (máy chủ thì nhận được cả hai tham số).
 
 ### 11.5 Việc phải làm khi đưa lên production (CHƯA làm, chờ anh)
-1. ✅ Push máy chủ + web (18/12 chiều). Migration của lượt push này CHỈ thêm cột.
+1. ✅ Push máy chủ + web 18/12 15:33, LIVE 15:37 `bf2a9ad2`. Migration của lượt push này CHỈ thêm cột.
 2. ⏳ **Chỉ mục** — ngoài giờ cao điểm, ở Supabase SQL Editor chạy `CREATE INDEX CONCURRENTLY` cho
    `Order_pre_order_idx` (câu lệnh ở đầu tệp `20261218210000_order_pre_order_idx/migration.sql`), kiểm `indisvalid`,
    EXPLAIN câu lấy trang có lọc đặt trước (cả kế hoạch chung lẫn theo giá trị); xong mới commit + push tệp migration
