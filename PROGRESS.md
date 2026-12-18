@@ -6,13 +6,14 @@
 
 ---
 
-## Phiên 18/12 (chiều, 2) — Khách xin in "SKU sản phẩm + phân loại" trên vận đơn — anh: "Khảo sát đi" → "ok em làm lại phiếu in đi" → "Em push đi" — PUSH 18/12, app chưa OTA
+## Phiên 18/12 (chiều, 2) — Khách xin in "SKU sản phẩm + phân loại" trên vận đơn — anh: "Khảo sát đi" → "ok em làm lại phiếu in đi" → "Em push đi" → "OTA cả 1.6.1" — LIVE 14:00 18/12 `0df6aa65` + OTA 1.6.2 `2eae6237` / 1.6.1 `88255734`
 
 - Ý khách: SKU phân loại kiểu mô tả nên "Phân loại + SKU" dài và lặp, "Chỉ SKU" thì gắn nhầm là in nhầm. Xin in SKU sản phẩm (SKU cha) + tên phân loại.
 - Đọc mã: Shopee có sẵn `ChannelProduct.itemSku`; TikTok / Lazada không có SKU cấp sản phẩm. Shop chỉ điền SKU cha đã in đúng kiểu này sẵn; khách này điền cả hai ô.
 - Em đề xuất A (lựa chọn nguồn mã + luật ép kèm phân loại); anh: "sao lại cầu kỳ vậy… chỉ là tùy chọn ẩn hiện" → "ok em làm lại phiếu in đi". Bỏ A.
-- **Đã làm, push 18/12, app chưa OTA:** thêm ô tích "SKU sản phẩm" vào bảng sản phẩm (backend + web + app), ô "Mã SKU" đổi tên "SKU phân loại". Tra `ChannelProduct.itemSku` một câu / lượt in, chỉ khi mẫu bật. Không migration, không gọi sàn. Shop không bật thì tem y như trước.
-- Kiểm: vitest label 189 ca, test web 17, app 14, tsc ba phía; soi local web sáng + tối. Chưa: tem thật, màn app. Chi tiết mục 10.51.
+- **LIVE 14:00 18/12 `0df6aa65` (backend `/health` đúng bản, Vercel success):** thêm ô tích "SKU sản phẩm" vào bảng sản phẩm (backend + web + app), ô "Mã SKU" đổi tên "SKU phân loại". Tra `ChannelProduct.itemSku` một câu / lượt in, chỉ khi mẫu bật. Không migration, không gọi sàn. Shop không bật thì tem y như trước.
+- Kiểm: vitest label 189 ca, test web 17, app 14, tsc ba phía; soi local web sáng + tối. Chưa: tem thật, app máy thật. Chi tiết mục 10.51.
+- **OTA kênh production 18/12 ~14:25–14:30 (anh Trung: "OTA cả 1.6.1"): runtime **1.6.2** nhóm `2eae6237` từ cây sạch tại `0df6aa65` (rút = republish `9f389a31`); runtime **1.6.1** nhóm `88255734` từ nhánh `ota/1.6.1-chi-hoan-tien` nay `5bbbfcdd` = port phần app của `f0368e56` + `0df6aa65` (rút = republish `52c17ace`).** Cây sạch + `--clear-cache`, soát gói 216 / 213 tệp nguồn trùng cây, 27 / 27 màn. Runtime 1.6.0 / 1.5.0 / 1.4.3 không đẩy. Nhánh `ota/*` không push.
 - Đo production (SQL chỉ đọc): 70 / 196 shop Shopee điền cả SKU sản phẩm lẫn SKU phân loại (59.976 / 153.393 dòng). Khách có 3 gian: Shopee chính 74 % dòng đơn tra ra SKU sản phẩm, Shopee thứ hai 0 % (chưa điền ô SKU sản phẩm), TikTok không có. Chi tiết: `docs/CHU-THICH-VAN-DON-KHAO-SAT.md` mục 10.50.
 
 ## Phiên 18/12 (trưa) — Enterprise vượt 70đ/đơn — anh: "lỗ hổng… khách 40K đơn cũng chỉ mua 20K đơn, nâng lên 70đ cho đơn vượt riêng gói này" → "Scale theo lên 70"

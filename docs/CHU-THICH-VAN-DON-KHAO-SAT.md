@@ -2300,7 +2300,7 @@ where o."channelId" = '<channelId>' and o."createdAt" > now() - interval '3 days
 - 26 % dòng đơn của gian Shopee chính không tra ra SKU sản phẩm → luật lùi về SKU phân loại (điểm 1) là BẮT BUỘC, không phải ca hiếm.
 - Chưa đo: bao nhiêu shop trong 70 shop đang bật "In thêm thông tin đóng hàng"; tem thật với lựa chọn mới (chưa có mã).
 
-### 10.51 Ô tích "SKU sản phẩm" trong bảng sản phẩm (18/12) — PUSH 18/12 (anh Trung: "Em push đi"), app CHƯA OTA
+### 10.51 Ô tích "SKU sản phẩm" trong bảng sản phẩm (18/12) — LIVE 14:00 18/12 `0df6aa65` (backend `/health` đúng bản, Vercel báo success) + OTA app 1.6.2 và 1.6.1
 
 Anh Trung 18/12, sau khi xem phương án A ở 10.50: "Anh không biết sao lại cầu kỳ vậy. Shopee hiện ra sao thì mình để như vậy. Chỉ là
 tùy chọn ẩn hiện tên, hay các phần tên phân loại, mã SKU thôi mà?" → "ok em làm lại phiếu in đi". **Bỏ phương án A** (`skuSource`, ép kèm
@@ -2323,7 +2323,11 @@ phân loại). Làm đúng một việc: thêm một ô tích.
 - **Đã kiểm:** vitest `label-print` + `label-overlay` 189 ca; test web 17, app 14; `tsc` ba phía sạch. Soi local (sàn giả lập, Shopee ·
   Chèn đuôi phiếu, sáng + tối, 1440 và khung hẹp): tích SKU sản phẩm + Phân loại → "AT01 · Đen, L x2". Dựng PDF mẫu Thêm ô ghi chú, đọc lại
   lớp chữ: ca 3 món, ca mã dài (hai mã in đủ, tự xuống dòng), ca thiếu SKU sản phẩm (lùi về SKU phân loại, không lặp).
-- **Chưa:** tem thật, in ra giấy, màn app (chỉ `tsc` + test). `npm run build` backend + eslint web sạch trước khi push. Ô trên app cần OTA; tem in từ app thì đúng ngay sau
+- **Màn app (soi sau khi push, bản web của app ở máy, 375 × 812):** năm ô xếp ba hàng, dòng chú hiện khi bật, tờ xem trước ra "AT01 · Đen, L".
+- **OTA kênh production 18/12 ~14:25–14:30 (anh Trung: "OTA cả 1.6.1"): runtime **1.6.2** nhóm `2eae6237` từ cây sạch tại `0df6aa65` (rút = republish `9f389a31`); runtime **1.6.1** nhóm `88255734` từ nhánh `ota/1.6.1-chi-hoan-tien` nay `5bbbfcdd` = port phần app của `f0368e56` + `0df6aa65` (rút = republish `52c17ace`).** Hai cây: `tsc` sạch, test đạt (1.6.1: 344 ca lib); `--clear-cache`; soát gói: 216 / 213 tệp nguồn trùng cây từng ký tự, bảng
+  đường dẫn 27 / 27 màn, có chữ "SKU sản phẩm". Máy 1.6.1 nhận luôn thứ tự ô tích 17/12 (trước đó chưa có). Runtime 1.6.0 / 1.5.0 / 1.4.3 KHÔNG đẩy.
+  Khách phải tắt hẳn app rồi mở lại (có thể hai lần) mới thấy.
+- **Chưa:** tem thật, in ra giấy, màn web production, app trên máy thật. `npm run build` backend + eslint web sạch trước khi push. Ô trên app cần OTA; tem in từ app thì đúng ngay sau
   khi backend lên vì đi chung đường in.
 - **Khi lên production, báo khách hai điều:** gian Shopee thứ hai phải điền ô "SKU sản phẩm" trên Seller Center; gian TikTok vẫn in SKU
   phân loại.

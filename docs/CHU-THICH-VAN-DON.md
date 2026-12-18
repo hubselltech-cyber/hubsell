@@ -36,7 +36,7 @@ Kiểu mẫu khách chọn được: **Chuẩn** (`inside`), **Chèn đuôi phi�
 
 - Chân tem SPX cao 24,6 pt: một ghi chú ngắn + dòng nhắn ngắn in chung; không cùng vừa ở cỡ chữ từ 7 pt thì đơn đó bỏ
   dòng nhắn; ghi chú dài cắt "…".
-- **Ô tích "SKU sản phẩm" (18/12, nhật ký 10.51 — push 18/12, ô tích trên app chờ OTA):** bảng có bốn phần ẩn / hiện được, in theo thứ tự TÊN → SKU SẢN
+- **Ô tích "SKU sản phẩm" (18/12, nhật ký 10.51 — LIVE 14:00 18/12 `0df6aa65`, app đã OTA 1.6.2 + 1.6.1):** bảng có bốn phần ẩn / hiện được, in theo thứ tự TÊN → SKU SẢN
   PHẨM → PHÂN LOẠI → SKU PHÂN LOẠI. SKU sản phẩm chỉ Shopee có (shop phải điền trên sàn), mặc định tắt; dòng không có thì in SKU phân loại.
 - **Bảng sản phẩm (17/12, nhật ký 10.48):** thứ tự cố định TÊN → PHÂN LOẠI → SKU (đậm), số lượng ở cuối dòng SKU.
   Dài thì tự xuống dòng. SKU + phân loại KHÔNG BAO GIỜ bị cắt "…"; thiếu chỗ thì tên nhường trước (rút bớt dòng, dòng có SKU thì
@@ -115,5 +115,5 @@ hubsell-mobile/src/lib/label-template.ts           phần thuần của app + te
 - Shop có đặt dòng nhắn → mọi đơn SPX tải tem riêng khi in gộp; chưa đo tệp gộp Shopee để khỏi tải riêng (10.42).
 - App: đã theo kịp web và đã OTA cho máy 1.6.1 (10.47); chưa thử máy thật, chưa soi cỡ chữ lớn 1,2×.
 - Hãng Shopee còn lại, hãng TikTok ngoài J&T (mẫu khuyết), Lazada: chưa có khuôn.
-- **Ô tích "SKU sản phẩm" (18/12, nhật ký 10.50–10.51):** đã push 18/12; ô tích trên app chờ anh gọi OTA. Chưa vẽ trên tem
+- **Ô tích "SKU sản phẩm" (18/12, nhật ký 10.50–10.51):** LIVE 14:00 18/12 `0df6aa65`; app đã OTA 1.6.2 (`2eae6237`) + 1.6.1 (`88255734`) 18/12, máy 1.6.0 trở về trước chưa có. Chưa vẽ trên tem
   thật, chưa soi màn app. Lên production thì báo khách: gian Shopee thứ hai phải điền ô "SKU sản phẩm" trên sàn, TikTok vẫn in SKU phân loại.
