@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { Money } from "@/components/ui/money";
 import type { PnlDetailRow, PnlItemLine, PnlReturnType } from "@/lib/api";
+import { displayReturnType, returnTypeLabel } from "@/lib/return-label";
 import { cn } from "@/lib/utils";
 import { pinCell } from "./pinned-columns";
 
@@ -12,28 +13,21 @@ function platformReturnLabel(s: string): string {
   return s === "CANCELLED_AFTER_SHIP" ? "giao thất bại · kiện quay đầu" : s;
 }
 
-/** Nhãn + màu badge cho 4 hình thức hoàn tiền/trả hàng (chấm màu + chữ gọn). */
-const RETURN_TYPE_META: Record<
-  PnlReturnType,
-  { label: string; className: string; dotClassName: string }
-> = {
+/** Màu badge cho 4 hình thức hoàn tiền/trả hàng (chấm màu + chữ gọn). Chữ ở lib/return-label.ts. */
+const RETURN_TYPE_META: Record<PnlReturnType, { className: string; dotClassName: string }> = {
   REFUND_ONLY: {
-    label: "Hoàn tiền 100%",
     className: "border-red-200 bg-red-50 text-red-600",
     dotClassName: "bg-red-500",
   },
   PARTIAL_REFUND: {
-    label: "Hoàn 1 phần",
     className: "border-amber-200 bg-amber-50 text-amber-700",
     dotClassName: "bg-amber-500",
   },
   PARTIAL_RETURN: {
-    label: "Trả 1 phần SP",
     className: "border-orange-200 bg-orange-50 text-orange-700",
     dotClassName: "bg-orange-500",
   },
   FULL_RETURN: {
-    label: "Hoàn toàn bộ",
     className: "border-purple-200 bg-purple-50 text-purple-700",
     dotClassName: "bg-purple-500",
   },
@@ -48,7 +42,8 @@ const RETURN_TYPE_META: Record<
  */
 export function ReturnBadge({ row }: { row: PnlDetailRow }) {
   if (!row.returnType) return null;
-  const meta = RETURN_TYPE_META[row.returnType];
+  // Shopee báo hạ số tiền hoàn (returnRefundAdjusted) → chữ nói rõ "hoàn 1 phần"; số liệu không đổi.
+  const meta = RETURN_TYPE_META[displayReturnType(row.returnType, row.returnRefundAdjusted)];
   return (
     <span className="mt-1 block">
       <span
@@ -58,7 +53,7 @@ export function ReturnBadge({ row }: { row: PnlDetailRow }) {
         )}
       >
         <span className={cn("size-1.5 shrink-0 rounded-full", meta.dotClassName)} />
-        {meta.label}
+        {returnTypeLabel(row.returnType, row.returnRefundAdjusted)}
         {row.returnType === "PARTIAL_RETURN" && (
           <> ({row.returnedQuantity}/{row.totalQuantity})</>
         )}

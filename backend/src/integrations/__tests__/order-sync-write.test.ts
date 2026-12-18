@@ -231,6 +231,7 @@ function tiktokExisting(over: Partial<TiktokExistingOrder> = {}): TiktokExisting
     shipByAt: null,
     prepDays: null,
     isPreOrder: false,
+    isSampleOrder: false,
     id: "o2",
     orderCode: "TT1",
     cancelRequestedAt: null,
@@ -656,5 +657,30 @@ describe("hàng đặt trước + hạn gửi (lib/pre-order.ts, 18/12/2026)", (
       ["P1-S1", 2, true],
       ["P2-S9", 1, false],
     ]);
+  });
+});
+
+describe("đơn Mẫu miễn phí TikTok (lib/sample-order.ts, 18/12/2026)", () => {
+  it("sàn đóng dấu is_sample_order → ghi cờ; đã lưu rồi thì không ghi lại", () => {
+    expect(planTiktokOrderUpdate(tiktokExisting(), tiktokOrder({ is_sample_order: true }), NOW)).toEqual({
+      isSampleOrder: true,
+    });
+    expect(planTiktokOrderUpdate(tiktokExisting({ isSampleOrder: true }), tiktokOrder({ is_sample_order: true }), NOW)).toEqual({});
+  });
+
+  it("order_type mẫu của lệnh chi tiết cũng gắn cờ", () => {
+    expect(planTiktokOrderUpdate(tiktokExisting(), tiktokOrder({ order_type: "SELLER_FUND_FREE_SAMPLE" }), NOW)).toEqual({
+      isSampleOrder: true,
+    });
+  });
+
+  it("gói đơn không có dấu nào → không đụng cờ đã lưu; đơn thường không sinh thay đổi", () => {
+    expect(planTiktokOrderUpdate(tiktokExisting({ isSampleOrder: true }), tiktokOrder(), NOW)).toEqual({});
+    expect(planTiktokOrderUpdate(tiktokExisting(), tiktokOrder({ is_sample_order: false }), NOW)).toEqual({});
+  });
+
+  it("đơn mẫu không đổi một cột tiền nào: bản ghi chỉ có đúng cờ", () => {
+    const plan = planTiktokOrderUpdate(tiktokExisting(), tiktokOrder({ is_sample_order: true }), NOW);
+    expect(Object.keys(plan)).toEqual(["isSampleOrder"]);
   });
 });

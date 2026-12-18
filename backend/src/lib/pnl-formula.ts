@@ -510,6 +510,13 @@ export function computePnlRow(o: PnlOrder) {
     returnSolution: o.returnSolution,
     platformReturnStatus: o.platformReturnStatus,
     returnDeliveredAt: o.returnDeliveredAt,
+    // Đơn "Mẫu miễn phí" của TikTok (lib/sample-order.ts) — CHỈ để UI gắn nhãn. Không con số nào ở
+    // trên đọc cờ này: đơn mẫu tính theo đúng số sàn trả như mọi đơn (anh Trung 18/12/2026), và cờ
+    // không đi vào sổ cái đơn (toLedgerRow chép cột theo danh sách riêng).
+    isSampleOrder: o.isSampleOrder === true,
+    // Shopee báo yêu cầu hoàn này hoàn ÍT HƠN mức tối đa (hoàn tiền một phần) — CHỈ để UI đổi nhãn.
+    // returnType ở trên, số hoàn, giá vốn thu hồi và sổ cái đơn KHÔNG đọc cờ này (18/12/2026).
+    returnRefundAdjusted: o.returnRefundAdjusted ?? null,
     returnedQuantity,
     totalQuantity,
     returnedCostAtSale, // giá vốn (lúc bán) của riêng phần hàng bị trả

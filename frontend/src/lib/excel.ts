@@ -29,6 +29,7 @@ import {
 import { TIKTOK_COLUMNS, toShopeeRow, toTiktokRow } from "@/lib/pnl-mappers";
 import { heldShown, isOnHand, stockShown } from "@/lib/stock-model";
 import { rangeToQuery, type DateRange } from "@/lib/date-range";
+import { returnTypeLabel } from "@/lib/return-label";
 import { shipSurchargeNamesText } from "@/lib/shipping-diff-explain";
 import {
   SHIP_DIFF_PART_COLUMNS,
@@ -432,12 +433,15 @@ export function exportShopeePnlToExcel(rows: PnlDetailRow[]) {
     "Doanh thu từ Shopee": r.revenueFromShopee,
     "Chi phí giá vốn": -r.costSnapshot,
     "LỢI NHUẬN THỰC TẾ": r.profit,
+    // Cột CUỐI (thêm 18/12/2026) để không xô lệch cột của tệp khách đang dùng: hình thức hoàn / trả,
+    // cùng chữ với nhãn trên bảng (có dấu hoàn một phần của Shopee).
+    "Hoàn / trả": r.base.returnType ? returnTypeLabel(r.base.returnType, r.base.returnRefundAdjusted) : "",
   }));
   downloadSheet(
     data,
     [
       22, 14, 22, 18, 40, 16, 14, 14, 14, 16, 14, 14, 16, 16, 12, 12, 12, 14, 16,
-      12, 18, 18, 16, 18,
+      12, 18, 18, 16, 18, 22,
     ],
     "Loi nhuan Shopee",
     `hubsell_loinhuan_shopee_${fileStamp()}.xlsx`
@@ -462,10 +466,12 @@ export function exportTiktokPnlToExcel(rows: PnlDetailRow[]) {
       ])
     ),
     "Loại điều chỉnh": r.adjustmentTypes ?? "",
+    // Cột CUỐI (thêm 18/12/2026) để không xô lệch cột của tệp khách đang dùng: đơn mẫu TikTok đánh dấu.
+    "Loại đơn": r.base.isSampleOrder ? "Mẫu miễn phí" : "",
   }));
   downloadSheet(
     data,
-    [22, 14, 22, 22, 18, 18, 20, 40, ...TIKTOK_COLUMNS.map(() => 18), 24],
+    [22, 14, 22, 22, 18, 18, 20, 40, ...TIKTOK_COLUMNS.map(() => 18), 24, 16],
     "Loi nhuan TikTok",
     `hubsell_loinhuan_tiktok_${fileStamp()}.xlsx`
   );

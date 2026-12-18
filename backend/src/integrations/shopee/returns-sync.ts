@@ -71,6 +71,8 @@ export interface ReturnFlagState {
   returnSolution?: ReturnSolution | null;
   platformRefundAmount?: number;
   platformReturnStatus?: string | null;
+  /** Dấu "hoàn ít hơn mức tối đa" đang lưu (18/12/2026) — thiếu / null = chưa có. */
+  returnRefundAdjusted?: boolean | null;
   /** Hạn khiếu nại sàn trả đang lưu (23/11/2026) — thiếu = chưa có. */
   returnComplaintDueAt?: Date | null;
   returnComplaintDueProvisional?: boolean;
@@ -84,6 +86,7 @@ export interface ReturnUpdatePlan {
     returnSolution?: ReturnSolution | null;
     platformRefundAmount?: number;
     platformReturnStatus?: string | null;
+    returnRefundAdjusted?: boolean | null;
     returnDeliveredAt?: Date | null;
     returnComplaintDueAt?: Date | null;
     returnComplaintDueProvisional?: boolean;
@@ -119,6 +122,16 @@ export function returnSolutionOf(e: ShopeeReturnEntry): ReturnSolution | null {
     return e.needs_logistics ? ReturnSolution.RETURN_REFUND : ReturnSolution.REFUND_ONLY;
   }
   return null;
+}
+
+/**
+ * Dấu HOÀN TIỀN MỘT PHẦN của một yêu cầu: `is_refund_amount_adjusted` (tài liệu Shopee: "số tiền hoàn
+ * thực tế nhỏ hơn mức hoàn tối đa"). `undefined` = sàn không trả trường → không đụng giá trị đang lưu.
+ * Shopee không có giải pháp "hoàn một phần" riêng: hoàn một phần = hạ số tiền trên "trả hàng + hoàn
+ * tiền" HOẶC "chỉ hoàn tiền", nên dấu này độc lập với returnSolution.
+ */
+export function refundAdjustedOf(e: ShopeeReturnEntry | null | undefined): boolean | undefined {
+  return typeof e?.is_refund_amount_adjusted === "boolean" ? e.is_refund_amount_adjusted : undefined;
 }
 
 export interface PlanReturnOptions {
@@ -221,6 +234,11 @@ export function planReturnUpdate(
     if (solution !== (order.returnSolution ?? null)) plan.data.returnSolution = solution;
     if (refund !== (order.platformRefundAmount ?? 0)) plan.data.platformRefundAmount = refund;
     if (status !== (order.platformReturnStatus ?? null)) plan.data.platformReturnStatus = status;
+    // Dấu hoàn tiền một phần của sàn — chỉ để gắn nhãn. Sàn không trả trường thì không đụng.
+    const adjusted = refundAdjustedOf(latest);
+    if (adjusted !== undefined && adjusted !== (order.returnRefundAdjusted ?? null)) {
+      plan.data.returnRefundAdjusted = adjusted;
+    }
     // Dòng hàng trả: chỉ khi hàng về; khách giữ hàng → không dòng nào bị trả.
     if (latest?.item && latest.item.length > 0) {
       const map = new Map<string, number>();
@@ -265,6 +283,7 @@ export function planReturnUpdate(
     // sàn báo; trạng thái lưu nguyên văn CLOSED/CANCELLED (chỉ khi trước đó có
     // ghi — đơn chưa từng có số của sàn thì để yên, giữ idempotent).
     if (order.returnSolution != null) plan.data.returnSolution = null;
+    if (order.returnRefundAdjusted != null) plan.data.returnRefundAdjusted = null;
     if ((order.platformRefundAmount ?? 0) !== 0) plan.data.platformRefundAmount = 0;
     if (order.platformReturnStatus != null) {
       const dead = [...group].sort((a, b) => (b.update_time ?? 0) - (a.update_time ?? 0))[0];
@@ -328,6 +347,7 @@ const RETURN_ORDER_SELECT = {
   returnSolution: true,
   platformRefundAmount: true,
   platformReturnStatus: true,
+  returnRefundAdjusted: true,
   returnDeliveredAt: true,
   returnComplaintDueAt: true,
   returnComplaintDueProvisional: true,
@@ -425,6 +445,7 @@ async function applyShopeeReturnGroup(
       returnSolution: order.returnSolution,
       platformRefundAmount: Number(order.platformRefundAmount),
       platformReturnStatus: order.platformReturnStatus,
+      returnRefundAdjusted: order.returnRefundAdjusted,
       returnComplaintDueAt: order.returnComplaintDueAt,
       returnComplaintDueProvisional: order.returnComplaintDueProvisional,
     },

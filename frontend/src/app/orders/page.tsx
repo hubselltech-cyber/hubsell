@@ -78,6 +78,7 @@ import { CARRIER_OPTIONS, carrierShort } from "@/lib/carrier-meta";
 import { isExpressShipping, isSameDayShipping } from "@/lib/shipping";
 import { ORDER_KIND_OPTIONS, isOrderKindFilter, orderKindParams, type OrderKindFilter } from "@/lib/pre-order";
 import { PreOrderLine } from "@/components/orders/pre-order-badge";
+import { SampleOrderLine } from "@/components/orders/sample-order-badge";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import {
   ALL_CHANNELS,
@@ -766,6 +767,7 @@ export default function OrdersPage() {
                 {shop && <> · {shop}</>}
               </p>
               <PreOrderLine order={o} />
+              <SampleOrderLine order={o} />
             </>
           );
         },
@@ -982,6 +984,15 @@ export default function OrdersPage() {
               {o.returnStatus === "NONE" && o.returnSolution === "REFUND_ONLY" && (
                 <span className="mt-1 inline-flex items-center rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">
                   Chỉ hoàn tiền
+                </span>
+              )}
+              {/* Shopee báo tiền hoàn ít hơn mức tối đa (hoàn tiền một phần) — nhãn thêm, sàn đóng dấu (18/12/2026).
+                  Xuống DÒNG RIÊNG: đứng cùng hàng với hai nhãn trên thì cột Trạng thái nở thêm ~90 px (đo 1440). */}
+              {o.returnRefundAdjusted === true && (
+                <span className="mt-1 block">
+                  <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                    Hoàn 1 phần
+                  </span>
                 </span>
               )}
             </>

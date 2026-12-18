@@ -5,11 +5,13 @@ import { ApiError, isPlanLockedError } from "@/api/client";
 import { fetchOrderPnl } from "@/api/finance";
 import type { OrderPnlCostLine, OrderPnlDto, OrderPnlSection } from "@/types/api";
 import { PlanLockedCard } from "@/components/PlanLockedCard";
+import { SampleOrderBadge } from "@/components/SampleOrderBadge";
 import { formatMoney, groupVN } from "@/lib/format";
 import { hapticSelect, hapticTap } from "@/lib/haptics";
 import {
   PNL_COLOR,
   RETURN_TYPE_LABEL,
+  returnTypeLabel,
   formatPercent,
   payoutLabel,
   percentOfOrder,
@@ -278,6 +280,10 @@ function Hero({ dto, status }: { dto: OrderPnlDto; status: PnlStatusMeta }) {
         ? look.word
         : `${look.word} ${formatPercent(margin)} giá trị đơn hàng`;
 
+  // Nhãn hoàn / trả (có dấu hoàn một phần của Shopee). Nhãn dài hơn "Hoàn tiền 100%" thì xuống dòng thứ hai.
+  const returnLabel =
+    dto.returnType && !dto.cancelled ? returnTypeLabel(dto.returnType, dto.returnRefundAdjusted) : null;
+  const returnLabelLong = returnLabel !== null && returnLabel.length > RETURN_TYPE_LABEL.REFUND_ONLY.length;
   return (
     <View className={`rounded-2xl border p-3.5 ${look.card}`}>
       <View className="flex-row items-center gap-2">
@@ -288,11 +294,9 @@ function Hero({ dto, status }: { dto: OrderPnlDto; status: PnlStatusMeta }) {
           Lợi nhuận đơn hàng
         </Text>
         <View className="shrink-0 flex-row gap-1">
-          {dto.returnType && !dto.cancelled ? (
+          {returnLabel && !returnLabelLong ? (
             <View className="rounded-full bg-rose-100 px-2 py-0.5 dark:bg-rose-500/20">
-              <Text className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">
-                {RETURN_TYPE_LABEL[dto.returnType]}
-              </Text>
+              <Text className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">{returnLabel}</Text>
             </View>
           ) : null}
           <View className={`rounded-full px-2 py-0.5 ${pill.box}`}>
@@ -300,6 +304,18 @@ function Hero({ dto, status }: { dto: OrderPnlDto; status: PnlStatusMeta }) {
           </View>
         </View>
       </View>
+      {/* Dòng nhãn thứ hai (18/12/2026) để hàng trên không chật tới mức cắt chữ "Lợi nhuận đơn hàng" (đo 375):
+          "Mẫu miễn phí" của TikTok và nhãn hoàn / trả DÀI "Trả hàng · hoàn 1 phần". Số bên dưới vẫn là số sàn trả. */}
+      {dto.isSampleOrder || (returnLabel && returnLabelLong) ? (
+        <View className="mt-2 flex-row flex-wrap gap-1">
+          {dto.isSampleOrder ? <SampleOrderBadge /> : null}
+          {returnLabel && returnLabelLong ? (
+            <View className="rounded-full bg-rose-100 px-2 py-0.5 dark:bg-rose-500/20">
+              <Text className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">{returnLabel}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
 
       <Text
         className={`mt-2 text-[30px] font-bold leading-9 ${look.number}`}

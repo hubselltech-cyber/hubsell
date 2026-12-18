@@ -105,7 +105,7 @@ hubsell/
 │   │   ├── schema.prisma · seed.ts
 │   │   ├── migrations/                  # Tự áp khi deploy (migrate deploy)
 │   │   └── manual-migrations/           # SQL áp tay (supabase-schema.sql, ads 08/2026, bật RLS 09/2026, dọn pg-boss evt.order 10/2026) — tư liệu
-│   ├── scripts/                         # 68 script chạy tay: dev-payos-mock.mjs (cổng payOS GIẢ LẬP cho dev local — chạy qua cấu hình backend-http-payos trong .claude/launch.json), dev-seed-pos.ts (shop thử Bán tại quầy cho máy local, từ chối database không phải localhost), seed-*, probe-* (probe-listing-adapter = dò adapter đăng SP trên 1 gian; label-delivered-probe = sàn còn trả vận đơn cho đơn đã giao không), bench-*, ledger-backfill, shadow-enroll (rà 21/10/2026: script một lần đã chạy xong thì xóa, git giữ lịch sử)
+│   ├── scripts/                         # 77 script chạy tay: sample-order-backfill.ts (điền bù cờ "Mẫu miễn phí" cho đơn TikTok cũ — mặc định chỉ đếm, --apply mới hỏi sàn), dev-seed-sample-order.ts (shop thử nhãn Mẫu miễn phí + hoàn 1 phần cho máy local, --wipe để xóa), dev-payos-mock.mjs (cổng payOS GIẢ LẬP cho dev local — chạy qua cấu hình backend-http-payos trong .claude/launch.json), dev-seed-pos.ts (shop thử Bán tại quầy cho máy local, từ chối database không phải localhost), seed-*, probe-* (probe-listing-adapter = dò adapter đăng SP trên 1 gian; label-delivered-probe = sàn còn trả vận đơn cho đơn đã giao không), bench-*, ledger-backfill, shadow-enroll (rà 21/10/2026: script một lần đã chạy xong thì xóa, git giữ lịch sử)
 │   └── src/
 │       ├── index.ts                     # Khởi động theo HUBSELL_ROLE=all|web|worker
 │       ├── app.ts                       # Express app: mount 42 tệp route + middleware gác quyền/gói

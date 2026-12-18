@@ -6,6 +6,7 @@ import type { OrderDto, OrderPaymentDto } from "@/types/api";
 import {
   CARRIER_LABEL,
   CHANNEL_LABEL,
+  refundAdjustedBadge,
   returnBadge,
   orderStatusBadge,
 } from "@/lib/labels";
@@ -20,6 +21,7 @@ import { OrderNotes } from "@/components/OrderNotes";
 import { OrderTrackingSection } from "@/components/OrderTrackingSection";
 import { OrderLines } from "@/components/OrderLines";
 import { PreOrderBadge, PreOrderShipByText } from "@/components/PreOrderBadge";
+import { SampleOrderBadge } from "@/components/SampleOrderBadge";
 
 /**
  * CHI TIẾT ĐƠN HÀNG sau khi quét mã ở nút QR giữa thanh tab (anh Trung 04/10).
@@ -52,6 +54,7 @@ export function OrderDetailPanel({
   // Cùng nhãn với thẻ đơn ngoài danh sách (theo bước đóng gói khi đơn còn ở Đã xử lý).
   const ship = orderStatusBadge(order);
   const ret = returnBadge(order);
+  const partRefund = refundAdjustedBadge(order);
   const express = isExpressShipping(order.shippingCarrierName);
   const carrier =
     order.shippingCarrierName ??
@@ -80,12 +83,14 @@ export function OrderDetailPanel({
       <View className="mt-2">
         <Row label="Shop" value={order.channel.shopName} accent />
         {/* HÀNG ĐẶT TRƯỚC (18/12/2026): nhãn + hạn sàn bắt gửi kiện — sàn đóng dấu, app chỉ hiện. */}
-        {order.isPreOrder ? (
+        {/* MẪU MIỄN PHÍ (18/12/2026): TikTok đánh dấu đơn mẫu — cùng dòng "Loại đơn", app chỉ hiện nhãn. */}
+        {order.isPreOrder || order.isSampleOrder ? (
           <View className="flex-row items-center justify-between gap-3 py-[3px]">
             <Text className="text-[13px] text-slate-500 dark:text-slate-400">Loại đơn</Text>
             <View className="min-w-0 flex-1 flex-row flex-wrap items-center justify-end gap-x-2 gap-y-1">
               <PreOrderShipByText order={order} size="md" />
-              <PreOrderBadge />
+              {order.isPreOrder ? <PreOrderBadge /> : null}
+              {order.isSampleOrder ? <SampleOrderBadge /> : null}
             </View>
           </View>
         ) : null}
@@ -125,6 +130,7 @@ export function OrderDetailPanel({
           <View className="flex-row flex-wrap justify-end gap-1">
             <Badge label={ship.label} bg={ship.bg} text={ship.text} />
             {ret ? <Badge label={ret.label} bg={ret.bg} text={ret.text} /> : null}
+            {partRefund ? <Badge label={partRefund.label} bg={partRefund.bg} text={partRefund.text} /> : null}
           </View>
         </View>
         <Row label="Đơn vị vận chuyển" value={carrier ?? "—"} danger={express} />

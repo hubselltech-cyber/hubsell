@@ -13,6 +13,7 @@ import { formatDayVN } from "@/lib/date-range";
 import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 import { HintIcon } from "@/components/finance/hint-icon";
+import { SampleOrderTag } from "@/components/orders/sample-order-badge";
 import {
   BLOCK,
   Deduction,
@@ -221,6 +222,11 @@ export function TiktokProfitTable({
                         : ""}
                     </span>
                   ) : null}
+                  {b.isSampleOrder && (
+                    <span className="mt-1 block">
+                      <SampleOrderTag small />
+                    </span>
+                  )}
                   <ReturnBadge row={b} />
                 </td>
                 <td {...pinCell(3)} className={cn(cell, BLOCK.info, "text-slate-600")}>{b.shopName}</td>

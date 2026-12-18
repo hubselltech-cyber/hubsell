@@ -1752,6 +1752,17 @@ model Order {
   /// Chỉ mục một phần Order_pre_order_idx (channelId, createdAt) WHERE "isPreOrder" cho bộ lọc "Hàng đặt
   /// trước" chỉ có trong SQL migration 20261218210000_order_pre_order_idx (dựng tay trên prod trước).
   isPreOrder                    Boolean   @default(false)
+  /// Đơn "Mẫu miễn phí" của TikTok (mẫu gửi nhà sáng tạo) — sàn đóng dấu trên đơn: `is_sample_order`
+  /// hoặc `order_type` = SELLER_FUND_FREE_SAMPLE / PLATFORM_SUBSIDY_SAMPLE. Luật ở lib/sample-order.ts.
+  /// CHỈ để gắn nhãn cho người đọc phân biệt (anh Trung 18/12/2026): mọi số tiền của đơn vẫn theo
+  /// đúng sàn trả, sổ cái đơn KHÔNG đọc cột này.
+  isSampleOrder                 Boolean   @default(false)
+  /// Shopee: sàn báo yêu cầu Trả hàng / Hoàn tiền này HOÀN ÍT HƠN MỨC TỐI ĐA (`is_refund_amount_adjusted`
+  /// của get_return_list / get_return_detail — hoàn tiền một phần sau thỏa thuận). null = sàn chưa trả
+  /// dấu (đơn cũ, sàn khác, không có yêu cầu hoàn). Luật ghi ở shopee/returns-sync.ts.
+  /// CHỈ để gắn nhãn "hoàn 1 phần" (anh Trung 18/12/2026): số tiền hoàn vẫn lấy theo sao kê / số sàn
+  /// báo như cũ, returnType của Lãi/Lỗ và sổ cái đơn KHÔNG đọc cột này.
+  returnRefundAdjusted          Boolean?
   /// Mốc Hubsell ĐÃ ĐỌC yêu cầu hoàn của sàn cho đơn này (02/10/2026). Null =
   /// chưa đọc lần nào → lượt quét bù theo mã đơn của TikTok / Shopee sẽ hỏi sàn
   /// nếu đơn có tiền hoàn trên sao kê; mỗi đơn chỉ hỏi một lần (cơ chế:

@@ -141,6 +141,21 @@ export const RETURN_TYPE_LABEL: Record<NonNullable<OrderPnlDto["returnType"]>, s
   FULL_RETURN: "Hoàn toàn bộ",
 };
 
+/**
+ * Chữ trên nhãn hoàn / trả có DẤU HOÀN MỘT PHẦN của sàn (18/12/2026) — bản chép tay của
+ * frontend/src/lib/return-label.ts, sửa luật phải sửa cả hai. Shopee báo tiền hoàn ít hơn mức tối đa
+ * (`returnRefundAdjusted = true`): "Hoàn tiền 100%" → "Hoàn 1 phần", "Hoàn toàn bộ" → "Trả hàng · hoàn
+ * 1 phần". Sàn báo false / chưa trả dấu → chữ như trước. Chỉ đổi chữ, không đổi con số nào.
+ */
+export function returnTypeLabel(
+  type: NonNullable<OrderPnlDto["returnType"]>,
+  adjusted?: boolean | null
+): string {
+  if (adjusted === true && type === "FULL_RETURN") return "Trả hàng · hoàn 1 phần";
+  if (adjusted === true && type === "REFUND_ONLY") return RETURN_TYPE_LABEL.PARTIAL_REFUND;
+  return RETURN_TYPE_LABEL[type];
+}
+
 /** Dòng tiền sàn trả về: hóa đơn quầy không có sàn nên gọi là Doanh thu. */
 export function payoutLabel(dto: Pick<OrderPnlDto, "channelName" | "status" | "cancelled">): string {
   if (dto.channelName === "OFFLINE") return "Doanh thu";

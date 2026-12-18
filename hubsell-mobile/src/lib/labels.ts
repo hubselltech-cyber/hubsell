@@ -115,6 +115,23 @@ export const RETURN_REFUND_ONLY = {
 };
 
 /**
+ * Nhãn THÊM "Hoàn 1 phần" (18/12/2026): Shopee báo yêu cầu hoàn của đơn hoàn ÍT HƠN mức tối đa
+ * (`is_refund_amount_adjusted`, máy chủ lưu ở Order.returnRefundAdjusted). Đứng CẠNH nhãn hoàn / trả
+ * sẵn có, không thay nó; chỉ để người đọc phân biệt — số tiền vẫn theo sàn. null = không hiện.
+ */
+export const RETURN_REFUND_ADJUSTED = {
+  label: "Hoàn 1 phần",
+  bg: "bg-amber-100 dark:bg-amber-500/15",
+  text: "text-amber-700 dark:text-amber-300",
+};
+
+export function refundAdjustedBadge(o: {
+  returnRefundAdjusted?: boolean | null;
+}): { label: string; bg: string; text: string } | null {
+  return o.returnRefundAdjusted === true ? RETURN_REFUND_ADJUSTED : null;
+}
+
+/**
  * Nhãn hoàn / trả của một đơn (danh sách đơn, chi tiết đơn, màn quét). Kho đã cầm kiện hoặc đang
  * chờ kiện → nhãn tình trạng kho; còn lại mà sàn chốt khách giữ hàng → "Chỉ hoàn tiền" (15/12/2026).
  * null = đơn không hoàn.

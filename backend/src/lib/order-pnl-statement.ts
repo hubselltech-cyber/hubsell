@@ -65,6 +65,10 @@ export interface OrderPnlStatement {
   status: "settled" | "estimated" | "provisional";
   cancelled: boolean;
   returnType: PnlRow["returnType"];
+  /** Đơn "Mẫu miễn phí" của TikTok — chỉ để app gắn nhãn; số tiền vẫn theo sàn (lib/sample-order.ts). */
+  isSampleOrder: boolean;
+  /** Shopee báo hoàn ít hơn mức tối đa (hoàn tiền một phần) — chỉ để app đổi nhãn; null = sàn chưa trả dấu. */
+  returnRefundAdjusted: boolean | null;
   /** Giá trị đơn hàng (giá món hàng trong giỏ) — "Tổng giá trị SP" của Báo cáo dòng tiền. */
   orderValue: number;
   sections: OrderPnlSection[];
@@ -445,6 +449,8 @@ export function buildOrderPnlStatement(
     status: statusOf(o),
     cancelled: o.shippingStatus === ShippingStatus.CANCELLED,
     returnType: row.returnType,
+    isSampleOrder: row.isSampleOrder,
+    returnRefundAdjusted: row.returnRefundAdjusted,
     orderValue: row.revenueGross,
     sections: buildSections(o, row),
     payout: row.platformRevenue,

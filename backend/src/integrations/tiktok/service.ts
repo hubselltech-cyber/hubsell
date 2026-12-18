@@ -10,6 +10,7 @@
 import { costAtSaleForLine } from "../../lib/cost-price";
 import { buyerNoteChange, orderNoteCreateFields, sellerNoteChange } from "../../lib/order-note";
 import { isTiktokPreOrderLine, preOrderChanges, tiktokPreOrderFields } from "../../lib/pre-order";
+import { sampleOrderChange, tiktokSampleOrderFlag } from "../../lib/sample-order";
 import { Prisma, type Channel } from "@prisma/client";
 import { ChannelName, ShippingDisputeStatus, ShippingStatus } from "@prisma/client";
 import { DISCONNECT_REASON } from "../channel-disconnect";
@@ -559,6 +560,8 @@ export const TIKTOK_EXISTING_SELECT = {
   shipByAt: true,
   prepDays: true,
   isPreOrder: true,
+  // Đơn "Mẫu miễn phí" — chỉ để gắn nhãn (18/12/2026, lib/sample-order.ts).
+  isSampleOrder: true,
 } satisfies Prisma.OrderSelect;
 
 export type TiktokExistingOrder = Prisma.OrderGetPayload<{ select: typeof TIKTOK_EXISTING_SELECT }>;
@@ -653,6 +656,9 @@ export function planTiktokOrderUpdate(
   if (sellerNote !== undefined) data.sellerNote = sellerNote;
   // Hàng đặt trước + hạn gửi: dữ kiện sàn đóng trên đơn — ghi khi khác, sàn không trả thì không đụng.
   Object.assign(data, preOrderChanges(existing, tiktokPreOrderFields(order, f.status), always));
+  // Đơn "Mẫu miễn phí": dấu sàn đóng trên đơn, chỉ để gắn nhãn — sổ cái đơn không đọc cột này.
+  const sample = sampleOrderChange(existing.isSampleOrder, tiktokSampleOrderFlag(order), always);
+  if (sample !== undefined) data.isSampleOrder = sample;
   // Cờ khách xin hủy hạ khi sàn CHỐT (CANCELLED = đã chấp nhận, DELIVERED = đã giao).
   // Docs nói sang AWAITING_COLLECTION khách hết quyền, nhưng thực tế 23/10 anh Trung
   // gặp khách hủy đơn đã chuẩn bị → không hạ cờ chỉ vì đơn rời Chờ xử lý;
@@ -769,6 +775,8 @@ async function upsertOrderTx(
       ...orderNoteCreateFields(order.buyer_message, order.seller_note),
       // Hàng đặt trước + hạn gửi — sàn đóng sẵn trên đơn (lib/pre-order.ts).
       ...tiktokPreOrderFields(order, tiktokOrderStatus(order)),
+      // Đơn "Mẫu miễn phí" — chỉ để gắn nhãn (lib/sample-order.ts).
+      ...(tiktokSampleOrderFlag(order) ? { isSampleOrder: true } : {}),
       itemCount: lines.length,
       createdAt: order.create_time ? new Date(order.create_time * 1000) : undefined,
     },

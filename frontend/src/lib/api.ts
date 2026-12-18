@@ -631,6 +631,8 @@ export interface Order {
   returnStatus: ReturnStatus;
   /** Sàn chốt hàng về shop (RETURN_REFUND) hay khách giữ hàng, chỉ hoàn tiền (REFUND_ONLY) */
   returnSolution?: "RETURN_REFUND" | "REFUND_ONLY" | null;
+  /** Shopee báo yêu cầu hoàn này hoàn ÍT HƠN mức tối đa (hoàn tiền một phần) — chỉ để gắn nhãn (18/12/2026). null = sàn chưa trả dấu. */
+  returnRefundAdjusted?: boolean | null;
   returnNote: string | null;
   returnedAt: string | null;
   /** Mốc sàn báo đơn bắt đầu hoàn — null khi chưa rõ */
@@ -641,6 +643,8 @@ export interface Order {
   cancelRequestedAt?: string | null;
   /** Đơn có hàng đặt trước — sàn đóng dấu trên đơn (18/12/2026, lib/pre-order.ts). Máy chủ cũ không trả. */
   isPreOrder?: boolean;
+  /** Đơn "Mẫu miễn phí" của TikTok — chỉ để gắn nhãn, số tiền vẫn theo sàn (18/12/2026). Máy chủ cũ không trả. */
+  isSampleOrder?: boolean;
   /** Hạn sàn bắt shop gửi kiện đi; null = sàn chưa trả / đơn cũ chưa có. */
   shipByAt?: string | null;
   /** Số ngày chuẩn bị hàng sàn ghi trên đơn (chỉ Shopee). */
@@ -881,6 +885,10 @@ export interface PnlDetailRow {
   platformReturnStatus: string | null;
   /** Sàn xác nhận kiện hoàn đã về tay seller → giá vốn đã thu hồi trong Lãi/Lỗ. */
   returnDeliveredAt: string | null;
+  /** Đơn "Mẫu miễn phí" của TikTok — chỉ để gắn nhãn; mọi cột tiền vẫn là số sàn trả. Máy chủ cũ không trả. */
+  isSampleOrder?: boolean;
+  /** Shopee báo hoàn ít hơn mức tối đa (hoàn tiền một phần) — chỉ để đổi nhãn (lib/return-label.ts). Máy chủ cũ không trả. */
+  returnRefundAdjusted?: boolean | null;
   returnedQuantity: number;
   totalQuantity: number;
   /** Giá vốn (tại thời điểm bán) của RIÊNG phần hàng bị trả. */

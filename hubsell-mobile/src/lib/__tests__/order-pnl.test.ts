@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   formatPercent,
   payoutLabel,
+  returnTypeLabel,
   pnlCostExtras,
   profitMoney,
   percentOfOrder,
@@ -157,4 +158,14 @@ test("số chốt: lãi không dấu cộng, lỗ dấu trừ thật, 0 không �
   assert.equal(profitMoney(45591), "45.591 ₫");
   assert.equal(profitMoney(-12000.4), "−12.000 ₫");
   assert.equal(profitMoney(-0.2), "0 ₫");
+});
+
+test("nhãn hoàn / trả có dấu hoàn một phần của Shopee: chỉ đổi chữ", () => {
+  assert.equal(returnTypeLabel("REFUND_ONLY"), "Hoàn tiền 100%");
+  assert.equal(returnTypeLabel("FULL_RETURN", false), "Hoàn toàn bộ");
+  assert.equal(returnTypeLabel("FULL_RETURN", null), "Hoàn toàn bộ");
+  assert.equal(returnTypeLabel("REFUND_ONLY", true), "Hoàn 1 phần");
+  assert.equal(returnTypeLabel("FULL_RETURN", true), "Trả hàng · hoàn 1 phần");
+  assert.equal(returnTypeLabel("PARTIAL_REFUND", true), "Hoàn 1 phần");
+  assert.equal(returnTypeLabel("PARTIAL_RETURN", true), "Trả 1 phần SP");
 });

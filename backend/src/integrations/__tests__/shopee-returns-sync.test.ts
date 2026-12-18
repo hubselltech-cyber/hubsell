@@ -13,6 +13,7 @@ import {
   isShopeeReturnParcelDelivered,
   latestAliveReturn,
   planReturnUpdate,
+  refundAdjustedOf,
   returnSolutionOf,
   type ReturnFlagState,
 } from "../shopee/returns-sync";
@@ -455,5 +456,91 @@ describe("planReturnUpdate — hạn khiếu nại sàn trả", () => {
     );
     expect(plan.data.returnComplaintDueAt).toBeNull();
     expect(plan.data.returnComplaintDueProvisional).toBe(false);
+  });
+});
+
+describe("planReturnUpdate — dấu hoàn tiền một phần của sàn (is_refund_amount_adjusted, 18/12/2026)", () => {
+  const req = (over: Record<string, unknown> = {}) => ({
+    return_sn: "R1",
+    status: "ACCEPTED",
+    create_time: NOW_SEC - 3600,
+    update_time: NOW_SEC - 100,
+    return_solution: 1,
+    refund_amount: 50_000,
+    ...over,
+  });
+
+  it("refundAdjustedOf: chỉ nhận boolean; thiếu trường → undefined", () => {
+    expect(refundAdjustedOf(req({ is_refund_amount_adjusted: true }))).toBe(true);
+    expect(refundAdjustedOf(req({ is_refund_amount_adjusted: false }))).toBe(false);
+    expect(refundAdjustedOf(req())).toBeUndefined();
+    expect(refundAdjustedOf(req({ is_refund_amount_adjusted: "true" }))).toBeUndefined();
+    expect(refundAdjustedOf(null)).toBeUndefined();
+  });
+
+  it("chỉ hoàn tiền + sàn báo hạ số → ghi true", () => {
+    const plan = planReturnUpdate([req({ is_refund_amount_adjusted: true })], noneOrder, NOW_SEC);
+    expect(plan.data.returnRefundAdjusted).toBe(true);
+    expect(plan.data.returnSolution).toBe(ReturnSolution.REFUND_ONLY);
+  });
+
+  it("trả hàng + hoàn tiền mà sàn báo hạ số → vẫn ghi true (dấu độc lập với giải pháp), cờ Chờ hàng về như cũ", () => {
+    const plan = planReturnUpdate(
+      [req({ return_solution: 0, status: "PROCESSING", is_refund_amount_adjusted: true })],
+      noneOrder,
+      NOW_SEC
+    );
+    expect(plan.data.returnRefundAdjusted).toBe(true);
+    expect(plan.data.returnSolution).toBe(ReturnSolution.RETURN_REFUND);
+    expect(plan.data.returnStatus).toBe(ReturnStatus.AWAITING);
+  });
+
+  it("sàn báo không hạ số → ghi false; đã lưu đúng giá trị thì không ghi lại", () => {
+    expect(planReturnUpdate([req({ is_refund_amount_adjusted: false })], noneOrder, NOW_SEC).data.returnRefundAdjusted).toBe(false);
+    const saved: ReturnFlagState = {
+      ...noneOrder,
+      returnSolution: ReturnSolution.REFUND_ONLY,
+      platformRefundAmount: 50_000,
+      platformReturnStatus: "ACCEPTED",
+      returnRefundAdjusted: true,
+    };
+    expect(planReturnUpdate([req({ is_refund_amount_adjusted: true })], saved, NOW_SEC).data).toEqual({});
+  });
+
+  it("sàn không trả trường → không đụng giá trị đang lưu", () => {
+    const saved: ReturnFlagState = {
+      ...noneOrder,
+      returnSolution: ReturnSolution.REFUND_ONLY,
+      platformRefundAmount: 50_000,
+      platformReturnStatus: "ACCEPTED",
+      returnRefundAdjusted: true,
+    };
+    expect("returnRefundAdjusted" in planReturnUpdate([req()], saved, NOW_SEC).data).toBe(false);
+    expect("returnRefundAdjusted" in planReturnUpdate([req()], noneOrder, NOW_SEC).data).toBe(false);
+  });
+
+  it("lấy dấu của yêu cầu SỐNG mới nhất; mọi yêu cầu chết → xóa dấu", () => {
+    const plan = planReturnUpdate(
+      [
+        req({ return_sn: "R-old", update_time: NOW_SEC - 900, is_refund_amount_adjusted: false }),
+        req({ return_sn: "R-new", update_time: NOW_SEC - 50, is_refund_amount_adjusted: true }),
+      ],
+      noneOrder,
+      NOW_SEC
+    );
+    expect(plan.data.returnRefundAdjusted).toBe(true);
+    const dead = planReturnUpdate(
+      [req({ status: "CANCELLED", is_refund_amount_adjusted: true })],
+      { ...noneOrder, returnSolution: ReturnSolution.REFUND_ONLY, returnRefundAdjusted: true },
+      NOW_SEC
+    );
+    expect(dead.data.returnRefundAdjusted).toBeNull();
+  });
+
+  it("dấu không đổi số tiền: tiền hoàn sàn báo vẫn ghi đúng refund_amount", () => {
+    const withFlag = planReturnUpdate([req({ is_refund_amount_adjusted: true })], noneOrder, NOW_SEC).data;
+    const without = planReturnUpdate([req()], noneOrder, NOW_SEC).data;
+    expect(withFlag.platformRefundAmount).toBe(50_000);
+    expect({ ...withFlag, returnRefundAdjusted: undefined }).toEqual({ ...without, returnRefundAdjusted: undefined });
   });
 });

@@ -36,6 +36,7 @@ import {
   CARRIER_LABEL,
   CARRIER_SHORT,
   CHANNEL_LABEL,
+  refundAdjustedBadge,
   returnBadge,
   SHIPPING_STATUS,
   orderStatusBadge,
@@ -44,6 +45,7 @@ import { useChannelColors } from "@/theme/channel-colors";
 import { groupChannelsByPlatform } from "@/lib/channel-groups";
 import { ActiveChip, PickChip } from "@/components/FilterChips";
 import { PreOrderBadge, PreOrderShipByText } from "@/components/PreOrderBadge";
+import { SampleOrderBadge } from "@/components/SampleOrderBadge";
 import { PRE_ORDER_FILTERS, type PreOrderFilter } from "@/lib/pre-order";
 import { isExpressShipping } from "@/lib/shipping";
 import { hapticTap } from "@/lib/haptics";
@@ -636,6 +638,7 @@ function OrdersScreen() {
     const pullParcel =
       item.shippingStatus === "CANCELLED" && Boolean(item.packingDoneAt) && !item.handoverSheetId;
     const ret = returnBadge(item);
+    const partRefund = refundAdjustedBadge(item);
     const express = isExpressShipping(item.shippingCarrierName);
     const isExpanded = expanded.has(item.id);
     const visibleItems = isExpanded
@@ -702,6 +705,8 @@ function OrdersScreen() {
             ) : null}
             {/* HÀNG ĐẶT TRƯỚC (18/12/2026) — tím, không trùng đỏ Hỏa tốc; sàn đóng dấu, app chỉ hiện. */}
             {item.isPreOrder ? <PreOrderBadge /> : null}
+            {/* MẪU MIỄN PHÍ (18/12/2026) — TikTok đánh dấu, app chỉ hiện nhãn; số tiền vẫn theo sàn. */}
+            {item.isSampleOrder ? <SampleOrderBadge /> : null}
             <Badge label={ship.label} bg={ship.bg} text={ship.text} />
           </View>
         </View>
@@ -789,9 +794,11 @@ function OrdersScreen() {
             ) : null}
           </View>
         </View>
-        {ret ? (
-          <View className="mt-1.5 flex-row">
-            <Badge label={ret.label} bg={ret.bg} text={ret.text} />
+        {/* Nhãn hoàn / trả + nhãn thêm "Hoàn 1 phần" khi Shopee báo hạ số tiền hoàn (18/12/2026). */}
+        {ret || partRefund ? (
+          <View className="mt-1.5 flex-row flex-wrap gap-1">
+            {ret ? <Badge label={ret.label} bg={ret.bg} text={ret.text} /> : null}
+            {partRefund ? <Badge label={partRefund.label} bg={partRefund.bg} text={partRefund.text} /> : null}
           </View>
         ) : null}
       </Pressable>

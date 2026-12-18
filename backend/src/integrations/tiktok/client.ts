@@ -449,7 +449,10 @@ export interface TikTokOrder {
   payment_method_name?: string;
   is_cod?: boolean;
   is_on_hold_order?: boolean;
+  /** Đơn "Mẫu miễn phí" gửi nhà sáng tạo — có ở cả lệnh tìm đơn lẫn chi tiết (lib/sample-order.ts). */
   is_sample_order?: boolean;
+  /** Chỉ lệnh chi tiết trả đủ: SELLER_FUND_FREE_SAMPLE / PLATFORM_SUBSIDY_SAMPLE = đơn mẫu; REPLACEMENT… */
+  order_type?: string;
   is_replacement_order?: boolean;
   buyer_message?: string;
   /** Ghi chú người bán gõ ở Seller Center (đọc phòng thủ — chưa soi payload thật, 09/12/2026). */
