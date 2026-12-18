@@ -1154,3 +1154,28 @@ Mốc: A2 `05971e95` boot 09:31 22/10, A3 `99691473` boot 10:07 22/10 → cửa 
 **5. Rủi ro còn lại:** (a) nếu 429 đêm là Shopee bóp theo giờ, AIMD vẫn tụt sàn mỗi đêm và cần ~1–2 h hồi mỗi sáng — nhìn thấy ở C1 (factor theo giờ); khi đó bước sau là **lịch tránh cửa sổ** (hoãn lớp 2–3 trong khung 17–19h UTC), không phải chỉnh số; (b) 429 **không về 0** theo thiết kế — AIMD dò bằng 429; tiêu chí mới: ≤ ~2 lần/h/endpoint sau giờ đầu, 0 cầu dao, 0 gian trễ hạn chót, factor app × endpoint ổn định trong một dải (= X đo được); (c) migration T2 đổi chữ ký hàm SQL: deploy worker + web cùng lúc (Render chạy migrate trước khi boot — như mọi lần).
 
 **6. Đề xuất của em:** làm **T1 + T2 + T3 + T4 trong MỘT commit**, không cờ, không chia lát; đo 24 h (đêm 24→25/10) theo tiêu chí mục 5b; kết quả X bổ sung vào ticket Shopee. Nếu anh muốn ít nhất: bỏ T2 thì **không nên làm** — sàn tuyệt đối mà hồi vẫn +1 lệnh/phút mỗi phút sẽ dò 429 mỗi vài phút, tệ hơn hôm nay.
+
+## 14. Gian lớp 3 vẫn tiêu tiền: chi phí chỉ kéo 24 giờ / lần (ca khách 05/12/2026) — CHƯA SỬA, chờ anh chốt
+
+**Ca:** 05/12/2026 khách gian Shopee "Soc-HÀNG THÁI NHÀ BÈ" (`cmx1e2udf0wtrn63vtzm29gkr`) báo "không lấy hết chi phí quảng cáo hôm qua": app ghi 33.744 đ, Seller Center (Dịch vụ Hiển thị Shopee, Hôm qua) ghi 95,9k.
+
+**Đo prod 13:30 05/12 (SQL chỉ đọc):**
+
+| Thứ đo | Kết quả |
+|---|---|
+| `AdSpend` 04/12 | 33.744, `updatedAt` 16:31 04/12 |
+| `lastAdsSyncAt` / `nextAdsSyncAt` | 16:32 04/12 / 17:53 05/12 |
+| `adsPriority`, lùi lịch, lỗi | 3, không, không |
+| Hubsell Ads | ACTIVE, nối 29/11 12:20 |
+| `AdsCampaign` | 90 dòng: 88 `ended`, 2 `closed` |
+| `AdSpend` 28/11 → 03/12 | 57.994 · 47.867 · 64.780 · 98.134 · 28.913 · 18.662 |
+
+**Gốc:** `adsPriorityOf` xếp lớp 3 khi không còn chiến dịch `ongoing / paused / scheduled` trong DB. Lớp 3 = xung nhẹ (chỉ `get_product_level_campaign_id_list`, không có số hôm nay) + tầng lịch sử mỗi `FULL_HOURS_NO_CAMPAIGN` = 24 giờ. Chi phí cấp shop (`get_all_cpc_ads_daily_performance`) chỉ được gọi ở tầng lịch sử, nên gian lớp 3 mỗi ngày chỉ có một lần chụp số. Giả định "không có chiến dịch thì chi tiêu không đổi" sai với gian chạy loại quảng cáo mà API danh sách không trả (Chiến Dịch Nhóm, Shop+, xem docs/ADS-SHOPEE-KHAI-THAC-API.md mục 15).
+
+**Hệ quả:** số "Hôm qua" thiếu phần tiêu từ giờ kéo tới nửa đêm, cho tới lượt kéo của ngày hôm sau; số "Hôm nay" trễ tới 24 giờ. Các ngày cũ hơn thì đúng (cửa sổ kéo lại 30 ngày).
+
+**Phạm vi prod 02–04/12:** 13 gian Shopee ACTIVE lớp 3 có nối Hubsell Ads, 6 gian có tiêu tiền, tổng 1.198.607 đ / 3 ngày (5 gian trên 20 nghìn / ngày). Lớp 1–2: 103 gian, 75.439.382 đ.
+
+**Đề xuất (chưa code):** gian lớp 3 có `AdSpend` 2 ngày gần nhất > 0 thì tầng lịch sử chạy theo `FULL_HOURS` (6 giờ) như lớp 2. Chi phí: thêm khoảng 3 lệnh `get_all_cpc` / gian / ngày, hiện 6 gian = 18 lệnh / ngày. Phải sửa cả hồ sơ nhu cầu ở `services/ads-demand.ts` (đếm nhóm này theo nhịp 6 giờ) và thêm test. Chưa đề xuất đưa số hôm nay vào xung nhẹ (12 lệnh / gian / ngày trên khóa chặt nhất).
+
+**Đỡ tạm cho khách:** Trợ lý quảng cáo Shopee trên web → Làm mới (`requestAdsRefresh` đặt lại cả `nextAdsSyncAt` với Shopee).

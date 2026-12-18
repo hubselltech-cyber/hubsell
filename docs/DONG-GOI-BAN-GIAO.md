@@ -254,7 +254,7 @@ App chưa có dạng lưới; khi làm thì dùng `productGroups`.
 
 Tệp: `backend/src/lib/pick-summary.ts` (+ test), `frontend/src/components/orders/pick-product-grid.tsx`, `pick-summary-dialog.tsx`, `frontend/src/lib/api.ts`.
 
-### 9.1 Chỉnh theo ảnh đơn thật (17/12/2026) — ĐÃ PUSH 17/12
+### 9.1 Chỉnh theo ảnh đơn thật (17/12/2026) — LIVE 10:58 17/12 (`59474951`)
 
 Anh gửi ảnh lưới chạy với đơn thật trên web và xin ba ý:
 
@@ -271,7 +271,7 @@ Anh gửi ảnh lưới chạy với đơn thật trên web và xin ba ý:
 
 Tệp: `frontend/src/lib/pick-groups.ts` (+ test), `components/orders/pick-product-table.tsx`, `pick-product-grid.tsx`, `pick-summary-dialog.tsx`.
 
-## 10. Khách nhập SKU sau khi đơn đã về: phiếu nhặt hàng báo "Không có SKU" (17/12/2026) — SỬA XONG Ở MÁY, chưa commit / push
+## 10. Khách nhập SKU sau khi đơn đã về: phiếu nhặt hàng báo "Không có SKU" (17/12/2026) — LIVE 14:52 17/12 (`a8ce4a14`)
 
 **Gốc (đã xác nhận trên prod, gian Shopee `cmvjbwjvk07ynkl3rt0zy9963`):** dòng đơn chốt `channelSku` một lần lúc tạo đơn. Lượt kéo 03:16 17/12 cả 384 phân loại trống SKU; lượt 14:26 có 8 phân loại mang mã (`1-size0…4`, `3-size1…3`), tồn 99 / 0 / 75 trùng ảnh khách. Dòng đơn vẫn giữ mã máy.
 
@@ -283,6 +283,6 @@ Tệp: `frontend/src/lib/pick-groups.ts` (+ test), `components/orders/pick-produ
 - ⛔ Đừng tìm dòng đơn bằng `externalId = ANY(…)`: đo prod 12,5 giây / 345.000 khối ở gian 2.400 đơn một ngày. Đi từ đơn chưa giao ra: 65.000 khối, ~10 giây khi phải đọc đĩa; gian của khách 10 ms. Chỉ chạy khi có phân loại vừa được nhập SKU.
 - Không migration, không gọi thêm sàn, web và app không phải đổi.
 
-**Chạy bù:** danh mục đã có SKU từ trước bản sửa thì lượt kéo không thấy "vừa đổi mã" → `npx tsx scripts/order-line-sku-refill.ts <channelId>` (chỉ đếm), thêm `--apply` để ghi. Gian của khách cần chạy một lần: 13 trong 37 dòng có mã để điền; 24 dòng còn lại thuộc sản phẩm chưa có SKU trên Shopee lúc 14:26.
+**Chạy bù:** danh mục đã có SKU từ trước bản sửa thì lượt kéo không thấy "vừa đổi mã" → `npx tsx scripts/order-line-sku-refill.ts <channelId>` (chỉ đếm), thêm `--apply` để ghi. Gian của khách ĐÃ chạy ~14:55 17/12: ghi 13 / 37 dòng, đếm lại còn 0, mọi dòng khớp danh mục; 24 dòng còn lại thuộc sản phẩm chưa có SKU trên Shopee lúc 14:26.
 
 **Kiểm:** 5 test trên database máy dev (`order-line-sku-refill-db.test.ts`). Toàn bộ test máy chủ còn 7 cái hỏng giống hệt bản chưa sửa.

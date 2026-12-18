@@ -237,6 +237,7 @@ Anh Trung (khoanh dòng "9 phân loại · 1 hết hàng" trên thẻ): "Em thay
 2. Thanh điền chung: giữ ba ô, hay một ô theo tab đang mở.
 3. Gõ đè tồn "Đặt bằng" — vẫn chưa làm.
 4. Màn Sửa sản phẩm đang xếp ô tên phân loại và ô mã SKU chồng dọc (bền ở màn 320 / cỡ chữ to nhưng mẫu nhiều phân loại phải cuộn dài) — anh muốn xếp ngang hai ô thì nói.
+6. **Để sau — ô lọc nhanh trong Chọn nhiều (11/12 ~15:35).** Anh gửi ảnh máy thật: lưới xếp theo tên A → Z nên "Mặt bạc 013" và "Mặt vàng 013" nằm xa nhau ("Đúng là không có phương án nào vẹn đôi đường"). Gốc: mẫu đặt tên MỘT tầng (không dấu phẩy) nên app không tách được phần số để gom; mẫu hai tầng đã có "Xếp theo". Em đề xuất ô lọc trong Chọn nhiều (gõ "013" → còn hai ô → "Chọn tất cả"; xóa chữ thì về đủ, ô đã chọn vẫn giữ); không nghiêng về tự đoán số cuối tên làm tầng (dễ gom sai kiểu "Áo 2 lớp"). Anh: "Thôi được tạm vậy đã. bổ sung sau" → CHƯA làm, chờ anh gọi.
 5. ~~Commit + push + OTA~~ — anh bảo 11/12 chiều: "Dọn dẹp, commit, push và đẩy OTA luôn nhé" → mục 9.9.
 
 ### 9.9 Phát hành 11/12/2026 ~15:15 (anh: "Dọn dẹp, commit, push và đẩy OTA luôn nhé")

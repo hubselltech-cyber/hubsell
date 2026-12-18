@@ -360,10 +360,13 @@ tháng thì cứ vượt đơn là phải trả ngay khi hết chu kỳ tháng).
   Hai chữ sai ở `hubsell-mobile/src/plan/plan-ui.ts` (web đã đúng từ 29/11, app chưa đổi theo): (a) "tháng này" trong khi đếm theo chu kỳ gói; (b) "Vượt hạn mức thì tính năng nâng cao tạm khóa sau 7 ngày" là luật của khách dùng thử, khách đã trả tiền không bị khóa trong chu kỳ. Khóa "đã tắt dải" cũng theo tháng dương lịch. 
   ✅ ĐÃ SỬA + OTA bốn runtime cùng ngày (`9cb174e9`, `165f85a1`). **Luật câu chữ (anh 15/12): mọi câu nhắc số đơn phải nêu mốc của kỳ đang đếm**, kể cả khách dùng thử (01/12–31/12). Chỉ hứa "đếm lại từ 0" khi đã có kỳ kế tiếp. App vẫn không nhắc giá / phí vượt (luật store). Web: cùng luật, một nguồn chữ `quotaPeriodText` (`frontend/src/lib/overage.ts`) cho dải nhắc, hộp Nâng gói, trang Gói dịch vụ; khách gia hạn sớm thấy "Kỳ kế tiếp (đã gia hạn)". LIVE `09d1f18c` 15/12 (push 11:23, web lên 11:25).
 
+- **18/12 — khách Pro 3 tháng kêu "mua 26/11 → 26/12 mà đã báo vượt 3.000 đơn" (SQL chỉ đọc qua Chrome): MÁY ĐẾM ĐÚNG, không phải lỗi.** Kỳ Pro QUARTERLY 26/11 13:10 → 26/02/27 (1.129.000 ₫, chụp trần 3.000, đơn giá vượt 133 ₫); chu kỳ đang chạy 26/11 13:10 → 26/12 13:10. Khách nối HAI gian thật (Shopee + TikTok) cùng một chủ: 1.691 + 1.326 = **3.017 đơn**, trong đó ≈ 695 đơn hủy (≈ 23 %) — luật đếm mọi đơn phát sinh trên sàn của mọi gian, kể cả hủy (mục 7 + `ENTERPRISE-TU-PHUC-VU-PHAN-VUOT.md`). Theo ngày đều 100–200 đơn, không ngày dồn bất thường; `createdAt` = giờ đặt trên sàn (Shopee / TikTok `create_time`), không phải giờ kéo về. Gian thứ ba (Shopee nối 22:04 13/11) 0 đơn.
+  Theo nhịp ≈ 125 đơn/ngày (nhân đều, không phải dự báo chắc) hết chu kỳ ≈ 4.000 đơn → phiếu ≈ 1.000 × 133 ≈ 133 nghìn ₫, hạn 27/12 13:10. Vẫn rẻ hơn Business; nhưng khách gói 3 tháng tự nâng trên app sẽ mất phần Pro còn lại (chỗ hở 1 ở dòng 13/12) → nếu khách muốn nâng thì HQ ghi tay trừ phần còn lại.
+
 **Quy mô:** câu chốt mỗi giờ chỉ đọc chứng từ có kỳ kết thúc trong 45 ngày gần nhất (chỉ mục mới) và chỉ đếm đơn cho
 chu kỳ vừa hết mà chưa có phiếu (≈ số khách ÷ 720 mỗi giờ). Tạm tính cho khách: một chủ shop, cache 60 giây như cũ.
 
-## 12. Enterprise vượt 70 ₫, sàn gói thường theo lên 70 (anh chốt 18/12/2026 — CODE + TEST xong ở máy, CHƯA push / CHƯA đổi HQ prod)
+## 12. Enterprise vượt 70 ₫, sàn gói thường theo lên 70 (anh chốt 18/12/2026 — ✅ LIVE 18/12 11:22, app `116e9136`, landing `5ec9bc9`)
 
 **Lỗ hổng anh chỉ ra:** Enterprise mua 65 ₫/đơn (1.300.000 ÷ 20.000) và vượt cũng 65 ₫ → shop 40.000 đơn cứ mua
 mức 20.000 rồi để vượt, trả y như mua 40.000. Anh: "nâng lên 70đ cho đơn vượt riêng với gói này".
@@ -395,7 +398,7 @@ mức 20.000 rồi để vượt, trả y như mua 40.000. Anh: "nâng lên 70đ
 - App mobile: không hiện đơn giá vượt (iOS không bán Enterprise) → không OTA.
 
 **Thứ tự bật trên prod:** push (Render tự áp migration chụp bù) → HQ prod Sửa gói Enterprise ô Đơn giá vượt 65 → 70
-→ kiểm /settings/plan prod → push landing. Điều khoản / Quy chế không ghi số đơn giá (chỉ trỏ bảng giá) — không sửa.
+→ kiểm /settings/plan prod → push landing. ✅ LIVE 18/12: app `116e9136` (Render 11:22, migration chụp bù chạy 11:22 — 10 kỳ Business còn hạn đều 69,9), HQ prod ô Đơn giá vượt Enterprise 65 → 70 (em lưu qua Chrome anh, chỉ đổi ô đó), /settings/plan prod: 330 · 199 · 133 · Business 70 · Scale 70 · Enterprise 70; landing `5ec9bc9` lên hubsell.vn/bang-gia. Điều khoản / Quy chế không ghi số đơn giá (chỉ trỏ bảng giá) — không sửa.
 
 ## 8. Anh chốt giúp 4 câu
 

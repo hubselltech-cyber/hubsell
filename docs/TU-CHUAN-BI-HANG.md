@@ -4,7 +4,7 @@
 
 Câu trên popup (anh chốt 04/11): *"Hệ thống sẽ tự chuẩn bị hàng 30 phút 1 lần. Khách hàng cần cân nhắc xử lý đơn hỏa tốc và sản phẩm hết hàng."*
 
-> **HIỆN TRẠNG 12/12/2026 — chạy theo sự kiện, ĐÃ COMMIT, CHƯA push** (mục 9). Đơn về là làn được đánh thức, chạy sau khoảng gom 60 giây; lượt quét 30′ còn lại làm lưới. Câu popup ở máy đã đổi thành *"…ngay khi có đơn mới, thường sau 1–2 phút…"* — em soạn, **anh duyệt 12/12 tối** ("Duyệt, commit đi"). Production vẫn là bản 30′ cho tới khi push.
+> **HIỆN TRẠNG 12/12/2026 — chạy theo sự kiện, TRÊN PRODUCTION từ 20:58 12/12 (`d24bc527`)** (mục 9). Đơn về là làn được đánh thức, chạy sau khoảng gom 60 giây; lượt quét 30′ còn lại làm lưới. Câu popup ở máy đã đổi thành *"…ngay khi có đơn mới, thường sau 1–2 phút…"* — em soạn, **anh duyệt 12/12 tối** ("Duyệt, commit đi"). Đường lui: `AUTO_ARRANGE_ON_EVENT=0` trên Render.
 
 ## 1. Vì sao không viết một vòng lặp riêng
 
@@ -181,7 +181,7 @@ FROM "fulfillment_batches" WHERE "source"='AUTO' ORDER BY "createdAt" DESC LIMIT
 - Mất thuê bao giữa lượt: mẻ đang chạy vẫn chạy tới xong (batch-runner không nhận tín hiệu hủy); lượt kế của gian bị gian khác nhặt sẽ bỏ qua đơn đang trong mẻ RUNNING nên không gọi trùng.
 - Mobile: chưa có công tắc; chỉ web (nút ở trang Đơn hàng).
 
-## 9. Chạy theo sự kiện (12/12/2026) — ĐÃ COMMIT 12/12 tối, CHƯA push
+## 9. Chạy theo sự kiện (12/12/2026) — ĐÃ PUSH `d24bc527`, web production 20:58 12/12
 
 **Anh hỏi 12/12:** trước để 30 phút, giờ để liên tục thì có ảnh hưởng gì, nhất là lượt gọi sàn / hạ tầng? → em trả lời "hạ tầng chịu được nhưng đừng hạ nhịp 30′, nên chạy theo sự kiện" → anh: **"Làm trên local"**.
 
@@ -234,3 +234,9 @@ Lượt quét 30′ GIỮ làm lưới cho các ca không có sự kiện: webho
 - Hai câu chữ trên popup là em soạn thay câu anh chốt 04/11 — anh đã duyệt 12/12 tối.
 - Chưa mô phỏng tải nhiều gian cùng lúc. Tính tay: mỗi đơn về thêm tối đa 1 câu `UPDATE` một dòng theo khóa chính (đa số là 0 dòng); mỗi gian tối đa 1 lượt / phút khi đơn về liên tục, làn vẫn chạy 2 gian song song mỗi tiến trình. Gian 4.000 đơn / ngày: tối đa ~1.440 lượt / ngày thay vì 48, mỗi lượt vẫn chỉ gọi sàn theo số đơn thật có → tổng lượt gọi sàn tăng chủ yếu ở phần cố định mỗi mẻ (Shopee: 2 lượt / nhóm vận chuyển / mẻ).
 - App mobile không đổi (không có công tắc này trên app).
+
+### 9.5 Lên production (12/12 tối)
+
+- Push `d24bc527` 20:56 (anh: "em push luôn nhé"); web `/health` = `d24bc527` lúc 20:58:20.
+- Worker (dịch vụ riêng, `/health` không nói được): soi dòng làn bằng SQL chỉ đọc. 20:56 hai dòng `auto-arrange` đều `lastStatus` NULL; **21:31 dòng gian Shopee (đã ngắt) đã chạy lượt 21:29 và ghi `lastStatus = 'backoff'`, hẹn lại 22:29** — đúng nhánh "gian không chạy được → kiểm lại sau 1 giờ" của mã mới → worker đã nhận bản mới. Dòng Lazada (ngủ đông) tới lượt 21:56, chưa soi.
+- **Chưa có đơn thật nào đi qua đường đánh thức** — production không có gian sống nào bật công tắc. Lần đầu có gian bật: đọc log `[auto-arrange]` của gian đó + `fulfillment_batches` `source = 'AUTO'` (mục 7), so thời gian từ lúc đơn về tới lúc sang Đã xử lý.

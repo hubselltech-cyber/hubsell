@@ -3091,6 +3091,71 @@ Máy chủ: `lib/group-commit.ts` (bộ ghi gộp thuần) · `lib/pack-upload-t
 3. Quay thử 2–3 clip bằng webcam: video hiện ở danh sách, số giờ trừ đúng một lần, quay lại tem cũ báo "đã quay rồi". Lệch gì thì gỡ biến → về v1 ngay, vé đã cấp vẫn báo xong được.
 4. App dùng v2 từ bản dựng kho có màn quay (mục 40.5).
 
+## 42. Hướng tách APP RIÊNG + BÁN API cho phần mềm khác (06/12/2026 — anh NÊU HƯỚNG "sau này", CHƯA xếp lát, chưa code)
+
+Anh Trung 06/12: "Vậy sau mình làm một app riêng về quay video gói hàng và bán API ra ngoài cho các phần mềm khác tích hợp."
+Hướng này **thay** câu chốt 14/11 "video là gói mở rộng trên nền Hubsell, không bán cho người ngoài" (mục 1 + tài liệu khảo sát mục 24).
+
+### 42.1 Hiện trạng (đã đọc mã 06/12)
+
+- API quay đã đủ cho máy quay của mình (`routes/pack-videos.ts`: `/session`, `/v2` 3 bước, `/match`, `/by-order/:orderId`, `/:id/url`,
+  `/hours`), xác thực bằng phiên đăng nhập Hubsell; **không có khóa API / webhook ra ngoài** nào trong máy chủ.
+- Bảng `PackVideo`, `PackHourGrant`, `PackUsageDaily` nằm trong **database chính** — tách app riêng phải tách cả dữ liệu.
+- `PACK_UPLOAD_V2` mặc định TẮT, v2 chưa chạy với R2 thật; máy chủ đang tin thời lượng máy quay báo (mục 35).
+
+### 42.2 Ý kiến của em (anh chưa trả lời)
+
+1. **Mốc tách:** chỉ tách khi bản trong Hubsell có khách trả tiền giờ quay đều — số shop làm mốc do anh chốt (em chưa có căn cứ đặt số).
+   Ghi chép 26/11: chưa khách nào quay webcam thật; em chưa kiểm lại prod.
+2. **Bán "bộ quay nhúng" + API, không bán API trần.** Đối tác nhúng màn quay của mình (trang web nhúng / gói SDK cho app) → giữ được ngày
+   giờ in hình, máy chủ biết thời lượng thật, tự cắt theo tem. API trần (đối tác tự quay, tự đẩy tệp) = kho lưu theo mã vận đơn, đọ giá.
+   Nếu vẫn nhận tệp ngoài thì máy chủ phải tự đọc thời lượng trong tệp trước khi trừ giờ và gắn nhãn "không do Hubsell quay".
+3. **Giữ theo trạng thái đơn:** API phải cho đối tác đẩy trạng thái đơn (giao xong / hoàn / khiếu nại); thiếu thì rơi về xóa theo ngày cứng
+   như đối thủ → mất điểm khác biệt.
+4. **Hai tầng tài khoản:** đối tác → nhiều shop con; khóa API theo đối tác (lưu dạng băm, thu hồi được) + mã shop con; chặn gọi dồn theo
+   khóa (M2.6 phải bật thật). ⏳ anh chốt: bán giờ sỉ cho đối tác hay thu thẳng shop.
+5. **App riêng để sau cùng:** thêm một hồ sơ hai kho + thương hiệu + hỗ trợ; giờ quay bán trong app iPhone vướng thanh toán Apple. Mã app
+   có thể dùng chung (từng dựng bundle riêng `vn.hubsell.thuvideo` ở lát 0).
+6. **Rủi ro kênh:** đối tác lớn (Sapo / Pancake / KiotViet…) thấy chạy được có thể tự làm → nhắm phần mềm vừa / nhỏ trước, hợp đồng có
+   giá + thời hạn.
+
+### 42.3 Thứ tự em đề xuất (chưa duyệt — ⛔ chưa duyệt lát thì không code)
+
+0. Đo dùng thật trong Hubsell (số shop quay, giờ bán) tới mốc ở 42.2-1.
+1. Tách mô-đun video thành dịch vụ có ranh giới rõ (dữ liệu riêng, Hubsell gọi qua API như một đối tác) — không đổi hành vi khách.
+2. API đối tác bản đầu: khóa đối tác + shop con, bộ quay nhúng web, đẩy trạng thái đơn, tra / lấy video, trang tài liệu + sandbox.
+3. Một đối tác thí điểm.
+4. App riêng.
+
+### 42.4 Anh chốt phạm vi đường đối tác (06/12/2026)
+
+Anh Trung: "nên bán sỉ cho đối tác thu tiền cục luôn" · "cần giới hạn chất lượng video, dung lượng... để đảm bảo không bị lỗ" · "phải làm
+riêng đường cho đối tác" · "việc của mình chỉ lưu giữ video cho khách theo tên, mã vận đơn, mã đơn hàng. Còn việc xử lý khiếu nại hay gì đó
+là hoàn toàn trên phần mềm của khách" · "vẫn thu tiền từ giờ quay, Hubsell chỉ có trách nhiệm quay, in ra thời gian, mã vận đơn, đơn hàng
+lên màn hình".
+
+- **Tiền:** đối tác mua TRƯỚC một khối giờ quay (bán sỉ), không thu từng shop. Hết giờ thì dừng như Hubsell.
+- **Phạm vi:** Hubsell = bộ quay (nhúng) + in chữ lên hình + lưu + tra / lấy video. ⛔ Không khiếu nại, không trạng thái đơn, không báo cáo
+  khiếu nại ở đường đối tác. → Ý 42.2-3 (đối tác đẩy trạng thái đơn) BỎ.
+- **Đường riêng:** khóa API, hạn mức, tính tiền tách khỏi đường của khách Hubsell.
+- **Giới hạn chống lỗ:** trần chất lượng + dung lượng (số cụ thể chưa chốt, xem 42.5).
+
+### 42.5 Điểm em nêu sau câu chốt (anh chưa trả lời)
+
+1. **Chữ trên hình khác Hubsell:** 14/11 anh chốt video Hubsell CHỈ ngày giờ (⛔ mã vận đơn). Đường đối tác in ngày giờ + mã vận đơn + mã
+   đơn → hai luật riêng, Hubsell giữ nguyên. Chữ đổi theo từng clip: web (vẽ canvas) dễ; app phải sửa bản vá camera Kotlin / Swift — chưa thử.
+2. **Mã đơn lấy từ đâu:** quét tem chỉ ra mã vận đơn; mã đơn nằm ở phần mềm đối tác. Em đề nghị đối tác ĐẨY TRƯỚC danh sách
+   {mã vận đơn → mã đơn, shop con} cho đơn chờ đóng; không có thì vẫn quay, chỉ in mã vận đơn, mã đơn gắn sau qua API.
+3. **"Theo tên":** em hiểu là tên / mã shop con của đối tác. ⛔ Đề nghị không nhận tên người nhận (dữ liệu cá nhân, phải đụng Chính sách
+   bảo mật).
+4. **Luật xóa:** không còn trạng thái đơn → giữ theo SỐ NGÀY cố định của khối giờ đã mua. Giá vốn chỗ chứa tỷ lệ với số ngày, nên khối giờ
+   phải kèm số ngày lưu. Đề nghị thêm API "giữ thêm N ngày" cho video đang khiếu nại, tính thêm tiền.
+5. **Trần để không lỗ:** bộ quay của mình đặt sẵn độ phân giải 720p, bitrate cố định, 15–30 khung/giây (đo được ≈ 0,4 MB/tệp +
+   ≈ 6,1 MB/phút); máy chủ kiểm cỡ tệp sau khi lên (R2 không chặn được lúc tải), quá trần thì từ chối. ⛔ Không nhận tệp đối tác tự quay.
+   Giá vốn chỗ chứa ≈ 140 đ / giờ quay / 30 ngày (R2 Standard, số đo 14/11) → giá sỉ thấp nhất phải tính theo số ngày lưu.
+6. **Khối giờ dùng chung:** một khối giờ cho mọi shop con của đối tác + báo cáo dùng theo shop con; đối tác tự chia. Đề nghị báo
+   đối tác (không báo shop) khi khối giờ còn thấp, vì hết giờ là MỌI shop con dừng quay cùng lúc.
+
 ## 43. LỖ HỔNG luật xóa đơn HỦY: đơn giao thất bại bị nhận nhầm là "hủy ngang" (09/12/2026 ~15:40, tìm ra khi tra đơn khách báo tráo hàng) — tối 09/12 ĐÃ SỬA, LÊN PROD `b8b73f73` 20:16 (43.1–43.4)
 
 - **Anh hỏi:** "Đơn hủy ngang theo luật là phải hết hạn khiếu nại mới được xóa đúng không?" → KHÔNG: L2 (1 ngày sau khi thấy hủy, sàn ngày quay + 7)
@@ -3177,3 +3242,27 @@ lẫn giao thất bại chưa lộ dấu.
   nào có video) → nhánh mới CHƯA chạy trên dữ liệu thật, mới qua test.
 - Chưa kiểm: log worker Render (dòng "Bảng luật xóa đổi sang bản…"); chữ lý do giữ mới trên màn web; bản web trên Vercel.
 - Còn chờ anh: điểm phụ L3 / L5 (xóa trước hạn khiếu nại) · có lưu "trạng thái sàn trước khi hủy" để bật lại L2 không.
+
+## 44. ★ SỰ CỐ 15/12/2026: khóa R2 bị từ chối, khách không tải / xem / xóa được video (tìm ra ~13:15 khi anh gửi ảnh thẻ HQ) — ✅ ĐÃ CHỮA 13:38 15/12 bằng khóa mới `hubsell-video-prod`
+
+- **Triệu chứng:** mọi lệnh R2 trả `403 AccessDenied` (web, worker, và thử từ máy dev bằng cùng khóa lúc 13:17). Video cuối lên được 16:03 14/12. 15/12: 6 video của 2 shop nằm `PENDING` (quay 09:23–10:58). Xem / tải video cũ dùng cùng khóa để ký đường dẫn nên cũng hỏng (suy từ mã, chưa bấm thử).
+- **Gốc:** khóa thử `hubsell-video-thu` tạo 14/11, hạn 30 ngày; 26/11 mở cho khách mà không đổi sang khóa không hạn. Không có chỗ nào nhắc hạn khóa.
+- **Chưa loại trừ hẳn:** gói R2 gia hạn cùng ngày 14/12 → xem thêm trang Billing.
+- **Chữa (việc của anh, em không tạo / không gõ khóa):** Cloudflare › R2 › Manage API Tokens › khóa `hubsell-video-thu`. Nếu sửa được hạn → đổi sang không hết hạn, không phải đụng Render (CHƯA kiểm là trang cho sửa). Nếu không → tạo khóa mới Object Read & Write đúng bucket `hubsell-video-thu`, không hạn, rồi thay `R2_ACCESS_KEY_ID` + `R2_SECRET_ACCESS_KEY` ở web, worker (nhóm biến `hubsell-r2-video`) và `backend/.env`.
+- **Video đang kẹt:** tệp gốc còn trên máy khách (app giữ trong hàng chờ, tự gửi lại khi mở app). Hạn chót 22/12: lượt tải dở quá 7 ngày sẽ bị dọn.
+- **Nghiệm thu:** `PENDING` về 0; lượt dọn kế tiếp xóa được 11 video tới hạn; thẻ HQ hết "LỖI". Không chữa trước ~17/12 thì thẻ chuyển đỏ (quá hạn xóa hơn 1 ngày, trái lời hứa tự xóa ở Chính sách bảo mật).
+- **Nên làm sau (chưa code, chờ anh):** thẻ HQ phân biệt 403 (đỏ, "khóa / gói R2 hỏng") với lỗi lẻ, và tính cả lỗi tải lên phía web.
+
+**Cập nhật 13:20–13:35 15/12 (anh đăng nhập Cloudflare, bảo "em xử lý đi"):**
+
+- XÁC NHẬN gốc: khóa `hubsell-video-thu` hết hạn **23:28 14/12/2026** (giờ VN). Billing bình thường (R2 Paid, gia hạn kế 14/01/2027) → loại giả thuyết thẻ.
+- **Khóa đã hết hạn KHÔNG hồi sinh được:** sửa TTL ở trang R2 báo "Token not found" (xong khóa biến khỏi danh sách R2); sửa ở trang Account API tokens, cả "No expiration" lẫn "1 year", báo "An unexpected error occurred". Khóa vẫn còn ở trang chung, trạng thái Expired. R2 vẫn trả 403 tới 13:29.
+- **Phải thay khóa:** em điền sẵn form `hubsell-video-prod` (Object Read & Write, chỉ bucket `hubsell-video-thu`, Forever), CHƯA bấm tạo. ⏳ Anh bấm tạo + dán `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` vào HAI nơi: biến của web `hubsell-backend-sg` (web có 4 biến riêng, KHÔNG nối nhóm) và nhóm `hubsell-r2-video` (worker). `R2_BUCKET`, `R2_ENDPOINT` giữ nguyên. Máy dev (`backend/.env`) thay sau.
+
+**✅ ĐÃ CHỮA (anh tạo khóa `hubsell-video-prod` không hạn + dán vào Render; worker chạy lại 13:36, web 13:38):**
+
+- Tải lên: 6 video kẹt của một shop (Android) tự lên hết 13:39:26–13:39:46; tới 13:48 có 7 video của ngày 15/12 đã lưu; web không còn dòng `AccessDenied` nào trong 1 giờ.
+- Xóa: lượt 13:47 của worker xóa 11 / 11, lỗi 0; kho 868 video, 6.483 MB, quá hạn 0.
+- Còn 2 `PENDING` lúc 13:48, hai shop khác nhau: iPhone 12 Pro Max (quay 10:23) và webcam web (quay 13:32). Máy khách tự gửi lại khi mở app / mở lại trang web; hạn chót 22/12.
+- Thời gian khách không tải lên được: 23:28 14/12 → 13:38 15/12 (≈ 14 giờ).
+- CHƯA: thay khóa ở `backend/.env` máy dev; xóa khóa cũ đã hết hạn trên Cloudflare; chưa bấm thử xem một video cũ trên web.

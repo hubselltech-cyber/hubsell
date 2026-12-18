@@ -164,7 +164,7 @@ Sửa: `PlanStoreScreen` gọi `type:"all"` + đọc gộp `[...products, ...sub
 Chi tiết + thư trả lời: `docs/store/APPLE-REVIEW-REPLY-6.md`. Bài học: luồng StoreKit PHẢI thử
 trên iPhone thật qua TestFlight + Sandbox Tester trước khi nộp; web không có StoreKit nên không lộ.
 
-## 7. Tách dòng "Phí dịch vụ App Store" ở bước thanh toán (anh Trung chốt 30/11/2026 — làm tối 02/12, CHƯA code)
+## 7. Tách dòng "Phí dịch vụ App Store" ở bước thanh toán (anh Trung chốt 30/11/2026 — ĐÃ CODE LOCAL tối 02/12, chưa commit / build / nộp; CHƯA nhìn màn thật, CHƯA mua thử sandbox)
 
 **Anh nói 30/11:** "giá trên app nhìn đang cao hơn giá trên web… Có phương án nào để khách nhìn đúng
 giá trị thực còn việc thanh toán thêm 15% hỏi sau không" · "Anh nạp tiền quảng cáo trên tiktok, tới
@@ -199,6 +199,45 @@ trong app" (TechCrunch 30/04/2024) → mình KHÔNG viết câu kiểu đó.
 - **Không đổi:** hóa đơn vẫn xuất đủ giá App Store, cách ghi sổ quỹ, hoa hồng giới thiệu; Android.
 - **Rủi ro đã nói với anh:** người duyệt có thể trả bản build; bản đang chạy không ảnh hưởng, mất
   một vòng duyệt. Phương án lùi: gỡ dòng phí, về cách hiện cũ.
+
+### 7.1 Trạng thái mã — lượt hẹn giờ 20:00 02/12/2026 (code local, CHƯA commit)
+
+- **Backend đã trả giá web từ 10/10:** `appleCatalogFor` vốn có trường `webPrice` (lấy bằng `planPriceFor`, cùng
+  cột `ServicePlan.price*` với bảng giá web) — prod ĐANG trả, app cũ bỏ qua. Lượt này chỉ tách phần ghép danh mục
+  thành hàm thuần `buildAppleCatalog` (`integrations/apple-iap/products.ts`) + 2 ca test, sửa chú thích "app KHÔNG
+  hiển thị" thành hợp đồng với app. → **bản iOS mới KHÔNG phải chờ đẩy backend**; phần backend chỉ là test + dọn.
+- **App:** `lib/app-store-fee.ts` (`splitAppStorePrice` + rào bản dựng), `components/PlanCard.tsx` (thẻ gói + tấm xác
+  nhận, phần vẽ thuần tách khỏi `PlanStoreScreen.tsx`), `PlanStoreScreen.tsx` (bấm Mua → tấm xác nhận → mới gọi
+  `requestPurchase`), `api/apple-iap.ts` (kiểu `webPrice?`).
+- **expo-iap 6.0 trả giá số ở đâu:** `ProductIOS.price?: number | null` + `currency: string` (đọc
+  `node_modules/expo-iap/build/types.d.ts`). CHƯA xem giá trị thật trên iPhone — nếu StoreKit trả `price` lẻ hoặc
+  `currency` khác "VND" thì rào tự đưa màn về cách hiện cũ (không hỏng, chỉ là không thấy dòng phí).
+- **Rào (trả về cách hiện cũ, mua thẳng):** thiếu giá web / không phải số nguyên dương; giá StoreKit không phải số
+  nguyên dương; tiền khác VND; phí ≤ 0; **tổng > giá web ÷ 0,7** (em tự thêm: hoa hồng Apple cao nhất 30 %, vượt mức
+  này nghĩa là giá web vừa bị đổi trên HQ mà giá App Store chưa đổi → gọi phần chênh là "phí dịch vụ App Store" là nói
+  sai). ⚠️ Hệ quả: anh hạ giá web một gói quá sâu (vd khuyến mãi) thì gói đó trên app tự về hiện giá App Store.
+- **Rào bản dựng (em tự thêm):** `FEE_SPLIT_MIN_RUNTIME = "1.6.1"` — chỉ bản dựng kho có runtimeVersion ≥ 1.6.1 mới
+  tách. Lý do: mã nằm chung cây với các bản OTA sửa lỗi (đêm 02/12 đang có OTA chống văng cho 1.6.0, sắp có cho
+  1.5.0); không có rào thì một bản OTA sẽ mang dòng phí ra ngoài mà chưa qua duyệt Apple. Bản dựng mang số khác
+  1.6.1 thì sửa hằng này.
+- **Tấm xác nhận không dùng `<Modal>`** (View phủ trong màn /plan) để lúc StoreKit dựng bảng thanh toán không có màn
+  modal gốc nào đang đóng / mở chen vào. Đây là phòng xa, CHƯA có bằng chứng `<Modal>` gây lỗi.
+- **Chữ trên màn:** thẻ "199.000 ₫ / cho 1 tháng / Chưa gồm phí dịch vụ App Store"; tấm "Xác nhận mua gói" — "Gói
+  Growth · 1 tháng 199.000 ₫" / "Phí dịch vụ App Store 40.000 ₫" / **"Tổng thanh toán" = chuỗi `displayPrice`** / nút
+  "Thanh toán qua App Store". Giá gói + phí do app định dạng ("199.000 ₫"); tổng là chuỗi của StoreKit — máy đặt
+  ngôn ngữ khác tiếng Việt có thể ra kiểu "₫239,000", hai kiểu số đứng cạnh nhau (chưa xử lý, chờ nhìn máy thật).
+- **Kiểm:** tsc backend + app sạch, eslint 3 tệp app sạch; backend `apple-iap-products.test.ts` 6 / 6 (2 ca mới);
+  app 182 ca lib xanh (8 ca mới `app-store-fee.test.ts`: cả 20 mức giá thật tách đúng, giá gói + phí = tổng; các ca rào;
+  rào bản dựng).
+- **CHƯA kiểm:** ❌ chưa nhìn màn chạy thật ở bất kỳ cỡ nào (lượt hẹn giờ không được phép khởi động máy chủ xem thử
+  local → không có ảnh chụp, chỉ có hình minh họa vẽ tay trong báo cáo); ❌ cỡ chữ 1,2× / dark / 320 px / số to nhất
+  14.199.000 ₫ CHƯA soi; ❌ chưa mua thử sandbox / TestFlight; ❌ checklist DUA-APP mục 9 dòng 6–7 chưa chạy cho màn
+  này; trạng thái duyệt 1.6.0 lấy theo sổ (nộp 01/12, chờ duyệt), lượt này không mở App Store Connect.
+- **Review Notes nháp:** `docs/store/review-notes-ios-phi-dich-vu-app-store.txt` (thay đoạn PAYMENTS của notes 1.6.0).
+- **Việc trước khi dựng bản kho:** (1) chạy app local soi màn thật theo ca rộng nhất + chụp ảnh; (2) nâng version
+  app.json (1.6.1) khớp `FEE_SPLIT_MIN_RUNTIME`; (3) TestFlight + Sandbox Tester mua thử một gói, so tổng trên tấm
+  với bảng Apple; (4) chụp lại Review Screenshot; (5) được duyệt rồi mới sửa hai câu "không +15 %" ở mục 2 và mục 5.
+- ⏳ Chờ anh: giữ / bỏ dòng nhỏ trên thẻ gói; cho commit chưa; khi nào dựng + nộp.
 
 ## Phụ lục hợp đồng Apple nói gì về Việt Nam (đọc 12/11/2026)
 

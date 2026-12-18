@@ -314,6 +314,8 @@ Không đổi gì ở profile iOS/capability (bẫy `EXPO_ASC_*` ở mục 5 kh�
 3. Kiểm: `npx eas-cli update:list --channel production` (hoặc expo.dev → project → Updates). Trên máy thật: tắt hẳn app, mở lại 2 lần → thấy bản mới. Trong app chưa có nút "kiểm tra cập nhật" (chưa cần; nếu sau này muốn, dùng `Updates.useUpdates()` + `reloadAsync()`).
 4. Thử trước trên APK `preview` nếu bản sửa lớn: `node scripts/ota-update.mjs --channel preview "..."` — chỉ bản build profile preview nhận.
 
+**Khách MỚI cài (15/12/2026):** lần mở đầu luôn chạy mã nằm trong bản kho, nên tính năng chỉ có ở OTA thì khách mới chưa thấy. Từ 1.6.2, `src/lib/first-launch-update.ts` tự nạp bản mới ở màn Đăng nhập hoặc ngay sau khi đăng nhập / đăng ký, nếu đã tải xong. Bản 1.6.1 trở về trước không có phần này.
+
 **Khi nào KHÔNG đẩy OTA được (phải build + nộp kho):** thêm/gỡ gói có mã native (`expo-*` có plugin, `react-native-*`), đổi `plugins`/quyền/icon/splash trong `app.json`, nâng SDK Expo, đổi `version`. Dấu hiệu nhầm: `eas update` xong mà máy khách không đổi hoặc app văng khi mở → runtime lệch; rút bản bằng `npx eas-cli update:republish` chọn bản trước, hoặc `npx eas-cli channel:rollout`.
 
 **Rút lại bản lỗi:** `npx eas-cli update:republish --channel production` chọn bản tốt trước đó (chạy tương tác). Khách mở lại app 2 lần là về bản cũ.

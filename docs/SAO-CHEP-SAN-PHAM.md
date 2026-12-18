@@ -1316,7 +1316,7 @@ Shopee viên xám "Phân loại chưa có mã SKU" (không chặn).
 về, như phân loại trùng mã); Lazada giữ chặn. (B) Dòng cảnh báo trùng mã thêm một nút đặt mã riêng theo tên phân loại + ghi rõ "mã lấy
 nguyên từ sàn nguồn". (C) Sửa câu lỗi dòng 198. CHƯA kiểm: Shopee / TikTok có từ chối mã trùng với sản phẩm KHÁC trong gian không.
 
-### 38.1 Ô "Mã gốc SKU" trong Sửa bài đăng (05/12/2026 ~21:00; anh: "Lúc trước có chỗ nhập SKU xong nó tự nhảy theo phân loại rồi mà", "Có, làm đi") — ĐÃ CODE, kiểm local, CHƯA commit
+### 38.1 Ô "Mã gốc SKU" trong Sửa bài đăng (05/12/2026 ~20:40; anh: "Lúc trước có chỗ nhập SKU xong nó tự nhảy theo phân loại rồi mà", "Có, làm đi", "Push đi") — COMMIT `344d8b07`, PUSH 20:45 05/12, CHƯA chạy gian thật
 
 Ô anh nhớ là "Mã gốc SKU" của form Tạo sản phẩm mới / Sao chép sản phẩm từ sàn vào Tổng kho (`manual-product-form.tsx`); khung Sửa
 bài đăng của luồng chép gian → gian chưa từng có (đã soát `git log -S`). Nay thêm vào (đề xuất B của mục 38); A và C CHƯA làm.
@@ -1340,7 +1340,7 @@ bài đăng của luồng chép gian → gian chưa từng có (đã soát `git 
   dòng có mã giữ `AOKHOAC-CU-01`, hết dòng "8 phân loại chưa có mã". Soi sáng 1600 + tối 1280: không tràn ngang.
 - **CHƯA:** chạy trên gian thật; soi mobile (khung này chỉ có ở web); rào `sku_exists` (A) vẫn chặn nếu mã mới trùng mã đã có trên gian đích.
 
-## 39. Khách Nhà Bè: "cứ báo lỗi Danh mục chưa hợp lệ" ở Sắc Đẹp › Chăm sóc tóc › Dầu gội (16/12/2026 ~22:25, anh chuyển ảnh) — GỐC: Ô ĐO LƯỜNG GỬI THIẾU ĐƠN VỊ + câu lỗi dịch nhầm — ĐÃ SỬA, kiểm local, PUSH 16/12, CHƯA có lượt đăng thật
+## 39. Khách Nhà Bè: "cứ báo lỗi Danh mục chưa hợp lệ" ở Sắc Đẹp › Chăm sóc tóc › Dầu gội (16/12/2026 ~22:25, anh chuyển ảnh) — GỐC: Ô ĐO LƯỜNG GỬI THIẾU ĐƠN VỊ + câu lỗi dịch nhầm — ĐÃ SỬA, kiểm local, LIVE 22:40 16/12 `37b69cbc`, CHƯA có lượt đăng thật
 
 - **Nguyên văn Shopee (đọc trên prod, SQL chỉ đọc):** `product.error_busi — Your attribute info is invalid. Please fill in the category
   related attributes with correct attribute value`. Danh mục KHÔNG sai. Câu có chữ "category" nên `error-text.ts` bắt vào luật Danh mục

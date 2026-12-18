@@ -758,3 +758,109 @@ Migration chỉ thêm một cột nullable (khóa ACCESS EXCLUSIVE chớp mắt 
 - **Ca thứ tư — hoàn tiền một phần** (4 / 4 đơn lạ, 4 gian): `ORDER_RETURN` → (`SELLER_AGGREE_RETURN`) → người bán đề nghị hoàn một phần → khách chấp nhận → `REFUND_SUCCESS`; không có `BUYER_SHIPPED`. Hai bước đề nghị / chấp nhận **không có tên sự kiện** trong nhật ký (`event` trống) nên không nhận bằng nhật ký được; `returns/search` lại có dấu rõ: `seller_proposed_return_type = "PARTIAL_REFUND"`, `partial_refund = { amount, currency }`, `buyer_rejected_partial_refund = false`. Số tiền hoàn một phần: 52.620 đ / 72.680 đ / 240.000 đ / 2.902.500 đ.
 - **Luật mới — code 00:42, anh Trung ~00:50: "Đưa lên chạy bóng" → commit + push riêng (vẫn chạy bóng, chưa bật):** `isTiktokPartialRefundAccepted` + `classifyTiktokReturnClosure(records, request)`: yêu cầu mang ba dấu trên VÀ nhật ký không có `BUYER_SHIPPED` → khách giữ hàng (`REFUND_ONLY`). Khách đã gửi kiện rồi mới thỏa thuận → vẫn "không phân loại được" (không đoán). Test: thêm 1 ca thuần (payload thật đơn `587297146462897221`) + 1 ca DB; `tsc` + `npm run build` sạch, `vitest run return tiktok` 51 tệp / 655 ca xanh. Bản chạy bóng `8404c123` (00:31 → lúc bản mới lên) chưa có luật này → log trong khoảng đó in các đơn hoàn một phần là `UNKNOWN` kèm chuỗi sự kiện có dấu `?`.
 - **Chưa làm:** nhóm 359 đơn ≥ 14 ngày (≈ 359 lệnh `records` + ~200 lệnh `returns/search`); `--apply` cho 64 đơn; mô phỏng quảng cáo trước / sau cho các gian có 64 đơn này.
+- **Đã lên prod (vẫn chạy bóng):** commit `84fc312d`, push 00:45:13 13/12; web `/health` = `84fc312d` lúc 00:47:21; worker hiện `84fc312` Live lúc 00:50. Tìm `closure-shadow` trong log worker 1 giờ gần nhất lúc 00:50: **vẫn chưa có dòng nào** (19 phút từ bản đầu) — chưa thấy tận mắt lệnh `records` chạy trên prod, và chưa loại trừ được khả năng ô tìm của Render không khớp từ có dấu gạch. Tác vụ soi 09:00 14/12 đã được dặn thử thêm `closure` / `shadow` và kiểm lượt quét có chạy không.
+
+### 21.8 Soi log chạy bóng (tác vụ hẹn giờ, 14/12/2026 ~09:50) — CHỈ ĐỌC log Render qua Chrome, 0 lệnh gọi sàn, không đổi env, không commit
+
+**Cách đếm:** trang Logs của Render, khoảng "Last 2 days" (phủ từ ~09:48 12/12, tức trọn từ lúc bản `8404c123` lên 00:31 13/12), ô tìm `closure-shadow`. Danh sách nạp hết (cuộn lên tới dòng đầu), đếm từng dòng trên cây trợ năng của trang (giờ + loại) và đọc mốc theo nhật ký / mốc cách cũ / `carrier`–`seller` trên ảnh chụp từng màn. Dòng lỗi cũng mang chữ `closure-shadow` (`…: LOI doc nhat ky — …`, xem `returns-sync.ts`) nên lần tìm này gom cả lỗi; tìm riêng `LOI doc nhat ky` → không có dòng nào. Lệch mốc tính bằng script tạm trong scratchpad trên 106 cặp số chép từ ảnh.
+
+**Lần soi 00:37 / 00:50 13/12 không thấy dòng nào là vì CHƯA có — không phải ô tìm hỏng:** dòng đầu tiên lúc **03:09:37 13/12**, từ 00:31 tới đó không có quyết định nào.
+
+| | Worker | Web (`hubsell-backend-sg`) |
+|---|---|---|
+| Tổng quyết định | **127** | **0** (tìm `closure-shadow` và `closure` trong Application logs 2 ngày; ô tìm web chạy bình thường — tìm `Webhook TikTok` ra dòng) |
+| `ARRIVED (carrier)` — mốc = sự kiện `…_DELIVERED_TIMEOUT` − 48 giờ | 106 | — |
+| `ARRIVED (seller)` — người bán bấm nhận | 18 | — |
+| `KEPT_BY_BUYER` | 1 (12:47 13/12, sau bản `84fc312d`; dòng log không nói hoàn tiền thẳng hay hoàn một phần) | — |
+| `NO_ARRIVAL` | 0 | — |
+| `UNKNOWN` | 2 | — |
+| `LOI doc nhat ky` | **0** (không có lỗi quá tải / 429) | — |
+
+- **Theo ngày:** 13/12 (00:31 → 24:00) **124** quyết định — khớp cỡ ước tính 120 / ngày; nhưng dồn vào ban ngày: 00:31–09:00 chỉ 1, 09:00–23:00 có 123. 14/12 00:00 → 09:48: **3** (cùng giây 07:25:48). Worker đổi phiên bản chạy từ `[s79kt]` (4 dòng đầu, tới 10:14) sang `[k58rv]` (từ 10:22) — em không tra vì sao (khởi động lại / dời máy), không ảnh hưởng đếm.
+- **`UNKNOWN` — 1 chuỗi, 2 lần (05:43 và 20:35 13/12):** `ORDER_RETURN > SELLER_AGGREE_RETURN > BUYER_SHIPPED > SELLER_REJECT_RECEIVE > BUYER_SUBMIT_ARBITRATION_AFTER_SELLER_REJECT_RECEIVE > ARBITRATION_SUPPORT_BUYER_CONFIRM_RECEIVE > REFUND_SUCCESS` — người bán từ chối nhận kiện (thường là kiện ĐÃ về nhưng sai / thiếu hàng), khách khiếu nại, trọng tài xử khách thắng → hoàn tiền. Đúng nhánh 4 của 21.2 ("trọng tài → ghi như cũ"). Em **chưa đề xuất thêm luật**: chuỗi này nhiều khả năng kiện đã về shop nhưng nhật ký không có giờ kiện về, chỉ 2 / 127, và quyết định "thu hồi giá vốn hay không" cho hàng bị tranh chấp là chuyện nghiệp vụ — chờ anh. Không có chuỗi nào chứa bước `?` (không còn đơn hoàn một phần bị xếp `UNKNOWN` — bản `8404c123` chạy 00:31–00:47 không có quyết định nào).
+- **`ARRIVED (carrier)` — mốc theo nhật ký lệch mốc cách cũ (cách cũ − nhật ký), 106 đơn:** nhỏ nhất **2,00 ngày** (1 đơn, cách cũ đúng bằng giờ sự kiện hết hạn = kiện về + 48 giờ), lớn nhất **12,2 ngày**, trung vị **10,3 ngày**; theo số ngày nguyên: 8 ngày 2 · 9 ngày 31 · 10 ngày 43 · 11 ngày 27 · 12 ngày 2. Tức **mọi** mốc cách cũ của nhóm này đều ghi trễ, 101 / 106 trễ 9–11 ngày (mốc cách cũ đều rơi vào 13/12, mốc theo nhật ký rơi vào 01–05/12).
+- **Điểm lạ cần biết trước khi bật — mốc `carrier` dồn vào vài giây cố định:** 98 / 106 mốc rơi đúng 6 giờ-giây: `03/12 01:33:20Z` 35 đơn, `04/12 02:01:16Z` 28, `02/12 02:35:27Z` 9, `02/12 02:08:14–15Z` 16, `02/12 12:13:35Z` 3, `01/12 07:58:56Z` 2. Nhiều gian khác nhau mà trùng tới giây → gần như chắc sự kiện `SELLER_REJECT_RECEIVE_DELIVERED_TIMEOUT` do TikTok chạy theo MẺ, nên "giờ sự kiện − 48 giờ" là giờ mẻ − 48 giờ, KHÔNG phải giờ kiện về chính xác (sai số có thể tới vài chục giờ). Mục 21.1 mới đối chiếu khớp tới giây trên 1 đơn. Vẫn gần sự thật hơn cách cũ (trễ 9–11 ngày) rất nhiều, nhưng không nên nói với khách là "giờ kiện về".
+- **`ARRIVED (seller)`, 18 đơn:** 14 đơn lệch 0 (≤ 1 giây — cách cũ cũng lấy đúng lúc người bán bấm nhận); 4 đơn lệch 8,2 / 10,0 / 11,9 / 12,0 ngày (2 đơn cuối lúc 07:25:48 14/12, mốc theo nhật ký 24/10 và 12/11 — đơn cũ đi qua lượt quét bù lịch sử).
+
+**Kết luận theo điều kiện dừng (21.6): ĐỦ** — 127 quyết định (≥ ~100) và 0 lỗi gọi sàn, trong 1,4 ngày (trước hạn 16/12). Lệnh `records` chạy ổn trên prod, đúng cỡ số lệnh ước tính. Hai điều chạy bóng KHÔNG trả lời được: (a) không gặp ca `NO_ARRIVAL` nào (sàn tự đóng hết hạn) — vẫn phải kiểm bằng script chỉ xem trên nhóm 359 đơn; (b) web chưa ra quyết định nào (webhook chưa gặp yêu cầu vừa đóng) — chưa thấy đường web chạy thật.
+
+**Việc tiếp theo trước khi bật (không đổi — chờ anh):** chạy chỉ xem nhóm 359 đơn ≥ 14 ngày; mô phỏng quảng cáo trước / sau; anh duyệt; đặt `TIKTOK_RETURN_CLOSURE_CHECK=on` trên CẢ web lẫn worker. Nên chốt thêm: có ghi mốc `carrier` theo "giờ mẻ − 48 giờ" như hiện thiết kế không (điểm lạ ở trên).
+
+**Ngoài phạm vi, chỉ ghi lại (21.8):** lúc tìm `Webhook TikTok` trên web thấy loạt dòng đỏ `[Webhook TikTok] Không ghi được vào hàng đợi bền: PrismaClientKnownRequestError: Transaction API error: Unable to start a transaction in the given time.` lúc ~09:03 và ~09:20–09:31 14/12. Em chưa đếm, chưa tra — việc chỉ đọc log đơn hoàn không bao gồm.
+
+### 21.9 Chạy CHỈ XEM nhóm "sàn đóng sau ≥ 14 ngày" (sáng 14/12/2026, anh Trung: "Em chạy đi") — không ghi gì; log tạm trên worker đã xóa
+
+- **Cách chạy:** Shell worker (`[k58rv]`, bản `84fc312`); `tiktok-return-closure-recheck.ts --dem` (0 lệnh gọi sàn) → **362 đơn ở 61 gian** (số 13/12 là 359; tất cả 13.881, không mã 75). Rồi một vòng lặp `<channelId> --nhom tu-14-ngay --limit 100` cho từng gian (gian nhiều nhất 71 đơn nên một lượt đủ), chạy nền, ra tệp `/tmp`, đếm bằng `grep` / `node -e`. KHÔNG `--apply`.
+- **Lệnh gọi sàn:** 124 `returns/search` + 319 `records` = **443 lệnh**; 0 đơn "chưa hỏi được", 0 lô đọc dở. 0 dòng ghi.
+- **Kết quả 319 / 362 đơn (54 gian):**
+
+| Loại | Số đơn | Bản bật sẽ làm gì |
+|---|---|---|
+| Kiện về thật — theo hãng (`…_DELIVERED_TIMEOUT` − 48 giờ) | 186 | Dời mốc kiện về sớm lên |
+| Kiện về thật — người bán bấm nhận | 56 | Dời mốc kiện về |
+| **Sàn tự đóng hết hạn, không có căn cứ kiện về (`NO_ARRIVAL`)** | **72** (29 gian) | Gỡ mốc, giữ Chờ hàng về, thôi thu hồi giá vốn |
+| Khách giữ hàng | 0 | — |
+| Không phân loại được | 5 | Giữ nguyên (script không in chuỗi sự kiện) |
+
+- **Giá vốn đang được thu hồi oan của 72 đơn `NO_ARRIVAL`: 3.001.979 đ** (cùng cách tính 21.7; đơn chưa khai giá vốn tính 0). Đây là lần ĐẦU thấy ca A có số đếm được — chạy bóng 21.8 không gặp ca nào.
+- **43 đơn ở 7 gian không hỏi được:** 6 gian phiên ủy quyền TikTok hết hạn (`refresh_token`), 1 gian TikTok báo `36004006 authorization is cancelled` (chủ gian đã hủy ủy quyền).
+- **Mốc dời bao nhiêu (mốc cũ − mốc theo nhật ký, 242 đơn kiện về):** theo ngày nguyên — 2 ngày: 13 · 5: 1 · 7: 4 · 8: 33 · 9: 58 · 10: 64 · 11: 45 · 12: 6 · 13: 4 · 14–15: 2; tức **200 / 242 trễ 8–11 ngày**. 10 đơn dời 32–246 ngày (mốc theo nhật ký từ 04–10/2026, mốc cũ 11–12/2026 — đơn cũ của gian nối sau). **1 đơn mốc mới MUỘN hơn mốc cũ ~4 ngày** (cũ 27/10, theo nhật ký 31/10) — chưa tra vì sao.
+- **Mốc "carrier" ở đây KHÔNG dồn cục như 21.8:** 186 đơn có 144 giờ-giây khác nhau, nhiều nhất 4 đơn trùng một giây. Tức hiện tượng "98 / 106 trùng 6 giây" của 21.8 là riêng mấy mẻ 01–04/12, không phải lúc nào TikTok cũng chạy mẻ như vậy — vẫn nên coi mốc carrier là gần đúng.
+- **Một sơ suất của em khi dọn:** lệnh xóa log tạm có kèm `rm -f nohup.out` trong `~/project/src/backend` (tệp mình KHÔNG tạo vì đã chuyển hướng ra `/tmp`). Nếu ở đó có sẵn `nohup.out` của ai thì đã bị xóa — em không kiểm trước. Thư mục đó dựng lại theo mỗi lần deploy nên khả năng có tệp quan trọng thấp, nhưng phải nói rõ.
+- **Chưa làm (chờ anh):** `--apply` cho 72 + 242 đơn (và 64 + 4 đơn của 21.7); mô phỏng quảng cáo trước / sau cho các gian có đơn đổi; bật thật `TIKTOK_RETURN_CLOSURE_CHECK=on`; 43 + 6 đơn ở gian hết / hủy ủy quyền.
+
+### 21.10 Mô phỏng quảng cáo trước / sau (sáng 14/12/2026, trước 10:15, anh Trung: "Làm mô phỏng") — SQL CHỈ ĐỌC qua Shell worker (`$queryRawUnsafe`, 55 giây), 0 lệnh gọi sàn, tệp SQL tạm đã xóa
+
+- **Sổ đổi gì:** chỉ đơn bị gỡ mốc (`NO_ARRIVAL`) hoặc chuyển `REFUND_ONLY` (khách giữ hàng) mất phần thu hồi giá vốn (`returnGoodsRecovered` → false, `lib/pnl-formula.ts`) → lãi đơn giảm đúng `recoveredCost`. Đơn "kiện về thật" chỉ dời mốc: vẫn thu hồi, lãi KHÔNG đổi; biên lãi quảng cáo chọn đơn theo ngày tạo nên dời mốc không làm đơn ra / vào cửa sổ.
+- **Cách tính (giống `backend/scripts/sql/ads-margin-impact.sql`, thêm "lai mới" thay cho luật chọn đơn):** 681 chiến dịch đang chạy; dòng sổ 60 ngày, cùng luật đơn vào mẫu số / tử số và cờ thiếu giá vốn như hòa vốn; lãi dòng mới = lãi cũ − `share` × tổng `recoveredCost` của đơn.
+- **Cố ý tính TRẦN (nặng hơn thật):** coi TOÀN BỘ 437 đơn ứng viên của hai nhóm (không mã 75 + đóng sau ≥ 14 ngày 362) đều mất thu hồi, trong khi chỉ xem thật ra ≈ 140 đơn (64 + 4 + 72). Lý do: log danh sách đơn từng loại đã xóa sau 21.9; nếu cận trên đã nhỏ thì số thật chỉ nhỏ hơn.
+- **Kết quả:** 147 / 437 đơn nằm trong sổ 60 ngày có thu hồi > 0, tổng 12.161.097 đ. **59 / 681 chiến dịch dính; 0 chiến dịch lệch ≥ 2 điểm biên; 0 chiến dịch từ dương sang âm.**
+
+| Gian | Chiến dịch | Đơn dính | Biên cũ → mới | Hòa vốn cũ → mới |
+|---|---|---|---|---|
+| Gia Dụng H.D.L | moc | 1 | 40,01 → 39,36 % | 2,50 → 2,54 |
+| YND JEANS | theu no | 1 | 8,31 → 7,93 % | 12,04 → 12,62 |
+| and.not.or | TC025 NEW | 1 | 15,14 → 14,86 % | 6,61 → 6,73 |
+| Value Shop | TCC_07/12 | 1 | 46,35 → 46,07 % | 2,16 → 2,17 |
+| GLOTECH | Product GMV Max | 1 | 22,68 → 22,43 % | 4,41 → 4,46 |
+| JEAN ĐỘC LẠ | Product GMV Max | 5 | 0,45 → 0,31 % | 220,8 → 317,9 |
+| QA giày công sở | Product GMV Max | 7 | 13,54 → 13,40 % | 7,39 → 7,46 |
+
+- Lệch lớn nhất 0,65 điểm biên (hòa vốn +0,04). JEAN ĐỘC LẠ hòa vốn nhảy 221 → 318 vì biên đã sát 0 (0,45 %) — trước và sau đều là mức không đạt được, chỉ lệch 0,14 điểm biên.
+- **Bật thật về sau:** theo chạy bóng 21.8 chỉ 1 / 127 quyết định / ngày là khách giữ hàng, 0 ca sàn tự đóng → ảnh hưởng mỗi ngày còn nhỏ hơn đợt sửa đơn cũ.
+- **Giới hạn:** chỉ TikTok (Shopee / Lazada không đổi); giả định lãi đơn giảm đúng `recoveredCost` (theo `orderCost`, chưa chạy lại công thức đầy đủ từng đơn); 6 + 43 đơn ở gian hết / hủy ủy quyền không xét được nhưng đã nằm trong cận trên.
+- **Kết luận: đạt điều kiện "mô phỏng quảng cáo" để bật / apply.** Còn lại: anh duyệt `--apply` (21.7 + 21.9) và bật `TIKTOK_RETURN_CLOSURE_CHECK=on` trên CẢ web lẫn worker. `--apply` gọi lại sàn (≈ 140 đơn cần đổi + 242 đơn dời mốc, mỗi lô 20 đơn = 1 search + tối đa 20 records).
+
+### 21.11 ĐÃ `--apply` đơn cũ + BẬT THẬT (14/12/2026 ~10:15–10:26, anh Trung: "Apply và bật")
+
+- **`--apply`** (Shell worker, chạy nền, log tạm trong `/tmp` đã xóa): `--dem` → lặp `--nhom khong-ma --limit 100 --apply` cho 29 gian rồi `--nhom tu-14-ngay --limit 100 --apply` cho 61 gian. Script xét lại ép chế độ bật (`closureMode = "on"` khi `recheckClosed`), không phụ thuộc env. 90 lượt, 79 lượt ghi, 11 lượt lỗi ủy quyền (4 gian nhóm không mã = 6 đơn; 7 gian nhóm ≥ 14 ngày = 43 đơn) — không ghi gì cho các đơn đó.
+
+| Nhóm | Ghi | Loại | Giá vốn thôi thu hồi | Lệnh gọi sàn |
+|---|---|---|---|---|
+| Không mã vận đơn hoàn | 69 đơn | 69 khách giữ hàng (`REFUND_ONLY`, gỡ mốc, hạ cờ Chờ hàng về) | 4.727.198 đ | 50 search + 69 records |
+| Đóng sau ≥ 14 ngày | 314 đơn đổi + 5 giữ nguyên | 72 gỡ mốc (sàn tự đóng, giữ Chờ hàng về) · 242 dời mốc kiện về (186 hãng, 56 người bán) · 5 không phân loại | 3.001.979 đ | 124 search + 319 records |
+
+- Kết quả trùng khớp lần chỉ xem (21.7 / 21.9). Nhóm không mã: 69 = 64 hoàn tiền thẳng + 4 hoàn một phần + 1 đơn mới vào nhóm sau 13/12. Số giá vốn 4.727.198 đ cao hơn con số 1.482.310 đ ở 21.7 vì lần này tính cả 4 đơn hoàn một phần (có một đơn hoàn 2.902.500 đ) và đơn mới — em chưa tách từng đơn.
+- **Đếm lại sau khi ghi (`--dem`):** tất cả 13.881 → **13.741** (−140 = 69 + 72 − 1 đơn mới); không mã 75 → 7 (6 đơn ở gian hết ủy quyền + 1); ≥ 14 ngày 362 → 57 (43 đơn gian hết / hủy ủy quyền + 5 không phân loại + đơn đã dời mốc mà vẫn ≥ 14 ngày sau ngày mở yêu cầu).
+- Sổ cái: đổi `returnDeliveredAt` / `returnSolution` / `returnStatus` đi qua trigger `order_ledger_on_order_update` như mọi lần ghi đơn. Em CHƯA kiểm số dòng sổ đã tính lại.
+- **Bật thật:** thêm env `TIKTOK_RETURN_CLOSURE_CHECK=on` (Render → Environment → "Save and deploy", không build lại):
+  - web `hubsell-backend-sg`: deploy lúc 10:18:48, Live ~10:19 (bản `74da6ae`);
+  - worker `hubsell-worker-sg`: deploy sau khi apply xong, Live 10:25:38 (instance mới `wxd9k`).
+  - Kiểm trong Shell của cả hai: `echo $TIKTOK_RETURN_CLOSURE_CHECK` → `on`.
+- **Từ giờ:** yêu cầu trả hàng TikTok vừa đóng mà đơn chưa có mốc → hỏi `records` rồi ghi theo nhật ký (21.2). Log không còn dòng `[closure-shadow]`; dòng lỗi đọc nhật ký mang chữ `không đọc được nhật ký yêu cầu hoàn`.
+- **Đường lui:** đặt `TIKTOK_RETURN_CLOSURE_CHECK=off` (hoặc xóa biến → về chạy bóng) trên cả hai dịch vụ. Dữ liệu đã `--apply` KHÔNG tự quay lại.
+- **Chưa làm:** soi log sau bật (lỗi đọc nhật ký, số đơn được ghi theo từng loại); nhìn màn khách cho một đơn vừa gỡ mốc; 49 đơn ở 11 gian hết / hủy ủy quyền (chờ chủ gian nối lại); 5 đơn không phân loại; nhãn riêng trên app cho đơn "sàn đã hoàn tiền, không rõ kiện" (21.5); Shopee / Lazada.
+
+### 21.12 Nhãn "Chỉ hoàn tiền" trên app + web (15/12/2026, anh Trung: "Không cần dài dòng. Chỉ cần ghi rõ là 'Chỉ hoàn tiền' là seller tự hiểu") — LIVE `24a29b8f` 15/12 22:35 + OTA năm runtime
+
+- **Luật:** `returnStatus = NONE` + `returnSolution = REFUND_ONLY` → nhãn "Chỉ hoàn tiền" (hoàn toàn bộ lẫn một phần). Kho đã cầm kiện / đang chờ kiện → giữ nhãn tình trạng kho.
+- **Chỗ hiện:** app — danh sách Đơn hàng, chi tiết đơn, màn quét đơn hoàn (thay "Không hoàn"), một hàm `returnBadge` (`hubsell-mobile/src/lib/labels.ts`, test `return-badge.test.ts`); web — cột Trạng thái trang Xử lý đơn hàng. Đơn loại này không nằm ở Đối soát đơn hoàn vì không có kiện về.
+- Không đổi backend, không migration, không gọi sàn. Không thêm câu phụ, không đổi chữ "Ship báo đã hoàn" (anh chốt chỉ một nhãn).
+- **Chưa làm:** nhóm "sàn tự đóng, không rõ kiện" vẫn hiện "Đang hoàn về".
+
+### 21.13 Shopee / Lazada: đơn chỉ hoàn tiền bị đồng bộ đơn cắm lại "Chờ hàng về" (15/12/2026, anh Trung: "Sửa luôn") — LIVE `24a29b8f` 15/12 22:35 (web + worker). Worker `24a29b8f` live 22:35 15/12 (đã nhìn trang Events). Đếm chỉ đọc trên prod ~22:48 15/12: đơn `AWAITING` + `REFUND_ONLY` = 0 ở cả ba sàn, KHÔNG có gì phải gỡ; `AWAITING` còn lại đều là RETURN_REFUND (TikTok 29.396, Shopee 4.663, Lazada 4), riêng 2 đơn Lazada từ 08/12 chưa rõ loại
+
+- **Gốc (đọc mã, CHƯA đối chiếu đơn thật):** `shopeeReturnStatus` coi `TO_RETURN` = Chờ hàng về, nhưng trạng thái này gồm cả yêu cầu chỉ hoàn tiền; `lazadaReturnStatus` bắt mọi trạng thái chứa "return". Lượt quét đơn hoàn hạ cờ (`REFUND_ONLY` → `NONE`), lượt đồng bộ đơn sau thấy `NONE` lại cắm → đơn hiện chập chờn trong Đơn hoàn.
+- **Sửa:** hai planner đọc thêm `returnSolution`; đang `NONE` mà `REFUND_ONLY` thì không cắm. Khách mở yêu cầu trả hàng mới → `returns-sync` tự cắm như cũ. Kiện hủy lúc đang giao (`CANCELLED_AFTER_SHIP`) không đổi.
+- **Còn lại:** đơn mới thấy lần đầu đã ở `TO_RETURN` vẫn bị cắm cho tới lượt quét đơn hoàn đầu tiên (lúc đó chưa biết loại yêu cầu). Chưa đếm đơn kẹt `AWAITING` + `REFUND_ONLY` trên prod, chưa gỡ.
+- Test: `order-sync-write.test.ts` thêm 2 ca Shopee + 1 phép kiểm Lazada.

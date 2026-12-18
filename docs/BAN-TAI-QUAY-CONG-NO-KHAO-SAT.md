@@ -1747,7 +1747,9 @@ Trước lượt này, shop chưa có gian nào thì `AppShell` phủ màn "kế
 - **Soi local (tài khoản thử D):** mã ngắn `AO01` → dưới ô báo "Mã cần ít nhất 6 ký tự"; mã đã có → "Đã có ở Tổng kho"; thêm nhóm Màu (Đen, Trắng) → bảng tự sinh `AOTHUN01-DEN` / `AOTHUN01-TRANG`; lưu → `POST /warehouse-only` 201, về Tổng kho thấy 1 sản phẩm 2 phân loại, tồn 24. Soi 1280 / 1440 / 375 + nền tối: không cuộn ngang.
 - **Chưa làm:** nút "Lưu và thêm tiếp" (giữ luật một nút); ô số chưa có dấu chấm nghìn (form gốc cũng vậy).
 
-## 42. Màn chọn "Bán trên sàn" / "Bán tại cửa hàng" trên APP + thêm sản phẩm ngay trên app — lát 2 (04/12/2026 chiều, anh Trung: "Làm lát 2 app") — ĐÃ CODE + chạy thử local, CHƯA commit / push / OTA
+## 42. Màn chọn "Bán trên sàn" / "Bán tại cửa hàng" trên APP + thêm sản phẩm ngay trên app — lát 2 (04/12/2026 chiều, anh Trung: "Làm lát 2 app") — ĐÃ PUSH `556d9fce` + ĐÃ OTA runtime 1.6.1 (14:16 04/12, anh: "Push + OTA"); CHƯA thử máy thật
+
+> **Lên khách 04/12/2026:** commit `556d9fce` 14:06, push master ~14:10, OTA kênh production runtime 1.6.1 lúc 14:16 — nhóm `859d7db4-1399-4f0a-81e9-4a727f8c9ab0` (iOS + Android), đẩy từ cây sạch tạm (worktree thưa + junction `node_modules`) vì `hubsell-mobile` trong cây chính còn thay đổi Apple IAP / chống văng chưa commit. Trước khi đẩy đã kiểm prod: `POST /api/pos/enable`, `POST /api/sao-chep-san-pham/warehouse-only`, `GET /api/auth/me` đều có (trả 401 khi không đăng nhập; đường giả trả 404). Máy chủ không đổi nên `/health` vẫn ghi `d1594260` lúc đẩy — không ảnh hưởng. Rút lại: `npx eas-cli update:republish --channel production` chọn nhóm `f6760ece`. **Chưa thử trên máy thật / máy ảo** — mục 42.3 còn nguyên phần CHƯA kiểm.
 
 ### 42.1 Vì sao
 
@@ -1782,7 +1784,7 @@ Sau lát 1 (mục 41) web đã có màn chọn, nhưng khách mới mở APP v�
 3. Form app chưa có ảnh và phân loại (làm trên web).
 4. OTA: chỉ đổi mã JS, không gói native mới → đi OTA runtime 1.6.1 được; máy chủ đã có cờ từ `d1594260`. Chờ anh bảo.
 
-## 43. Nợ đầu kỳ NHÀ CUNG CẤP — phương án + ĐÃ CODE, commit 06/12, CHƯA push, chưa lên prod (06/12/2026, anh Trung: "khách muốn thêm công nợ nhà cung cấp sẵn thì làm thế nào? Có trước khi dùng phần mềm" → "Lên phương án thiết kế đi em" → "Duyệt, làm đi")
+## 43. Nợ đầu kỳ NHÀ CUNG CẤP — phương án + ĐÃ LÊN PROD 06/12 23:18 (`916d5fa3`), chưa nhìn màn prod (06/12/2026, anh Trung: "khách muốn thêm công nợ nhà cung cấp sẵn thì làm thế nào? Có trước khi dùng phần mềm" → "Lên phương án thiết kế đi em" → "Duyệt, làm đi")
 
 ### 43.1 Hiện trạng (đã đọc mã 06/12, đừng đọc lại)
 
@@ -1843,7 +1845,9 @@ Em chọn A. Hướng B để dành cho lúc khách thật sự cần trả mộ
 
 Lúc đọc em chỉ nhìn máy chủ (danh sách mặc định bỏ nhà ngừng dùng) mà chưa nhìn hàm gọi phía web. `fetchSuppliers` trong `frontend/src/lib/api.ts` LUÔN gửi `includeInactive=1` → tab Nợ nhà cung cấp vẫn hiện nhà đã ngừng dùng nếu còn nợ, tổng và các dòng khớp nhau. Không có gì phải sửa.
 
-### 43.9 ĐÃ LÀM (06/12/2026 tối, máy local — đã commit 06/12, chưa push, chưa lên prod)
+### 43.9 ĐÃ LÀM (06/12/2026 tối — commit `916d5fa3`, push 23:16, lên prod 23:18)
+
+> **Lên prod (anh: "Push luôn"):** 23:18:47 backend Render `/health` trả `916d5fa3` (máy chủ chỉ lên sau `prisma migrate deploy` → cột `kind` đã vào prod, suy ra, chưa nhìn thẳng database); hai đường mới trả 401 khi chưa đăng nhập; 23:19 gói mã `/finance/debts` trên `app.hubsell.vn` có `suppliers/opening-debt`. CHƯA đăng nhập nhìn màn prod, chưa ghi thử khoản nào trên prod.
 
 **Máy chủ**
 - Migration `20261206120000_stock_voucher_kind`: `stock_vouchers.kind TEXT NOT NULL DEFAULT 'STOCK'` (đã áp vào database local bằng `prisma db execute`; prod sẽ nhận khi deploy).
@@ -1866,4 +1870,4 @@ Lúc đọc em chỉ nhìn máy chủ (danh sách mặc định bỏ nhà ngừn
 - Soi local (tài khoản reviewer "Hubsell Demo Store", backend :4010, web :3010): màn rỗng → hộp ghi (tên nhà cung cấp 59 ký tự gõ mới, số 9.876.543.210) → dòng `DK-…` hiện ngay dưới nhà cung cấp cùng một phiếu nhập còn nợ và một khoản đã trả một phần; hộp trả tiền của khoản đã trả một phần (không có nút xóa) và khoản chưa trả (có nút xóa); xóa hai bước trên Phiếu kho → chip "Còn nợ NCC" 4 → 3; trang in ra câu chỉ đường; chọn nhà có sẵn trong hộp → câu "sau khi ghi" cộng đúng nợ cũ. Đo ô tràn ở 1280 / 1440 / 1700: không có; chế độ tối (nút thật) ở 1700: bảng + hộp đọc được.
 - **Chưa kiểm:** tài khoản kế toán chỉ có lá `finance.debts` và nhân viên kho trên GIAO DIỆN (máy chủ đã có test); cỡ điện thoại; prod.
 
-**Dữ liệu mẫu còn trên database local** (để anh xem màn): shop "Hubsell Demo Store" có 2 nhà cung cấp, 2 khoản `DK-…`, 1 lần trả 500.000 và một phiếu giả `PN-261205-SEED` (chèn thẳng vào bảng, KHÔNG có dòng hàng, không đụng tồn). Dọn khi anh xem xong.
+**Dữ liệu mẫu trên database local:** ĐÃ DỌN 06/12 ~23:35 (anh: "Dọn đi"): xóa 3 chứng từ, 1 lần trả, 2 nhà cung cấp mẫu ở shop "Hubsell Demo Store" trên database local; tắt hai máy chủ local :4010 / :3010.

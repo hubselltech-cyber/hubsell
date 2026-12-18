@@ -1088,4 +1088,6 @@ Em báo anh "tour kho ở `/guide` còn hai bước nhắc nút đã gỡ" — *
 
 Sau này muốn có lại tour kho thì làm mới từ đầu theo 3 bước của video: tạo sản phẩm kho → nối ở Sản phẩm trên sàn → bật đồng bộ.
 
-**Kiểm:** tsc + eslint sạch, `next build` sạch, `node --check` 4 script sạch (KHÔNG chạy thật script chụp vì sẽ ghi đè ảnh tour đơn hàng / hóa đơn). Local: `/guide?muc=warehouse` hiện câu mới + khung video, không còn nút slide; 10 mục còn lại đủ nhãn (số bước / Video); tour Đơn hàng vẫn tải đủ ảnh + còn nút slide của nó; tệp slide kho, ảnh và lời tour kho trả 404; `/guide/render?tour=kho` ra trang trắng, không lỗi. Chưa push nên chưa lên prod.
+**Kiểm:** tsc + eslint sạch, `next build` sạch, `node --check` 4 script sạch (KHÔNG chạy thật script chụp vì sẽ ghi đè ảnh tour đơn hàng / hóa đơn). Local: `/guide?muc=warehouse` hiện câu mới + khung video, không còn nút slide; 10 mục còn lại đủ nhãn (số bước / Video); tour Đơn hàng vẫn tải đủ ảnh + còn nút slide của nó; tệp slide kho, ảnh và lời tour kho trả 404; `/guide/render?tour=kho` ra trang trắng, không lỗi.
+
+**Prod (06/12 ~01:25, sau khi anh bảo "Push luôn", commit `e21b6205`):** `app.hubsell.vn` — tệp slide kho, ảnh và lời tour kho trả 404; slide + ảnh tour Đơn hàng, `deck.css` vẫn 200; `/guide` mục kho hiện câu mới + khung video, không còn nút slide, 11 mục đủ nhãn.

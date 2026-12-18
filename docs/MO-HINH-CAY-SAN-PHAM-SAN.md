@@ -713,7 +713,7 @@ dải lọc theo kỳ và toast "Áp giá vốn cho đơn cũ" khi còn dòng kh
 đã nhập giá vốn mà Dòng tiền vẫn bắt nhập" (đơn chứa sản phẩm đã xóa trên sàn). Em nêu 4 hướng (A: ô nhập giá cho "sản phẩm
 không còn trên sàn" ở màn lọc theo kỳ, ghi thẳng dòng đơn đang 0 đ; B: tự khớp cùng SPU + cùng mã; C: tách số trong lời nhắc;
 D: giữ vá tay) và khuyến nghị A. Anh chốt: "chỉ cần thêm tooltip kiểu những đơn hàng chứa sku đã bị xóa hoặc thay thế thì bỏ
-qua thông báo này". Đã làm (web, commit 06/12, chưa push):
+qua thông báo này". Đã làm (web, commit `9525608c`, push 06/12 09:29):
 
 - Dấu hỏi cạnh dòng "N đơn chưa có giá vốn — đang tính với giá vốn 0 đ" ở Báo cáo dòng tiền, Lãi/Lỗ thực hiện, Tổng quan
   (`MissingCostHint` + hằng `MISSING_COST_REMOVED_SKU_HINT` trong `frontend/src/components/finance/missing-cost-note.tsx`).

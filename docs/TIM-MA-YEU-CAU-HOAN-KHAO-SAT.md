@@ -1,6 +1,6 @@
 # Tìm đơn bằng mã yêu cầu Trả hàng / Hoàn tiền — KHẢO SÁT
 
-> **Hiện trạng 16/12/2026:** anh duyệt cả 6 điểm mục 9. **Lát 1 (lưu mã) LIVE 21:10 16/12 (`343dd040`), đã xác nhận mã của khách trên prod** (mục 12). **Lát 2 (ô tìm) đã push 16/12** (mục 13). Lát 3 (hiện mã) chưa làm.
+> **Hiện trạng 16/12/2026:** anh duyệt cả 6 điểm mục 9. **Lát 1 (lưu mã) LIVE 21:10 16/12 (`343dd040`), đã xác nhận mã của khách trên prod** (mục 12). **Lát 2 (ô tìm) LIVE 21:39 16/12 (`8be12f74`)** (mục 13). Lát 3 (hiện mã) chưa làm.
 > Khảo sát tối 16/12/2026 theo lịch anh hẹn ("Đặt lịch khảo sát tối làm. 20h tối nay").
 > **Vòng hai ~20:15–21:00 cùng tối** (anh: "nếu thêm cột có thể ảnh hưởng tới mô hình lớn. Em khảo sát lại một vòng nữa trước khi làm"): số đo + chỗ vòng một sai ở mục 11; các mục 1, 3, 5, 8, 9 đã sửa theo vòng hai.
 > Mục 1–11 là phần khảo sát (lúc đó chưa sửa mã). Nhãn: **[kiểm]** = đọc mã / số prod / tài liệu; **[suy]** = suy luận.
@@ -248,6 +248,6 @@ Không migration, không gọi thêm sàn, không đổi giao diện. App dùng 
 
 **Rào kế hoạch** (`scripts/plan-fence.ts`, thêm 6 câu; shop 40.000 đơn, 1 triệu mã): tra trúng 13 trang, trượt 8, lấy trang theo id 9 / 43 (biết giá trị / kế hoạch chung), trần đặt 100.
 
-**Chưa kiểm:** app trên máy thật; thời gian câu tra trên prod.
+**Trên prod 21:41 16/12** (chỉ đọc): chạy cùng câu tra trong phạm vi shop của khách, `2612140TTDKJX6K` ra một đơn, dưới 7 ms kể cả phần dò shop. Gõ mã đó bằng tài khoản công ty thì không ra đơn nào (không lộ sang shop khác), câu tra 0,05 ms / 5 trang. Bảng đã có 8.581 mã (Shopee 63 gian, TikTok 85 gian).
 
-**Sau khi lên prod:** tìm `2612140TTDKJX6K` ở shop của khách phải ra `261213R1B2GVN1`. Lùi lại: quay lại bản mã trước.
+**Chưa kiểm:** chưa nhìn màn của chính khách; app trên máy thật. Lùi lại: quay lại bản mã trước.

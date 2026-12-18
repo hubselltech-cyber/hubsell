@@ -16,12 +16,17 @@
 - **OTA kênh production 18/12 ~14:25–14:30 (anh Trung: "OTA cả 1.6.1"): runtime **1.6.2** nhóm `2eae6237` từ cây sạch tại `0df6aa65` (rút = republish `9f389a31`); runtime **1.6.1** nhóm `88255734` từ nhánh `ota/1.6.1-chi-hoan-tien` nay `5bbbfcdd` = port phần app của `f0368e56` + `0df6aa65` (rút = republish `52c17ace`).** Cây sạch + `--clear-cache`, soát gói 216 / 213 tệp nguồn trùng cây, 27 / 27 màn. Runtime 1.6.0 / 1.5.0 / 1.4.3 không đẩy. Nhánh `ota/*` không push.
 - Đo production (SQL chỉ đọc): 70 / 196 shop Shopee điền cả SKU sản phẩm lẫn SKU phân loại (59.976 / 153.393 dòng). Khách có 3 gian: Shopee chính 74 % dòng đơn tra ra SKU sản phẩm, Shopee thứ hai 0 % (chưa điền ô SKU sản phẩm), TikTok không có. Chi tiết: `docs/CHU-THICH-VAN-DON-KHAO-SAT.md` mục 10.50.
 
+## Phiên 18/12 (chiều) — Khách Pro kêu "mua 26/11 → 26/12 mà báo vượt 3.000 đơn" — chỉ đo, không sửa mã
+
+- Đo prod (SQL chỉ đọc): Pro 3 tháng từ 26/11 13:10, chu kỳ 26/11 → 26/12 13:10, hai gian Shopee + TikTok cùng chủ = 3.017 / 3.000 đơn (≈ 23 % là đơn hủy, vẫn tính theo luật). Theo ngày đều, không trùng / dồn. **Máy đếm đúng.**
+- Theo nhịp hết chu kỳ ≈ 4.000 đơn → phiếu ≈ 133 nghìn ₫. Chi tiết `docs/GOI-VUOT-TRAN-TINH-THEO-DON-GIA-GOI.md` mục 11 dòng 18/12.
+
 ## Phiên 18/12 (trưa) — Enterprise vượt 70đ/đơn — anh: "lỗ hổng… khách 40K đơn cũng chỉ mua 20K đơn, nâng lên 70đ cho đơn vượt riêng gói này" → "Scale theo lên 70"
 
 - Gốc: Enterprise mua 65 ₫/đơn, vượt cũng 65 → mua mức thấp rồi để vượt không mất gì. Em phản biện: chỉ nâng Enterprise thì Scale + vượt 65 thành rẻ nhất (shop 40k: 2.499k < 2.600k) → anh chốt sàn gói thường theo lên 70.
 - Giá là DATA: ô `pricePerOrder` của ENTERPRISE vốn = đơn giá vượt + sàn vượt gói thường → đổi 65 → 70 ở HQ. Mã chỉ đổi chữ HQ ("Đơn giá vượt ₫/đơn"), chú thích, test, landing (Business / Scale 70, Enterprise thêm "vượt 70").
 - Đo prod (chỉ đọc): 2 kỳ Enterprise đã chụp 65 → giữ; 4 kỳ Business mua trước 11/11 chưa chụp → migration `20261218120000_overage_snapshot_legacy_payments` chụp bù 69,9; không có kỳ Scale.
-- Kiểm: vitest 41/41, tsc 3 phía sạch, soi local bảng giá khách + HQ. **Chưa commit / push, chưa đổi HQ prod.** Chi tiết `docs/GOI-VUOT-TRAN-TINH-THEO-DON-GIA-GOI.md` mục 12.
+- Kiểm: vitest 41/41, tsc 3 phía sạch, soi local bảng giá khách + HQ. Anh: "Push + đổi HQ" → **LIVE 18/12: app `116e9136` (Render 11:22, migration chụp bù chạy 11:22 — 10 kỳ Business còn hạn đều 69,9), HQ prod ô Đơn giá vượt Enterprise 65 → 70 (em lưu qua Chrome anh, chỉ đổi ô đó), /settings/plan prod: 330 · 199 · 133 · Business 70 · Scale 70 · Enterprise 70; landing `5ec9bc9` lên hubsell.vn/bang-gia.** Chi tiết `docs/GOI-VUOT-TRAN-TINH-THEO-DON-GIA-GOI.md` mục 12.
 
 ## Phiên 18/12 (~00:25–00:55) — Nghiệm thu chặng 1 kế hoạch quy mô triệu đơn — anh: "Đo lại đi" → "Sửa hai chỗ đó" → "Push + OTA 1.6.2"
 
@@ -29,26 +34,26 @@
 - ~90 % lỗi là webhook của sàn: dùng chung 5 kết nối với báo cáo của khách. Sàn gửi lại sau khi nhận lỗi.
 - Gốc mới: mỗi lần deploy worker chạy lại việc điền bù cũ (29/10), quét 150 ngày bảng đơn ~3 GB. App mở lên còn gọi trùng bốn request giữa Tổng quan và Tài chính.
 - Anh: "Sửa hai chỗ đó" → **LIVE `f6b32d11` 01:07 18/12 + OTA 1.6.2 nhóm `9f389a31` (rút = republish `c21dc440`), đã xác nhận worker mới hết quét:** worker thôi quét 150 ngày mỗi lần deploy (xóa tệp điền bù); app dùng chung lượt tải giữa Tổng quan và Tài chính (`lib/shared-get.ts`), mở lạnh 17 → 13 request, hết trùng trên máy ảo Android.
-- Anh: "lúc đầu vào load hơi chậm" → đo ra gốc: câu đếm đơn hoàn ở Tổng quan đọc mọi đơn của shop (3,35 giây / câu, khoảng sáu câu cùng lúc, chiếm hết 5 kết nối). Anh: "Sửa luôn bây giờ" → "Làm luôn": chỉ mục mới tạo trên prod 01:28 18/12 + mã ép kế hoạch theo giá trị thật; câu đếm trên shop của anh 3.478 → 20 ms, 4.680 lượt so không lệch; mục 10.12 (i).
+- Anh: "lúc đầu vào load hơi chậm" → đo ra gốc: câu đếm đơn hoàn ở Tổng quan đọc mọi đơn của shop (3,35 giây / câu, khoảng sáu câu cùng lúc, chiếm hết 5 kết nối). Anh: "Sửa luôn bây giờ" → "Làm luôn": chỉ mục mới tạo trên prod 01:28 18/12 + mã ép kế hoạch theo giá trị thật; câu đếm trên shop của anh 3.478 → 20 ms, 4.680 lượt so không lệch; LIVE `b63df041` 01:40, prod 24 lượt đầu trung bình 1,3 ms (cũ 231,7 ms); mục 10.12 (i).
 - **Chờ anh gọi:** làn kết nối riêng cho webhook (chỗ nhắm vào gốc `P2028`). Chi tiết `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.12.
 
-## Phiên 17/12 (tối) — Đơn TikTok hủy chưa gửi vẫn hiện bị trừ cước — "Khảo sát lại và sửa cho chắc" + "Dọn dẹp, commit và push" — PUSH 17/12
+## Phiên 17/12 (tối) — Đơn TikTok hủy chưa gửi vẫn hiện bị trừ cước — "Khảo sát lại và sửa cho chắc" + "Dọn dẹp, commit và push" — LIVE 21:55 17/12 `8ef77dbf`
 
 - Gốc: TikTok vẫn trả cước / phí ước tính cho đơn đã hủy. Sao kê thật 114.725 / 114.725 đơn loại này đều 0 đ.
 - Sửa: đơn hủy + chưa có mã vận đơn + không có hàng hoàn thì mọi khoản ước tính = 0, áp cả lúc nhận số từ sàn lẫn lúc đơn chuyển sang hủy. Không migration, web và app không đổi.
 - 12 test mới đạt; 7 test đỏ có sẵn trên mã gốc.
-- ⏳ Sau khi bản mới chạy: chạy `scripts/tiktok-cancelled-before-ship-sweep.ts` cho khoảng 380 đơn cũ. Chi tiết `docs/DOI-SOAT-PHI-SHIP-NGUYEN-NHAN-KHAO-SAT-31-10.md` mục 10.
+- Chạy bù `scripts/tiktok-cancelled-before-ship-sweep.ts --apply` anh hoãn ("Để sau"), chờ anh gọi: đã đếm thử 395 đơn / 58 gian, cước sai 484.700 đ, lỗ ảo 1.101.118 đ. Chi tiết `docs/DOI-SOAT-PHI-SHIP-NGUYEN-NHAN-KHAO-SAT-31-10.md` mục 10.
 
-## Phiên 17/12 (tối) — Phí TikTok "Tối ưu hóa doanh số thuần (NSO)" — "Sửa luôn voucher", "Mô phỏng rồi sửa" → "dọn dẹp, commit và push" — PUSH 17/12
+## Phiên 17/12 (tối) — Phí TikTok "Tối ưu hóa doanh số thuần (NSO)" — "Sửa luôn voucher", "Mô phỏng rồi sửa" → "dọn dẹp, commit và push" — LIVE 21:40 17/12 `80272bf0`
 
 - NSO = tiền quảng cáo GMV Max thu theo đơn: doanh thu ÷ ROI mục tiêu × 1,15, đơn hủy không mất. Lợi nhuận từng đơn vẫn đúng; lệch ở tổng chi phí quảng cáo (tính cả đơn hủy) và lời khuyên chiến dịch.
 - Sửa: tự nhận diện chiến dịch bằng bốn dấu hiệu (API không có cờ), tách phần đó khỏi chi phí. Không đụng sổ cái, không thêm lệnh gọi sàn, hòa vốn chiến dịch khác không đổi. Có migration, app không cần OTA.
-- ⏳ Chờ anh: push + chạy script cho gian đã ngừng quảng cáo.
+- Đã chạy trên prod 21:43: bù voucher 53.428 dòng sổ, đánh dấu 11 gian thu phí theo đơn (biopv 75,6 tr → 0,1 tr). Worker bản mới đồng bộ quảng cáo TikTok thật không lỗi. `scripts/ledger-gmv-voucher-backfill.ts` xong việc, xóa ở lần commit tới.
 - Voucher GMV Max (anh: "Sửa luôn voucher"): thôi cấn vào tiền quảng cáo vì TikTok thu riêng; thêm cột con trên sổ cái, không tăng phiên bản. Lãi/Lỗ tab TikTok có hai cột riêng "Phí tối ưu hóa doanh số thuần (NSO)" và "Voucher GMV Max".
 - Mô phỏng cả hai phần: 34 gian đổi số, 28 gian chi phí tăng tổng 65,7 tr / 30 ngày (uvucz +18,3 tr), 6 gian giảm.
 - ROI hòa vốn (anh: "Mô phỏng rồi sửa"): thôi cộng ngược voucher. 105 chiến dịch đang chạy ở 51 gian: 39 cái hòa vốn tăng ≥ 5 %, 0 cái thành lỗ sẵn; 7 chiến dịch tự loại video thật theo hòa vốn gần như không đổi (nhiều nhất 3,33 → 3,38). Không thêm migration. Chi tiết `docs/ADS-TIKTOK-GMV-MAX.md` mục 16–19.
 
-## Phiên 17/12 (~19:15–20:00) — Thông báo nổi có nút X tắt ngay — "Commit + push" — PUSH 17/12
+## Phiên 17/12 (~19:15–20:00) — Thông báo nổi có nút X tắt ngay — "Commit + push" — web LIVE 19:46 17/12 `9573d97b`
 
 - Anh: "thêm nút tắt đi cho người dùng đỡ phải chờ". Sửa một chỗ `frontend/src/components/ui/sonner.tsx` nên áp cho mọi thông báo nổi trên web; riêng loại "đang chạy" không có nút. Khung rộng 356 → 386 px bù chỗ nút.
 - Kiểm local bằng đúng thông báo đơn hoàn: bấm X tắt ngay, không chuyển trang; đã nhìn nền sáng, tối, cỡ điện thoại. Chỉ đổi web, app không cần OTA.
@@ -60,50 +65,51 @@
 - So công thức cũ / mới 40.000 ca: 0 lệch. Dòng tiền = Tổng quan = Lãi/Lỗ ở mọi cách chỉnh. Có một migration thêm cột, app không cần OTA. Chi tiết `docs/TAI-CHINH-VAT-QUANG-CAO.md` mục 10.
 - Thấy thêm: test `no-module-state` đỏ sẵn trên master vì `workers/health-watch.ts:25 lastAttemptAt`.
 
-## Phiên 17/12 (~14:20–14:50) — Khách nhập SKU trên Shopee mà phiếu nhặt hàng báo "Không có SKU" — "Sửa đi" — ĐÃ SỬA Ở MÁY, CHƯA commit / push
+## Phiên 17/12 (~14:20–14:50) — Khách nhập SKU trên Shopee mà phiếu nhặt hàng báo "Không có SKU" — "Sửa đi" + "Push + chạy bù" — LIVE 14:52 17/12 `a8ce4a14`
 
 - Gốc, đã xác nhận trên prod: dòng đơn chốt mã SKU lúc tạo đơn. Khách nhập SKU giữa 03:16 và 14:26 17/12, sau khi đơn đã về.
 - Nay lượt kéo danh mục thấy phân loại vừa có SKU thì điền luôn cho đơn chưa giao cho hãng, khớp theo id phân loại, không đè mã đã có. Không migration, không gọi thêm sàn, app không cần OTA.
-- ⏳ Anh cho push; push xong chạy `scripts/order-line-sku-refill.ts` một lần cho gian của khách (13 / 37 dòng có mã để điền). Chi tiết `docs/DONG-GOI-BAN-GIAO.md` mục 10.
+- Đã chạy bù gian của khách: ghi 13 / 37 dòng chưa giao, kiểm lại khớp danh mục. 24 dòng còn trống vì sản phẩm chưa có SKU trên Shopee (94 / 102 phân loại đang bán). Chưa thấy lượt kéo danh mục tự điền trên prod. Chi tiết `docs/DONG-GOI-BAN-GIAO.md` mục 10.
 
-## Phiên 17/12 (~14:15–15:00) — Ghi chú khách / người bán không lên phiếu — ĐÃ SỬA Ở MÁY, CHƯA commit / push
+## Phiên 17/12 (~14:15–15:00) — Ghi chú khách / người bán không lên phiếu — "Commit + push" — LIVE 14:14 `f0368e56`
 
 - Đo prod: lời khách nhắn về đủ, tem SPX Express vẽ được 11 / 11. Hở hai chỗ: (1) người bán gõ ghi chú sau khi đơn về thì Hubsell không biết → nay hỏi lại sàn ngay trước khi in (1 lệnh / 50 đơn); (2) tem "Điểm nhận hàng" chưa có khuôn → thêm khuôn, vẽ thử 14 / 14 tem thật đạt.
 - Chưa có mã đơn cụ thể khách báo. Chi tiết `docs/CHU-THICH-VAN-DON-KHAO-SAT.md` mục 10.49.
 
-## Phiên 17/12 (~13:20–14:10) — Thiết lập phiếu in: SKU bị cắt "…", sai thứ tự — ĐÃ SỬA Ở MÁY, CHƯA commit / push / OTA
+## Phiên 17/12 (~13:20–14:10) — Thiết lập phiếu in: SKU bị cắt "…", sai thứ tự — "Commit + push" — LIVE 14:14 `f0368e56`, app chưa OTA
 
 - Gốc: mỗi sản phẩm bị ép một dòng, SKU tối đa 55 % bề rộng. Nay thứ tự tên → phân loại → SKU, tự xuống dòng, SKU + phân loại không bao giờ bị cắt; thiếu chỗ thì tên nhường. Web + app đổi thứ tự ô tích, thêm đơn mẫu "Tên, SKU dài". Không migration, không gọi sàn.
 - Kiểm: 212 test máy chủ, 2.400 khung ngẫu nhiên, soi màn web. Chưa in giấy / tem thật. Chi tiết `docs/CHU-THICH-VAN-DON-KHAO-SAT.md` mục 10.48.
-- ⏳ Anh cho push (máy chủ + web); app chỉ đổi thứ tự ô tích, cần OTA riêng.
+- App chỉ đổi thứ tự ô tích + đơn mẫu → gộp vào lần OTA tới.
 
-## Phiên 17/12 (~10:40–11:05) — Phiếu nhặt hàng: bỏ dòng "N phân loại", nút Bảng / Lưới, xếp nhiều phân loại trước — "Commit + push" — ĐÃ PUSH
+## Phiên 17/12 (~10:40–11:05) — Phiếu nhặt hàng: bỏ dòng "N phân loại", nút Bảng / Lưới, xếp nhiều phân loại trước — "Commit + push" — LIVE 10:58 `59474951`
 
 - Anh gửi ảnh lưới chạy với đơn thật, xin ba ý trên. Hỏa tốc tách thành khối riêng để các thẻ còn lại đều hàng. Thêm bảng theo sản phẩm. Chỉ đổi web, không OTA.
 - Kiểm: 5 test, build đạt, không tràn ở 9 cỡ màn + nền tối. Chi tiết `docs/DONG-GOI-BAN-GIAO.md` mục 9.1.
 
 ## Phiên 17/12 (~10:05–10:30) — Vercel build hỏng bản web `37b69cbc`, deploy lại — web LIVE 10:28 17/12
 
-- Tối 16/12 chỉ máy chủ + worker lên; bản WEB hỏng lúc 22:39. Gốc theo log: lúc build Vercel không tải được font Roboto từ Google Fonts (`sheet-preview.tsx`), không phải lỗi mã — bản sao sạch build đạt. Redeploy qua Chrome anh, đã kiểm mã web đang chạy có ô Đơn vị.
-- Anh: "Làm đi" → font đã vào dự án (`frontend/public/fonts/v1`, khai báo `src/styles/fonts.css` + `font-roboto.css`), bỏ `next/font/google`; `next.config.ts` cho lưu đệm 1 năm. Kiểm: build đạt khi chặn mạng ra Google; bề rộng chữ 16 / 16 số đo trùng trang thật. Trang Mẫu in mới kiểm tệp, chưa nhìn màn. PUSH 17/12.
+- Tối 16/12 chỉ máy chủ + worker lên; bản WEB hỏng lúc 22:39 (ghi "LIVE 22:40" bên dưới sai với phần web). Gốc theo log: lúc build Vercel không tải được font Roboto từ Google Fonts (`sheet-preview.tsx`), không phải lỗi mã — bản sao sạch build đạt. Redeploy qua Chrome anh, đã kiểm mã web đang chạy có ô Đơn vị.
+- Anh: "Làm đi" → font đã vào dự án (`frontend/public/fonts/v1`, khai báo `src/styles/fonts.css` + `font-roboto.css`), bỏ `next/font/google`; `next.config.ts` cho lưu đệm 1 năm. Kiểm: build đạt khi chặn mạng ra Google; bề rộng chữ 16 / 16 số đo trùng trang thật. LIVE 10:37 17/12 `4d6be177`: 22 / 22 tệp font tải được, đã nhìn trang Thiết lập phiếu in trên web thật.
 - Băng thông Render 01–17/12: 111,48 GB (Service-Initiated 104,39; HTTP 7,09) ≈ 6,8 GB / ngày, tháng 11 ≈ 9,8 GB / ngày.
 
-## Phiên 16/12 (~22:25–22:37) — Khách Nhà Bè sao chép sang Shopee cứ báo "Danh mục chưa hợp lệ" — ĐÃ SỬA, anh: "Commit + push" — PUSH 16/12
+## Phiên 16/12 (~22:25–22:37) — Khách Nhà Bè sao chép sang Shopee cứ báo "Danh mục chưa hợp lệ" — ĐÃ SỬA, anh: "Commit + push" — LIVE 22:40 `37b69cbc`
 
 - Gốc: Shopee từ chối THUỘC TÍNH, không phải danh mục — Hubsell gửi ô đo lường (dung tích, rộng, tải trọng) thiếu đơn vị; câu lỗi lại dịch nhầm thành danh mục. Prod: 2 / 2 bài có ô loại này đều hỏng, 4 bài đang chờ cũng dính.
 - Sửa: gửi kèm đơn vị, ô ngày gửi đúng dạng, giao diện có ô chọn đơn vị + ngày, hai câu lỗi dịch lại (thêm ca TikTok hạn chế danh mục bị dịch thành mất ủy quyền). Không migration, không gọi thêm sàn. Chi tiết `docs/SAO-CHEP-SAN-PHAM.md` mục 39.
 - ⏳ Khách bấm Đăng lại → xem có lên không (chưa chạy gian thật).
 
-## Phiên 16/12 (~21:45–22:05) — Phiếu nhặt hàng dạng lưới trên web — anh: "ok em làm đi" — "Commit + push" — ĐÃ PUSH
+## Phiên 16/12 (~21:45–22:05) — Phiếu nhặt hàng dạng lưới trên web — anh: "ok em làm đi" — "Commit + push" — LIVE 22:06 `efd40f34`
 
 - Tab Theo sản phẩm của popup Thống kê thành lưới (mỗi sản phẩm một thẻ, trong là phân loại + SKU + số lượng); tab Theo SKU và tờ in giữ nguyên. Máy chủ thêm `productGroups`, không đổi phần app đang đọc. Không migration, không gọi thêm sàn, không OTA.
-- Kiểm: 5 test mới, build web đạt, không tràn ở 8 cỡ màn + nền tối. Chưa xem với đơn thật. Chi tiết `docs/DONG-GOI-BAN-GIAO.md` mục 9.
+- Kiểm: 5 test mới, build web đạt, không tràn ở 8 cỡ màn + nền tối. Chưa xem với đơn thật. Chi tiết `docs/DONG-GOI-BAN-GIAO.md` mục 9. Prod 22:06: máy chủ + web đúng bản; tài khoản công ty 0 đơn nên mới thấy hộp trống, chưa thấy lưới với đơn thật.
 
-## Phiên 16/12 (~21:20–21:40) — Ô tìm nhận mã yêu cầu hoàn, LÁT 2 — anh: "Làm tiếp lát 2 nhé" → "Commit + push" — ĐÃ PUSH
+## Phiên 16/12 (~21:20–21:40) — Ô tìm nhận mã yêu cầu hoàn, LÁT 2 — anh: "Làm tiếp lát 2 nhé" → "Commit + push" — LIVE 21:39 `8be12f74`
 
 - Sáu đường tìm / quét đơn nhận mã yêu cầu Trả hàng / Hoàn tiền: tra đúng mã trước, trúng thì lọc theo id, trượt thì tìm như cũ. Sửa kèm: ô tìm Đối soát đơn hoàn nhận mã vận đơn chiều hoàn. Không migration, không OTA.
 - Kiểm: test mới 9 / 9 gọi thẳng API; cả bộ 4.012 đạt / 7 đỏ có sẵn; `plan-fence` thêm 6 câu, 8–43 trang; gõ thử ba ô trên web local. Chưa thử app trên máy thật.
 - Chi tiết: docs/TIM-MA-YEU-CAU-HOAN-KHAO-SAT.md mục 13. Lát 3 (dòng nhỏ hiện mã) chưa làm.
+- **Prod 21:41 (chỉ đọc):** câu tra trong phạm vi shop của khách ra đúng một đơn; tài khoản shop khác gõ mã đó không ra gì. Chưa nhìn màn của chính khách.
 
 ---
 
@@ -137,14 +143,83 @@
 
 ---
 
-## Phiên 14/12 (~21:50–22:35, lượt ba) — Anh: "Rà lại đi, nếu ok thì đẩy OTA cho cả 3 phiên bản cũ phòng trường hợp có khách chưa nâng phiên bản mới" — ĐÃ COMMIT `e123ffb0` + OTA BỐN RUNTIME; master CHƯA push
+## Phiên 16/12 (~14:00) — Thư báo khách tab "Lãi lỗ đơn hàng" trên app — anh: "Chuyển gửi ngay" → ĐÃ PUSH `acefafb7` + `bf171583`, BẬT GỬI 16/12
+
+- Tra 16/12: App Store 1.6.2 (phát hành 08:06 16/12), Google Play 1.6.2 (15/12). Trước đó chưa có thư nào báo tính năng này.
+- Mẫu thư mục 1h + khóa `order-pnl` + test + hai ảnh app đơn mẫu; chi tiết docs/MOBILE-LAI-LO-DON-HANG.md mục 11. `DRIP.feature` = `order-pnl`, 25 thư / ngày, hạn 10/01/2027 (số tự chọn); đợt Bán tại quầy dừng sớm. Hạn mức ngày nay đếm CHUNG mọi thư tính năng.
+- Hai ảnh trả 200 lúc 14:13; web `/health` = `bf171583` lúc 14:16.
+- Nhật ký worker (đọc 14:21 16/12): 09:07 `"pos": gửi 25, lỗi 0` (lô cuối của đợt Bán tại quầy); 14:16:13 BẬT `order-pnl` trên bản `bf171583`. Hạn mức hôm nay đã hết nên chưa gửi thư nào; lô đầu dự kiến sau 9h (khoảng 09:16) 17/12. ⏳ Xem dòng `[Feature-drip] "order-pnl": gửi …`. Tab chưa thử trên điện thoại thật.
+- Thấy thêm, chưa sửa: test `no-module-state` đang đỏ trên master vì `health-watch.ts:25 lastAttemptAt` (từ `0f481ca9`).
+
+---
+
+## Phiên 16/12 (~13:20) — Nội dung Bán tại quầy trên điện thoại cho khách offline MỚI MỞ SHOP + mở máy ảo cho anh quay — NHÁP, KHÔNG commit, không đổi mã app
+
+- Ý quay: `hubsell-marketing/kenh/tiktok/KICH-BAN-MOI-MO-SHOP-CHUA-CAN-MUA-MAY-2026-12-16.md` (góc "khoan mua máy, tiền đó nhập hàng"; giá bộ để bàn ~10,4 triệu cộng từ meta.vn).
+- Máy ảo Android chạy app từ cây làm việc + backend local + shop mẫu "Tiệm áo nhà An"; hai tệp mới ở `ban-tai-quay-dien-thoai-2026-12-05/_cong-cu/`: `seed-quay-may-ao.ts` (dựng / trả về đầu), `metro-quay-video.mjs`. Đã đi trọn lượt tiền mặt + chuyển khoản; camera máy ảo đen, không có Zalo.
+- Thấy thêm, chưa sửa: app chưa cài được tài khoản nhận tiền cho mã QR (phải vào web) → anh chốt GIỮ TRÊN WEB (người cầm app thường là nhân viên); kịch bản nói "đứng quầy chỉ cần điện thoại".
+- App 1.6.2 đã lên cả App Store và Google Play (tra 16/12).
+
+---
+
+## Phiên 16/12 — Anh gửi ảnh: khách tìm `2612140TTDKJX6K` ở Xử lý đơn hàng "cứ bảo tra không ra đơn" — CHỈ KIỂM, chưa sửa mã
+
+- Mã khách gõ KHÔNG phải mã đơn mà (gần như chắc) là **mã yêu cầu Trả hàng / Hoàn tiền** của Shopee (`return_sn`, 15 ký tự). Mã đơn Shopee 14 ký tự: prod có 2.097 đơn mang ngày 14/12, 100 % dài 14, 0 đơn trùng / gần giống.
+- Ký tự sau ngày mã hóa giờ tạo: đơn `261214TTD…` tạo ~11:28:39. Yêu cầu hoàn tạo 11:28:51 ngày 14/12 ở một shop đúng 4 gian (ảnh khách cũng 4 gian) = đơn **`261213R1B2GVN1`** (đã giao, Chờ hàng về). Đơn CÓ trên Hubsell. Suy từ giờ tạo, CHƯA gọi sàn đối chiếu `return_sn`.
+- Gốc phía mình: `returns-sync.ts` có đọc `return_sn` nhưng không lưu; ô tìm Xử lý đơn hàng / Đối soát đơn hoàn chỉ so mã đơn, mã vận đơn, tên khách (trang Xử lý đơn hàng thêm số điện thoại).
+- Đề xuất (chờ anh): lưu mã yêu cầu hoàn vào đơn (thêm cột + chỉ mục, không thêm lượt gọi sàn) và cho các ô tìm nhận mã này.
+
+---
+
+## Phiên 15/12 (~21:50–22:30) — Anh: đơn chỉ hoàn tiền phải phân biệt với đơn trả hàng → "Chỉ cần ghi rõ là 'Chỉ hoàn tiền' là seller tự hiểu" → "Push và OTA" — LIVE `24a29b8f` + OTA NĂM RUNTIME
+
+- Nhãn **"Chỉ hoàn tiền"** khi `returnStatus = NONE` + `returnSolution = REFUND_ONLY` (hoàn toàn bộ lẫn một phần, khách giữ hàng), cả ba sàn. App: danh sách Đơn hàng, chi tiết đơn, màn quét đơn hoàn (`returnBadge` ở `lib/labels.ts`); web: cột Trạng thái trang Xử lý đơn hàng. Chỉ một nhãn, không câu phụ (anh chốt).
+- Phần nhãn không đổi backend (API danh sách + lookup đã trả sẵn `returnSolution`), không migration, không gọi sàn.
+- **Sửa kèm (anh: "Sửa luôn"):** Shopee `TO_RETURN` (gồm cả yêu cầu chỉ hoàn tiền) và Lazada trạng thái chứa "return" làm lượt đồng bộ đơn cắm lại Chờ hàng về cho đơn đã biết là chỉ hoàn tiền, lượt quét đơn hoàn gỡ ra, rồi lặp. Nay đơn đang `NONE` + `REFUND_ONLY` thì không cắm (`planShopeeOrderUpdate`, `planLazadaOrderUpdate`). Kiện bị hủy khi đang giao vẫn vào Chờ hàng về. `tsc` + build sạch, test nhóm Shopee / Lazada / đơn hoàn xanh. CHƯA đếm đơn dính trên prod, CHƯA gỡ đơn cũ có thể đang kẹt (`AWAITING` + `REFUND_ONLY`).
+- Kiểm: test nhãn 4 / 4, `tsc` app + web sạch; soi local web 1440 + app 375 (danh sách + chi tiết đơn). Chưa soi màn quét, chưa soi giao diện tối của app. Docs Đối soát mục 21.12.
+- **Phát hành:** push `24a29b8f` 22:34; máy chủ `/health` = `24a29b8f` 22:35; web đã có chữ trong gói trang đơn. OTA production 22:36–22:44: 1.6.2 `c21dc440` (bản OTA đầu của runtime này, chưa có nhóm trước để republish) · 1.6.1 `52c17ace` (rút = republish `a8042bfe`; nhánh mới `ota/1.6.1-chi-hoan-tien` `c612a0bf`) · 1.6.0 `6b828073` (rút `cdfb1b03`; nhánh nay `0987bae0`) · 1.5.0 `fba3cd7b` (rút `754a5e35`; nhánh nay `0d74a1d4`) · 1.4.3 `a92140a3` (rút `568962cb`; nhánh nay `29a5b9be`). Đã soát từng gói khớp cây nguồn, test từng nhánh xanh. Worker `24a29b8f` live 22:35 15/12 (đã nhìn trang Events). Đếm chỉ đọc trên prod ~22:48 15/12: đơn `AWAITING` + `REFUND_ONLY` = 0 ở cả ba sàn, KHÔNG có gì phải gỡ; `AWAITING` còn lại đều là RETURN_REFUND (TikTok 29.396, Shopee 4.663, Lazada 4), riêng 2 đơn Lazada từ 08/12 chưa rõ loại. CHƯA: thử điện thoại thật.
+
+---
+
+## Phiên 15/12 (~20:30 →) — Anh: "Vấn đề là khách vừa tải bản mới nhất về không có" tab Lãi lỗ đơn hàng → "Em dựng và nộp luôn đi" — BẢN KHO 1.6.2, commit `3b997597` (đã push 15/12)
+
+- **Gốc:** bản kho 1.6.1 dựng 03/12, tab ra 11/12 bằng OTA. Lần mở đầu sau khi cài, app chạy mã nằm trong bản kho; OTA chỉ áp từ lần tắt hẳn rồi mở lại. Gói OTA 1.6.1 đang phát đã kiểm: có tab.
+- **Mã:** `hubsell-mobile/src/lib/first-launch-update.ts` — app đang chạy mã bản kho mà bản mới đã tải xong thì nạp ngay ở màn Đăng nhập chưa chạm ô nào, hoặc ngay sau khi đăng nhập / đăng ký. Mỗi bản tự nạp một lần trên một máy.
+- **Thử trên máy ảo Android (bản release dựng ở máy, máy chủ cập nhật giả):** cài mới, có bản mới → tự nạp một lần; đang gõ → không chen ngang, đăng nhập xong mới nạp và giữ phiên; tải hỏng → chạy tiếp bình thường; không có OTA → tab có ngay. Test app 354/354. CHƯA thử iPhone thật, chưa chạy bảng rà docs/DUA-APP mục 9.
+- **iOS 1.6.2 (49)** EAS `cad24503`, đã gửi Apple duyệt 21:25 (WAITING_FOR_REVIEW). **Android 1.6.2 vc 19** EAS `3c620496`: đã nộp Google Play production 21:38 15/12 (lượt Expo `dce803b6`), chưa biết Google duyệt xong chưa.
+- **Từ nay OTA từ master đi runtime 1.6.2;** khách 1.6.1 phải đẩy riêng từ nhánh tách ở `165f85a1`. Không kèm việc dở Phí dịch vụ App Store / chống văng.
+
+---
+
+## Phiên 15/12 (~13:00–13:35) — Anh gửi ảnh thẻ HQ: "RAM, database vẫn đủ sao thỉnh thoảng lại lỗi" — CHỈ ĐO, chưa sửa gì
+
+- **★ SỰ CỐ ĐÃ CHỮA 13:38 15/12 (khóa mới `hubsell-video-prod`; worker xóa lại được 11 / 11): khóa R2 bị từ chối (403)** — khách không tải video đóng hàng lên được từ sau 16:03 14/12, worker không xóa được 11 video tới hạn. Khóa thử hạn ≈ 14/12. Xác nhận hết hạn 23:28 14/12, Cloudflare không cho gia hạn khóa đã hết → anh đã tạo khóa mới + dán vào Render (web + nhóm `hubsell-r2-video`): docs/VIDEO-DONG-HANG-THIET-KE.md mục 44.
+- 3 gian TikTok rớt = hết hạn ủy quyền 30 ngày, khách nối lại. DB 62 % = bình thường.
+- Gốc chậm mới: câu "5 đơn mới nhất" trong `/api/dashboard/summary` lật cả bảng đơn với shop ít đơn (120 giây, lỗi 500), danh sách đó không màn nào dùng. ✅ ĐÃ BỎ trong mã ~14:00 (anh duyệt; `routes/dashboard.ts` + `frontend/src/lib/api.ts`), build + thử local sạch, LIVE `132ca0eb` 13:58. Ngay sau deploy nghẽn tới ~14:07 do hai lượt tính số Sức khỏe chạy chồng (worker chụp lại mỗi lần khởi động + trang HQ 315 s); ✅ LIVE `0f481ca9` 14:29 (`health-watch.ts`, `platform-health.ts`, `admin-health.ts`, trang HQ Sức khỏe + test), deploy không kéo theo lượt chụp, không nghẽn dài; ✅ `/api/admin/health` 0,86 s (trước 49–315 s); `/api/admin/investor-report` (45–61 s) ✅ LIVE `e858d5dc` 14:47: lượt đầu sau deploy 21 s, có đệm 0,17 s; phần còn lại là câu GMV, không sửa tiếp (docs/HQ-SUC-KHOE.md mục 15/12 điểm 6). Chi tiết: docs/HQ-SUC-KHOE.md mục 15/12.
+
+---
+
+## Phiên 15/12 (từ ~09:50) — Anh: khách Starter kêu "mới dùng ngày đầu tiên tại sao lại tính từ mốc 241 đơn" → "Sửa và đẩy OTA" — ĐÃ COMMIT `9cb174e9` + `165f85a1` (CHƯA push), ĐÃ OTA BỐN RUNTIME
+
+- **Số đúng:** 241 đơn là của chu kỳ cũ 15/11 20:56 → 15/12 20:56; khách gia hạn sớm 09/12, kỳ mới bắt đầu 20:56 ngày 15/12, lúc đó đếm lại từ 0. Hóa đơn chỉ in ngày nên khách hiểu nhầm.
+- **Chữ trên app sai hai chỗ** (`plan-ui.ts`): "tháng này" và "tạm khóa sau 7 ngày" với khách đã trả tiền. Chi tiết: docs/GOI-VUOT-TRAN-TINH-THEO-DON-GIA-GOI.md mục 11, dòng 15/12.
+- **Lượt một `9cb174e9`:** chỉ sửa cho khách đã trả tiền; em giữ câu "tháng này" của khách dùng thử. Anh soi màn thấy và sửa lưng: "Thông báo gây hiểu nhầm cho khách vì thiếu mốc thời gian kỳ của gói đang dùng".
+- **Lượt hai `165f85a1` (bản khách đang nhận):** mọi câu nhắc số đơn đều nêu mốc. Đã trả tiền: "số đơn của kỳ 15/11–15/12", "Số đơn đếm lại từ 0 lúc 20:56 ngày 15/12" (chưa gia hạn thì "Kỳ này kết thúc lúc…", không hứa đếm lại). Dùng thử: "hạn mức đơn kỳ 01/12–31/12", "Sang tháng mới, số đơn đếm lại từ 0"; cách đếm và luật khóa 7 ngày giữ nguyên.
+- **Kiểm:** tsc + eslint sạch, test app 350/350; giả lập web + backend local với ba shop thử (đã xóa); bốn gói OTA soát khớp từng tệp nguồn. CHƯA thử máy thật.
+- **OTA kênh production (nhóm → rút lại = republish bản 14/12):** 1.6.1 `a8042bfe` → `39e8981b`; 1.6.0 `cdfb1b03` → `90a1a72f` (nhánh `ota/1.6.0-chi-tai-man-dang-xem` nay `62ffd49c`); 1.5.0 `754a5e35` → `3f0b4250` (nhánh nay `3b10d71b`); 1.4.3 `568962cb` → `52ed0835` (nhánh nay `5a75a427`). Ba bản cũ kèm luôn số ngày ân hạn lấy từ máy chủ (`8e800f3a`).
+- **WEB (anh: "Sửa web luôn") — LIVE `09d1f18c` 15/12 (push 11:23, web lên 11:25), đã dò thấy chữ mới trong gói web production, chưa soi bằng tài khoản khách thật:** `quotaPeriodText` ở `frontend/src/lib/overage.ts` là một nguồn chữ cho dải nhắc, hộp Nâng gói và trang Gói dịch vụ: "chu kỳ 15/11 → 15/12" / "tháng này (01/12 → 31/12)" + giờ đếm lại. Trang Gói dịch vụ: khách gia hạn sớm thấy "Kỳ kế tiếp (đã gia hạn)" thay vì "Kỳ hiện tại" (trước đó ghi kỳ CHƯA bắt đầu là kỳ hiện tại, cùng gốc hiểu nhầm). Dải nhắc: màn nhỏ xuống dòng thay vì cắt; nền tối hết chữ mờ. Kiểm: tsc, eslint, build sạch, test lib 112/112, soi 390 / 1280 / 1366 sáng + tối.
+- **Thấy thêm, chưa sửa:** 14 chỗ ở 9 tệp web (đếm trước khi sửa dải này, gồm 3 chỗ trong tệp của nó) dùng `dark:text-<màu>-200/300` — bảng màu nền tối đã tự đảo thang (globals.css "nguyên lý gương") nên bị đảo hai lần, chữ mờ (thấy rõ ở dải "Để lại số điện thoại").
+
+---
+
+## Phiên 14/12 (~21:50–22:35, lượt ba) — Anh: "Rà lại đi, nếu ok thì đẩy OTA cho cả 3 phiên bản cũ phòng trường hợp có khách chưa nâng phiên bản mới" — ĐÃ COMMIT `e123ffb0` + OTA BỐN RUNTIME + PUSH 22:39 (anh: "Em push luôn nhé"), web `/health` = `884bc863` lúc 22:41
 
 - **Rà mã:** vá một điểm — cờ "lượt nền đang chạy" sẽ khóa mãi nếu request treo (`fetch` của app không có hạn chờ) → `createInFlightGate` trong `lib/auto-refresh.ts`, cờ chỉ tin 30 giây; dùng cho gói / chuông / Đơn hàng. Test 10 → 13 ca.
 - **Máy ảo Android** (bản debug + backend local in mọi request, tài khoản thử đã xóa): đứng Tổng quan qua nhịp 60 giây → chỉ 6 request Tổng quan + chuông; vuốt sang Tài chính → 4 request một lần; vuốt về khi còn mới → 0; ra nền 40 giây rồi mở lại → chỉ trang đang hiện + gói + quyền + chuông, không bản trùng; tab Đơn hàng quay lại → `/api/orders` ×1.
 - **Commit** `e123ffb0` (chỉ mã + test của việc này; việc dở khác trong cây để nguyên).
 - **OTA kênh production:** 1.6.1 nhóm `39e8981b` (rút = republish `07c48044`; kèm `8e800f3a` ân hạn 2 ngày); 1.6.0 `90a1a72f` (rút `68b7fbbc`; nhánh mới `ota/1.6.0-chi-tai-man-dang-xem` `b3517cc5`); 1.5.0 `3f0b4250` (rút `0d72826e`; nhánh `ota/1.5.0-chong-vang` `341fea99`); 1.4.3 `52ed0835` (rút `dfa3e10d`; nhánh `ota/1.4.3-ten-khong-cat` `570a3b6a`). Nhánh `ota/*` không push.
 - **★ Bẫy:** nhiều cây sạch chung một `node_modules` qua junction → bộ đệm trình đóng gói có thể kéo `src/app` của cây khác (lượt dựng thử 1.4.3 kéo nhầm cây 1.5.0, vỡ ngay, không có gì được đẩy). Đã soát cả bốn gói bằng cách so từng tệp nguồn trong gói với cây của nó: 214 / 161 / 148 / 128 tệp khớp hết. Từ nay OTA từ cây tạm: `--clear-cache` + soát gói.
-- **CHƯA:** push master (anh); đo lại nghiệm thu phía request sau ~24 giờ; iPhone thật chưa chạy; runtime 1.4.1 không nhận; lần mở app vẫn tải cả ba trang Trang chủ; phút 08:59 chưa có nguyên nhân; gộp lượt trùng ở máy chủ chờ số `[Đo trùng]`.
+- **CHƯA:** đọc dòng `[Đo trùng]` đầu tiên trên production; đo lại nghiệm thu phía request sau ~24 giờ; iPhone thật chưa chạy; runtime 1.4.1 không nhận; lần mở app vẫn tải cả ba trang Trang chủ; phút 08:59 chưa có nguyên nhân; gộp lượt trùng ở máy chủ chờ số `[Đo trùng]`.
 - **Đã ghi:** `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.11(f) + bảng 10.10, `docs/HQ-SUC-KHOE.md` mục 14/12 điểm 8, memory (`mobile-index`, `gotcha-ota-cay-tam-chung-node-modules`, `gotcha-app-man-dung-san-tu-tai-lai`, `ha-tang-index`, `hubsell-kien-truc-quy-mo-trieu-don`).
 
 ## Phiên 14/12 (~21:05–21:45, lượt hai) — Anh: "Khảo sát lại một lần nữa xem nguyên nhân app lỗi từ đâu mà bị chậm, kế hoạch mô hình lớn là gì rồi làm tiếp phần này nhé" — mã xong ở máy (commit + OTA ở lượt ba, khối trên)
@@ -172,7 +247,23 @@
 - **Kiểm local:** tsc + build backend, tsc + eslint frontend sạch; 9 ca DB + 4 ca thuần xanh; chạy local chế độ ngày giao với 2 shop thử × 5 gian × ~4.800 đơn — sổ = kê khai ở ba mức lọc; lọc nhật ký hóa đơn trên shop dev 896 tờ khớp; soi 1280 / 1440 / 1700 + nền tối; mở lại tệp Excel; in tờ sổ ra PDF bằng Edge không giao diện.
 - **CHƯA:** production; hộp thoại in thật; Excel thật; tài khoản nhân viên trên giao diện; kế hoạch câu lệnh trên sổ thật (DB dev: ≤ 1.140 trang ở kế hoạch chung).
 - **Chờ anh quyết 5 điểm** (hàng trả lại sau khi in sổ; giới hạn nhân viên; mẫu S2a; Excel không kẻ khung; hỏi kế toán / cơ quan thuế về sổ gộp theo ngày) — `docs/SO-DOANH-THU-HO-KINH-DOANH.md` mục 5.
+- **Lên production `e8abb9b7` tối 14/12:** `/health` backend báo đúng mã commit sau ~2 phút, tệp JS trang `/invoicing/history` trên app.hubsell.vn đã có đường gọi `tax/revenue-book`. Chưa đăng nhập soi số thật.
 - Chi tiết + bảng căn cứ pháp lý kèm mức chắc: `docs/SO-DOANH-THU-HO-KINH-DOANH.md`.
+
+## Phiên 14/12 (~09:48–10:40, tác vụ hẹn giờ `hubsell-soi-chay-bong-don-hoan-tiktok`) — Soi log chạy bóng đơn hoàn TikTok — CHỈ ĐỌC log Render, 0 lệnh gọi sàn, không đổi env, không commit
+- Worker **127** dòng `[closure-shadow]` (dòng đầu 03:09 13/12 — lần soi 00:37 / 00:50 trống vì chưa có, không phải ô tìm hỏng); web **0**. `ARRIVED` carrier 106 · seller 18 · `KEPT_BY_BUYER` 1 · `NO_ARRIVAL` 0 · `UNKNOWN` 2 (cùng chuỗi trọng tài xử khách thắng) · **lỗi đọc nhật ký 0**. 13/12: 124 quyết định (≈ ước tính 120 / ngày, dồn 09:00–23:00); 14/12 tới 09:48: 3.
+- Mốc carrier theo nhật ký sớm hơn cách cũ 2–12,2 ngày (trung vị 10,3; 101 / 106 trễ 9–11 ngày). **Điểm lạ:** 98 / 106 mốc carrier trùng tới giây vào 6 giờ cố định → TikTok chạy sự kiện hết hạn theo mẻ, "giờ sự kiện − 48 giờ" không phải giờ kiện về chính xác.
+- **Kết luận: ĐỦ điều kiện dừng chạy bóng** (≥ 100 quyết định, 0 lỗi). Chưa gặp ca `NO_ARRIVAL`, đường web chưa ra quyết định nào. Chưa bật — vẫn chờ: chỉ xem 359 đơn + mô phỏng quảng cáo + anh duyệt.
+- Ngoài phạm vi: web có loạt lỗi `[Webhook TikTok] Không ghi được vào hàng đợi bền … Unable to start a transaction` ~09:03 và ~09:20–09:31 14/12 — chưa tra.
+- Chi tiết: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 21.8.
+- **Anh: "Em chạy đi" → chạy CHỈ XEM nhóm đóng sau ≥ 14 ngày** (Shell worker, 443 lệnh gọi sàn, 0 ghi, log tạm đã xóa): 362 đơn / 61 gian; hỏi được 319: kiện về thật 242 (carrier 186, seller 56 — mốc cũ trễ 8–11 ngày ở 200 đơn), **sàn tự đóng không căn cứ kiện về 72 đơn / 29 gian — giá vốn thu hồi oan 3.001.979 đ**, không phân loại 5; 43 đơn ở 7 gian hết / hủy ủy quyền. Chưa `--apply`, chưa mô phỏng quảng cáo. Docs mục 21.9.
+- **Anh: "Làm mô phỏng"** (SQL chỉ đọc qua Shell worker, 55 giây): tính CẬN TRÊN — coi cả 437 đơn ứng viên mất thu hồi giá vốn (thật ≈ 140). 681 chiến dịch đang chạy, 59 dính, **0 lệch ≥ 2 điểm, 0 từ dương sang âm**; lệch lớn nhất 0,65 điểm (Gia Dụng H.D.L "moc" 40,01 → 39,36 %, hòa vốn 2,50 → 2,54). Đơn chỉ dời mốc không đổi lãi. Đạt bước mô phỏng; còn anh duyệt `--apply` + bật `on`. Docs mục 21.10.
+- **Anh: "Apply và bật" → ĐÃ GHI + BẬT THẬT (~10:15–10:26):** `--apply` 2 nhóm trên Shell worker: 69 đơn khách giữ hàng (nhóm không mã, giá vốn thôi thu hồi 4.727.198 đ) + 72 đơn gỡ mốc / 242 đơn dời mốc (nhóm ≥ 14 ngày, 3.001.979 đ); 49 đơn ở 11 gian hết / hủy ủy quyền không ghi. Đếm lại: 13.881 → 13.741 đơn ứng viên. Env `TIKTOK_RETURN_CLOSURE_CHECK=on`: web Live ~10:19, worker Live 10:25:38, `echo` trong Shell cả hai ra `on`. Lùi: đặt `off` (đơn đã ghi không tự quay lại). Chưa soi log sau bật, chưa kiểm sổ cái tính lại. Docs mục 21.11.
+
+## Phiên 13/12 (~20:00–20:40) — Anh hỏi "Phiếu phí vượt là sao" → kiểm prod hai phiếu `OPEN` thật đầu tiên — CHỈ KIỂM, không sửa mã
+- SQL chỉ đọc qua Chrome: Growth 12 tháng vượt 2.684 đơn → 534.116 ₫, Starter vượt 286 → 94.380 ₫; hạn 14/12 ~11h–12h40; khách đã đọc hết chuông vượt trần.
+- Anh chốt: "Cứ để họ nhắn hỏi đã" — không gọi, không tự miễn.
+- Ghi hai chỗ hở (gói năm nâng gói mất phần còn lại; hết kỳ đếm lại theo tháng dương lịch đè chu kỳ đã chốt) + cách tính nếu khách hỏi: `docs/GOI-VUOT-TRAN-TINH-THEO-DON-GIA-GOI.md` mục 11, dòng 13/12.
 
 ## Phiên 13/12 (~09:20–10:45) — Anh: khách in 500–600 đơn mà không sang "Đang đóng gói" → "tìm rõ nguyên nhân, dùng mọi cách để tra log" — LIVE `74da6ae2` 10:17 13/12 (anh: "Em push bản sửa đi"); phần tự ghi lại ngầm COMMIT + PUSH 13/12 (anh: "Duyệt, đưa lên")
 
@@ -182,7 +273,8 @@
 - **Kiểm local:** ba ca trên trình duyệt (rớt 1 lần / rớt hết rồi bấm nút / rớt hết rồi tải lại trang) đạt; tsc + eslint sạch.
 - **Push 10:15, backend lên 10:17:26** (`/health` 23 lần đo đều 200; `next build` frontend sạch trước khi push). Đếm lại prod 10:12: khách 0 đơn Chưa in phiếu, 893 Đang đóng gói.
 - **Tự ghi lại ngầm (anh: "Có chuyển tự động được không?") — commit + push 13/12:** trang Đơn hàng tự ghi lại mỗi 30 giây (TỰ CHỌN) khi còn đơn chờ, ghi được thì cảnh báo tự tắt; nút đổi tên Ghi ngay. Thử local đạt (docs mục 8.6).
-- **CHƯA:** xác nhận bản web trên Vercel đã lên; hộp in thật của Chrome; màn tối; số 502 trên prod sau khi lên; nhắn khách (có thể thừa hai xấp tem của 300 đơn); lượt E 243 đơn ai bấm.
+- **Bản web `d3c7cea5` đã lên** (10:28:56 tệp JS trang Đơn hàng trên app.hubsell.vn có chuỗi mới). Em soạn tin nhận lỗi gửi khách, anh gửi.
+- **CHƯA:** hộp in thật của Chrome; màn tối; số 502 trên prod sau khi lên; nhắn khách (có thể thừa hai xấp tem của 300 đơn); lượt E 243 đơn ai bấm.
 - Chi tiết: `docs/DONG-GOI-BAN-GIAO.md` mục 8.
 
 ## Phiên 13/12 (~00:00–00:30) — Anh: "Sửa hết các ca chưa đúng" (yêu cầu trả hàng TikTok đóng ≠ kiện đã về) — PUSH Ở CHẾ ĐỘ CHẠY BÓNG (anh ~00:25: "Push chạy bóng và đặt lịch soi lại"), CHƯA BẬT, chưa sửa dữ liệu cũ
@@ -198,6 +290,7 @@
 - Lịch soi lại: tác vụ hẹn giờ `hubsell-soi-chay-bong-don-hoan-tiktok`, một lần 09:00 14/12 (chỉ đọc log; app Claude phải đang mở).
 - **Chạy chỉ xem 74 đơn không mã vận đơn hoàn (~00:38–00:41, anh: "Chạy 74 đơn"):** 68 đơn hỏi được ở 25 gian — 64 người bán hoàn tiền thẳng (khách giữ hàng), 4 hoàn tiền MỘT PHẦN (khách giữ hàng — ca thứ tư, bản trên prod chưa nhận ra), 0 kiện về thật; 6 đơn ở 4 gian hết hạn ủy quyền TikTok không hỏi được. Giá vốn đang thu hồi oan của 64 đơn: 1.482.310 đ. ≈ 130 lệnh gọi sàn, không ghi gì, log tạm đã xóa.
 - Luật hoàn tiền một phần (`isTiktokPartialRefundAccepted`: dấu `seller_proposed_return_type = PARTIAL_REFUND` + `partial_refund` của returns/search, nhật ký không có `BUYER_SHIPPED`) — anh ~00:50: "Đưa lên chạy bóng" → commit + push riêng (vẫn chạy bóng, chưa bật); 655 ca xanh, build sạch.
+- Luật hoàn một phần lên prod: commit `84fc312d`, push 00:45:13; web `/health` = `84fc312d` lúc 00:47:21; worker Live `84fc312` lúc 00:50. Log worker lúc 00:50 vẫn chưa có dòng `closure-shadow` nào — CHƯA thấy tận mắt lệnh `records` chạy trên prod; tác vụ soi 09:00 14/12 đã cập nhật (thử thêm từ khóa, kiểm lượt quét).
 - Nhật ký: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 21 (chạy bóng ở 21.6, kết quả 74 đơn ở 21.7).
 
 ## Phiên 12/12 (~23:20–23:50) — Anh hỏi đơn TikTok `587293641962128754` hiện "Ship báo đã hoàn" dựa vào đâu — CHỈ KIỂM, chưa sửa mã
@@ -209,24 +302,37 @@
 - **Đếm đơn dính (đêm 12/12 ~23:50 → 00:00 13/12, anh: "Đếm đơn dính trước"):** 18.565 đơn TikTok Chờ hàng về có mốc kiện về (198 gian); 13.754 đơn mốc ghi lúc sàn đóng yêu cầu, chưa từng có hạn 48 giờ. Soi nhật ký 15 đơn mẫu (~39 lệnh gọi sàn) → BA ca: (A) sàn tự đóng do hết hạn — chỉ đơn anh hỏi, KHÔNG đếm được từ database (phép lọc ≥ 14 ngày sai 6 / 6); (B) người bán hoàn tiền thẳng `DIRECT_REFUND`, không kiện nào về mà vẫn ghi mốc + thu hồi giá vốn — 74 đơn, mẫu 4 / 4 ở một gian; (C) sàn tự gom kiện, hoàn tiền lúc khách giao, yêu cầu đóng đúng 12 ngày sau → mốc trễ 7–9 ngày, trong lúc đó hiện "Đang hoàn về". CHƯA sửa mã; ⏳ anh chốt làm ca nào trước.
 - Nhật ký: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 20 (số đếm ở 20.4). Log tạm trên worker đã xóa.
 
-## Phiên 12/12 (~21:05–21:45) — Anh: ân hạn hết gói 7 ngày là nhiều (84 ngày / năm với khách mua tháng) → chốt "2 ngày và không trừ ngày ân hạn" — MÃ + BA TRANG PHÁP LÝ XONG Ở MÁY, CHƯA commit
+## Phiên 12/12 (~21:05–21:45) — Anh: ân hạn hết gói 7 ngày là nhiều (84 ngày / năm với khách mua tháng) → chốt "2 ngày và không trừ ngày ân hạn" — ĐÃ COMMIT + PUSH 21:43 (anh: "commit và push cả hai"): app `8e800f3a`, landing `4eb1f88`
 
 - Kiểm phép tính với mã: khách trả sau khi hết hạn thì kỳ mới tính từ ngày thu tiền (`recordPackagePaymentTx`) → mỗi ngày ân hạn là ngày miễn phí; 2 ngày còn hở 24 ngày / năm. Em nêu cách bịt hẳn (trừ ngày ân hạn vào kỳ mới), anh chốt KHÔNG làm — ⛔ đừng đề xuất lại.
 - Mã: `plan-enforcement.ts` — `EXPIRED_GRACE_DAYS` 7 → 2, áp cho kỳ hạn KẾT THÚC từ 00:00 01/01/2027 (`EXPIRED_GRACE_CHANGE_AT`, mặc định em tự chọn); kỳ kết thúc trước đó giữ 7. Một điều kiện `pastExpiredGraceWhere` dùng chung cho khóa / ngủ đông / CRM "Đã rời bỏ". `/me` trả thêm `expiry.graceDays`; app mobile bỏ chữ ghi cứng "Sau đó 7 ngày"; chữ HQ ba chỗ.
 - Vì sao có mốc: Điều khoản mục 7 + Chính sách thanh toán mục 3 + Quy chế mục 13 + hồ sơ Bộ Công Thương khoản 16 đang ghi 7 ngày, Điều khoản mục 15 buộc báo trước 15 ngày; khách đang trong ân hạn đã nhận chuông ghi ngày khóa.
 - Kiểm: tsc ba phần + `npm run build` backend sạch; 81 ca ở 6 tệp xanh trên DB dev.
 - Anh duyệt ~21:35 ("Duyệt, sửa landing" — gồm mốc 01/01/2027): đã sửa `/terms` mục 7, `/payment` mục 3, `/quy-che` mục 13 + ngày cập nhật 12/12/2026 + `TERMS_VERSION = "2026-12-12"`; mở landing local soi ba trang đúng câu, không lỗi console. Hai câu mới nói rõ quá ân hạn thì đồng bộ tạm ngừng (trang cũ lệch từ 15/10).
-- CHƯA: đo production; soi màn web HQ / app; gửi thông báo khách (em soạn sẵn, chờ anh duyệt câu chữ + kênh); cập nhật hồ sơ Bộ Công Thương khoản 16; OTA app; commit / push cả hai kho (landing phải đăng trước 17/12 thì mốc 01/01 mới đủ 15 ngày).
+- Thông báo khách: anh chốt ~21:50 "Không cần thông báo" → không gửi thư / chuông, ⛔ đừng đề xuất lại.
+- CHƯA: đo production; soi màn web HQ / app; cập nhật hồ sơ Bộ Công Thương khoản 16; OTA app.
+- Push 21:43:31 (app) + 21:43:37 (landing) — trước hạn 17/12 nên mốc 01/01/2027 đủ 15 ngày báo trước. Commit app chỉ gồm việc này (PROGRESS + ba tệp docs có việc dở khác chỉ lấy khối của việc này).
+- Lên production: web `/health` = `8e800f3a` lúc 21:45:23; hubsell.vn `/terms`, `/payment`, `/quy-che` có câu mới lúc 21:46. CHƯA kiểm: service worker (`hubsell-worker-sg` — nơi chạy ngủ đông + CRM) đã nhận bản mới chưa; web app trên Vercel.
 - Nhật ký: `docs/GOI-NGU-DONG-GIAN-HET-HAN.md` mục 9.
 
-## Phiên 12/12 (tối) — Anh hỏi đổi tự chuẩn bị hàng 30′ → liên tục; anh: "Làm trên local" — bản CHẠY THEO SỰ KIỆN: anh "Duyệt, commit đi" → ĐÃ COMMIT, CHƯA push
+## Phiên 12/12 (đêm) — Anh báo Hubsell thiếu đơn Shopee "Hành trình đơn gói sẵn giao nhanh" — ĐÃ TÌM RA NGUYÊN NHÂN, CHƯA code phần sửa
+
+- Gốc: loại đơn này là **booking** (Advance Fulfilment) — người bán gửi kiện gói sẵn tới kho Shopee trước khi có người mua. Shopee trả ở bộ lệnh riêng `get_booking_list` / `get_booking_detail` / `ship_booking` / `create_booking_shipping_document` + sự kiện `booking_status_push`; `get_order_list` không có. Mã Hubsell chưa gọi lệnh booking nào, webhook chỉ nhận mã 1–4.
+- Đã kiểm: database production (SQL chỉ đọc) 229 gian Shopee, 0 dòng `Order` mang hai mã trong ảnh (`261211AASD4QWVYNUR4`, `261211AASGCFMJP3M2Q`); đọc tài liệu Shopee trực tiếp, app Seller In House được gọi hai lệnh đọc.
+- Chưa kiểm: chưa gọi thật lệnh booking trên gian nào; chưa biết bao nhiêu khách dính; chưa đọc `ship_booking` + lệnh vận đơn booking; chưa biết đơn thật sau khi ghép về Hubsell thế nào.
+- Viết `backend/scripts/shopee-booking-probe.ts` (chỉ đọc, không làm mới token, một gian ≤ 11 lệnh gọi sàn, `--all` 1 lệnh / gian): biên dịch sạch, chạy thử không tham số. **Ở máy, chưa commit, chưa chạy trên gian thật.**
+- **Anh chốt 12/12 đêm: "Chưa, để sau"** — HOÃN cả lát 0; script đo + tài liệu để nguyên ở máy, không commit, không chạy; chờ anh gọi lại. Khi anh gọi: cho commit + push script rồi chạy trên Shell worker (lát 0); chốt phạm vi lát 1–3 (thấy được → xử lý được → nối với đơn thật). Lưu ý phải tách khỏi doanh thu + bộ đếm đơn của gói + trừ kho một lần.
+- Nhật ký: `docs/SHOPEE-DON-GOI-SAN-KHAO-SAT.md`. Tab SQL Supabase em mở còn để nguyên (trang hỏi lưu nên không đóng được).
+
+## Phiên 12/12 (tối) — Anh hỏi đổi tự chuẩn bị hàng 30′ → liên tục; anh: "Làm trên local" — bản CHẠY THEO SỰ KIỆN: anh "Duyệt, commit đi" → ĐÃ COMMIT `d24bc527` + PUSH 20:56 (anh: "em push luôn nhé"), web production 20:58:20
 
 - Đo trước (prod chỉ đọc 20:20): 2 gian còn bật công tắc đều chết (Lazada ngủ đông, Shopee đã ngắt), 7 ngày 0 lượt AUTO / 608 lượt tay → chưa khách nào thực dùng. Đếm lượt gọi sàn từ mã: Shopee 1 đơn = 4, 85 đơn 3 nhóm = 10; lượt không đơn = 0. Kết luận: hạ tầng chịu được nhưng KHÔNG hạ `AUTO_ARRANGE_INTERVAL_MS` (cháy 6 lần thử trong vài phút, hỏi tên hãng mỗi phút, đọc DB mỗi phút dù không đơn).
 - Mã: `services/auto-arrange-poke.ts` (mới) — đơn máy làm được về ở gian đang bật → một câu `UPDATE` kéo lượt của gian về sau khoảng gom 60 giây (đã hẹn gần / đang lùi vì lỗi thì không ghi); trả việc so dấu `cursorAt` trong cùng câu nên đơn về giữa lượt đang chạy không bị sót. Gắn ở `upsertShopeeOrderTx`, TikTok `upsertOrderTx`, `upsertLazadaOrderTx`. Làn: tách ba nhịp (quét lưới 30′ / thử lại `RETRY_MS` 30′ / hỏi tên hãng Shopee giãn theo tuổi đơn 2′–16′, đơn cũ 30′ một lần). Env mới: `AUTO_ARRANGE_ON_EVENT` (0 = về bản 30′), `AUTO_ARRANGE_GATHER_MS`, `AUTO_ARRANGE_RETRY_MS`, `AUTO_ARRANGE_CARRIER_RECHECK_MIN_MS`. Không migration, không bảng mới.
 - Popup (`auto-arrange-dialog.tsx`): hai câu "30 phút 1 lần" → "ngay khi có đơn mới, thường sau 1–2 phút" — em soạn, anh đã duyệt.
 - Kiểm local: `tsc` hai bên + `npm run build` backend + eslint sạch; 72 ca ở 3 tệp auto-arrange xanh (22 ca mới trên DB dev), 257 ca của 21 tệp cũ (ghi đơn, kho, webhook, làn) xanh. Chạy cả vòng với sàn giả lập: 1 đơn về → Đã xử lý sau 67,5 s; 3 đơn cách nhau 10 s → 1 mẻ; đơn về giữa lượt → lượt kế sau 60 s; hỏa tốc không kéo lượt. Popup soi sáng + tối.
 - CHƯA: sàn thật / chạy bóng prod; ca test riêng cho chỗ gắn TikTok + Lazada; ba chỗ hạ cờ xin hủy chưa gắn đánh thức (đi lượt 30′); 60 s và 2′ là số tự chọn.
-- Nhật ký: `docs/TU-CHUAN-BI-HANG.md` mục 9. Chờ anh: bảo push (anh tự `git push`).
+- Lên production: push 20:56, `/health` = `d24bc527` lúc 20:58:20. Số nền trước khi lên (SQL chỉ đọc 20:56): 2 dòng làn `auto-arrange` đều `lastStatus` NULL, lượt kế 21:29 (Shopee đã ngắt) và 21:56 (Lazada ngủ đông) — worker chạy mã mới thì lượt đó ghi `idle` / `backoff`; **soi lại 21:31: dòng Shopee đã chạy lượt 21:29, ghi `lastStatus = backoff`, hẹn lại 22:29 (gian đã ngắt → bỏ qua, kiểm lại sau 1 giờ) → worker production ĐÃ chạy mã mới.** Dòng Lazada tới lượt 21:56, chưa soi. Chưa có đơn thật nào đi qua đường đánh thức (không gian sống nào bật).
+- Nhật ký: `docs/TU-CHUAN-BI-HANG.md` mục 9.
 
 ## Phiên 12/12 (sáng) — Khách hỏi "Lệch quyết toán khác" +97.000 đ trên đơn Shopee chưa giao — ĐÃ KIỂM PROD; đặt tên rõ ĐÃ COMMIT + PUSH 12/12 sáng (anh: "Đặt tên rõ" → "Push lên prod")
 

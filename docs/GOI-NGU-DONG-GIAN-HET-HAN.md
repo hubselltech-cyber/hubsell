@@ -158,6 +158,45 @@ where "hibernatedAt" is not null;
 - Test tích hợp trên database cho `hibernateExpiredOwners` / `wakeHibernatedChannelsTx`
   (hiện chỉ test hàm thuần, 11 ca `plan-hibernation.test.ts`).
 
+## 8. Số đo 04/12/2026: gian ngủ đông còn tốn gì, và việc xóa dữ liệu khách bỏ
+
+Anh Trung 04/12 bảo xóa dữ liệu một khách dùng thử đã rời bỏ (1 gian TikTok, ngủ đông
+từ 08/11) rồi hỏi xóa có đỡ băng thông không. Đo trên prod bằng SQL chỉ đọc, **chưa xóa gì**.
+
+**Khách đó chiếm gì:** 136.724 đơn (khoảng 10,6 % bảng đơn), 159.806 dòng hàng, sổ cái
+136.724 + 159.806 dòng, 81.136 bản kê TikTok, 5.659 thông báo, 4.337 chiến dịch, 2.260
+sản phẩm sàn; ước 0,65 GB trên 8,46 GB (ước theo tỉ lệ dòng). GMV khoảng 10,8 tỷ, nằm
+trong biểu đồ GMV 12 tháng của báo cáo nhà đầu tư HQ. Chưa từng trả tiền, không có phiếu
+Sổ quỹ, không nhân viên, không tài khoản nào khác nối cùng gian. Mọi khóa ngoại về
+`User` / `Channel` / `Order` trên prod đều CASCADE hoặc SET NULL; `notifications` không
+có khóa ngoại nên phải xóa riêng.
+
+**Gian ngủ đông còn tốn gì:** worker không gọi sàn nữa, nên phần băng thông gọi sàn đã
+hết từ lúc ngủ. Thứ còn lại là webhook: sàn vẫn đẩy, route vẫn ghi `webhook_events` +
+xếp việc (thiết kế mục 2). Riêng gian trên 7.800 – 10.100 webhook / ngày. Toàn hệ thống
+24 giờ tới tối 04/12:
+
+| Gian | TikTok | Shopee |
+|---|---|---|
+| Đang hoạt động | 37.245 (123 gian) | 15.218 (94 gian) |
+| Ngủ đông | 35.819 (63 gian) | 5.540 (52 gian) |
+| Không có trong DB | 10.519 (12 gian) | 4.842 (6 gian) |
+| Đã ngắt | 351 (5 gian) | 1.978 (9 gian) |
+
+Tức khoảng 59.000 / 111.500 webhook một ngày (53 %) là của gian không cho ra kết quả.
+Chưa đo phần này chiếm bao nhiêu CPU / IO của database.
+
+**Xóa dữ liệu KHÔNG dừng được webhook:** gian mất khỏi DB thì webhook vẫn tới, vẫn ghi +
+xếp việc, việc kết thúc bằng ghi chú "shop chưa kết nối Hubsell" (dòng "Không có trong DB"
+ở bảng trên chính là ca này). Muốn sàn thôi đẩy thì ủy quyền phía sàn phải hết.
+
+**Vướng cam kết đã công bố:** Điều khoản dịch vụ ("Dữ liệu của bạn không bị xóa vì hết hạn
+gói"), Quy chế Điều 16 khoản 1 (ii), trang Thanh toán và hồ sơ Bộ Công Thương khoản 16 đều
+ghi hết hạn gói thì dữ liệu không bị xóa; Chính sách bảo mật mục 8 ghi dữ liệu kinh doanh
+lưu suốt thời gian khách duy trì tài khoản. Khách này đúng ca hết hạn dùng thử, không yêu
+cầu xóa. Hubsell tự xóa là trái câu chữ đang công bố (em đọc nguyên văn, chưa phải ý kiến
+luật sư). ⏳ Chờ anh quyết.
+
 ## 9. 12/12/2026 — ân hạn hết gói 7 → 2 ngày (anh Trung chốt)
 
 **Vì sao.** Khách mua từng tháng trả trễ thì kỳ mới tính **từ ngày thu tiền**
@@ -166,7 +205,7 @@ miễn phí: 7 × 12 = 84 ngày / năm → khó bán gói năm. Em nêu thêm c�
 hạn vào kỳ mới); anh chốt: **"2 ngày và không trừ ngày ân hạn. 24 ngày vẫn chấp nhận được"**
 — ⛔ đừng đề xuất lại việc trừ ngày ân hạn / nối kỳ lùi về ngày hết hạn.
 
-**Mã (ở máy, chưa commit).** `backend/src/services/plan-enforcement.ts`:
+**Mã (commit `8e800f3a`, push 21:43 12/12).** `backend/src/services/plan-enforcement.ts`:
 
 - `EXPIRED_GRACE_DAYS = 2`, `EXPIRED_GRACE_DAYS_LEGACY = 7`,
   `EXPIRED_GRACE_CHANGE_AT = 00:00 01/01/2027 giờ Việt Nam`.
@@ -194,12 +233,13 @@ CRM "Đã rời bỏ"); dùng thử thực tế 14 + 2 = 16 ngày (trước 21);
 thứ Sáu có thể ngủ đông trước khi HQ ghi nhận (thức lại ngay khi ghi nhận, tự kéo bù đơn).
 Worker chạy 6 giờ một lượt nên ngủ đông thật rơi vào 2 ngày → 2 ngày 6 giờ sau hạn.
 
-**Câu chữ pháp lý — anh duyệt 12/12 tối ("Duyệt, sửa landing", gồm cả mốc 01/01/2027); ĐÃ SỬA
-ở máy, chưa commit / push** (`hubsell-landing` là kho git riêng): ba trang dưới + `updatedAt`
+**Câu chữ pháp lý — anh duyệt 12/12 tối ("Duyệt, sửa landing", gồm cả mốc 01/01/2027); ĐÃ SỬA,
+commit `4eb1f88` kho `hubsell-landing`, push 21:43 12/12**: ba trang dưới + `updatedAt`
 cả ba = 12/12/2026 + `TERMS_VERSION = "2026-12-12"` ở `backend/src/lib/legal.ts`. Đã mở landing
 local soi ba trang: đúng câu, đúng ngày cập nhật, không còn "ân hạn 7 ngày rồi", không lỗi
-console. ⚠️ Ngày in trên trang là 12/12 — push muộn hơn thì đổi lại cho khớp ngày đăng thật, và
-phải đăng trước 17/12 thì mốc 01/01/2027 mới đủ 15 ngày báo trước.
+console. Đăng 12/12, trước hạn 17/12 → mốc 01/01/2027 đủ 15 ngày báo trước. Production: web `/health`
+= `8e800f3a` lúc 21:45:23, ba trang trên hubsell.vn có câu mới lúc 21:46; chưa kiểm service worker
+(nơi chạy ngủ đông + CRM) và web app trên Vercel.
 
 - `/terms` mục 7 (dòng 150): "Hết hạn gói: trong thời gian ân hạn 2 ngày kể từ ngày hết hạn,
   Hubsell vẫn đồng bộ đơn hàng, tồn kho và giữ đủ tính năng. Quá ân hạn mà chưa gia hạn, các
@@ -221,7 +261,9 @@ phải đăng trước 17/12 thì mốc 01/01/2027 mới đủ 15 ngày báo tr�
 `plan-overage`, `plan-chime-dedupe`) xanh trên DB dev. Ca DB dùng 1 ngày / 8 ngày để đúng ở cả
 hai mức; ca mốc hiệu lực dùng ngày cố định nên không hỏng khi qua 01/01/2027.
 
-**Thông báo cho khách — em soạn, CHƯA gửi, chờ anh duyệt câu chữ + kênh.** Điều khoản mục 15
+**Thông báo cho khách — anh chốt 12/12 ~21:50: "Không cần thông báo"** → KHÔNG gửi thư, không
+phát chuông, không viết script; chỉ có ngày cập nhật trên ba trang. ⛔ Đừng đề xuất gửi lại. Bản
+soạn dưới đây giữ làm lưu, không dùng. Điều khoản mục 15
 cho phép báo qua email hoặc trong ứng dụng. Em đề nghị chuông trong ứng dụng (thư đang bị giới
 hạn 25 thư / ngày và đợt thư Bán tại quầy chạy tới 31/12); chưa có sẵn lệnh phát chuông cho
 mọi chủ shop — cần viết script một lần khi anh gật.
@@ -236,6 +278,6 @@ mọi chủ shop — cần viết script một lần khi anh gật.
 
 **Chưa.** Chưa đo production (bao nhiêu khách đang trong ân hạn, khách thật trả trễ mấy ngày);
 chưa đo kế hoạch câu lệnh có `OR` trên `subscriptions` (bảng một dòng mỗi chủ shop, worker 6
-giờ một lượt); chưa soi màn web HQ / app; chưa gửi thông báo khách; chưa cập nhật hồ sơ Bộ Công
-Thương khoản 16 (việc của anh trên cổng); chưa OTA; chưa commit / push cả hai kho.
+giờ một lượt); chưa soi màn web HQ / app; chưa cập nhật hồ sơ Bộ Công
+Thương khoản 16 (việc của anh trên cổng); chưa OTA.
 **Sau 08/01/2027:** gỡ `EXPIRED_GRACE_DAYS_LEGACY`, `EXPIRED_GRACE_CHANGE_AT`, nhánh `OR`.

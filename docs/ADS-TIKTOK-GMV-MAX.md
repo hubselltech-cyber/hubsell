@@ -995,3 +995,7 @@ Lệch nhiều nhất: b46c8 18,98 → 32,37; kiasr 19,39 → 26,23; f5d64 17,31
 5 chiến dịch mục tiêu rơi xuống dưới hòa vốn mới: 1cel9 (6,5 < 6,64), hhm77 × 2 (17 < 18,49; 16,6 < 18,32), xedfz (5 < 5,5), qaooa (10 < 11,11). Chúng có thể nhận chuông kết luận mới sau khi lên prod.
 
 **Kiểm:** hai đường cộng (SQL / duyệt mảng) cùng kết quả với đơn có cả phí quảng cáo lẫn voucher, đơn nhiều dòng; test riêng khẳng định voucher không vào `adFee`.
+
+## 20. LÊN PROD 17/12/2026 21:40 `80272bf0` (máy chủ + worker + web)
+Hai script chạy 21:43–21:45: bù 53.428 dòng sổ; đánh dấu chiến dịch thu theo đơn ở 11 gian, số từng gian khớp đúng bản mô phỏng (kc9xh 46,27 tr sau cả hai phần). Sổ không còn dòng bẩn. Worker bản mới đã chạy lượt đồng bộ quảng cáo TikTok thật.
+Anh chốt không cần kiểm tra lại — việc này đóng.

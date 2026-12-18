@@ -518,7 +518,9 @@ Khách hỏi: đơn 587864252821309068 chưa gửi đi (đặt 18:46, người m
 
 **Kiểm:** 12 test mới đạt; gỡ bản sửa thì 4 ca đỏ. Toàn bộ backend 4.093 đạt, 7 đỏ đúng bằng 7 ca đỏ trên mã gốc. Quảng cáo: hòa vốn chỉ đọc đơn đã có sao kê thật và loại đơn hủy nên không đổi số. CHƯA chạy trên prod.
 
-**Sau khi push:** chạy script trên Shell worker (đếm trước, rồi `--apply`), kỳ vọng khoảng 380 đơn; soi lại đơn 587864252821309068 phải biến khỏi danh sách Truy thu phí ship.
+**Prod 17/12:** web + worker chạy `8ef77dbf` từ 21:55. Đếm thử 21:57: 395 đơn / 58 gian, cước sai 484.700 đ, lỗ ảo 1.101.118 đ. CHƯA `--apply`: anh "Để sau" → hoãn, chờ anh gọi.
+
+**Khi chạy bù:** chạy script trên Shell worker (đếm trước, rồi `--apply`), kỳ vọng khoảng 395 đơn; soi lại đơn 587864252821309068 phải biến khỏi danh sách Truy thu phí ship.
 
 ## 5. SQL đã chạy (chỉ đọc, chạy lại được)
 
