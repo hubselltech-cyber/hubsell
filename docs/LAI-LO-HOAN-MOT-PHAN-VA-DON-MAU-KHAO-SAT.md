@@ -3,8 +3,8 @@
 > 18/12/2026. Anh Trung: "Lãi lỗ thực hiện ở Shopee hình như chưa phân biệt được đơn hoàn tiền một phần? Ở TikTok chưa phân
 > biệt được đơn Mẫu miễn phí. Khảo sát API xem có API nào phục vụ hai trạng thái này không."
 > Khảo sát: chỉ đọc mã, đọc tài liệu sàn, đếm prod bằng SQL chỉ đọc (Supabase SQL Editor, 18/12 tối). Không gọi thêm sàn.
-> **Hiện trạng mã: mục 6** — nhãn "Mẫu miễn phí" của TikTok ĐÃ CODE trên local 18/12 tối (chưa commit / push / OTA).
-> **Mục 7** — nhãn hoàn tiền một phần của Shopee ĐÃ CODE trên local 18/12 đêm (chưa commit / push / OTA).
+> **Hiện trạng mã: mục 6** (nhãn "Mẫu miễn phí" TikTok) + **mục 7** (nhãn hoàn tiền một phần Shopee) —
+> **LIVE 22:43 18/12 `b8f6e7a3` máy chủ + web (mục 8); app CHƯA OTA; chưa điền bù đơn cũ; chưa thấy dấu thật của sàn.**
 
 ## 1. Tóm tắt
 
@@ -172,7 +172,7 @@ Chưa lưu cờ nên không đếm đúng "đơn mẫu" được; dùng đơn t�
 - Đơn TikTok 0 đ dùng làm proxy, chưa tách được quà live / đơn 0 đ khác khỏi đơn mẫu.
 - Chưa có mã đơn cụ thể anh thấy sai ở Shopee.
 
-## 6. HIỆN TRẠNG MÃ — nhãn "Mẫu miễn phí" TikTok (code local 18/12 tối, CHƯA commit / push / OTA)
+## 6. HIỆN TRẠNG MÃ — nhãn "Mẫu miễn phí" TikTok (LIVE 18/12 `b8f6e7a3`, mục 8; app chưa OTA)
 
 **Nguyên tắc (anh chốt):** đơn mẫu tính tiền y như mọi đơn theo số sàn trả; cờ CHỈ để hiện nhãn.
 
@@ -211,12 +211,12 @@ Chưa lưu cờ nên không đếm đúng "đơn mẫu" được; dùng đơn t�
   tệp Excel chưa mở ra xem.
 
 ### 6.5 Còn lại (chờ anh gọi)
-1. Commit + push (migration tự áp khi deploy; chỉ thêm một cột).
+1. ~~Commit + push~~ — xong 18/12 (mục 8).
 2. Sau deploy: xem một đơn mẫu mới về có nhãn không (kiểm đúng giả thuyết sàn trả `is_sample_order` cho gian VN).
 3. Chạy `sample-order-backfill.ts` cho đơn cũ (đếm trước, rồi `--apply`) — có gọi sàn, chờ anh cho chạy.
 4. OTA app.
 
-## 7. HIỆN TRẠNG MÃ — nhãn hoàn tiền một phần Shopee (code local 18/12 đêm, CHƯA commit / push / OTA)
+## 7. HIỆN TRẠNG MÃ — nhãn hoàn tiền một phần Shopee (LIVE 18/12 `b8f6e7a3`, mục 8; app chưa OTA)
 
 **Nguyên tắc:** như đơn mẫu — sàn tính thế nào ghi thế đó; dấu của sàn CHỈ để đổi / thêm nhãn.
 
@@ -261,10 +261,25 @@ Chưa lưu cờ nên không đếm đúng "đơn mẫu" được; dùng đơn t�
   có dấu không, và `return_solution` có đổi sau thỏa thuận không); bản tối của web; app máy thật; tệp Excel.
 
 ### 7.5 Còn lại (chờ anh gọi)
-1. Commit + push cùng phần đơn mẫu (hai migration, mỗi cái thêm một cột).
+1. ~~Commit + push cùng phần đơn mẫu~~ — xong 18/12 (mục 8).
 2. Sau deploy: đếm trên prod `returnRefundAdjusted` true / false / null theo `returnSolution` + `returnType` sau 1–2 ngày quét →
    biết dấu có về thật không và luật "false không gỡ nhãn" có nên đổi.
 3. Đơn cũ: lượt quét thường chỉ chạm yêu cầu có biến động gần đây. Muốn đơn cũ có dấu thì quét bù theo cửa sổ ngày
    (`POST /api/warehouse/returns/sync?returnsDaysBack=N`) — có gọi sàn, chờ anh.
 4. OTA app (máy chủ lên trước).
+
+## 8. Phát hành 18/12 — anh Trung: "Dọn dẹp, commit và push nhé"
+
+- Dọn: xóa shop thử khỏi DB local (`dev-seed-sample-order.ts --wipe`, đã đếm lại 0 tài khoản / 0 đơn / 0 dòng sổ), tắt ba bản
+  chạy thử, xóa tệp đăng nhập tạm. Trước push: `npm run build` backend + `npm run build` web đạt, app `tsc` sạch.
+- Commit `b8f6e7a3` (36 tệp, chỉ phần nhãn; `schema.prisma` chỉ đưa đúng khối hai cột mới). KHÔNG gom: mã phí dịch vụ App Store,
+  crash-guard, hai migration chỉ mục cố ý chưa commit, `launch.json`.
+- Push 22:41:26. **Máy chủ `/health` = `b8f6e7a3` lúc 22:43:31; Vercel "Deployment has completed" 22:43:47.**
+- Kiểm prod 22:49 (SQL chỉ đọc, bảng `_prisma_migrations` + `information_schema`): hai migration `20261218220000` +
+  `20261218230000` ghi xong 22:42:48; hai cột `isSampleOrder`, `returnRefundAdjusted` đã có.
+- **Chưa kiểm:** worker đã lên bản mới chưa (việc ghi cờ nằm ở worker đồng bộ — chưa nhìn trang Events của Render); chưa mở màn
+  web production; chưa có đơn nào mang cờ để nhìn nhãn thật.
+- **Việc kế (chờ anh gọi):** (a) sau 1–2 ngày đếm trên prod đơn `isSampleOrder` và `returnRefundAdjusted` true / false / null —
+  câu đếm phải đi theo từng gian + cửa sổ ngày (hai cột không có chỉ mục, đừng quét cả bảng `Order`); (b) chạy
+  `sample-order-backfill.ts` cho đơn TikTok cũ; (c) quét bù yêu cầu hoàn Shopee cũ; (d) OTA app.
 
