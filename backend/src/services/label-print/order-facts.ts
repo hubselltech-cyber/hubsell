@@ -8,6 +8,8 @@ import { lineDisplay } from "../../lib/order-line-display";
 export interface FactLine {
   /** Mã NGƯỜI BÁN tự đặt; null khi sàn chỉ có mã máy. */
   sku: string | null;
+  /** SKU cấp SẢN PHẨM của sàn (Shopee item_sku); null = sàn không có / shop chưa điền / mẫu không in cột này. */
+  itemSku: string | null;
   variant: string | null;
   name: string;
   quantity: number;
@@ -32,6 +34,8 @@ export interface FactItemInput {
   channelSku: string | null;
   variantName?: string | null;
   externalId?: string | null;
+  /** SKU cấp sản phẩm tra từ danh mục sàn (item-sku.ts) — chỉ đường in đưa vào, và chỉ khi mẫu bật cột đó. */
+  itemSku?: string | null;
   quantity: number;
   /** Chữ của pickLocationText ("Vị trí: Kho 2 › Kệ A1", nhiều chỗ ngăn bằng "\n"). */
   locationText?: string | null;
@@ -77,6 +81,7 @@ export function buildOrderFacts(input: {
     const d = lineDisplay(it);
     return {
       sku: d.sellerSku,
+      itemSku: it.itemSku?.trim() || null,
       variant: d.variantName,
       name: d.baseName,
       quantity: it.quantity,

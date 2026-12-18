@@ -4,7 +4,7 @@ import * as React from "react";
 
 import { Textarea } from "@/components/ui/textarea";
 import type { PrintTemplate } from "@/lib/api";
-import { BLOCK_OPTIONS, TABLE_COLUMNS } from "@/lib/print-template";
+import { BLOCK_OPTIONS, ITEM_SKU_NOTE, TABLE_COLUMNS } from "@/lib/print-template";
 import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
@@ -81,13 +81,14 @@ export function BlockList({
                 <input
                   type="checkbox"
                   className="size-4 shrink-0 accent-primary"
-                  checked={table[col.key]}
+                  checked={Boolean(table[col.key])}
                   disabled={disabled}
                   onChange={(e) => onChange({ ...value, pickTable: { ...table, [col.key]: e.target.checked } })}
                 />
                 {col.title}
               </label>
             ))}
+            {table.itemSku && <p className={cn(TEXT_SUB, "basis-full")}>{ITEM_SKU_NOTE}</p>}
             {table.location && (
               <p className={cn(TEXT_SUB, "basis-full")}>Vị trí kệ chỉ có chữ khi shop dùng Vị trí chứa hàng ở Tổng kho.</p>
             )}

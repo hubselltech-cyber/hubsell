@@ -6,6 +6,15 @@
 
 ---
 
+## Phiên 18/12 (chiều, 2) — Khách xin in "SKU sản phẩm + phân loại" trên vận đơn — anh: "Khảo sát đi" → "ok em làm lại phiếu in đi" → "Em push đi" — PUSH 18/12, app chưa OTA
+
+- Ý khách: SKU phân loại kiểu mô tả nên "Phân loại + SKU" dài và lặp, "Chỉ SKU" thì gắn nhầm là in nhầm. Xin in SKU sản phẩm (SKU cha) + tên phân loại.
+- Đọc mã: Shopee có sẵn `ChannelProduct.itemSku`; TikTok / Lazada không có SKU cấp sản phẩm. Shop chỉ điền SKU cha đã in đúng kiểu này sẵn; khách này điền cả hai ô.
+- Em đề xuất A (lựa chọn nguồn mã + luật ép kèm phân loại); anh: "sao lại cầu kỳ vậy… chỉ là tùy chọn ẩn hiện" → "ok em làm lại phiếu in đi". Bỏ A.
+- **Đã làm, push 18/12, app chưa OTA:** thêm ô tích "SKU sản phẩm" vào bảng sản phẩm (backend + web + app), ô "Mã SKU" đổi tên "SKU phân loại". Tra `ChannelProduct.itemSku` một câu / lượt in, chỉ khi mẫu bật. Không migration, không gọi sàn. Shop không bật thì tem y như trước.
+- Kiểm: vitest label 189 ca, test web 17, app 14, tsc ba phía; soi local web sáng + tối. Chưa: tem thật, màn app. Chi tiết mục 10.51.
+- Đo production (SQL chỉ đọc): 70 / 196 shop Shopee điền cả SKU sản phẩm lẫn SKU phân loại (59.976 / 153.393 dòng). Khách có 3 gian: Shopee chính 74 % dòng đơn tra ra SKU sản phẩm, Shopee thứ hai 0 % (chưa điền ô SKU sản phẩm), TikTok không có. Chi tiết: `docs/CHU-THICH-VAN-DON-KHAO-SAT.md` mục 10.50.
+
 ## Phiên 18/12 (trưa) — Enterprise vượt 70đ/đơn — anh: "lỗ hổng… khách 40K đơn cũng chỉ mua 20K đơn, nâng lên 70đ cho đơn vượt riêng gói này" → "Scale theo lên 70"
 
 - Gốc: Enterprise mua 65 ₫/đơn, vượt cũng 65 → mua mức thấp rồi để vượt không mất gì. Em phản biện: chỉ nâng Enterprise thì Scale + vượt 65 thành rẻ nhất (shop 40k: 2.499k < 2.600k) → anh chốt sàn gói thường theo lên 70.

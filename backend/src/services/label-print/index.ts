@@ -20,6 +20,7 @@ import { getLabelArchiveSpool } from "../label-archive";
 import { overlayLabels } from "../label-overlay";
 import { CARRIER_LABEL, isExpressShipping } from "../shipping";
 import {
+  ordersNeedingItemSku,
   ordersNeedingLocation,
   planAnnotations,
   routeOrders,
@@ -28,6 +29,7 @@ import {
   type AnnotateStats,
 } from "./annotate";
 import { collectLabels, type PrintFailure } from "./collect";
+import { itemSkuForOrders } from "./item-sku";
 import { refreshNotesForPrint } from "./refresh-notes";
 import { loadOwnerTemplateSet } from "./template-store";
 import type { OwnerTemplateSet } from "./template/resolve";
@@ -143,7 +145,7 @@ export async function buildPrintFile(input: {
           }))
         )
       : new Map<string, Map<string, string>>();
-  const plans = await safePlans(routes, single, locationText);
+  const plans = await safePlans(routes, single, locationText, await itemSkuForRoutes(routes, orders));
 
   const parts = [];
   for (const o of orders) {
@@ -244,7 +246,12 @@ export async function applySavedLabelTemplate(input: {
           { id: order.id, productIds: order.items.map((i) => i.productId).filter((x): x is string => Boolean(x)) },
         ])
       : new Map<string, Map<string, string>>();
-    const plans = await planAnnotations({ routes, single: new Map([[order.id, input.pdf]]), locationText });
+    const plans = await planAnnotations({
+      routes,
+      single: new Map([[order.id, input.pdf]]),
+      locationText,
+      itemSku: await itemSkuForRoutes(routes, [order]),
+    });
     const merged = await mergePdfParts([{ label: input.pdf, annotate: plans.annotate.get(order.id) ?? null }]);
     return plans.stats.applied > 0 ? merged.pdf : input.pdf;
   } catch (err) {
@@ -272,13 +279,21 @@ async function routeForPrint(ownerId: string, orders: PrintOrder[]): Promise<Ann
   return templates ? routeOrders(templates, orders) : EMPTY_ROUTES;
 }
 
+/** SKU cấp sản phẩm cho các đơn có mẫu in cột đó — một câu cho cả lượt; không mẫu nào bật thì không đọc gì. */
+async function itemSkuForRoutes(routes: AnnotateRoutes, orders: PrintOrder[]): Promise<Map<string, Map<string, string>>> {
+  const need = new Set(ordersNeedingItemSku(routes).map((o) => o.id));
+  if (need.size === 0) return new Map();
+  return itemSkuForOrders(orders.filter((o) => need.has(o.id)));
+}
+
 async function safePlans(
   routes: AnnotateRoutes,
   single: Map<string, Buffer>,
-  locationText: Map<string, Map<string, string>>
+  locationText: Map<string, Map<string, string>>,
+  itemSku: Map<string, Map<string, string>>
 ): Promise<AnnotatePlans> {
   try {
-    return await planAnnotations({ routes, single, locationText });
+    return await planAnnotations({ routes, single, locationText, itemSku });
   } catch (err) {
     console.error("[label-print] LỖI lập kế hoạch chú thích — in nguyên phiếu sàn:", err);
     return {

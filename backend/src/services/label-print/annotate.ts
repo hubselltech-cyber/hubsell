@@ -115,6 +115,11 @@ export function routeOrders(
   return routes;
 }
 
+/** Đơn nào có mẫu in cột "SKU sản phẩm" → đường in tra danh mục sàn cho các đơn này (item-sku.ts). */
+export function ordersNeedingItemSku(routes: AnnotateRoutes): AnnotateOrder[] {
+  return routes.blocks.filter((b) => b.template.pickTable.on && b.template.pickTable.itemSku).map((b) => b.order);
+}
+
 /** Đơn nào cần chữ vị trí kệ cho bảng nhặt hàng trên vận đơn. */
 export function ordersNeedingLocation(routes: AnnotateRoutes): AnnotateOrder[] {
   return routes.blocks.filter((b) => b.template.pickTable.on && b.template.pickTable.location).map((b) => b.order);
@@ -128,16 +133,18 @@ export interface AnnotatePlans {
 
 /**
  * Dựng kế hoạch cho từng đơn. `single` = vận đơn tải riêng theo id đơn; `locationText` = chữ
- * vị trí theo (đơn → sản phẩm kho), thiếu thì cột vị trí để trống.
+ * vị trí theo (đơn → sản phẩm kho), thiếu thì cột vị trí để trống; `itemSku` = SKU cấp sản phẩm theo
+ * (đơn → externalId của dòng), thiếu thì dòng in SKU phân loại.
  */
 export async function planAnnotations(input: {
   routes: AnnotateRoutes;
   single: Map<string, Buffer>;
   locationText: Map<string, Map<string, string>>;
+  itemSku?: Map<string, Map<string, string>>;
   printedAt?: Date;
   allowSampleMolds?: boolean;
 }): Promise<AnnotatePlans> {
-  const { routes, single, locationText } = input;
+  const { routes, single, locationText, itemSku } = input;
   const printedAt = input.printedAt ?? new Date();
   const allowSampleMolds = input.allowSampleMolds ?? sampleMoldsAllowed();
   const stats: AnnotateStats = { applied: 0, missed: 0, extraSheets: 0, truncatedNotes: 0, notReady: routes.notReady };
@@ -154,6 +161,7 @@ export async function planAnnotations(input: {
         ...it,
         locationText:
           template.pickTable.location && it.productId ? (locationText.get(order.id)?.get(it.productId) ?? null) : null,
+        itemSku: template.pickTable.itemSku && it.externalId ? (itemSku?.get(order.id)?.get(it.externalId) ?? null) : null,
       })),
       buyerNote: order.buyerNote,
       sellerNote: order.sellerNote,

@@ -27,7 +27,7 @@ Kiểu mẫu khách chọn được: **Chuẩn** (`inside`), **Chèn đuôi phi�
 | Sàn · hãng | Chuẩn | Chèn đuôi phiếu / Rút gọn | Thêm ô ghi chú / Ô ghi chú lớn |
 |---|---|---|---|
 | Shopee · SPX Express, SPX Express - Trong Ngày | Ô hàng hóa của sàn GIỮ NGUYÊN; chỉ ghi chú của đơn + dòng nhắn ở chân tem | Đuôi phiếu: mọi chú thích ở đuôi tờ, ô hàng hóa + tiền thu giữ nguyên. Rút gọn: tem sắp lại, phần còn lại cho sản phẩm | Bảng sản phẩm trong ô hàng hóa + ô ghi chú riêng (giữ tiền thu) |
-| Shopee · Điểm nhận hàng (17/12, ở máy, CHƯA push) | Như SPX: ô hàng hóa giữ nguyên, ghi chú + dòng nhắn ở chân tem | Như Chuẩn | Như Chuẩn |
+| Shopee · Điểm nhận hàng (17/12) | Như SPX: ô hàng hóa giữ nguyên, ghi chú + dòng nhắn ở chân tem | Như Chuẩn | Như Chuẩn |
 | Shopee · Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh, Viettel Post | In nguyên phiếu sàn (tem không có chỗ ở đuôi) | Như Chuẩn | Như Chuẩn |
 | Shopee · hãng khác | In nguyên phiếu sàn (chưa có khuôn) | Như Chuẩn | Như Chuẩn |
 | TikTok · J&T Express | Bảng, dấu, ghi chú, dòng nhắn trong phần phiếu đóng gói | Như Chuẩn | Có, ô ghi chú lấy từ dải đáy tem |
@@ -36,11 +36,13 @@ Kiểu mẫu khách chọn được: **Chuẩn** (`inside`), **Chèn đuôi phi�
 
 - Chân tem SPX cao 24,6 pt: một ghi chú ngắn + dòng nhắn ngắn in chung; không cùng vừa ở cỡ chữ từ 7 pt thì đơn đó bỏ
   dòng nhắn; ghi chú dài cắt "…".
-- **Bảng sản phẩm (17/12, nhật ký 10.48 — ở máy, CHƯA push):** thứ tự cố định TÊN → PHÂN LOẠI → SKU (đậm), số lượng ở cuối dòng SKU.
+- **Ô tích "SKU sản phẩm" (18/12, nhật ký 10.51 — push 18/12, ô tích trên app chờ OTA):** bảng có bốn phần ẩn / hiện được, in theo thứ tự TÊN → SKU SẢN
+  PHẨM → PHÂN LOẠI → SKU PHÂN LOẠI. SKU sản phẩm chỉ Shopee có (shop phải điền trên sàn), mặc định tắt; dòng không có thì in SKU phân loại.
+- **Bảng sản phẩm (17/12, nhật ký 10.48):** thứ tự cố định TÊN → PHÂN LOẠI → SKU (đậm), số lượng ở cuối dòng SKU.
   Dài thì tự xuống dòng. SKU + phân loại KHÔNG BAO GIỜ bị cắt "…"; thiếu chỗ thì tên nhường trước (rút bớt dòng, dòng có SKU thì
   bỏ được hẳn tên), rồi co chữ 11 → 5,5 pt, chia hai cột.
 - Vẫn không vừa khung → in thêm tờ kèm ngay sau vận đơn (nhiều hơn trước một chút ở đơn từ ~10 món có mã dài, vì không cắt mã nữa).
-- **Lấy lại ghi chú ngay trước khi in (17/12, ở máy, CHƯA push — nhật ký 10.49):** Shopee + TikTok, 1 lệnh đọc / 50 đơn mỗi gian, chỉ
+- **Lấy lại ghi chú ngay trước khi in (17/12, nhật ký 10.49):** Shopee + TikTok, 1 lệnh đọc / 50 đơn mỗi gian, chỉ
   hỏi đơn mà có ghi chú thì in được; sàn lỗi hoặc quá 6 giây thì in theo ghi chú đang lưu. In lại từ kho vận đơn thì không hỏi.
 - In nhiều đơn Shopee một lượt: đơn sẽ được chèn thì tải tem riêng (1 lệnh / đơn), đơn còn lại đi tệp gộp của sàn.
 - Tờ in lại từ kho vận đơn đã in áp mẫu đang bật, giống tờ in lần đầu (không có dấu "IN LẠI").
@@ -63,6 +65,7 @@ backend/src/services/label-print/
   index.ts            một cửa cho route in cả lượt + in lại từ kho
   collect.ts          lấy vận đơn từ sàn (tệp gộp / tải riêng)
   refresh-notes.ts    hỏi lại ghi chú trên sàn ngay trước khi in
+  item-sku.ts         tra SKU cấp sản phẩm từ danh mục sàn (chỉ khi mẫu bật ô "SKU sản phẩm")
   annotate.ts         chia đường cho từng đơn: bộ khối · bộ chèn cũ · in nguyên
   render.ts           vẽ chú thích của MỘT đơn vào tệp ghép
   preview.ts          tờ xem trước (cùng luật với render)
@@ -112,3 +115,5 @@ hubsell-mobile/src/lib/label-template.ts           phần thuần của app + te
 - Shop có đặt dòng nhắn → mọi đơn SPX tải tem riêng khi in gộp; chưa đo tệp gộp Shopee để khỏi tải riêng (10.42).
 - App: đã theo kịp web và đã OTA cho máy 1.6.1 (10.47); chưa thử máy thật, chưa soi cỡ chữ lớn 1,2×.
 - Hãng Shopee còn lại, hãng TikTok ngoài J&T (mẫu khuyết), Lazada: chưa có khuôn.
+- **Ô tích "SKU sản phẩm" (18/12, nhật ký 10.50–10.51):** đã push 18/12; ô tích trên app chờ anh gọi OTA. Chưa vẽ trên tem
+  thật, chưa soi màn app. Lên production thì báo khách: gian Shopee thứ hai phải điền ô "SKU sản phẩm" trên sàn, TikTok vẫn in SKU phân loại.

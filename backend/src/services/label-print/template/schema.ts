@@ -8,7 +8,13 @@ import { cleanShopMessage } from "./content-rules";
 
 export interface PickTableOptions {
   on: boolean;
+  /** SKU của PHÂN LOẠI (Shopee model_sku, TikTok / Lazada seller sku) — ô "SKU phân loại". */
   sku: boolean;
+  /**
+   * SKU cấp SẢN PHẨM, nguyên như sàn trả (Shopee item_sku, ô "SKU sản phẩm" trên Seller Center) — thêm 18/12/2026.
+   * Sàn không có mã cấp này (TikTok, Lazada) hoặc shop chưa điền thì dòng đó không có gì để in.
+   */
+  itemSku: boolean;
   variant: boolean;
   name: boolean;
   /** Cột vị trí kệ — chỉ có chữ khi shop dùng Vị trí chứa hàng. */
@@ -63,7 +69,7 @@ export interface PrintTemplate {
 export const DEFAULT_PRINT_TEMPLATE: PrintTemplate = {
   enabled: false,
   layout: "inside",
-  pickTable: { on: true, sku: true, variant: true, name: false, location: false },
+  pickTable: { on: true, sku: true, itemSku: false, variant: true, name: false, location: false },
   itemCount: true,
   express: true,
   orderNotes: true,
@@ -87,6 +93,7 @@ export function parsePrintTemplate(raw: unknown): PrintTemplate {
     pickTable: {
       on: bool(t.on, d.pickTable.on),
       sku: bool(t.sku, d.pickTable.sku),
+      itemSku: bool(t.itemSku, d.pickTable.itemSku),
       variant: bool(t.variant, d.pickTable.variant),
       name: bool(t.name, d.pickTable.name),
       location: bool(t.location, d.pickTable.location),
@@ -102,15 +109,22 @@ export function parsePrintTemplate(raw: unknown): PrintTemplate {
 }
 
 /**
- * Đọc mẫu khách vừa gửi lên để LƯU. App điện thoại bản chưa biết `layout` / `orderNotes` không gửi các trường
- * này — khi đó giữ giá trị đang lưu (`previous`), không lặng lẽ trả về mặc định (vd shop đã tắt in ghi chú trên
- * web rồi lưu mẫu từ app thì công tắc vẫn tắt).
+ * Đọc mẫu khách vừa gửi lên để LƯU. App điện thoại bản chưa biết `layout` / `orderNotes` / `pickTable.itemSku` không
+ * gửi các trường này — khi đó giữ giá trị đang lưu (`previous`), không lặng lẽ trả về mặc định (vd shop đã tắt in ghi
+ * chú trên web rồi lưu mẫu từ app thì công tắc vẫn tắt).
  */
 export function parsePrintTemplateForSave(raw: unknown, previous: unknown): PrintTemplate {
   const next = parsePrintTemplate(raw);
   const sent = (key: string) => Boolean(raw && typeof raw === "object" && key in (raw as Record<string, unknown>));
   const old = parsePrintTemplate(previous);
-  return { ...next, layout: sent("layout") ? next.layout : old.layout, orderNotes: sent("orderNotes") ? next.orderNotes : old.orderNotes };
+  const table = raw && typeof raw === "object" ? (raw as Record<string, unknown>).pickTable : null;
+  const sentItemSku = Boolean(table && typeof table === "object" && "itemSku" in (table as Record<string, unknown>));
+  return {
+    ...next,
+    layout: sent("layout") ? next.layout : old.layout,
+    orderNotes: sent("orderNotes") ? next.orderNotes : old.orderNotes,
+    pickTable: { ...next.pickTable, itemSku: sentItemSku ? next.pickTable.itemSku : old.pickTable.itemSku },
+  };
 }
 
 /** Mẫu này có in ghi chú của đơn không (công tắc bật và còn ít nhất một loại ghi chú). */
@@ -126,7 +140,7 @@ export function notesOnlyTemplate(t: PrintTemplate): PrintTemplate {
   return {
     enabled: true,
     layout: "inside",
-    pickTable: { on: false, sku: false, variant: false, name: false, location: false },
+    pickTable: { on: false, sku: false, itemSku: false, variant: false, name: false, location: false },
     itemCount: false,
     express: false,
     orderNotes: true,

@@ -289,5 +289,5 @@ test("lối vào ở hộp In: tùy chỉnh tắt mà còn in ghi chú của đ�
 });
 
 test("cột của bảng: thứ tự trên màn đúng bằng thứ tự in — tên → phân loại → SKU (anh Trung 17/12/2026)", () => {
-  assert.deepEqual(TABLE_COLUMNS.map((c) => c.key), ["name", "variant", "sku", "location"]);
+  assert.deepEqual(TABLE_COLUMNS.map((c) => c.key), ["name", "itemSku", "variant", "sku", "location"]);
 });

@@ -13,7 +13,7 @@ function facts(over: Partial<OrderFacts> = {}): OrderFacts {
   return {
     orderCode: "DON1",
     trackingCode: "VD1",
-    lines: [{ sku: "AT01", variant: "Đen, L", name: "Áo thun", quantity: 1, location: "Kệ A1" }],
+    lines: [{ sku: "AT01", itemSku: null, variant: "Đen, L", name: "Áo thun", quantity: 1, location: "Kệ A1" }],
     totalQuantity: 1,
     buyerNote: null,
     sellerNote: null,
@@ -73,7 +73,7 @@ describe("khối chú thích — chỉ in khi có", () => {
       ],
       location: null,
     });
-    const full = { ...ON, pickTable: { on: true, sku: true, variant: true, name: true, location: true } };
+    const full = { ...ON, pickTable: { on: true, sku: true, itemSku: false, variant: true, name: true, location: true } };
     expect(table(buildBlocks(facts(), full)).rows[0].location).toBe("Kệ A1");
     // Thứ tự anh Trung chốt 17/12/2026: tên sản phẩm → phân loại → SKU.
     expect(table(buildBlocks(facts(), full)).rows[0].parts.map((p) => p.text)).toEqual(["Áo thun", "Đen, L", "AT01"]);
@@ -88,7 +88,7 @@ describe("khối chú thích — chỉ in khi có", () => {
 
 describe("rowParts — không bao giờ in dòng trống", () => {
   const opts = DEFAULT_PRINT_TEMPLATE.pickTable; // mã + phân loại
-  const base = { quantity: 1, location: null };
+  const base = { quantity: 1, location: null, itemSku: null };
   it("thiếu mã người bán → phân loại", () => {
     expect(rowParts({ ...base, sku: null, variant: "Đen", name: "Áo" }, opts)).toEqual([{ role: "variant", text: "Đen", bold: false }]);
   });
@@ -96,8 +96,46 @@ describe("rowParts — không bao giờ in dòng trống", () => {
     expect(rowParts({ ...base, sku: null, variant: null, name: "Áo" }, opts)).toEqual([{ role: "name", text: "Áo", bold: false }]);
   });
   it("tắt hết cột mà dòng có đủ → lùi về phân loại", () => {
-    const off = { on: true, sku: false, variant: false, name: false, location: false };
+    const off = { on: true, sku: false, itemSku: false, variant: false, name: false, location: false };
     expect(rowParts({ ...base, sku: "A", variant: "Đen", name: "Áo" }, off)).toEqual([{ role: "variant", text: "Đen", bold: false }]);
+  });
+});
+
+describe("rowParts — SKU sản phẩm (18/12/2026)", () => {
+  const texts = (parts: ReturnType<typeof rowParts>) => parts.map((p) => p.text);
+  const line = { quantity: 1, location: null, sku: "NG-DEN-1L8", itemSku: "NG", variant: "Đen, 1L8", name: "Nước giặt" };
+  const cols = (over: Partial<typeof DEFAULT_PRINT_TEMPLATE.pickTable>) => ({
+    on: true,
+    sku: false,
+    itemSku: false,
+    variant: false,
+    name: false,
+    location: false,
+    ...over,
+  });
+  it("bốn cột bật: tên → SKU sản phẩm → phân loại → SKU phân loại, hai mã in đậm", () => {
+    const parts = rowParts(line, cols({ name: true, itemSku: true, variant: true, sku: true }));
+    expect(texts(parts)).toEqual(["Nước giặt", "NG", "Đen, 1L8", "NG-DEN-1L8"]);
+    expect(parts.map((p) => p.bold)).toEqual([false, true, false, true]);
+  });
+  it("SKU sản phẩm + phân loại (ca khách xin): không còn SKU phân loại lặp chữ", () => {
+    expect(texts(rowParts(line, cols({ itemSku: true, variant: true })))).toEqual(["NG", "Đen, 1L8"]);
+  });
+  it("mặc định (cột SKU sản phẩm tắt): y như trước, có SKU sản phẩm cũng không in", () => {
+    expect(texts(rowParts(line, DEFAULT_PRINT_TEMPLATE.pickTable))).toEqual(["Đen, 1L8", "NG-DEN-1L8"]);
+  });
+  it("hai mã trùng nhau (sản phẩm không phân loại, shop chỉ điền SKU sản phẩm) → in một lần", () => {
+    const same = { ...line, sku: "NG", variant: null };
+    expect(texts(rowParts(same, cols({ itemSku: true, sku: true })))).toEqual(["NG"]);
+    expect(texts(rowParts(same, cols({ itemSku: true })))).toEqual(["NG"]);
+  });
+  it("dòng không có SKU sản phẩm (TikTok, Lazada, shop chưa điền) → in SKU phân loại thay, không in hai lần", () => {
+    const none = { ...line, itemSku: null };
+    expect(texts(rowParts(none, cols({ itemSku: true, variant: true })))).toEqual(["Đen, 1L8", "NG-DEN-1L8"]);
+    expect(texts(rowParts(none, cols({ itemSku: true, variant: true, sku: true })))).toEqual(["Đen, 1L8", "NG-DEN-1L8"]);
+  });
+  it("không có mã nào → lùi về phân loại như cũ", () => {
+    expect(texts(rowParts({ ...line, sku: null, itemSku: null }, cols({ itemSku: true })))).toEqual(["Đen, 1L8"]);
   });
 });
 
@@ -146,6 +184,16 @@ describe("mẫu + luật nội dung", () => {
     expect(parsePrintTemplateForSave({ enabled: true }, { layout: "compact" }).layout).toBe("compact");
     expect(parsePrintTemplateForSave({ enabled: true, layout: "inside" }, { layout: "compact" }).layout).toBe("inside");
     expect(parsePrintTemplateForSave({ enabled: true }, null).layout).toBe("inside");
+  });
+
+  it("cột SKU sản phẩm: mặc định tắt; bản web / app cũ lưu mà không gửi ô này thì GIỮ giá trị đang lưu", () => {
+    expect(parsePrintTemplate({}).pickTable.itemSku).toBe(false);
+    expect(parsePrintTemplate({ pickTable: { itemSku: true } }).pickTable.itemSku).toBe(true);
+    const saved = { pickTable: { on: true, sku: false, itemSku: true, variant: true, name: false, location: false } };
+    const fromOld = { enabled: true, pickTable: { on: true, sku: true, variant: true, name: false, location: false } };
+    expect(parsePrintTemplateForSave(fromOld, saved).pickTable).toMatchObject({ sku: true, itemSku: true });
+    expect(parsePrintTemplateForSave({ ...fromOld, pickTable: { ...fromOld.pickTable, itemSku: false } }, saved).pickTable.itemSku).toBe(false);
+    expect(parsePrintTemplateForSave(fromOld, null).pickTable.itemSku).toBe(false);
   });
 
   it("parsePrintTemplate: dữ liệu lạ → mặc định; giữ đúng ô hợp lệ", () => {

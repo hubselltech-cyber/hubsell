@@ -25,6 +25,7 @@ import {
 import {
   BLOCK_OPTIONS,
   DEFAULT_SAMPLE,
+  ITEM_SKU_NOTE,
   LAYOUT_OPTIONS,
   NOTES_SAMPLE,
   TABLE_COLUMNS,
@@ -596,12 +597,15 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
                   <CheckChip
                     key={col.key}
                     label={col.title}
-                    checked={table[col.key]}
+                    checked={Boolean(table[col.key])}
                     disabled={locked}
                     onPress={() => patch({ ...draft, pickTable: { ...table, [col.key]: !table[col.key] } })}
                   />
                 ))}
               </View>
+              {table.itemSku ? (
+                <Text className="mt-2 text-[11px] leading-4 text-slate-500 dark:text-slate-400">{ITEM_SKU_NOTE}</Text>
+              ) : null}
               <Text className="mt-2 text-[11px] leading-4 text-slate-500 dark:text-slate-400">
                 Vị trí kệ chỉ có chữ khi shop dùng Vị trí chứa hàng ở Tổng kho.
               </Text>

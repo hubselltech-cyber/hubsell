@@ -35,6 +35,8 @@ function line(i: number, over: Partial<FactLine> = {}): FactLine {
   const round = Math.floor(i / CATALOG.length);
   return {
     sku: round > 0 ? `${sku}-${round + 1}` : sku,
+    // SKU cấp sản phẩm của đơn mẫu = đoạn đầu của SKU phân loại ("AT01-DEN-L" → "AT01").
+    itemSku: sku.split("-")[0],
     variant,
     name,
     quantity: QTY[i % QTY.length],
@@ -81,7 +83,12 @@ export const PRINT_SAMPLES: PrintSample[] = [
     title: "Tên rất dài",
     hint: "Tự xuống dòng; SKU in đủ, tên mới được rút",
     facts: facts("G", [
-      line(0, { sku: "BO-THE-THAO-NAM-NU-MUA-HE-2026-XANH-NAVY-XL", variant: "Xanh navy, XL, Cổ tròn", name: LONG_NAME }),
+      line(0, {
+        sku: "BO-THE-THAO-NAM-NU-MUA-HE-2026-XANH-NAVY-XL",
+        itemSku: "BO-THE-THAO-NAM-NU-MUA-HE-2026",
+        variant: "Xanh navy, XL, Cổ tròn",
+        name: LONG_NAME,
+      }),
       line(1, { name: LONG_NAME, quantity: 2 }),
     ]),
   },
@@ -89,7 +96,11 @@ export const PRINT_SAMPLES: PrintSample[] = [
     key: "H",
     title: "Thiếu SKU / phân loại",
     hint: "Lùi về phân loại → tên, không có dòng trống",
-    facts: facts("H", [line(0, { sku: null }), line(1, { variant: null }), line(2, { sku: null, variant: null })]),
+    facts: facts("H", [
+      line(0, { sku: null, itemSku: null }),
+      line(1, { variant: null, itemSku: null }),
+      line(2, { sku: null, variant: null, itemSku: null }),
+    ]),
   },
   {
     key: "I",
@@ -129,7 +140,7 @@ export const PRINT_SAMPLES: PrintSample[] = [
     key: "N",
     title: "Có quà tặng 0 đ",
     hint: "Dòng quà vẫn nằm trong bảng",
-    facts: facts("N", [line(0), line(1), line(8, { sku: "QUA-MOC-KHOA", variant: null, name: "[Quà tặng] Móc khóa da", quantity: 1 })]),
+    facts: facts("N", [line(0), line(1), line(8, { sku: "QUA-MOC-KHOA", itemSku: "QUA-MOC-KHOA", variant: null, name: "[Quà tặng] Móc khóa da", quantity: 1 })]),
   },
   {
     // Ghi chú ngắn (ca thường gặp): tem có chỗ ở chân thì ghi chú in ở đó, chữ to — docs mục 10.34.

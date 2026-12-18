@@ -57,7 +57,7 @@ describe("mẫu cũ ↔ mẫu mới", () => {
   it("mẫu cũ → mẫu mới: giữ đúng cột bảng + dòng nhắn, KHÔNG tự bật khối mới — trừ ghi chú của đơn (bật sẵn 10/12)", () => {
     const t = legacyToPrintTemplate(OLD_ON);
     expect(t.enabled).toBe(true);
-    expect(t.pickTable).toEqual({ on: true, sku: true, variant: true, name: false, location: false });
+    expect(t.pickTable).toEqual({ on: true, sku: true, itemSku: false, variant: true, name: false, location: false });
     expect(t.shopMessage).toBe("Cảm ơn bạn đã mua hàng");
     expect([t.itemCount, t.express, t.printedAt]).toEqual(Array(3).fill(false));
     expect([t.orderNotes, t.buyerNote, t.sellerNote]).toEqual([true, true, true]);
@@ -90,7 +90,7 @@ describe("mẫu cũ ↔ mẫu mới", () => {
   it("app cũ lưu đè lên mẫu mới: chỉ đổi ô app cũ biết, khối mới giữ nguyên", () => {
     const current = parsePrintTemplate({ ...NEW_ON, buyerNote: true, printedAt: true, pickTable: { ...NEW_ON.pickTable, location: true } });
     const next = mergeLegacyIntoPrint(current, parseLabelTemplate({ ...OLD_ON, showName: true, note: "Mới" }));
-    expect(next.pickTable).toEqual({ on: true, sku: true, variant: true, name: true, location: true });
+    expect(next.pickTable).toEqual({ on: true, sku: true, itemSku: false, variant: true, name: true, location: true });
     expect(next.shopMessage).toBe("Mới");
     expect([next.buyerNote, next.printedAt, next.itemCount]).toEqual([true, true, true]);
     // App cũ tắt mẫu → tắt công tắc tổng, không đụng ô bảng.

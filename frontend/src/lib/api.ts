@@ -11679,7 +11679,8 @@ export interface PrintTemplate {
   /** Công tắc tổng. Tắt = in nguyên phiếu sàn. */
   enabled: boolean;
   layout: PrintLayout;
-  pickTable: { on: boolean; sku: boolean; variant: boolean; name: boolean; location: boolean };
+  /** `itemSku` = cột "SKU sản phẩm" (18/12/2026); máy chủ bản cũ chưa trả ô này → coi như tắt. */
+  pickTable: { on: boolean; sku: boolean; itemSku?: boolean; variant: boolean; name: boolean; location: boolean };
   itemCount: boolean;
   express: boolean;
   /**

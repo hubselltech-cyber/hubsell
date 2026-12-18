@@ -23,7 +23,7 @@ const A6 = { width: 297.64, height: 419.53 };
 const ON: PrintTemplate = { ...DEFAULT_PRINT_TEMPLATE, enabled: true };
 const FULL: PrintTemplate = {
   ...ON,
-  pickTable: { on: true, sku: true, variant: true, name: true, location: true },
+  pickTable: { on: true, sku: true, itemSku: true, variant: true, name: true, location: true },
   printedAt: true,
   shopMessage: "Hàng dễ vỡ, quay video khi mở hàng giúp shop",
 };

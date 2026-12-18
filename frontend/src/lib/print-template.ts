@@ -20,15 +20,24 @@ export const BLOCK_OPTIONS: { key: BlockKey; title: string; hint: string }[] = [
   { key: "printedAt", title: "Giờ in", hint: "In trên mọi đơn" },
 ];
 
-export type TableColumnKey = "sku" | "variant" | "name" | "location";
+export type TableColumnKey = "sku" | "itemSku" | "variant" | "name" | "location";
 
-/** Thứ tự = ĐÚNG thứ tự in trên phiếu (anh Trung 17/12/2026): tên → phân loại → SKU. */
+/**
+ * Thứ tự = ĐÚNG thứ tự in trên phiếu: cấp sản phẩm trước (tên, SKU sản phẩm), cấp phân loại sau (phân loại, SKU phân
+ * loại) — tên → phân loại → SKU là thứ tự anh Trung chốt 17/12/2026; "SKU sản phẩm" thêm 18/12/2026, tên hai ô SKU
+ * theo đúng chữ trên Shopee Seller Center.
+ */
 export const TABLE_COLUMNS: { key: TableColumnKey; title: string }[] = [
   { key: "name", title: "Tên sản phẩm" },
+  { key: "itemSku", title: "SKU sản phẩm" },
   { key: "variant", title: "Phân loại" },
-  { key: "sku", title: "Mã SKU" },
+  { key: "sku", title: "SKU phân loại" },
   { key: "location", title: "Vị trí kệ" },
 ];
+
+/** Dòng chú dưới các ô cột khi bật "SKU sản phẩm" — nói đúng dòng nào có mã này. */
+export const ITEM_SKU_NOTE =
+  "SKU sản phẩm lấy từ ô “SKU sản phẩm” của Shopee. Sản phẩm chưa điền ô đó, đơn TikTok và Lazada thì in SKU phân loại.";
 
 /** Hai bản nháp giống nhau không (so từng ô, không phụ thuộc thứ tự khóa). */
 export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
@@ -37,6 +46,7 @@ export function sameTemplate(a: PrintTemplate, b: PrintTemplate): boolean {
     a.layout === b.layout &&
     a.pickTable.on === b.pickTable.on &&
     a.pickTable.sku === b.pickTable.sku &&
+    Boolean(a.pickTable.itemSku) === Boolean(b.pickTable.itemSku) &&
     a.pickTable.variant === b.pickTable.variant &&
     a.pickTable.name === b.pickTable.name &&
     a.pickTable.location === b.pickTable.location &&

@@ -2165,7 +2165,7 @@ trên tờ xem trước chưa bấm tới (hai điểm sau đã soi ở lượt 
 - **Rút lại:** `npx eas-cli update:republish --channel production` chọn nhóm `5bd93617`; khách mở lại app hai lần là về bản cũ.
 - **Chưa:** máy thật iOS / Android, cỡ chữ lớn 1,2× — bản đẩy đi mới soi trên bản web của app ở máy.
 
-### 10.48 Mã SKU bị cắt "…" + sai thứ tự (17/12) — Ở MÁY, CHƯA PUSH / CHƯA OTA
+### 10.48 Mã SKU bị cắt "…" + sai thứ tự (17/12) — LIVE 14:14 `f0368e56`, app chưa OTA
 
 Anh Trung 17/12 (kèm ảnh tem SPX in khổ 76 × 100): "Khách báo là mã sku hoặc mã đơn hàng bị cắt ngắn dẫn tới không đọc được… thứ tự
 phải là Tên sản phẩm --> Tên phân loại --> SKU".
@@ -2180,7 +2180,7 @@ phải là Tên sản phẩm --> Tên phân loại --> SKU".
 - **Đã kiểm:** tem mẫu × năm kiểu; 2.400 khung dữ liệu ngẫu nhiên (1 → 45 món, phông thật): không mất SKU / phân loại, không đè chữ, không lọt
   khung; mô phỏng 76 mm, 203 dpi, ngưỡng 200 đọc được; đơn 1–3 món dưới 3 ms. **Chưa:** tem thật, in ra giấy, app trên máy thật.
 
-### 10.49 "Chú thích của khách và người bán vẫn không in được" (17/12) — Ở MÁY, CHƯA PUSH
+### 10.49 "Chú thích của khách và người bán vẫn không in được" (17/12) — LIVE 14:14 `f0368e56`
 
 Anh Trung 17/12: "chú thích của khách và người bán ghi nhập trên sàn vẫn không thể in được lên phiếu đơn". Đã đo trên production (chỉ đọc,
 không in nội dung ghi chú) — **đừng đo lại:**
@@ -2200,3 +2200,130 @@ Chưa chỉ ra được ĐÚNG đơn khách nói (chưa có mã đơn). Hai ch�
 **Vẫn không in ghi chú:** SPX Instant (233 đơn / 4 ngày; nét kẻ 17,7 và 8,3, dòng chỉ dẫn giao hàng ngay đáy → hết chỗ), Giao Hàng Nhanh, GHN -
 Hàng Cồng Kềnh, Viettel Post; TikTok khi shop tắt "In thêm thông tin đóng hàng" (anh chốt 10/12: phiếu TikTok đã có sẵn).
 **Kiểm:** 218 ca xanh; in trọn một lượt 4 đơn với sàn giả lập: trước 0 tờ, sau đúng 2 tờ có ghi chú, 1 lệnh hỏi. **Chưa:** chạy với sàn thật, in giấy.
+
+### 10.50 Khách xin in "SKU sản phẩm + phân loại" thay cho SKU phân loại (18/12) — KHẢO SÁT, CHƯA CODE, đã đo production (chỉ đọc)
+
+Khách (qua Zalo, 18/12, anh Trung chuyển ảnh): shop đặt SKU phân loại kiểu mô tả ("tẩy hồng 250"), tên phân loại "hồng 250".
+- "Chỉ SKU": gọn, "nhưng nếu nhầm SKU sẽ nhầm ngay" (gắn nhầm SKU phân loại trên sàn thì tem in sai, không còn gì để đối chiếu).
+- "Phân loại + SKU": "Dài", chữ lặp ("tẩy hồng 250: hồng 250").
+- Xin: "thay SKU phân loại thành SKU sản phẩm thì chỉ có NG HYGIENE: đen, 1 túi — dễ hiểu, không gây nhầm".
+
+Anh Trung: "Khảo sát đi". Đã đọc mã + đo production bằng SQL chỉ đọc trên Supabase (18/12 chiều) — **đừng đo lại**, số ở cuối mục.
+
+**Hiện trạng mã**
+
+| Điểm | Đang thế nào |
+|---|---|
+| Ô tích bảng sản phẩm | `pickTable: { name, variant, sku, location }` (`template/schema.ts`). `sku` luôn là mã của PHÂN LOẠI |
+| Chữ SKU trên tem | `lineDisplay().sellerSku` = `OrderItem.channelSku` bỏ đuôi khóa, mã máy thì ẩn (`lib/order-line-display.ts`) |
+| SKU cấp sản phẩm | Có sẵn cột `ChannelProduct.itemSku` (Shopee `item_sku`), đổ về mỗi lượt kéo danh mục. Dòng đơn KHÔNG lưu |
+| Đường in | `PRINT_ORDER_INCLUDE` (`label-print/index.ts`) chỉ đọc dòng đơn, không đọc danh mục |
+
+**Từng sàn**
+
+| Sàn | SKU cấp sản phẩm | Ghi chú |
+|---|---|---|
+| Shopee | CÓ (`item_sku`, ô "SKU sản phẩm" trên Seller Center), khi người bán có điền | Đơn cũng trả `item_sku` trong `item_list`, hiện chỉ dùng để dựng khóa |
+| TikTok | KHÔNG | Chỉ có `skus[].seller_sku`; adapter để `itemSku: null`. Đọc từ mã, hôm nay không tra lại tài liệu sàn |
+| Lazada | KHÔNG | `SellerSku` nằm ở từng `skus[]`. Anh Trung chốt 12/08: KHÔNG suy đoán / cắt tiền tố để ra "SKU tổng" (`deriveLazadaItemSku`) |
+
+**Thấy thêm:** shop Shopee CHỈ điền "SKU sản phẩm", để trống SKU phân loại thì hôm nay ĐÃ in đúng kiểu khách xin. Khóa dòng là
+`{item_sku} (phân loại)` (`shopeeChannelSku`, 22/10), `stripKeySuffix` bỏ đuôi → tem in SKU cha + tên phân loại. Khách này điền CẢ HAI ô nên
+tem lấy SKU phân loại. Tức việc cần làm chỉ là: shop điền cả hai thì cho CHỌN in mã nào.
+
+**Phương án** (anh Trung 18/12 BỎ phương án A vì cầu kỳ — bản đã làm là một ô tích, xem 10.51)
+
+| | Cách | Được | Mất |
+|---|---|---|---|
+| A (em đề xuất) | Thêm lựa chọn nguồn mã trong mẫu: `pickTable.skuSource = "variant" \| "product"`, mặc định `variant` (như hôm nay). Lúc in tra `ChannelProduct.itemSku` theo `(channelId, externalId)` | Không migration (mẫu là JSON), không gọi sàn, chạy được ngay với đơn đang chờ in, 1 câu / lượt in và chỉ khi mẫu bật, chỉ mục `[channelId, externalId]` có sẵn | Mã lấy theo danh mục HIỆN TẠI, không phải lúc bán (người bán đổi SKU cha sau khi bán thì tem theo mã mới — với tem là điều mong muốn) |
+| B | Lưu `item_sku` vào dòng đơn lúc đơn về (cột mới ở `OrderItem`) | Đúng luật "chữ của chính đơn" | Migration bảng lớn; đơn đang chờ in không có; lặp lại lỗi 17/12 (khách nhập SKU sau khi đơn về) cho cột mới |
+| C | Không làm, hướng dẫn khách tự tắt / đổi SKU phân loại trên sàn | 0 mã | Khách đang dùng SKU phân loại để nối kho, không bỏ được |
+
+**Luật đề xuất cho A (KHÔNG làm — anh bỏ 18/12)**
+1. Dòng không có SKU sản phẩm (shop không điền, TikTok, Lazada, sản phẩm chưa kéo danh mục, dòng đơn cũ thiếu `externalId`) → lùi về SKU
+   phân loại như hôm nay. Không bao giờ in dòng trống.
+2. Chọn "SKU sản phẩm" mà TẮT cột Phân loại thì hai phân loại của cùng sản phẩm in ra giống hệt nhau → nhầm hàng. Đề xuất: chọn nguồn này
+   thì dòng có phân loại LUÔN in kèm phân loại.
+3. Thứ tự in giữ như anh chốt 17/12 (tên → phân loại → SKU): ra "đen, 1 túi · **NG HYGIENE**", không phải "NG HYGIENE: đen, 1 túi" như
+   khách gõ. Muốn SKU cha đứng trước phân loại thì anh nói.
+4. Chữ trên màn: "SKU phân loại" / "SKU sản phẩm" (đúng chữ Seller Center Shopee), ghi "SKU sản phẩm: chỉ Shopee, gian khác in SKU phân loại".
+5. App bản cũ không gửi trường mới → `parsePrintTemplateForSave` giữ giá trị đang lưu (như `layout`, `orderNotes`). Lệnh in của app đi
+   chung backend nên tem từ app đúng ngay; ô chọn trên app cần OTA.
+6. Phiếu nhặt hàng, Thống kê, bảng đơn: KHÔNG đổi (khách chỉ nói tờ vận đơn).
+
+**Tệp sẽ đụng (ước ~9):** `template/schema.ts`, `template/legacy.ts`, `order-facts.ts`, `blocks/pick-table.ts`, `index.ts` (tra danh mục),
+`samples.ts` (đơn mẫu có SKU cha), web `print-template.ts` + `block-list.tsx`, app `label-template.ts` + `LabelTemplateScreen.tsx`, test.
+
+**Số đo production 18/12 (chỉ đọc) — xem bảng dưới ba câu SQL:**
+
+```sql
+-- (1) Toàn sàn: bao nhiêu phân loại Shopee có CẢ SKU cha lẫn SKU phân loại người bán tự đặt (nhóm hưởng lợi), bao nhiêu shop
+select count(*) as dong_phan_loai,
+       count(*) filter (where cp."itemSku" is not null) as co_sku_cha,
+       count(*) filter (where cp."itemSku" is not null and cp."channelSku" not like 'SPE-%'
+                          and cp."channelSku" not like cp."itemSku" || ' (%') as co_ca_hai,
+       count(distinct c."userId") filter (where cp."itemSku" is not null and cp."channelSku" not like 'SPE-%'
+                          and cp."channelSku" not like cp."itemSku" || ' (%') as so_shop_co_ca_hai
+from "ChannelProduct" cp join "Channel" c on c.id = cp."channelId"
+where c."channelName" = 'SHOPEE' and cp."externalId" like '%-%' and cp.status = 'ACTIVE';
+
+-- (2) Gian của khách: SKU cha có về đủ không (thay <channelId>)
+select count(*) as dong, count(*) filter (where "itemSku" is not null) as co_sku_cha
+from "ChannelProduct" where "channelId" = '<channelId>' and status = 'ACTIVE';
+
+-- (3) Đơn đang chờ in của gian đó: bao nhiêu dòng tra ra SKU cha
+select count(*) as dong_don, count(cp."itemSku") as tra_ra_sku_cha
+from "OrderItem" oi join "Order" o on o.id = oi."orderId"
+left join "ChannelProduct" cp on cp."channelId" = o."channelId" and cp."externalId" = oi."externalId"
+where o."channelId" = '<channelId>' and o."createdAt" > now() - interval '3 days';
+```
+
+**Toàn sàn (câu 1, dòng phân loại Shopee đang bán):**
+
+| | Dòng phân loại | Shop |
+|---|---|---|
+| Tổng | 153.393 | 196 |
+| Có SKU sản phẩm | 68.319 (45 %) | 84 (43 %) |
+| Có CẢ SKU sản phẩm lẫn SKU phân loại tự đặt (nhóm dùng được lựa chọn mới) | 59.976 (39 %) | 70 (36 %) |
+
+**Ba gian của khách (tìm theo tên gian + mã "HYGIENE"; đơn tạo trong 3 ngày tới 18/12):**
+
+| Gian | Dòng danh mục có SKU sản phẩm | Dòng đơn 3 ngày | Tra ra SKU sản phẩm | Ghi chú |
+|---|---|---|---|---|
+| Shopee `cmwvloic71n20lr3w5hyxnvdy` | 436 / 461 | 293 (291 có phân loại) | 217 (74 %), 215 dòng khác SKU phân loại | SKU phân loại dài nhất 72 ký tự, trung bình 25; SKU sản phẩm trung bình 21 |
+| Shopee `cmx1e2udf0wtrn63vtzm29gkr` | 3 / 184 | 53 | 0 | Khách CHƯA điền ô "SKU sản phẩm" ở gian này → bật lựa chọn mới cũng không đổi gì cho tới khi họ điền |
+| TikTok `cmwykfkxg08x8j53utyyj5ggv` | 0 / 351 (sàn không có) | 0 | — | Không dùng được |
+
+- SKU phân loại của khách = SKU sản phẩm + tên phân loại, vd "(VN)NƯỚC GIẶT HYGIENE 1L8/3L-ĐEN(2028)-1800ml ( I.P.ONE VN)" với phân loại
+  "ĐEN(2028),1800ml ( I.P.ONE VN)" → tem "Phân loại + SKU" in tên phân loại HAI lần. SKU sản phẩm: "(VN)NƯỚC GIẶT HYGIENE 1L8/3L". Đúng lời khách.
+- Mọi dòng đơn đều có `externalId`; phép nối `(channelId, externalId)` không nhân dòng (293 = 293).
+- 26 % dòng đơn của gian Shopee chính không tra ra SKU sản phẩm → luật lùi về SKU phân loại (điểm 1) là BẮT BUỘC, không phải ca hiếm.
+- Chưa đo: bao nhiêu shop trong 70 shop đang bật "In thêm thông tin đóng hàng"; tem thật với lựa chọn mới (chưa có mã).
+
+### 10.51 Ô tích "SKU sản phẩm" trong bảng sản phẩm (18/12) — PUSH 18/12 (anh Trung: "Em push đi"), app CHƯA OTA
+
+Anh Trung 18/12, sau khi xem phương án A ở 10.50: "Anh không biết sao lại cầu kỳ vậy. Shopee hiện ra sao thì mình để như vậy. Chỉ là
+tùy chọn ẩn hiện tên, hay các phần tên phân loại, mã SKU thôi mà?" → "ok em làm lại phiếu in đi". **Bỏ phương án A** (`skuSource`, ép kèm
+phân loại). Làm đúng một việc: thêm một ô tích.
+
+- **Bảng sản phẩm nay có bốn phần, mỗi phần một ô tích, lấy nguyên như sàn trả:** Tên sản phẩm · SKU sản phẩm (mới, mặc định TẮT) · Phân
+  loại · SKU phân loại (ô "Mã SKU" cũ, đổi tên theo chữ Seller Center) · Vị trí kệ. Thứ tự in = thứ tự ô: cấp sản phẩm trước, cấp phân loại
+  sau; ba phần cũ giữ thứ tự anh chốt 17/12. Hai mã đều in đậm, không cắt "…".
+- **Nguồn SKU sản phẩm:** `ChannelProduct.itemSku` (Shopee `item_sku`), tra theo `(channelId, externalId)` của dòng đơn —
+  `label-print/item-sku.ts`, MỘT câu cho cả lượt in, đi chỉ mục có sẵn, chỉ chạy khi có mẫu bật ô này. Không migration (mẫu là JSON),
+  không gọi sàn. Phân loại còn dòng danh mục cũ đã gỡ thì dòng đang bán thắng. Lỗi đọc → in như chưa bật.
+- **Hai điều kèm theo ở `blocks/pick-table.ts` (em tự thêm, anh chưa nhận xét):**
+  1. SKU sản phẩm trùng SKU phân loại đang in (sản phẩm không phân loại, shop chỉ điền SKU sản phẩm) → in MỘT lần.
+  2. Bật ô SKU sản phẩm mà dòng không có (TikTok, Lazada, shop chưa điền — 26 % dòng đơn của gian khách, số ở 10.50) và ô SKU phân loại
+     đang tắt → dòng đó in SKU phân loại thay, để vẫn có một mã nhận ra món hàng.
+- **Bản web / app cũ lưu mẫu mà không gửi ô mới** → `parsePrintTemplateForSave` giữ giá trị đang lưu (như `layout`, `orderNotes`).
+- **Màn:** web `block-list.tsx` + app `LabelTemplateScreen.tsx` thêm ô và một dòng chú khi bật ("SKU sản phẩm lấy từ ô SKU sản phẩm của
+  Shopee. Sản phẩm chưa điền ô đó, đơn TikTok và Lazada thì in SKU phân loại"). Đơn mẫu có SKU sản phẩm = đoạn đầu SKU phân loại.
+- **Không đổi:** shop không bật ô mới thì tem y như trước (không thêm câu đọc nào). Phiếu nhặt hàng, Thống kê, bảng đơn, bộ chèn cũ.
+- **Đã kiểm:** vitest `label-print` + `label-overlay` 189 ca; test web 17, app 14; `tsc` ba phía sạch. Soi local (sàn giả lập, Shopee ·
+  Chèn đuôi phiếu, sáng + tối, 1440 và khung hẹp): tích SKU sản phẩm + Phân loại → "AT01 · Đen, L x2". Dựng PDF mẫu Thêm ô ghi chú, đọc lại
+  lớp chữ: ca 3 món, ca mã dài (hai mã in đủ, tự xuống dòng), ca thiếu SKU sản phẩm (lùi về SKU phân loại, không lặp).
+- **Chưa:** tem thật, in ra giấy, màn app (chỉ `tsc` + test). `npm run build` backend + eslint web sạch trước khi push. Ô trên app cần OTA; tem in từ app thì đúng ngay sau
+  khi backend lên vì đi chung đường in.
+- **Khi lên production, báo khách hai điều:** gian Shopee thứ hai phải điền ô "SKU sản phẩm" trên Seller Center; gian TikTok vẫn in SKU
+  phân loại.
