@@ -7621,7 +7621,7 @@ export interface ServicePlan {
   priceQuarterly: number;
   priceSemiannual: number;
   priceYearly: number;
-  /** Giá CÔNG BỐ ₫/đơn cho gói bán bằng tư vấn (Enterprise 65đ, 22/10/2026) — chỉ hiện, null = "Liên hệ". */
+  /** Gói tính theo đơn: đơn giá VƯỢT ₫/đơn (Enterprise 70đ từ 18/12/2026). Gói bán bằng tư vấn: giá công bố, null = "Liên hệ". */
   pricePerOrder: number | null;
   /** Gói tính theo đơn tự phục vụ (11/11/2026); null = gói thường. */
   minOrdersPerMonth: number | null;
@@ -8072,8 +8072,8 @@ export interface MySubscriptionResponse {
   /** Hồ sơ xuất hóa đơn của chủ shop (06/10) — null với nhân viên. Trống = khách lẻ theo tên tài khoản. */
   billingProfile: MyBillingProfile | null;
   /** Gói Enterprise "Liên hệ báo giá" — card hiện khi gói tồn tại (kể cả nháp).
-   *  22/10: pricePerOrder = giá CÔNG BỐ ₫/đơn (anh Trung chốt 65đ) chỉ để hiện;
-   *  khách vẫn đăng ký tư vấn; null = "Liên hệ". */
+   *  pricePerOrder: tự phục vụ = đơn giá VƯỢT ₫/đơn (70đ từ 18/12/2026, giá mua vẫn 65đ/đơn);
+   *  bán bằng tư vấn = giá công bố chỉ để hiện; null = "Liên hệ". */
   enterprisePlan: {
     id: string;
     name: string;

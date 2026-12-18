@@ -199,8 +199,9 @@ function PlanDialog({
   const [priceQuarterly, setPriceQuarterly] = useState(String(plan?.priceQuarterly ?? 0));
   const [priceSemiannual, setPriceSemiannual] = useState(String(plan?.priceSemiannual ?? 0));
   const [priceYearly, setPriceYearly] = useState(String(plan?.priceYearly ?? 0));
-  // Giá CÔNG BỐ ₫/đơn cho gói bán bằng tư vấn (22/10 anh Trung chốt Enterprise 65đ):
-  // chỉ để hiện trên bảng giá, không tự tính tiền; trống = "Liên hệ".
+  // Đơn giá VƯỢT ₫/đơn của gói tính theo đơn (Enterprise 70đ từ 18/12/2026; giá MUA lấy từ
+  // 4 ô giá kỳ ÷ số đơn tối thiểu). Cũng là SÀN đơn giá vượt của mọi gói thường
+  // (services/plan-overage.ts). Gói bán bằng tư vấn: hiện trên bảng giá; trống = "Liên hệ".
   const [pricePerOrder, setPricePerOrder] = useState(plan?.pricePerOrder?.toString() ?? "");
   // 11/11/2026: gói TÍNH THEO ĐƠN tự phục vụ — số đơn tối thiểu khách phải chọn; trống = gói thường.
   const [minOrdersPerMonth, setMinOrdersPerMonth] = useState(plan?.minOrdersPerMonth?.toString() ?? "");
@@ -325,7 +326,7 @@ function PlanDialog({
         </div>
 
         <div className="grid gap-2">
-          <Label>Giá công bố ₫/đơn (gói bán bằng tư vấn)</Label>
+          <Label>Đơn giá vượt ₫/đơn (gói tính theo đơn)</Label>
           <Input
             type="number"
             min={0}
@@ -336,8 +337,9 @@ function PlanDialog({
             onChange={(e) => setPricePerOrder(e.target.value)}
           />
           <p className="text-xs text-muted-foreground">
-            Chỉ để hiện trên bảng giá (landing + Gói dịch vụ của khách) cho gói giá kỳ = 0 như
-            Enterprise. Khách vẫn phải đăng ký tư vấn — tiền thật ghi nhận theo số thỏa thuận.
+            Gói khách tự chọn số đơn: tiền mỗi đơn vượt số đã mua, đồng thời là giá vượt tối thiểu
+            của mọi gói thường (Scale, Business…). Kỳ đã bán giữ giá lúc bán. Gói bán bằng tư vấn
+            (giá kỳ = 0): chỉ hiện trên bảng giá.
           </p>
         </div>
 
@@ -1001,9 +1003,15 @@ export default function PlatformPlansPage() {
                             ? "font-medium text-amber-700"
                             : "text-muted-foreground"
                         )}
-                        title="Giá công bố ₫/đơn trên bảng giá — khách vẫn đăng ký tư vấn"
+                        title={
+                          p.minOrdersPerMonth != null
+                            ? "Đơn giá mỗi đơn vượt số đã mua — cũng là giá vượt tối thiểu của gói thường"
+                            : "Giá công bố ₫/đơn trên bảng giá — khách vẫn đăng ký tư vấn"
+                        }
                       >
-                        Công bố {formatPerOrder(p.pricePerOrder)} · bán bằng tư vấn
+                        {p.minOrdersPerMonth != null
+                          ? `Vượt ${formatPerOrder(p.pricePerOrder)}`
+                          : `Công bố ${formatPerOrder(p.pricePerOrder)} · bán bằng tư vấn`}
                         {isBelowFloor(p.pricePerOrder, priceFloorFor(p.maxOrdersPerMonth ?? 0)) &&
                           ` — dưới giá sàn ${priceFloorFor(p.maxOrdersPerMonth ?? 0)}đ/đơn`}
                       </p>

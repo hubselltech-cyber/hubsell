@@ -6,6 +6,13 @@
 
 ---
 
+## Phiên 18/12 (trưa) — Enterprise vượt 70đ/đơn — anh: "lỗ hổng… khách 40K đơn cũng chỉ mua 20K đơn, nâng lên 70đ cho đơn vượt riêng gói này" → "Scale theo lên 70"
+
+- Gốc: Enterprise mua 65 ₫/đơn, vượt cũng 65 → mua mức thấp rồi để vượt không mất gì. Em phản biện: chỉ nâng Enterprise thì Scale + vượt 65 thành rẻ nhất (shop 40k: 2.499k < 2.600k) → anh chốt sàn gói thường theo lên 70.
+- Giá là DATA: ô `pricePerOrder` của ENTERPRISE vốn = đơn giá vượt + sàn vượt gói thường → đổi 65 → 70 ở HQ. Mã chỉ đổi chữ HQ ("Đơn giá vượt ₫/đơn"), chú thích, test, landing (Business / Scale 70, Enterprise thêm "vượt 70").
+- Đo prod (chỉ đọc): 2 kỳ Enterprise đã chụp 65 → giữ; 4 kỳ Business mua trước 11/11 chưa chụp → migration `20261218120000_overage_snapshot_legacy_payments` chụp bù 69,9; không có kỳ Scale.
+- Kiểm: vitest 41/41, tsc 3 phía sạch, soi local bảng giá khách + HQ. **Chưa commit / push, chưa đổi HQ prod.** Chi tiết `docs/GOI-VUOT-TRAN-TINH-THEO-DON-GIA-GOI.md` mục 12.
+
 ## Phiên 18/12 (~00:25–00:55) — Nghiệm thu chặng 1 kế hoạch quy mô triệu đơn — anh: "Đo lại đi" → "Sửa hai chỗ đó" → "Push + OTA 1.6.2"
 
 - **Chưa đạt:** lỗi nghẽn kết nối `P2028` ≈ 2.250 / ngày (14/12: 2.135, đích < 20). Request chậm từ app giảm 28 %, tổng chỉ giảm ~6 %.

@@ -141,11 +141,15 @@ type PlanForOverage = {
 };
 
 /**
- * Đơn giá vượt ₫/đơn của một gói = giá 1 tháng ÷ trần đơn. Gói tính theo đơn: giá công bố
- * (pricePerOrder), không có thì giá tháng ÷ mức tối thiểu (Enterprise ra đúng 65 ₫).
- * `floor` = SÀN đơn giá (em đề xuất, anh "Làm theo đề xuất"): gói nào ra thấp hơn giá của
- * gói tính theo đơn thì lấy giá đó — hiện chỉ Scale dính (59,95 → 65), để mua Scale rồi cứ
- * để vượt không rẻ hơn mua Enterprise. Bỏ sàn: gọi với floor = null.
+ * Đơn giá vượt ₫/đơn của một gói = giá 1 tháng ÷ trần đơn. Gói tính theo đơn: ĐƠN GIÁ VƯỢT
+ * riêng (cột pricePerOrder), không có thì giá tháng ÷ mức tối thiểu (Enterprise 1.300.000 ÷
+ * 20.000 = 65 ₫ — đó là giá MUA, không phải giá vượt).
+ * ★ 18/12/2026 anh Trung: Enterprise vượt 70 ₫ (mua vẫn 65 ₫/đơn) — vượt cùng giá với mua thì
+ * shop 40.000 đơn cứ mua mức 20.000 rồi để vượt, chẳng mất gì. Đổi ở HQ ô "Đơn giá vượt".
+ * `floor` = SÀN đơn giá (em đề xuất, anh "Làm theo đề xuất"): gói thường nào ra thấp hơn đơn
+ * giá vượt của gói tính theo đơn thì lấy giá đó — từ 18/12 Scale 59,95 → 70 và Business
+ * 69,9 → 70 (anh chốt "Scale theo lên 70"), để mua Scale rồi cứ để vượt không rẻ hơn mua
+ * Enterprise đúng số đơn. Kỳ đã bán giữ đơn giá chụp trên chứng từ. Bỏ sàn: floor = null.
  * null = gói không có trần đơn hoặc giá 0 → không có phí vượt.
  */
 export function overageUnitPrice(plan: PlanForOverage, floor: number | null): number | null {
@@ -175,7 +179,7 @@ export function upgradeBreakEvenOrder(
   return cap + Math.floor((nextPriceMonthly - priceMonthly) / unitPrice);
 }
 
-/** Sàn đơn giá vượt = giá công bố của gói tính theo đơn đang bán (Enterprise 65 ₫). */
+/** Sàn đơn giá vượt của gói thường = đơn giá vượt của gói tính theo đơn (Enterprise 70 ₫ từ 18/12/2026). */
 export async function overageFloorPrice(): Promise<number | null> {
   const p = await prisma.servicePlan.findFirst({
     where: { minOrdersPerMonth: { not: null }, pricePerOrder: { not: null } },

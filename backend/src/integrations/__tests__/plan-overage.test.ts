@@ -26,6 +26,7 @@ import {
   vnMonthKey,
 } from "../../services/plan-overage";
 import { recordPackagePayment } from "../../services/subscription-service";
+import { perOrderPlanPrice } from "../../services/per-order-plan";
 import {
   OverageChargeError,
   recordOveragePayment,
@@ -60,6 +61,33 @@ describe("đơn giá vượt = giá 1 tháng ÷ trần (bảng giá thật 11/20
   it("gói không trần đơn hoặc giá 0 → không có phí vượt", () => {
     expect(overageUnitPrice(plan(99_000, null), 65)).toBeNull();
     expect(overageUnitPrice(plan(0, 300), 65)).toBeNull();
+  });
+});
+
+// 18/12/2026 anh Trung: Enterprise vượt 70 ₫ (mua vẫn 65 ₫/đơn) + "Scale theo lên 70" — sàn của
+// gói thường = đơn giá vượt Enterprise. Bịt lỗ "mua mức thấp rồi để vượt" ở cả hai gói.
+describe("18/12/2026 — Enterprise vượt 70, sàn gói thường theo lên 70", () => {
+  const ENT70 = { ...ENTERPRISE, pricePerOrder: 70 };
+  const floor = 70;
+  it("Enterprise 70 · Scale 59,95 → 70 · Business 69,9 → 70 · Starter / Growth / Pro không đổi", () => {
+    expect(overageUnitPrice(ENT70, floor)).toBe(70);
+    expect(overageUnitPrice(plan(1_199_000, 20_000), floor)).toBe(70);
+    expect(overageUnitPrice(plan(699_000, 10_000), floor)).toBe(70);
+    expect(overageUnitPrice(plan(399_000, 3_000), floor)).toBe(133);
+    expect(overageUnitPrice(plan(199_000, 1_000), floor)).toBe(199);
+    expect(overageUnitPrice(plan(99_000, 300), floor)).toBe(330);
+  });
+  it("shop 40.000 đơn: mua đúng 40.000 rẻ hơn mua 20.000 rồi để vượt (Enterprise lẫn Scale)", () => {
+    const ENT_PRICES = { ...ENT70, priceQuarterly: 3_690_000, priceSemiannual: 6_990_000, priceYearly: 12_990_000 };
+    const buyExact = perOrderPlanPrice(ENT_PRICES, "MONTHLY", 40_000);
+    expect(buyExact).toBe(2_600_000);
+    const entLowPlusOver = perOrderPlanPrice(ENT_PRICES, "MONTHLY", 20_000) + 20_000 * overageUnitPrice(ENT70, floor)!;
+    expect(entLowPlusOver).toBe(2_700_000);
+    const scalePlusOver = 1_199_000 + 20_000 * overageUnitPrice(plan(1_199_000, 20_000), floor)!;
+    expect(scalePlusOver).toBe(2_599_000);
+    expect(entLowPlusOver).toBeGreaterThan(buyExact);
+    // Scale + vượt chỉ rẻ hơn 1.000 ₫ (Scale 59,95 ₫/đơn ở mức 20.000) — trước đây sàn 65 rẻ hơn 101.000 ₫.
+    expect(buyExact - scalePlusOver).toBeLessThanOrEqual(1_000);
   });
 });
 

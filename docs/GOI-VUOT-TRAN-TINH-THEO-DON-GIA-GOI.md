@@ -1,5 +1,7 @@
 # Vượt trần đơn = tính theo đơn giá của chính gói — bản khảo sát TRÌNH ANH (11/11/2026 tối)
 
+> ★ **18/12/2026: Enterprise vượt 70 ₫, sàn vượt gói thường theo lên 70 (Scale / Business) — MỤC 12.**
+
 > ⚠️ **29/11/2026 anh đổi luật đếm: theo CHU KỲ THÁNG CỦA GÓI (từ ngày khách mua), hạn trả = hết chu kỳ + 1 ngày —
 > xem MỤC 11.** Mọi chỗ bên dưới ghi "tháng dương lịch / chia theo phần tháng / chốt mùng 2 / hạn mùng 5 / khóa mùng 6"
 > là luật CŨ, chỉ còn giá trị lịch sử.
@@ -333,9 +335,67 @@ tháng thì cứ vượt đơn là phải trả ngay khi hết chu kỳ tháng).
 - **02/12 13:12 (lịch tự động, chỉ đọc): VẪN CHƯA kiểm được** — Chrome không kết nối, trình duyệt trong app chưa đăng nhập Supabase. `/health` web = `2143c4b2` (đã gồm `53601b5e`); bản worker chưa xác nhận. Câu SQL để anh tự chạy (một dòng, không lấy tên khách):
   `select status::text, "planName", to_char("cycleStart"+interval '7 hours','DD/MM HH24:MI') s, to_char("cycleEnd"+interval '7 hours','DD/MM HH24:MI') e, "orderCap" cap, "ordersCounted" dem, "overOrders" vuot, amount, to_char("dueAt"+interval '7 hours','DD/MM HH24:MI') han, to_char("createdAt"+interval '7 hours','DD/MM HH24:MI') tao from plan_overage_charges order by "createdAt" desc limit 50`
   Mong đợi: có dòng chu kỳ 02/11 → 02/12 11:10, cap 10000, tạo 11:10–12:20; nếu OPEN thì han = e + 24 giờ, amount = vuot × 69,9. 0 dòng → xem log `hubsell-worker-sg` từ khóa `plan-overage`.
+- **✅ 02/12 21:47 (Supabase SQL Editor qua Chrome, chỉ đọc) — worker chốt ĐÚNG:** câu SQL trên trả 2 dòng, cả hai `NONE`, amount 0:
+
+  | Gói | Chu kỳ | Đếm / trần | Vượt | Hạn | Phiếu tạo |
+  |---|---|---|---|---|---|
+  | Business | 02/11 11:10 → 02/12 11:10 | 9.069 / 10.000 | 0 | 03/12 11:10 | 02/12 11:57 |
+  | Pro | 02/11 16:12 → 02/12 16:12 | 2.815 / 3.000 | 0 | 03/12 16:12 | 02/12 16:14 |
+
+  Khớp mong đợi (dòng Business tạo trong khoảng 11:10–12:20; trễ 47 phút và 2 phút, đúng nhịp worker mỗi giờ). CHƯA có phiếu `OPEN` nào → đường thu tiền, chuông báo và khóa `OVERAGE_UNPAID` sau 24 giờ chưa có ca thật trên prod; ca đầu dự kiến ~13/12 (Growth 13/11 → 13/12 đang vượt trần).
+- **13/12 ~20:00 — HAI PHIẾU `OPEN` THẬT ĐẦU TIÊN (SQL chỉ đọc qua Chrome):**
+
+  | Gói khách đang trả | Chu kỳ | Đếm / trần | Vượt | Tiền | Hạn | Phiếu tạo |
+  |---|---|---|---|---|---|---|
+  | Growth **12 tháng** (2.189.000 ₫, 13/11/26 → 13/11/27) | 13/11 10:56 → 13/12 10:56 | 3.684 / 1.000 | 2.684 | 534.116 | 14/12 10:56 | 13/12 11:17 |
+  | Starter 1 tháng (99.000 ₫, hết kỳ 13/12, chưa gia hạn) | 13/11 12:38 → 13/12 12:38 | 586 / 300 | 286 | 94.380 | 14/12 12:38 | 13/12 13:17 |
+
+  Cả hai khách đã đọc hết chuông 80 % / vượt từ giữa tháng 11; chuông mốc 110 "Nâng lên Pro rẻ hơn" (05/12) và chuông phiếu đều CHƯA đọc. Chuông lặp 9–17 bản cùng phút chỉ có TRƯỚC 07/12 (đã sửa bằng giành quyền `casSubscription`).
+  **Anh chốt 13/12: "Cứ để họ nhắn hỏi đã"** — không gọi chủ động, không tự miễn; quá hạn thì máy khóa tính năng nâng cao như luật.
+  Hai chỗ hở em ghi lại (CHƯA sửa, chưa đề xuất code):
+  1. **Khách gói năm không có đường nâng gói hợp lý:** `recordPackagePaymentTx` đổi gói = kỳ mới từ ngày thu tiền, KHÔNG trừ phần còn lại (comment: "kế toán tự quyết ở ô amount"). Khách Growth năm tự nâng Pro trên app mất ≈ 11 tháng Growth (≈ 2,0 triệu) → chuông mốc 110 nói "rẻ hơn" là SAI với khách gói năm. Nếu khách hỏi: Miễn phiếu + ghi nhận Pro 12 tháng, số tiền nhập tay = 3.990.000 − phần Growth còn lại (≈ 2.003.000 tính tới 14/12) ≈ 1.987.000, cộng ≈ 241.000 nếu tính lại chu kỳ vừa rồi theo Pro (chênh tháng ≈ 150.000 + 684 × 133); ngày thu = ngày tiền về thật, ⛔ không lùi về 13/11 (lệch doanh thu / hóa đơn, chưa thử va phiếu đã chốt).
+  2. **Hết kỳ không gia hạn → đếm lại theo tháng dương lịch, đè lên chu kỳ vừa chốt phiếu:** khách Starter nhận chuông "Đã dùng 98% trần đơn tháng 12/2026" lúc 19:01, 6 giờ sau phiếu — đơn 01–13/12 bị đếm lần hai cho luật khóa mềm 120 % / 7 ngày.
+
+- **15/12 ~09:50 — khách Starter hỏi "mới dùng ngày đầu sao đã 241 / 300 đơn" (SQL chỉ đọc qua Chrome): MÁY ĐẾM ĐÚNG, CHỮ TRÊN APP SAI.** Chu kỳ 15/11 20:56 → 15/12 20:56 đếm đúng 241; khách gia hạn sớm 09/12 nên kỳ mới nối từ 15/12 20:56, hóa đơn chỉ in ngày "15/12/2026 - 15/01/2027" nên khách tưởng từ sáng 15/12 đã là kỳ mới.
+  Hai chữ sai ở `hubsell-mobile/src/plan/plan-ui.ts` (web đã đúng từ 29/11, app chưa đổi theo): (a) "tháng này" trong khi đếm theo chu kỳ gói; (b) "Vượt hạn mức thì tính năng nâng cao tạm khóa sau 7 ngày" là luật của khách dùng thử, khách đã trả tiền không bị khóa trong chu kỳ. Khóa "đã tắt dải" cũng theo tháng dương lịch. 
+  ✅ ĐÃ SỬA + OTA bốn runtime cùng ngày (`9cb174e9`, `165f85a1`). **Luật câu chữ (anh 15/12): mọi câu nhắc số đơn phải nêu mốc của kỳ đang đếm**, kể cả khách dùng thử (01/12–31/12). Chỉ hứa "đếm lại từ 0" khi đã có kỳ kế tiếp. App vẫn không nhắc giá / phí vượt (luật store). Web: cùng luật, một nguồn chữ `quotaPeriodText` (`frontend/src/lib/overage.ts`) cho dải nhắc, hộp Nâng gói, trang Gói dịch vụ; khách gia hạn sớm thấy "Kỳ kế tiếp (đã gia hạn)". LIVE `09d1f18c` 15/12 (push 11:23, web lên 11:25).
 
 **Quy mô:** câu chốt mỗi giờ chỉ đọc chứng từ có kỳ kết thúc trong 45 ngày gần nhất (chỉ mục mới) và chỉ đếm đơn cho
 chu kỳ vừa hết mà chưa có phiếu (≈ số khách ÷ 720 mỗi giờ). Tạm tính cho khách: một chủ shop, cache 60 giây như cũ.
+
+## 12. Enterprise vượt 70 ₫, sàn gói thường theo lên 70 (anh chốt 18/12/2026 — CODE + TEST xong ở máy, CHƯA push / CHƯA đổi HQ prod)
+
+**Lỗ hổng anh chỉ ra:** Enterprise mua 65 ₫/đơn (1.300.000 ÷ 20.000) và vượt cũng 65 ₫ → shop 40.000 đơn cứ mua
+mức 20.000 rồi để vượt, trả y như mua 40.000. Anh: "nâng lên 70đ cho đơn vượt riêng với gói này".
+
+**Em phản biện, anh chốt "Scale theo lên 70":** chỉ nâng Enterprise thì lỗ chuyển sang Scale (sàn vượt 65):
+
+| Shop 40.000 đơn, kỳ 1 tháng | Vượt 65 (cũ) | Enterprise 70, Scale giữ 65 | Enterprise 70 + sàn 70 (CHỐT) |
+|---|---|---|---|
+| Mua Enterprise đúng 40.000 | 2.600.000 | 2.600.000 | 2.600.000 |
+| Enterprise 20.000 + vượt 20.000 | 2.600.000 | 2.700.000 | 2.700.000 |
+| Scale 20.000 + vượt 20.000 | 2.499.000 | **2.499.000 — rẻ nhất** | 2.599.000 (ngang) |
+
+**Cách làm — giá vẫn là DATA, mã không có số 70:**
+- `service_plans.pricePerOrder` của ENTERPRISE vốn là đơn giá VƯỢT (giá mua lấy từ 4 ô giá kỳ ÷ số đơn tối thiểu),
+  và `overageFloorPrice()` lấy chính số này làm sàn vượt gói thường → đổi ô này 65 → 70 ở HQ là đủ:
+  Enterprise 70, Scale 59,95 → 70, Business 69,9 → 70; Starter 330 / Growth 199 / Pro 133 không đổi.
+  Mốc báo Business → Scale: đơn 17.153 → 17.142.
+- **Kỳ đã bán giữ giá lúc bán:** chứng từ từ 11/11 chụp `overageUnitPrice`. Đo prod 18/12 (Shell worker, chỉ đọc):
+  kỳ đang chạy — Enterprise 2 (đã chụp 65 → giữ 65 tới hết kỳ, gia hạn mới ra 70), Business 6 đã chụp 69,9 +
+  **4 chưa chụp** (mua trước 11/11, hết hạn muộn nhất 02/11/2027), không có kỳ Scale nào. 4 kỳ chưa chụp sẽ tự nhảy
+  69,9 → 70 → migration `20261218120000_overage_snapshot_legacy_payments` chụp bù (giá tháng ÷ trần, sàn 65 ghi cứng
+  nên chạy trước / sau lúc đổi HQ đều ra 69,9). Đã thử trên DB dev trong giao dịch rồi hoàn lại: đúng số, bỏ qua kỳ
+  Enterprise không ghi số đơn.
+- Chữ: HQ ô "Giá công bố" → **"Đơn giá vượt ₫/đơn (gói tính theo đơn)"** + thẻ gói "Vượt 70đ/đơn"; khách thấy
+  "Vượt số đơn của gói: tính 70 ₫…" ở dải Enterprise, Business / Scale "vượt 70 ₫/đơn" (đọc /me, tự đổi).
+  Landing `pricing.tsx`: Business 69,9 → 70, Scale 65 → 70, Enterprise thêm "vượt 70 ₫/đơn" (giá mua 65 ₫/đơn giữ).
+- Kiểm: vitest plan-overage + per-order-plan + overage-checkout 41/41 (thêm ca 18/12: 6 giá + bảng 40.000 đơn);
+  tsc backend / frontend / landing sạch; soi local 1440: bảng giá khách + HQ thẻ gói + hộp Sửa gói.
+- App mobile: không hiện đơn giá vượt (iOS không bán Enterprise) → không OTA.
+
+**Thứ tự bật trên prod:** push (Render tự áp migration chụp bù) → HQ prod Sửa gói Enterprise ô Đơn giá vượt 65 → 70
+→ kiểm /settings/plan prod → push landing. Điều khoản / Quy chế không ghi số đơn giá (chỉ trỏ bảng giá) — không sửa.
 
 ## 8. Anh chốt giúp 4 câu
 

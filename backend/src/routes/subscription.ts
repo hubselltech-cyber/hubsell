@@ -244,8 +244,8 @@ router.get("/me", async (req: AuthRequest, res, next) => {
 
     // Gói Enterprise "Liên hệ báo giá" — hiện card khi gói tồn tại, KỂ CẢ đang
     // nháp/giá 0: bán bằng tư vấn chứ không bằng bảng giá (anh Trung 22/08 khuya).
-    // 22/10: kèm mô tả + giá CÔNG BỐ ₫/đơn (anh Trung chốt 65đ) — chỉ để hiện,
-    // khách vẫn đăng ký tư vấn; null = "Liên hệ".
+    // 22/10: kèm mô tả + giá CÔNG BỐ ₫/đơn; null = "Liên hệ". Từ 11/11 gói tự phục vụ:
+    // pricePerOrder = đơn giá VƯỢT (18/12/2026: 70đ, giá mua vẫn 65đ/đơn từ 4 ô giá kỳ).
     const enterprisePlanRow = await prisma.servicePlan.findUnique({
       where: { code: "ENTERPRISE" },
       select: {
