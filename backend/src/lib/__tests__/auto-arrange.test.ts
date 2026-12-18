@@ -307,3 +307,31 @@ describe("isChannelWideFailure / isAuthFailure / jittered", () => {
     expect(jittered(50, 100, () => 0)).toBe(0);
   });
 });
+
+describe("hàng đặt trước (18/12/2026)", () => {
+  const opts = {
+    now: NOW,
+    runningOrderIds: new Set<string>(),
+    maxAttempts: 3,
+    retryAfterMs: 30 * MIN,
+    maxPerRun: 50,
+    requireCarrierName: false,
+  };
+
+  it("máy không chọn đơn đặt trước, đếm vào nhóm bỏ qua riêng", () => {
+    const sel = selectAutoArrangeCandidates([order({ id: "A" }), order({ id: "B", isPreOrder: true })], opts);
+    expect(sel.ready.map((o) => o.id)).toEqual(["A"]);
+    expect(sel.skipped.pre_order).toBe(1);
+  });
+
+  it("đơn đặt trước vừa về không đánh thức làn", () => {
+    const base = { shippingStatus: "PENDING", paymentStatus: "PAID", cancelRequested: false, carrierName: "SPX Express" };
+    expect(orderWantsAutoArrange(base)).toBe(true);
+    expect(orderWantsAutoArrange({ ...base, isPreOrder: true })).toBe(false);
+  });
+
+  it("cờ đặt trước đổi là cột đáng đánh thức làn", () => {
+    expect(touchesAutoArrange({ isPreOrder: false })).toBe(true);
+    expect(touchesAutoArrange({ shipByAt: new Date() })).toBe(false);
+  });
+});

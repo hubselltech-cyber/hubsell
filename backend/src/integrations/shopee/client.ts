@@ -516,6 +516,13 @@ export interface ShopeeOrderDetail {
   message_to_seller?: string;
   /** Ghi chú người bán gõ ở Seller Centre — CHỈ có khi xin trường `note` (orderDetailFields). */
   note?: string;
+  /**
+   * Số ngày chuẩn bị hàng shop cài trên bài đăng — trường MẶC ĐỊNH, không phải xin. Hàng thường 2,
+   * hàng đặt trước 5–15 (đo prod 18/12/2026; luật ở lib/pre-order.ts).
+   */
+  days_to_ship?: number;
+  /** Hạn sàn bắt gửi kiện (giây Unix) — trường mặc định; sàn có thể đổi trong đời đơn. */
+  ship_by_date?: number;
 }
 
 export interface ShopeeOrderDetailData extends ShopeeEnvelope {

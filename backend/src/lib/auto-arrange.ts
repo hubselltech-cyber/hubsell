@@ -23,11 +23,14 @@ export interface AutoArrangeCandidate {
   autoArrangeTriedAt: Date | null;
   autoArrangeAttempts: number;
   autoArrangeBlockedAt: Date | null;
+  /** Đơn có hàng đặt trước (Order.isPreOrder). Bỏ trống = đơn thường. */
+  isPreOrder?: boolean;
 }
 
 export type SkipReason =
   | "unpaid"
   | "cancel_requested"
+  | "pre_order"
   | "express"
   | "carrier_unknown"
   | "blocked"
@@ -85,6 +88,8 @@ export interface AutoArrangeOrderState {
   paymentStatus: string;
   cancelRequested: boolean;
   carrierName?: string | null;
+  /** Đơn có hàng đặt trước — máy không chuẩn bị (xem skipReasonOf). */
+  isPreOrder?: boolean;
 }
 
 /**
@@ -96,11 +101,19 @@ export function orderWantsAutoArrange(s: AutoArrangeOrderState): boolean {
   if (s.shippingStatus !== "PENDING") return false;
   if (s.paymentStatus === "UNPAID") return false;
   if (s.cancelRequested) return false;
+  if (s.isPreOrder) return false;
   return !isExpressShipping(s.carrierName);
 }
 
 /** Các cột mà khi đổi có thể biến một đơn ĐÃ CÓ thành "máy làm được". */
-const AUTO_ARRANGE_COLUMNS = ["shippingStatus", "paymentStatus", "shippingCarrierName", "cancelRequestedAt"] as const;
+const AUTO_ARRANGE_COLUMNS = [
+  "shippingStatus",
+  "paymentStatus",
+  "shippingCarrierName",
+  "cancelRequestedAt",
+  // Cờ đặt trước hạ xuống (hiếm: sàn sửa đơn) thì đơn thành máy làm được.
+  "isPreOrder",
+] as const;
 
 /** Bản ghi cập nhật đơn có đụng cột nào ở trên không (đổi ghi chú, tổng tiền… thì không đánh thức). */
 export function touchesAutoArrange(data: object): boolean {
@@ -151,6 +164,10 @@ export interface Selection<T extends AutoArrangeCandidate> {
 function skipReasonOf(o: AutoArrangeCandidate, opts: SelectOptions): SkipReason | null {
   if (o.paymentStatus === "UNPAID") return "unpaid";
   if (o.cancelRequestedAt) return "cancel_requested";
+  // Hàng đặt trước để người làm (18/12/2026, docs/HANG-DAT-TRUOC-KHAO-SAT.md mục 9.4): hàng chưa về
+  // mà máy chuẩn bị thì Shopee cấp mã vận đơn có hạn + hẹn hãng tới lấy, TikTok chuyển Chờ lấy hàng.
+  // Đo prod 18/12: 0 / 246 kiện đặt trước được shop chuẩn bị sớm — shop chờ có hàng mới bấm.
+  if (o.isPreOrder) return "pre_order";
   // Hỏa tốc để người làm: hãng tới lấy trong vài giờ, phải chọn khung giờ và có hàng
   // sẵn — đúng câu cảnh báo trên popup. Muốn máy làm cả hỏa tốc thì bỏ dòng này.
   if (isExpressShipping(o.shippingCarrierName)) return "express";
@@ -173,6 +190,7 @@ export function selectAutoArrangeCandidates<T extends AutoArrangeCandidate>(
   const skipped: Record<SkipReason, number> = {
     unpaid: 0,
     cancel_requested: 0,
+    pre_order: 0,
     express: 0,
     carrier_unknown: 0,
     blocked: 0,

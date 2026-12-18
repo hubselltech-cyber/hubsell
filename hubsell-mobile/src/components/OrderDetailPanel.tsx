@@ -19,6 +19,7 @@ import { CancelRequestBar } from "@/components/CancelRequestBar";
 import { OrderNotes } from "@/components/OrderNotes";
 import { OrderTrackingSection } from "@/components/OrderTrackingSection";
 import { OrderLines } from "@/components/OrderLines";
+import { PreOrderBadge, PreOrderShipByText } from "@/components/PreOrderBadge";
 
 /**
  * CHI TIẾT ĐƠN HÀNG sau khi quét mã ở nút QR giữa thanh tab (anh Trung 04/10).
@@ -78,6 +79,16 @@ export function OrderDetailPanel({
 
       <View className="mt-2">
         <Row label="Shop" value={order.channel.shopName} accent />
+        {/* HÀNG ĐẶT TRƯỚC (18/12/2026): nhãn + hạn sàn bắt gửi kiện — sàn đóng dấu, app chỉ hiện. */}
+        {order.isPreOrder ? (
+          <View className="flex-row items-center justify-between gap-3 py-[3px]">
+            <Text className="text-[13px] text-slate-500 dark:text-slate-400">Loại đơn</Text>
+            <View className="min-w-0 flex-1 flex-row flex-wrap items-center justify-end gap-x-2 gap-y-1">
+              <PreOrderShipByText order={order} size="md" />
+              <PreOrderBadge />
+            </View>
+          </View>
+        ) : null}
         {/* Mã đơn + nút sao chép (12/11/2026, khách: "copy được mã đơn hàng để kiểm tra") */}
         <View className="flex-row items-center justify-between gap-3 py-[3px]">
           <Text className="text-[13px] text-slate-500 dark:text-slate-400">Mã đơn hàng</Text>

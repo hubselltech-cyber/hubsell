@@ -586,6 +586,8 @@ export interface OrderItemLine {
   price: string | number;
   /** null = dòng chưa nối kho (05/11/2026) → nút "Nối" ngay trên bảng đơn. Vắng mặt ở payload cũ. */
   productId?: string | null;
+  /** Dòng hàng đặt trước — sàn đóng dấu trên dòng (TikTok; 18/12/2026). Máy chủ cũ không trả. */
+  isPreOrder?: boolean;
   /**
    * Ảnh PHẲNG backend đã chọn sẵn (listing sàn → payload đơn → kho gốc) —
    * đọc trường này trước; `product.imageUrl` chỉ là fallback cho web cũ.
@@ -637,6 +639,12 @@ export interface Order {
   platformReturnStatus?: string | null;
   /** KHÁCH XIN HỦY, chờ shop quyết (23/10/2026) — null = không có yêu cầu đang chờ */
   cancelRequestedAt?: string | null;
+  /** Đơn có hàng đặt trước — sàn đóng dấu trên đơn (18/12/2026, lib/pre-order.ts). Máy chủ cũ không trả. */
+  isPreOrder?: boolean;
+  /** Hạn sàn bắt shop gửi kiện đi; null = sàn chưa trả / đơn cũ chưa có. */
+  shipByAt?: string | null;
+  /** Số ngày chuẩn bị hàng sàn ghi trên đơn (chỉ Shopee). */
+  prepDays?: number | null;
   /** Lý do khách nêu (nguyên văn sàn) */
   cancelRequestReason?: string | null;
   /** Hạn shop phải trả lời — null khi sàn không nêu */
@@ -2070,6 +2078,8 @@ export function fetchOrders(params: {
   printed?: "yes" | "no" | "packed";
   /** Loại đơn theo độ khó đóng gói: 1 dòng hàng hay nhiều dòng */
   orderType?: "single" | "multi";
+  /** "yes" = đơn có hàng đặt trước, "no" = hàng thường (18/12/2026) */
+  preOrder?: "yes" | "no";
   /** Lọc theo tình trạng hàng hoàn (dùng trong tab Hủy / Hoàn) */
   returnStatus?: ReturnStatus;
   /** Chỉ đơn khách đang xin hủy chờ shop quyết */
@@ -2087,6 +2097,7 @@ export function fetchOrders(params: {
   if (params.search?.trim()) qs.set("search", params.search.trim());
   if (params.printed) qs.set("printed", params.printed);
   if (params.orderType) qs.set("orderType", params.orderType);
+  if (params.preOrder) qs.set("preOrder", params.preOrder);
   if (params.returnStatus) qs.set("returnStatus", params.returnStatus);
   return apiFetch<OrderListResponse>(`/api/orders?${qs.toString()}`);
 }
@@ -2142,6 +2153,7 @@ export function fetchOrderPickSummary(params: {
   search?: string;
   printed?: "yes" | "no" | "packed";
   orderType?: "single" | "multi";
+  preOrder?: "yes" | "no";
   cancelRequested?: boolean;
 }) {
   const qs = new URLSearchParams(channelFilterToQuery(params.channel));
@@ -2150,6 +2162,7 @@ export function fetchOrderPickSummary(params: {
   if (params.search?.trim()) qs.set("search", params.search.trim());
   if (params.printed) qs.set("printed", params.printed);
   if (params.orderType) qs.set("orderType", params.orderType);
+  if (params.preOrder) qs.set("preOrder", params.preOrder);
   if (params.cancelRequested) qs.set("cancelRequested", "1");
   return apiFetch<PickSummary>(`/api/orders/pick-summary?${qs.toString()}`);
 }

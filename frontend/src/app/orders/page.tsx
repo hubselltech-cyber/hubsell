@@ -76,6 +76,8 @@ import { exportAllOrders } from "@/lib/excel";
 import { openPdfBlob } from "@/lib/print-labels";
 import { CARRIER_OPTIONS, carrierShort } from "@/lib/carrier-meta";
 import { isExpressShipping, isSameDayShipping } from "@/lib/shipping";
+import { ORDER_KIND_OPTIONS, isOrderKindFilter, orderKindParams, type OrderKindFilter } from "@/lib/pre-order";
+import { PreOrderLine } from "@/components/orders/pre-order-badge";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import {
   ALL_CHANNELS,
@@ -542,7 +544,9 @@ export default function OrdersPage() {
     useState<ChannelFilterValue>(ALL_CHANNELS);
   const [carrierFilter, setCarrierFilter] = useState("");
   // Lọc theo độ khó đóng gói: kho ưu tiên gói đơn 1 sản phẩm trước cho nhanh
-  const [orderTypeFilter, setOrderTypeFilter] = useState<"" | "single" | "multi">("");
+  // 18/12/2026: cùng ô này có thêm "Hàng đặt trước" / "Hàng thường" (lib/pre-order.ts) — shop lọc riêng nhóm
+  // đơn chờ hàng về, hoặc gạt chúng khỏi mẻ đang làm.
+  const [orderTypeFilter, setOrderTypeFilter] = useState<OrderKindFilter>("");
   // Thứ tự bảng ở tab Chờ xử lý / Đã xử lý. Đọc localStorage trong effect (không phải initializer)
   // để HTML server và client khớp nhau.
   const [sort, setSort] = useState<OrderSort>("newest");
@@ -647,7 +651,7 @@ export default function OrdersPage() {
     // Chỉ gửi bộ lọc in khi đang ở tab Đã xử lý — các tab khác không có
     // khái niệm "chưa in / đã in"
     printed: tab === "processed" && printedFilter ? printedFilter : undefined,
-    orderType: orderTypeFilter || undefined,
+    ...orderKindParams(orderTypeFilter),
     returnStatus:
       tab === "cancelled" && returnFilter ? returnFilter : undefined,
     cancelRequested: cancelReqFilter || undefined,
@@ -761,6 +765,7 @@ export default function OrdersPage() {
                 {formatDateTime(o.createdAt)}
                 {shop && <> · {shop}</>}
               </p>
+              <PreOrderLine order={o} />
             </>
           );
         },
@@ -1050,8 +1055,7 @@ export default function OrdersPage() {
         setChannelFilter(ex.channelFilter as ChannelFilterValue);
       if (typeof ex.carrierFilter === "string")
         setCarrierFilter(ex.carrierFilter);
-      if (typeof ex.orderTypeFilter === "string")
-        setOrderTypeFilter(ex.orderTypeFilter as "" | "single" | "multi");
+      if (isOrderKindFilter(ex.orderTypeFilter)) setOrderTypeFilter(ex.orderTypeFilter);
       if (typeof ex.search === "string") setSearch(ex.search);
       if (typeof ex.pageSize === "number") setPageSize(ex.pageSize);
       if (isOrderSort(ex.sort)) setSort(ex.sort);
@@ -1374,12 +1378,14 @@ export default function OrdersPage() {
             value={orderTypeFilter}
             onChange={(e) => {
               setPage(1);
-              setOrderTypeFilter(e.target.value as "" | "single" | "multi");
+              setOrderTypeFilter(e.target.value as OrderKindFilter);
             }}
           >
-            <option value="">Mọi loại đơn</option>
-            <option value="single">Đơn 1 sản phẩm</option>
-            <option value="multi">Đơn nhiều sản phẩm</option>
+            {ORDER_KIND_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
           </NativeSelect>
 
           {isFiltering && (
@@ -1553,7 +1559,7 @@ export default function OrdersPage() {
             carrier: carrierFilter || undefined,
             search: debouncedSearch || undefined,
             printed: printedFilter || undefined,
-            orderType: orderTypeFilter || undefined,
+            ...orderKindParams(orderTypeFilter),
             cancelRequested: cancelReqFilter || undefined,
           }}
         />

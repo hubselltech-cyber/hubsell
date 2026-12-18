@@ -25,6 +25,8 @@ export interface OrdersFilter {
    * thiếu shippingStatus=PROCESSED là dính cả đơn Đang giao / Đã giao cũ.
    */
   printed?: "yes" | "no" | "packed";
+  /** "yes" = đơn có hàng đặt trước, "no" = hàng thường (18/12/2026). */
+  preOrder?: "yes" | "no";
 }
 
 function filterParams(params: OrdersFilter): URLSearchParams {
@@ -36,6 +38,7 @@ function filterParams(params: OrdersFilter): URLSearchParams {
   if (params.carrier) q.set("carrier", params.carrier);
   if (params.cancelRequested) q.set("cancelRequested", "1");
   if (params.printed) q.set("printed", params.printed);
+  if (params.preOrder) q.set("preOrder", params.preOrder);
   return q;
 }
 

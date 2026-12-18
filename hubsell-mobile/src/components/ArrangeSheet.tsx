@@ -66,6 +66,8 @@ export function ArrangeSheet({
   const [queue, setQueue] = useState<ProcessQueue | null>(null);
   const [groups, setGroups] = useState<ShippingOptionGroup[]>([]);
   const [unpaid, setUnpaid] = useState(0);
+  /** Đơn có hàng đặt trước bị để ngoài lượt (máy chủ đếm sẵn ở hàng chờ). */
+  const [heldPreOrder, setHeldPreOrder] = useState(0);
   const [choices, setChoices] = useState<Record<string, FulfillChoice>>({});
   /** Gian người dùng bỏ tích. */
   const [off, setOff] = useState<Set<string>>(new Set());
@@ -105,6 +107,7 @@ export function ArrangeSheet({
       }
       if (stale) return;
       setQueue(q);
+      setHeldPreOrder(q?.preOrder ?? 0);
       if (ids.length === 0) {
         setUnpaid(q?.unpaid ?? 0);
         setPhase("ready");
@@ -227,6 +230,12 @@ export function ArrangeSheet({
                   {groupVN(unpaid)} đơn đang chờ khách thanh toán — sàn chỉ cho chuẩn bị sau khi khách trả tiền.
                 </Text>
               ) : null}
+              {heldPreOrder > 0 ? (
+                <Text className="mt-1 text-center text-xs leading-[18px] text-slate-400 dark:text-slate-500">
+                  {groupVN(heldPreOrder)} đơn hàng đặt trước để riêng. Khi hàng về, lọc Loại đơn Hàng đặt trước rồi
+                  chuẩn bị.
+                </Text>
+              ) : null}
             </View>
             <View className="flex-row">
               <SheetButton label="Đóng" tone="plain" onPress={onClose} />
@@ -251,6 +260,12 @@ export function ArrangeSheet({
                 <Notice
                   tone="warn"
                   text={`${groupVN(unpaid)} đơn khách chưa thanh toán không nằm trong lượt này — sàn chỉ cho chuẩn bị sau khi khách trả tiền.`}
+                />
+              ) : null}
+              {heldPreOrder > 0 ? (
+                <Notice
+                  tone="info"
+                  text={`${groupVN(heldPreOrder)} đơn hàng đặt trước không nằm trong lượt này. Khi hàng về, lọc Loại đơn Hàng đặt trước rồi chuẩn bị.`}
                 />
               ) : null}
               {groups.map((g) => {

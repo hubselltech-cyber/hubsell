@@ -43,6 +43,8 @@ import {
 import { useChannelColors } from "@/theme/channel-colors";
 import { groupChannelsByPlatform } from "@/lib/channel-groups";
 import { ActiveChip, PickChip } from "@/components/FilterChips";
+import { PreOrderBadge, PreOrderShipByText } from "@/components/PreOrderBadge";
+import { PRE_ORDER_FILTERS, type PreOrderFilter } from "@/lib/pre-order";
 import { isExpressShipping } from "@/lib/shipping";
 import { hapticTap } from "@/lib/haptics";
 import { packVideoRecordCaps, showPackVideoEntry } from "@/lib/pack-video-access";
@@ -128,6 +130,8 @@ interface FilterValue {
   shopId: string;
   /** Chỉ đơn khách đang xin hủy (đi kèm mọi trạng thái). */
   cancelRequested: boolean;
+  /** Loại đơn: hàng đặt trước / hàng thường (18/12/2026). */
+  preOrder: PreOrderFilter;
 }
 
 /** Bộ lọc đang áp (giữ trong ref của màn) → tham số của GET /api/orders. */
@@ -139,6 +143,7 @@ function filterOf(q: {
   carrier: string;
   shopId: string;
   cancelRequested: boolean;
+  preOrder: PreOrderFilter;
 }): OrdersFilter {
   return {
     search: q.search || undefined,
@@ -148,6 +153,7 @@ function filterOf(q: {
     channelId: q.shopId || undefined,
     cancelRequested: q.cancelRequested || undefined,
     printed: q.printed || undefined,
+    preOrder: q.preOrder || undefined,
   };
 }
 
@@ -217,6 +223,7 @@ function OrdersScreen() {
   const [carrier, setCarrier] = useState("");
   const [shopId, setShopId] = useState("");
   const [cancelRequested, setCancelRequested] = useState(cancelParam === "1");
+  const [preOrder, setPreOrder] = useState<PreOrderFilter>("");
   const [channel, setChannel] = useState<ChannelFilter>("");
   const [channels, setChannels] = useState<ChannelListItem[]>([]);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -241,6 +248,7 @@ function OrdersScreen() {
     carrier: "",
     shopId: "",
     cancelRequested: cancelParam === "1",
+    preOrder: "" as PreOrderFilter,
   });
 
   // Đổi param khi màn này đã mount sẵn (bấm ô khác ở Tổng quan / bấm thông báo) → đổi lọc.
@@ -356,8 +364,9 @@ function OrdersScreen() {
     queryRef.current.carrier = carrier;
     queryRef.current.shopId = shopId;
     queryRef.current.cancelRequested = cancelRequested;
+    queryRef.current.preOrder = preOrder;
     void load(1, false);
-  }, [status, printedInUse, channel, carrier, shopId, cancelRequested, load]);
+  }, [status, printedInUse, channel, carrier, shopId, cancelRequested, preOrder, load]);
 
   const onSearch = (text: string) => {
     setSearch(text);
@@ -396,13 +405,15 @@ function OrdersScreen() {
     carrier: carrier || undefined,
     channelId: shopId || undefined,
     cancelRequested: cancelRequested || undefined,
+    preOrder: preOrder || undefined,
   };
   const activeFilterCount =
     (status ? 1 : 0) +
     (printedInUse ? 1 : 0) +
     (carrier ? 1 : 0) +
     (shopId ? 1 : 0) +
-    (cancelRequested ? 1 : 0);
+    (cancelRequested ? 1 : 0) +
+    (preOrder ? 1 : 0);
 
   // ── XỬ LÝ ĐƠN (19/11/2026): hộp dây chuyền → Chuẩn bị hàng / In phiếu / Quét đóng gói.
   const [processOpen, setProcessOpen] = useState(false);
@@ -433,7 +444,7 @@ function OrdersScreen() {
   // hàng → ấn Xử lý đơn"). Có đơn tích → hộp Xử lý đơn làm đúng các đơn đó; không tích gì →
   // làm cả nhóm đang lọc. Lựa chọn gắn với BỘ LỌC lúc tích: đổi sàn / gian / hãng / trạng thái
   // / từ khóa là lựa chọn tự hết hiệu lực — không bao giờ làm trên đơn đang khuất mắt.
-  const scopeKey = [status, printedInUse, channel, carrier, shopId, cancelRequested ? 1 : 0, search.trim()].join("|");
+  const scopeKey = [status, printedInUse, channel, carrier, shopId, cancelRequested ? 1 : 0, preOrder, search.trim()].join("|");
   const [selection, setSelection] = useState<{ key: string; map: Map<string, WorkStage> }>({
     key: "",
     map: new Map(),
@@ -488,6 +499,7 @@ function OrdersScreen() {
       carrier ? (CARRIER_SHORT[carrier] ?? carrier) : "",
       search.trim() ? `"${search.trim()}"` : "",
       cancelRequested ? "khách xin hủy" : "",
+      preOrder === "yes" ? "hàng đặt trước" : preOrder === "no" ? "hàng thường" : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -572,7 +584,7 @@ function OrdersScreen() {
       return next;
     });
 
-  const renderItemRow = (it: OrderItemDto) => {
+  const renderItemRow = (it: OrderItemDto, tagPreOrder = false) => {
     const img = it.imageUrl ?? it.product?.imageUrl ?? null;
     // Tên / PHÂN LOẠI / SKU người bán (19/11/2026) — mã máy của sàn không in ra.
     const text = lineText(it);
@@ -604,6 +616,11 @@ function OrdersScreen() {
               {text.sellerSku}
             </Text>
           ) : null}
+          {tagPreOrder && it.isPreOrder ? (
+            <View className="mt-0.5 flex-row">
+              <PreOrderBadge small />
+            </View>
+          ) : null}
         </View>
         {/* Số lượng đỏ đậm — kho liếc là thấy nhặt mấy (anh Trung 03/10) */}
         <Text className="text-[13px] font-bold text-red-600 dark:text-red-400" style={TABULAR}>
@@ -625,6 +642,9 @@ function OrdersScreen() {
       ? item.items
       : item.items.slice(0, ITEMS_PREVIEW);
     const hiddenCount = item.items.length - ITEMS_PREVIEW;
+    // Nhãn "Đặt trước" ở dòng hàng CHỈ hiện ở đơn trộn (dòng đặt trước lẫn dòng thường) để kho biết món nào
+    // chờ hàng; đơn toàn hàng đặt trước đã có nhãn ở đầu thẻ.
+    const mixedPreOrder = item.items.some((l) => l.isPreOrder) && item.items.some((l) => !l.isPreOrder);
     // Ô tích chỉ có ở đơn CÒN VIỆC (chờ chuẩn bị / chờ in / đã in chưa gói) — đơn đang giao,
     // đã giao, đã hủy, khách chưa thanh toán không có gì để làm nên không có ô.
     const selectable = workStageOf(item) !== null;
@@ -680,6 +700,8 @@ function OrdersScreen() {
                 <Text className="text-[10px] font-bold text-white">⚡ Hỏa tốc</Text>
               </View>
             ) : null}
+            {/* HÀNG ĐẶT TRƯỚC (18/12/2026) — tím, không trùng đỏ Hỏa tốc; sàn đóng dấu, app chỉ hiện. */}
+            {item.isPreOrder ? <PreOrderBadge /> : null}
             <Badge label={ship.label} bg={ship.bg} text={ship.text} />
           </View>
         </View>
@@ -692,6 +714,7 @@ function OrdersScreen() {
           {" · "}
           {formatDateTime(item.createdAt)}
         </Text>
+        <PreOrderShipByText order={item} className="mt-0.5" />
         {pullParcel ? (
           <View className="mt-1.5 flex-row items-center gap-1.5 rounded-lg bg-red-50 px-2 py-1.5 dark:bg-red-500/10">
             <Ionicons name="cube" size={13} color="#ef4444" />
@@ -703,7 +726,7 @@ function OrdersScreen() {
         {/* Dải đỏ + nút Trả lời sàn — sàn chốt xong thì tải lại danh sách */}
         <CancelRequestBar order={item} onDecided={() => void load(1, false)} />
 
-        {visibleItems.map(renderItemRow)}
+        {visibleItems.map((it) => renderItemRow(it, mixedPreOrder))}
         {hiddenCount > 0 ? (
           <Pressable
             className="mt-1.5 flex-row items-center justify-center gap-1 rounded-lg py-1.5 active:bg-slate-50 dark:active:bg-slate-800"
@@ -1003,6 +1026,12 @@ function OrdersScreen() {
           {cancelRequested ? (
             <ActiveChip label="Khách xin hủy" onClear={() => setCancelRequested(false)} />
           ) : null}
+          {preOrder ? (
+            <ActiveChip
+              label={PRE_ORDER_FILTERS.find((f) => f.key === preOrder)?.label ?? ""}
+              onClear={() => setPreOrder("")}
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -1141,7 +1170,7 @@ function OrdersScreen() {
         counts={counts}
         channels={channels}
         channel={channel}
-        value={{ status, printed: printedInUse, carrier, shopId, cancelRequested }}
+        value={{ status, printed: printedInUse, carrier, shopId, cancelRequested, preOrder }}
         onClose={() => setFilterOpen(false)}
         onApply={(v) => {
           const nextPrinted: PrintedFilter = v.status === "PROCESSED" ? v.printed : "";
@@ -1152,12 +1181,14 @@ function OrdersScreen() {
             nextPrinted === printedInUse &&
             v.carrier === carrier &&
             v.shopId === shopId &&
-            v.cancelRequested === cancelRequested;
+            v.cancelRequested === cancelRequested &&
+            v.preOrder === preOrder;
           setStatus(v.status);
           setPrinted(nextPrinted);
           setCarrier(v.carrier);
           setShopId(v.shopId);
           setCancelRequested(v.cancelRequested);
+          setPreOrder(v.preOrder);
           setFilterOpen(false);
           if (unchanged) void load(1, false);
         }}
@@ -1362,6 +1393,21 @@ function FilterSheet({
               </>
             ) : null}
 
+            {/* Loại đơn (18/12/2026): hàng đặt trước chờ hàng về nhiều ngày — lọc riêng ra, hoặc gạt khỏi mẻ đang làm. */}
+            <Text className="mb-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Loại đơn
+            </Text>
+            <View className="mb-3 flex-row flex-wrap gap-1.5">
+              {PRE_ORDER_FILTERS.map((f) => (
+                <PickChip
+                  key={f.key || "ALL"}
+                  label={f.label}
+                  active={draft.preOrder === f.key}
+                  onPress={() => setDraft((d) => ({ ...d, preOrder: f.key }))}
+                />
+              ))}
+            </View>
+
             <Text className="mb-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
               Đơn vị vận chuyển
             </Text>
@@ -1437,7 +1483,7 @@ function FilterSheet({
             <Pressable
               className="flex-1 items-center rounded-xl bg-slate-100 dark:bg-slate-800 py-3 active:opacity-80"
               onPress={() =>
-                setDraft({ status: "", printed: "", carrier: "", shopId: "", cancelRequested: false })
+                setDraft({ status: "", printed: "", carrier: "", shopId: "", cancelRequested: false, preOrder: "" })
               }
             >
               <Text className="text-sm font-semibold text-slate-600 dark:text-slate-300">Bỏ lọc</Text>

@@ -136,6 +136,8 @@ export interface OrderItemDto {
   baseName?: string;
   /** Tên phân loại ("Đen, M"); null = sản phẩm đơn / không tách được. */
   variantName?: string | null;
+  /** Dòng hàng đặt trước — sàn đóng dấu trên dòng (TikTok; 18/12/2026). Máy chủ cũ không trả. */
+  isPreOrder?: boolean;
   /** Mã người bán tự đặt; null khi `channelSku` là mã máy của sàn (không in ra). */
   sellerSku?: string | null;
   quantity: number;
@@ -169,6 +171,12 @@ export interface OrderDto {
   createdAt: string;
   /** KHÁCH XIN HỦY sau khi shop đã nhận đơn (23/10/2026) — còn null là không. */
   cancelRequestedAt?: string | null;
+  /** Đơn có hàng đặt trước — sàn đóng dấu trên đơn (18/12/2026, lib/pre-order.ts). Máy chủ cũ không trả. */
+  isPreOrder?: boolean;
+  /** Hạn sàn bắt shop gửi kiện đi; null = sàn chưa trả / đơn cũ chưa có. */
+  shipByAt?: string | null;
+  /** Số ngày chuẩn bị hàng sàn ghi trên đơn (chỉ Shopee). */
+  prepDays?: number | null;
   cancelRequestReason?: string | null;
   cancelRequestDueAt?: string | null;
   /** Đã in phiếu trên Hubsell — còn null là chưa in. */

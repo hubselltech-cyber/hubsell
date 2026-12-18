@@ -95,6 +95,8 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
         // đóng gói) — ca làm chip "Chưa in" chồng lên chip "Đã đóng gói" trước 02/12/2026.
         packingDoneAt: i % 6 === 1 || i % 8 === 2 ? new Date(BASE) : null,
         cancelRequestedAt: i % 17 === 0 ? new Date(BASE) : null,
+        // Hàng đặt trước (18/12/2026): rải qua mọi trạng thái + mọi gian, kể cả đơn hỏa tốc / xin hủy.
+        isPreOrder: i % 7 === 3,
         // Cứ 4 đơn liền nhau trùng giây tạo → kiểm luật trùng giây qua ranh giới trang.
         createdAt: new Date(BASE + Math.floor(i / 4) * 60_000),
       });
@@ -159,6 +161,10 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
     "hỏa tốc": { carrier: "EXPRESS" },
     "hãng SPX": { carrier: "SPX" },
     "hãng lạ (bỏ qua)": { carrier: "KHONG_CO" },
+    "đặt trước": { preOrder: "yes" },
+    "hàng thường": { preOrder: "no" },
+    "Chờ xử lý · đặt trước": { shippingStatus: "PENDING", preOrder: "yes" },
+    "preOrder giá trị lạ = không lọc": { preOrder: "maybe" },
     "đơn 1 dòng": { orderType: "single" },
     "đơn nhiều dòng": { orderType: "multi" },
     "đơn hoàn": { returnStatus: Object.values(ReturnStatus)[1] },

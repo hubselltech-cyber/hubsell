@@ -48,6 +48,7 @@ const SKIP_RECHECK_MS = 60 * 60_000;
 const SKIP_LABEL: Record<SkipReason, string> = {
   unpaid: "chưa thanh toán",
   cancel_requested: "khách xin hủy",
+  pre_order: "đặt trước",
   express: "hỏa tốc",
   carrier_unknown: "chưa rõ hãng",
   blocked: "đã chặn",
@@ -109,6 +110,11 @@ export async function handleAutoArrangeItem(item: LeaseItem, _signal: AbortSigna
       shippingStatus: ShippingStatus.PENDING,
       autoArrangeBlockedAt: null,
       autoArrangeAttempts: { lt: AUTO_ARRANGE.MAX_ATTEMPTS },
+      // Đơn đặt trước để người làm (lib/auto-arrange.ts). Lọc NGAY ở database: đơn đặt trước nằm chờ
+      // nhiều ngày nên là đơn CŨ NHẤT của gian — để chúng vào cửa sổ đọc (cũ nhất trước, có trần) thì
+      // gian có vài trăm đơn đặt trước sẽ không bao giờ tới lượt đơn thường (đo prod 18/12: một gian
+      // 232 đơn đặt trước đang chờ).
+      isPreOrder: false,
     },
     select: {
       id: true,

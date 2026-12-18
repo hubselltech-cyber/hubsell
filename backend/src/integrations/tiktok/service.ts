@@ -9,6 +9,7 @@
 
 import { costAtSaleForLine } from "../../lib/cost-price";
 import { buyerNoteChange, orderNoteCreateFields, sellerNoteChange } from "../../lib/order-note";
+import { isTiktokPreOrderLine, preOrderChanges, tiktokPreOrderFields } from "../../lib/pre-order";
 import { Prisma, type Channel } from "@prisma/client";
 import { ChannelName, ShippingDisputeStatus, ShippingStatus } from "@prisma/client";
 import { DISCONNECT_REASON } from "../channel-disconnect";
@@ -245,6 +246,8 @@ export function aggregateLineItems(order: TikTokOrder) {
       originalPrice: number | null;
       quantity: number;
       imageUrl: string | null;
+      /** Dòng hàng đặt trước — sàn đóng dấu trên từng đơn vị (sku_type), lib/pre-order.ts. */
+      isPreOrder: boolean;
     }
   >();
   for (const li of order.line_items ?? []) {
@@ -262,6 +265,7 @@ export function aggregateLineItems(order: TikTokOrder) {
     if (existing) {
       existing.quantity += qty;
       if (!existing.imageUrl && imageUrl) existing.imageUrl = imageUrl;
+      if (isTiktokPreOrderLine(li)) existing.isPreOrder = true;
     } else {
       agg.set(key, {
         channelSku: sku,
@@ -272,6 +276,7 @@ export function aggregateLineItems(order: TikTokOrder) {
         originalPrice: li.original_price != null ? Number(li.original_price) || 0 : null,
         quantity: qty,
         imageUrl,
+        isPreOrder: isTiktokPreOrderLine(li),
       });
     }
   }
@@ -550,6 +555,10 @@ export const TIKTOK_EXISTING_SELECT = {
   // Dấu "đang giữ cho đơn" — KHÔNG phải cột UPDATE ghi; đọc kèm để biết có phải gọi rời kho
   // không mà khỏi tốn thêm câu đọc (kho chuẩn quốc tế mục 14.4).
   stockCommittedAt: true,
+  // Hàng đặt trước + hạn gửi (18/12/2026, lib/pre-order.ts).
+  shipByAt: true,
+  prepDays: true,
+  isPreOrder: true,
 } satisfies Prisma.OrderSelect;
 
 export type TiktokExistingOrder = Prisma.OrderGetPayload<{ select: typeof TIKTOK_EXISTING_SELECT }>;
@@ -642,6 +651,8 @@ export function planTiktokOrderUpdate(
   if (buyerNote !== undefined) data.buyerNote = buyerNote;
   const sellerNote = sellerNoteChange(existing.sellerNote, f.sellerNoteRaw, always);
   if (sellerNote !== undefined) data.sellerNote = sellerNote;
+  // Hàng đặt trước + hạn gửi: dữ kiện sàn đóng trên đơn — ghi khi khác, sàn không trả thì không đụng.
+  Object.assign(data, preOrderChanges(existing, tiktokPreOrderFields(order, f.status), always));
   // Cờ khách xin hủy hạ khi sàn CHỐT (CANCELLED = đã chấp nhận, DELIVERED = đã giao).
   // Docs nói sang AWAITING_COLLECTION khách hết quyền, nhưng thực tế 23/10 anh Trung
   // gặp khách hủy đơn đã chuẩn bị → không hạ cờ chỉ vì đơn rời Chờ xử lý;
@@ -702,6 +713,7 @@ async function upsertOrderTx(
           paymentStatus,
           cancelRequested: Boolean(existing.cancelRequestedAt) && !("cancelRequestedAt" in data),
           carrierName: carrierName ?? existing.shippingCarrierName,
+          isPreOrder: (data.isPreOrder as boolean | undefined) ?? existing.isPreOrder,
         });
       }
       // Đơn đã chuẩn bị / đang giao mà sàn báo hủy → chuông (23/10 tối).
@@ -755,6 +767,8 @@ async function upsertOrderTx(
       ...(carrier ? { carrier } : {}),
       ...(carrierName ? { shippingCarrierName: carrierName } : {}),
       ...orderNoteCreateFields(order.buyer_message, order.seller_note),
+      // Hàng đặt trước + hạn gửi — sàn đóng sẵn trên đơn (lib/pre-order.ts).
+      ...tiktokPreOrderFields(order, tiktokOrderStatus(order)),
       itemCount: lines.length,
       createdAt: order.create_time ? new Date(order.create_time * 1000) : undefined,
     },
@@ -778,6 +792,7 @@ async function upsertOrderTx(
         price: line.price,
         originalPrice: line.originalPrice,
         imageUrl: line.imageUrl,
+        isPreOrder: line.isPreOrder,
         // Giá riêng của gian, không có thì giá mặc định ở kho; dòng quà 0 đ đã khác món với lá thì giữ 0 (lib/cost-price).
         costPriceAtSale: String(costAtSaleForLine(line, mp)),
       },
@@ -796,7 +811,13 @@ async function upsertOrderTx(
     placedAt: order.create_time ? new Date(order.create_time * 1000) : null,
   });
   // Tự chuẩn bị hàng chạy theo sự kiện (12/12/2026): đơn mới đủ điều kiện → đánh thức làn.
-  pokeAutoArrangeForOrder(channel, { shippingStatus, paymentStatus, cancelRequested: false, carrierName });
+  pokeAutoArrangeForOrder(channel, {
+    shippingStatus,
+    paymentStatus,
+    cancelRequested: false,
+    carrierName,
+    isPreOrder: tiktokPreOrderFields(order).isPreOrder,
+  });
   return { orderId: created.id, created: true, changed: true, itemsCreated: lines.length };
 }
 

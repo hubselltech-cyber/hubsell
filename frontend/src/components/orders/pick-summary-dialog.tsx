@@ -227,6 +227,8 @@ export function PickSummaryDialog({
     CARRIER_OPTIONS.find((o) => o.value === params.carrier)?.label.replace("⚡ ", ""),
     params.orderType === "single" && "Đơn 1 sản phẩm",
     params.orderType === "multi" && "Đơn nhiều sản phẩm",
+    params.preOrder === "yes" && "Hàng đặt trước",
+    params.preOrder === "no" && "Hàng thường",
     params.cancelRequested && "Khách xin hủy",
     params.search?.trim() && `Từ khóa "${params.search.trim()}"`,
   ]

@@ -142,8 +142,8 @@ export function AutoArrangeButton({ className }: { className?: string }) {
                   phiếu. Việc in phiếu vẫn do shop bấm.
                 </li>
                 <li>
-                  Máy bỏ qua đơn hỏa tốc, đơn chưa thanh toán và đơn khách đang xin hủy — những đơn này shop tự xử
-                  lý.
+                  Máy bỏ qua đơn hỏa tốc, đơn có hàng đặt trước, đơn chưa thanh toán và đơn khách đang xin hủy —
+                  những đơn này shop tự xử lý.
                 </li>
                 <li>Đơn sàn từ chối sẽ có chuông báo và nhãn ở tab Chờ xử lý để shop làm tay.</li>
               </ul>

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ImageIcon, Link2 } from "lucide-react";
+import { PreOrderTag } from "@/components/orders/pre-order-badge";
 
 import type { OrderItemLine } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
@@ -85,7 +86,15 @@ function SkuRow({
   );
 }
 
-function Line({ line, onLink }: { line: OrderItemLine; onLink?: (line: OrderItemLine) => void }) {
+function Line({
+  line,
+  onLink,
+  tagPreOrder,
+}: {
+  line: OrderItemLine;
+  onLink?: (line: OrderItemLine) => void;
+  tagPreOrder?: boolean;
+}) {
   const text = lineText(line);
   return (
     <div className="flex items-center gap-2.5">
@@ -95,6 +104,7 @@ function Line({ line, onLink }: { line: OrderItemLine; onLink?: (line: OrderItem
           {text.baseName}
         </p>
         {text.variantName && <p className="break-words font-medium">{text.variantName}</p>}
+        {tagPreOrder && line.isPreOrder && <PreOrderTag small />}
         <SkuRow line={line} text={text} onLink={onLink} />
       </div>
       <span className="shrink-0 font-semibold tabular-nums">×{line.quantity}</span>
@@ -103,12 +113,20 @@ function Line({ line, onLink }: { line: OrderItemLine; onLink?: (line: OrderItem
 }
 
 /** Danh sách đã xổ: phân loại cùng sản phẩm gom dưới một tên. */
-function GroupedLines({ lines, onLink }: { lines: OrderItemLine[]; onLink?: (line: OrderItemLine) => void }) {
+function GroupedLines({
+  lines,
+  onLink,
+  tagPreOrder,
+}: {
+  lines: OrderItemLine[];
+  onLink?: (line: OrderItemLine) => void;
+  tagPreOrder?: boolean;
+}) {
   return (
     <>
       {groupOrderLines(lines).map((g) =>
         g.lines.length === 1 ? (
-          <Line key={g.key} line={g.lines[0]} onLink={onLink} />
+          <Line key={g.key} line={g.lines[0]} onLink={onLink} tagPreOrder={tagPreOrder} />
         ) : (
           <div key={g.key} className="space-y-1">
             <p className="line-clamp-2 break-words" title={g.baseName}>
@@ -122,6 +140,7 @@ function GroupedLines({ lines, onLink }: { lines: OrderItemLine[]; onLink?: (lin
                 <Thumb line={l} small />
                 <div className="min-w-0 flex-1">
                   <p className="break-words font-medium">{l.text.variantName}</p>
+                  {tagPreOrder && l.isPreOrder && <PreOrderTag small />}
                   <SkuRow line={l} text={l.text} onLink={onLink} />
                 </div>
                 <span className="shrink-0 font-semibold tabular-nums">×{l.quantity}</span>
@@ -142,10 +161,17 @@ export function OrderProductsCell({ lines, onLink }: { lines: OrderItemLine[]; o
   }
 
   const hidden = lines.length - 1;
+  // Nhãn "Đặt trước" ở dòng hàng CHỈ hiện ở đơn trộn (có dòng đặt trước lẫn dòng thường) để kho biết món
+  // nào chờ hàng; đơn toàn hàng đặt trước đã có nhãn ở ô Mã đơn, lặp lại từng dòng là thừa.
+  const tagPreOrder = lines.some((l) => l.isPreOrder) && lines.some((l) => !l.isPreOrder);
 
   return (
     <div className="space-y-1.5">
-      {open ? <GroupedLines lines={lines} onLink={onLink} /> : <Line line={lines[0]} onLink={onLink} />}
+      {open ? (
+        <GroupedLines lines={lines} onLink={onLink} tagPreOrder={tagPreOrder} />
+      ) : (
+        <Line line={lines[0]} onLink={onLink} tagPreOrder={tagPreOrder} />
+      )}
 
       {hidden > 0 && !open && (
         <button

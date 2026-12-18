@@ -1738,6 +1738,20 @@ model Order {
   /// true = hạn TẠM của Shopee lúc kiện còn trên đường (sàn tính theo ngày nhận hàng hoàn dự kiến,
   /// luôn rơi vào 23:59:59 giờ VN); kiện về thì sàn đặt lại hạn chốt và cờ này về false.
   returnComplaintDueProvisional Boolean   @default(false)
+  /// HÀNG ĐẶT TRƯỚC + HẠN GỬI (18/12/2026, docs/HANG-DAT-TRUOC-KHAO-SAT.md mục 9). Ba cột là DỮ KIỆN
+  /// SÀN ĐÓNG TRÊN ĐƠN lúc đặt, lấy từ chính gói đơn đang đọc (không gọi thêm sàn) — KHÔNG suy từ
+  /// danh mục: cờ ở lá là trạng thái hiện tại, shop bật / tắt bất cứ lúc nào (đo prod 18/12).
+  /// Hạn sàn bắt shop gửi kiện đi: Shopee ship_by_date, TikTok rts_sla_time. Có cho MỌI đơn, sàn
+  /// đổi được nên ghi lại khi khác. Lazada chưa ghi (chưa có đơn thật để đo).
+  shipByAt                      DateTime?
+  /// Số ngày chuẩn bị hàng sàn ghi trên đơn — chỉ Shopee (days_to_ship). TikTok không trả số ngày
+  /// trên đơn; không suy ngược từ hạn.
+  prepDays                      Int?
+  /// Đơn có hàng đặt trước. Shopee: days_to_ship ≥ 5 (luật Shopee VN: thường 2 ngày, đặt trước
+  /// 5–15). TikTok: có dòng hàng sku_type = PRE_ORDER. Luật ở lib/pre-order.ts.
+  /// Chỉ mục một phần Order_pre_order_idx (channelId, createdAt) WHERE "isPreOrder" cho bộ lọc "Hàng đặt
+  /// trước" chỉ có trong SQL migration 20261218210000_order_pre_order_idx (dựng tay trên prod trước).
+  isPreOrder                    Boolean   @default(false)
   /// Mốc Hubsell ĐÃ ĐỌC yêu cầu hoàn của sàn cho đơn này (02/10/2026). Null =
   /// chưa đọc lần nào → lượt quét bù theo mã đơn của TikTok / Shopee sẽ hỏi sàn
   /// nếu đơn có tiền hoàn trên sao kê; mỗi đơn chỉ hỏi một lần (cơ chế:
@@ -2016,6 +2030,10 @@ model OrderItem {
   /// riêng mà không phải cắt mò `productName` (lib/order-line-display.ts). NULL = sản phẩm
   /// đơn, hoặc đơn tạo trước 19/11 (KHÔNG điền bù — khi đọc tìm điểm cắt qua danh mục sàn).
   variantName      String?
+  /// Dòng hàng đặt trước — sàn đóng dấu trên TỪNG DÒNG lúc đặt (TikTok line_items[].sku_type =
+  /// PRE_ORDER). Shopee không đóng dấu ở dòng nên để false (dấu của Shopee nằm ở đơn). Chỉ ghi
+  /// lúc tạo dòng, như mọi cột khác của dòng đơn.
+  isPreOrder       Boolean  @default(false)
   quantity         Int
   price            Decimal  @db.Decimal(12, 2) // giá bán tại thời điểm phát sinh đơn
   /// Giá niêm yết của dòng (Shopee model_original_price / TikTok original_price) — ghi từ 29/10/2026, null = đơn cũ.

@@ -161,6 +161,8 @@ router.get("/", async (req: AuthRequest, res, next) => {
           quantity: true,
           price: true,
           imageUrl: true, // ảnh chụp từ payload đơn của sàn (08/09)
+          // Dòng hàng đặt trước — sàn đóng dấu trên dòng (TikTok), bảng hiện nhãn nhỏ ở đơn trộn (18/12/2026).
+          isPreOrder: true,
           // productId (05/11/2026): null = dòng chưa nối kho → bảng đơn hiện nút "Nối" (nối ngay trên đơn).
           productId: true,
           // Ảnh lấy từ sản phẩm gốc để bảng hiện thumbnail; sản phẩm đã bị
@@ -556,6 +558,11 @@ router.get("/pick-summary", async (req: AuthRequest, res, next) => {
 // của nhóm, gom theo gian → hãng vận chuyển. Cùng bộ lọc sàn / gian / hãng / từ khóa với
 // GET /api/orders; trạng thái bị ĐÈ theo `stage`. Chỉ đọc bảng Order, không gọi sàn.
 //   ARRANGE = Chờ xử lý (bỏ đơn khách chưa thanh toán — sàn chưa cho chuẩn bị; đếm riêng)
+//             18/12/2026: app gửi ?holdPreOrder=1 thì cũng bỏ đơn có HÀNG ĐẶT TRƯỚC và đếm riêng
+//             (`preOrder`) — app bấm một nút là chuẩn bị cả nhóm, hàng chưa về mà chuẩn bị thì sàn hẹn
+//             hãng tới lấy. Muốn chuẩn bị đơn đặt trước thì lọc ?preOrder=yes (khi đó chúng nằm trong
+//             lượt) hoặc tích từng đơn. App bản CŨ không gửi cờ này → hàng chờ y như trước (app cũ không
+//             có dòng báo "để riêng", bỏ đơn đi là người dùng thấy thiếu đơn mà không biết vì sao).
 //   PRINT   = Đã xử lý, chưa in phiếu, chưa quét đóng gói (đơn đã gói không còn việc in — 02/12/2026)
 //   REPRINT = đã in phiếu, chưa quét đóng gói (in lại)
 // Trả tối đa QUEUE_MAX đơn (app mobile; giữ 200 khi web nâng BULK_MAX lên 300 ngày 27/11/2026,
@@ -578,8 +585,12 @@ router.get("/process-queue", async (req: AuthRequest, res, next) => {
           ? { labelPrintedAt: null, packingDoneAt: null }
           : { labelPrintedAt: { not: null }, packingDoneAt: null }),
     };
+    // Đơn đặt trước chỉ vào lượt chuẩn bị khi người dùng lọc đích danh "Hàng đặt trước".
+    const holdPreOrder = stage === "ARRANGE" && req.query.holdPreOrder === "1" && req.query.preOrder !== "yes";
     const where: Prisma.OrderWhereInput =
-      stage === "ARRANGE" ? { AND: [base, { paymentStatus: { not: "UNPAID" } }] } : base;
+      stage === "ARRANGE"
+        ? { AND: [base, { paymentStatus: { not: "UNPAID" } }, ...(holdPreOrder ? [{ isPreOrder: false }] : [])] }
+        : base;
     const select = {
       id: true,
       channelId: true,
@@ -589,10 +600,14 @@ router.get("/process-queue", async (req: AuthRequest, res, next) => {
       channel: { select: { channelName: true, shopName: true } },
     } satisfies Prisma.OrderSelect;
 
-    const [total, unpaid, express] = await Promise.all([
+    const [total, unpaid, preOrder, express] = await Promise.all([
       prisma.order.count({ where }),
       stage === "ARRANGE"
         ? prisma.order.count({ where: { AND: [base, { paymentStatus: "UNPAID" }] } })
+        : Promise.resolve(0),
+      // Đơn đặt trước đã thanh toán bị để ngoài lượt (lọc "Hàng thường" thì base đã loại → ra 0).
+      holdPreOrder
+        ? prisma.order.count({ where: { AND: [base, { paymentStatus: { not: "UNPAID" } }, { isPreOrder: true }] } })
         : Promise.resolve(0),
       prisma.order.findMany({
         where: { AND: [where, expressShippingWhere()] },
@@ -619,6 +634,7 @@ router.get("/process-queue", async (req: AuthRequest, res, next) => {
       truncated: total > rows.length,
       max: QUEUE_MAX,
       unpaid,
+      preOrder,
       groups: groupQueue(
         rows.map((o) => ({
           id: o.id,

@@ -38,6 +38,11 @@ export interface OrderListFilters {
   /** Bộ lọc con của tab Đã xử lý: chưa in / đã in chưa gói / đã đóng gói. */
   printed: "yes" | "no" | "packed" | null;
   orderType: "single" | "multi" | null;
+  /**
+   * Loại đơn theo hàng đặt trước (18/12/2026, docs/HANG-DAT-TRUOC-KHAO-SAT.md mục 9):
+   * "yes" = đơn có hàng đặt trước, "no" = hàng thường. Đọc cột Order.isPreOrder (lib/pre-order.ts).
+   */
+  preOrder: "yes" | "no" | null;
   returnStatus: ReturnStatus | null;
   search: string;
   /**
@@ -81,6 +86,7 @@ export function parseOrderListFilters(query: Record<string, unknown>): OrderList
   const carrier = str(query.carrier);
   const printed = str(query.printed);
   const orderType = str(query.orderType);
+  const preOrder = str(query.preOrder);
   const returnStatus = str(query.returnStatus);
   return {
     shippingStatus: (Object.values(ShippingStatus) as string[]).includes(shippingStatus)
@@ -95,6 +101,7 @@ export function parseOrderListFilters(query: Record<string, unknown>): OrderList
           : null,
     printed: printed === "yes" || printed === "no" || printed === "packed" ? printed : null,
     orderType: orderType === "single" || orderType === "multi" ? orderType : null,
+    preOrder: preOrder === "yes" || preOrder === "no" ? preOrder : null,
     returnStatus: (Object.values(ReturnStatus) as string[]).includes(returnStatus)
       ? (returnStatus as ReturnStatus)
       : null,
@@ -146,6 +153,7 @@ export function orderListWhere(scope: ChannelScope, f: OrderListFilters): Prisma
     // Đơn cũ chưa ghi chi tiết dòng hàng có itemCount = 0, cố ý KHÔNG rơi vào
     // nhóm nào — không biết đơn gồm mấy mặt hàng thì đừng đoán bừa cho kho.
     ...(f.orderType === "single" ? { itemCount: 1 } : f.orderType === "multi" ? { itemCount: { gt: 1 } } : {}),
+    ...(f.preOrder ? { isPreOrder: f.preOrder === "yes" } : {}),
     ...(f.returnStatus ? { returnStatus: f.returnStatus } : {}),
     // Ô tìm kiếm đa năng: gõ gì cũng ra — mã đơn, tên khách, số điện thoại
     // hoặc mã vận đơn (chiều đi lẫn chiều hoàn — kho gõ vài số cuối trên tem hoàn cũng ra, 04/10).
@@ -218,6 +226,11 @@ export function orderListFilterSql(
   else if (f.printed === "packed") conds.push(Prisma.sql`${o}."packingDoneAt" IS NOT NULL`);
   if (f.orderType === "single") conds.push(Prisma.sql`${o}."itemCount" = 1`);
   else if (f.orderType === "multi") conds.push(Prisma.sql`${o}."itemCount" > 1`);
+  // Viết thẳng vào câu lệnh (không qua tham số) để kế hoạch chung vẫn khớp vị từ của chỉ mục một phần
+  // "Order_pre_order_idx" (channelId, createdAt) WHERE "isPreOrder" — đơn đặt trước là phần hiếm của
+  // một cột lệch, qua tham số thì Postgres bỏ chỉ mục (bẫy 18/12, lib/value-plan.ts).
+  if (f.preOrder === "yes") conds.push(Prisma.sql`${o}."isPreOrder"`);
+  else if (f.preOrder === "no") conds.push(Prisma.sql`NOT ${o}."isPreOrder"`);
   if (f.returnStatus) conds.push(Prisma.sql`${o}."returnStatus" = ${f.returnStatus}::"ReturnStatus"`);
   if (f.searchOrderIds) {
     conds.push(Prisma.sql`${o}."id" = ANY(${f.searchOrderIds}::text[])`);

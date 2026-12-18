@@ -9,6 +9,7 @@
 
 import { costAtSaleForLine } from "../../lib/cost-price";
 import { buyerNoteChange, orderNoteCreateFields, sellerNoteChange } from "../../lib/order-note";
+import { preOrderChanges, shopeePreOrderFields } from "../../lib/pre-order";
 import jwt from "jsonwebtoken";
 import { DISCONNECT_REASON } from "../channel-disconnect";
 import type { Channel, Prisma } from "@prisma/client";
@@ -713,6 +714,10 @@ export const SHOPEE_EXISTING_SELECT = {
   // Dấu "đang giữ cho đơn" — KHÔNG phải cột UPDATE ghi; đọc kèm để biết có phải gọi rời kho
   // không mà khỏi tốn thêm câu đọc (kho chuẩn quốc tế mục 14.4).
   stockCommittedAt: true,
+  // Hàng đặt trước + hạn gửi (18/12/2026, lib/pre-order.ts).
+  shipByAt: true,
+  prepDays: true,
+  isPreOrder: true,
 } satisfies Prisma.OrderSelect;
 
 export type ShopeeExistingOrder = Prisma.OrderGetPayload<{ select: typeof SHOPEE_EXISTING_SELECT }>;
@@ -783,6 +788,8 @@ export function planShopeeOrderUpdate(
   if (buyerNote !== undefined) data.buyerNote = buyerNote;
   const sellerNote = sellerNoteChange(existing.sellerNote, order.note, always);
   if (sellerNote !== undefined) data.sellerNote = sellerNote;
+  // Hàng đặt trước + hạn gửi: dữ kiện sàn đóng trên đơn — ghi khi khác, sàn không trả thì không đụng.
+  Object.assign(data, preOrderChanges(existing, shopeePreOrderFields(order), always));
   // Chỉ TIẾN cờ hoàn NONE → AWAITING; KHÔNG đụng nếu kho đã xử lý xong
   // (RECEIVED_INTACT / CLAIM_SETTLED…) để không regress tiến độ hoàn. Kèm mốc
   // "sàn báo hoàn" để trang Đối soát đơn hoàn tính tuổi đơn.
@@ -847,6 +854,7 @@ export async function upsertShopeeOrderTx(
           paymentStatus,
           cancelRequested: isShopeeCancelRequested(order.order_status),
           carrierName: order.shipping_carrier || existing.shippingCarrierName,
+          isPreOrder: (data.isPreOrder as boolean | undefined) ?? existing.isPreOrder,
         });
       }
       // Đơn ĐÃ chuẩn bị hàng / đang giao mà sàn báo hủy → chuông "hủy sau chuẩn bị"
@@ -908,6 +916,8 @@ export async function upsertShopeeOrderTx(
         ? { shippingCarrierName: order.shipping_carrier }
         : {}),
       ...orderNoteCreateFields(order.message_to_seller, order.note),
+      // Hàng đặt trước + hạn gửi — sàn đóng sẵn trên đơn (lib/pre-order.ts).
+      ...shopeePreOrderFields(order),
       ...(returning ? { returnStatus: returning, returnRequestedAt: new Date() } : {}),
       ...(isShopeeCancelRequested(order.order_status)
         ? shopeeCancelRequestFields(order, new Date())
@@ -963,6 +973,7 @@ export async function upsertShopeeOrderTx(
     paymentStatus,
     cancelRequested: isShopeeCancelRequested(order.order_status),
     carrierName: order.shipping_carrier,
+    isPreOrder: shopeePreOrderFields(order).isPreOrder,
   });
   return { created: true, changed: true, itemsCreated: lines.length };
 }

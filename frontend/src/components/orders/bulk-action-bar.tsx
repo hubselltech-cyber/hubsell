@@ -149,6 +149,20 @@ export function BulkActionBar({
             ) {
               return;
             }
+            // Hàng đặt trước (18/12/2026): chuẩn bị là sàn cấp mã vận đơn + hẹn hãng tới lấy — hàng
+            // chưa về thì kiện trễ hạn. Cảnh báo, không khóa cứng (shop có hàng sớm vẫn làm được).
+            const preOrders = packable.filter((o) => o.isPreOrder);
+            if (
+              preOrders.length > 0 &&
+              !window.confirm(
+                `${formatNumber(preOrders.length)} đơn có HÀNG ĐẶT TRƯỚC (${preOrders
+                  .slice(0, 3)
+                  .map((o) => o.orderCode)
+                  .join(", ")}${preOrders.length > 3 ? "…" : ""}). Chuẩn bị hàng là sàn hẹn hãng vận chuyển tới lấy — chỉ nên làm khi hàng đã về.\n\nVẫn chuẩn bị cả các đơn này?`
+              )
+            ) {
+              return;
+            }
             setArrangeOpen(true);
           }}
           disabled={busy !== null || packable.length === 0}

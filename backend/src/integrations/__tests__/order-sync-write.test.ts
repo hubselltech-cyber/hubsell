@@ -28,7 +28,7 @@ import {
   syncShopeeOrders,
   type ShopeeExistingOrder,
 } from "../shopee/service";
-import { planTiktokOrderUpdate, type TiktokExistingOrder } from "../tiktok/service";
+import { aggregateLineItems, planTiktokOrderUpdate, type TiktokExistingOrder } from "../tiktok/service";
 import {
   lazadaShipDetailDiffers,
   planLazadaOrderUpdate,
@@ -50,6 +50,9 @@ afterEach(() => {
 
 function shopeeExisting(over: Partial<ShopeeExistingOrder> = {}): ShopeeExistingOrder {
   return {
+    shipByAt: null,
+    prepDays: null,
+    isPreOrder: false,
     id: "o1",
     orderCode: "SN1",
     cancelRequestedAt: null,
@@ -222,8 +225,12 @@ describe("ghi chú của đơn — lời nhắn người mua + ghi chú người
 
 // ---------- 1b. TikTok ----------
 
+
 function tiktokExisting(over: Partial<TiktokExistingOrder> = {}): TiktokExistingOrder {
   return {
+    shipByAt: null,
+    prepDays: null,
+    isPreOrder: false,
     id: "o2",
     orderCode: "TT1",
     cancelRequestedAt: null,
@@ -583,5 +590,71 @@ describe("syncShopeeOrders — lượt trả y nguyên không ghi, đơn đổi 
     mockOne({});
     expect(await sync()).toMatchObject({ updated: 0, unchanged: 1 });
     expect(await notes()).toEqual({ buyerNote: "Gọi trước khi giao\nnhé", sellerNote: null });
+  });
+});
+
+describe("hàng đặt trước + hạn gửi (lib/pre-order.ts, 18/12/2026)", () => {
+  const SHIP_BY = Math.floor(new Date("2026-12-26T23:59:59+07:00").getTime() / 1000);
+
+  it("Shopee: đơn cũ chưa có dữ kiện nhận số ngày, hạn và cờ từ gói đơn đang đọc", () => {
+    expect(planShopeeOrderUpdate(shopeeExisting(), shopeeOrder({ days_to_ship: 7, ship_by_date: SHIP_BY }), NOW)).toEqual({
+      prepDays: 7,
+      isPreOrder: true,
+      shipByAt: new Date(SHIP_BY * 1000),
+    });
+  });
+
+  it("Shopee: hàng thường 2 ngày ghi số ngày + hạn, cờ giữ false (không ghi lại)", () => {
+    expect(planShopeeOrderUpdate(shopeeExisting(), shopeeOrder({ days_to_ship: 2, ship_by_date: SHIP_BY }), NOW)).toEqual({
+      prepDays: 2,
+      shipByAt: new Date(SHIP_BY * 1000),
+    });
+  });
+
+  it("Shopee: đã lưu đúng thì bản ghi rỗng; sàn dời hạn thì chỉ ghi hạn", () => {
+    const saved = shopeeExisting({ prepDays: 7, isPreOrder: true, shipByAt: new Date(SHIP_BY * 1000) });
+    expect(planShopeeOrderUpdate(saved, shopeeOrder({ days_to_ship: 7, ship_by_date: SHIP_BY }), NOW)).toEqual({});
+    expect(planShopeeOrderUpdate(saved, shopeeOrder({ days_to_ship: 7, ship_by_date: SHIP_BY + 86400 }), NOW)).toEqual({
+      shipByAt: new Date((SHIP_BY + 86400) * 1000),
+    });
+  });
+
+  it("Shopee: gói đơn không kèm hai trường thì không đụng dữ kiện đã lưu", () => {
+    const saved = shopeeExisting({ prepDays: 7, isPreOrder: true, shipByAt: new Date(SHIP_BY * 1000) });
+    expect(planShopeeOrderUpdate(saved, shopeeOrder(), NOW)).toEqual({});
+  });
+
+  it("TikTok: có dòng PRE_ORDER → cờ + hạn theo rts_sla_time, không có số ngày", () => {
+    const order = tiktokOrder({
+      rts_sla_time: SHIP_BY,
+      line_items: [{ id: "1", sku_type: "NORMAL" }, { id: "2", sku_type: "PRE_ORDER" }],
+    });
+    expect(planTiktokOrderUpdate(tiktokExisting(), order, NOW)).toEqual({
+      isPreOrder: true,
+      shipByAt: new Date(SHIP_BY * 1000),
+    });
+  });
+
+  it("TikTok: đơn thường chỉ ghi hạn; gói đơn không có dòng hàng thì không đụng cờ đã lưu", () => {
+    expect(
+      planTiktokOrderUpdate(tiktokExisting(), tiktokOrder({ rts_sla_time: SHIP_BY, line_items: [{ id: "1", sku_type: "NORMAL" }] }), NOW)
+    ).toEqual({ shipByAt: new Date(SHIP_BY * 1000) });
+    expect(planTiktokOrderUpdate(tiktokExisting({ isPreOrder: true }), tiktokOrder(), NOW)).toEqual({});
+  });
+
+  it("TikTok: gộp đơn vị cùng SKU — dòng mang cờ đặt trước của sàn", () => {
+    const lines = aggregateLineItems(
+      tiktokOrder({
+        line_items: [
+          { id: "1", product_id: "P1", sku_id: "S1", sku_type: "PRE_ORDER" },
+          { id: "2", product_id: "P1", sku_id: "S1", sku_type: "PRE_ORDER" },
+          { id: "3", product_id: "P2", sku_id: "S9", sku_type: "NORMAL" },
+        ],
+      })
+    );
+    expect(lines.map((l) => [l.externalId, l.quantity, l.isPreOrder])).toEqual([
+      ["P1-S1", 2, true],
+      ["P2-S9", 1, false],
+    ]);
   });
 });

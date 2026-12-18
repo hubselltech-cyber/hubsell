@@ -42,6 +42,11 @@ export interface ProcessQueue {
   max: number;
   /** Chỉ ARRANGE: đơn khách chưa thanh toán — sàn chưa cho chuẩn bị, không nằm trong groups. */
   unpaid: number;
+  /**
+   * Chỉ ARRANGE: đơn có hàng đặt trước bị để ngoài lượt (18/12/2026) — lọc "Hàng đặt trước" thì chúng
+   * nằm trong groups và số này là 0. Máy chủ cũ không trả.
+   */
+  preOrder?: number;
   groups: QueueGroup[];
 }
 
@@ -53,6 +58,9 @@ export function fetchProcessQueue(stage: QueueStage, scope: OrdersFilter) {
   if (scope.channelId) q.set("channelId", scope.channelId);
   if (scope.carrier) q.set("carrier", scope.carrier);
   if (scope.cancelRequested) q.set("cancelRequested", "1");
+  if (scope.preOrder) q.set("preOrder", scope.preOrder);
+  // App này biết báo "đơn đặt trước để riêng" (ArrangeSheet) → xin máy chủ để chúng ngoài lượt chuẩn bị.
+  if (stage === "ARRANGE") q.set("holdPreOrder", "1");
   return api<ProcessQueue>(`/api/orders/process-queue?${q.toString()}`);
 }
 
