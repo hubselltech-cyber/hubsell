@@ -103,7 +103,7 @@ MỘT shop, không theo cỡ bảng. Thuộc chặng 4 của kế hoạch quy m�
 - Màn local (shop thử 5.992 đơn, 6 hãng): tab Tất cả / Chờ xử lý / Đã xử lý, chọn J&T (21) → bảng 20 / 21 dòng
   đều J&T; bề ngang 1280 / 1366 / 1440 / 1700, bản tối. Ở 1440 chưa chọn hãng: hàng bộ lọc vẫn một dòng như trước.
 
-## 9. Ô lọc kiểu viên số (19/12/2026 chiều — commit + push theo lời anh "Commit và push")
+## 9. Ô lọc kiểu viên số (19/12/2026 chiều — LIVE `72ad9cd5`: máy chủ 15:00:47, web có bản mới lúc kiểm 15:01:29)
 
 Anh Trung: "Có phương án nào để màu các con số dễ nhìn hơn nhưng vẫn hài hòa không?" → em trình ba phương án, anh
 chọn hướng viên số và dặn: "Em đo thêm kích thước các màn hình. Cái này không được bị che khuất."
@@ -139,5 +139,10 @@ Hai lỗi đo ra và đã sửa trước khi báo: (1) ô đóng tràn khỏi th
 viên số bị cắt; (2) chế độ khóa cuộn mặc định của Base UI làm trang giật ngang 8–12 px lúc mở trên màn điện
 thoại → `modal={false}`.
 
-Chưa kiểm: Safari / Firefox, máy cảm ứng thật, production. Ảnh chụp toàn màn của khung trình duyệt không bắt
+Soi production 15:02 19/12 (Chrome, màn 1905×889, tài khoản shop 21.722 đơn — số thật): ô lọc là bản viên số, rộng
+212 px, danh sách mở trọn trong màn, trang không giật; tab Chờ xử lý 21 đơn = SPX 4 + J&T 15 + BEST 1 + 1 đơn chưa
+gán hãng; chọn J&T (viên 15) → bảng báo "15 đơn", bỏ lọc về "21 đơn". Lượt `GET /api/orders` 321–355 ms ở bốn tab
+(lượt đầu ngay sau khi máy chủ khởi động lại 4,15 giây). Phần "số thật trên shop có đơn" của mục 6 coi như đã thấy.
+
+Chưa kiểm: Safari / Firefox, máy cảm ứng thật, `EXPLAIN` câu gom trên production. Ảnh chụp toàn màn của khung trình duyệt không bắt
 được danh sách ngay sau khi mở — phải chụp vùng (zoom).
