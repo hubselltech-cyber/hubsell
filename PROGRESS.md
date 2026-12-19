@@ -6,11 +6,12 @@
 
 ---
 
-## Phiên 19/12 (tối) — Bấm "Tạo biên bản bàn giao" báo "Lỗi máy chủ nội bộ" — anh gửi ảnh: "Lỗi khi tạo biên bản bàn giao" — COMMIT + PUSH 19/12 tối (anh: "Commit và push")
+## Phiên 19/12 (tối) — Bấm "Tạo biên bản bàn giao" báo "Lỗi máy chủ nội bộ" — anh gửi ảnh: "Lỗi khi tạo biên bản bàn giao" — LIVE 20:43 19/12 (`26f05fca`) (anh: "Commit và push")
 
 - Gốc (đọc mã + đo máy dev): trong giao dịch lập biên bản, câu đọc lại đơn lọc trần theo `handoverSheetId` — cột không có chỉ mục → quét tuần tự cả bảng đơn của mọi shop trong giao dịch hạn 5 giây → `P2028` → 500. `EXPLAIN` máy dev: `Seq Scan on "Order"`.
 - Sửa: [backend/src/services/fulfillment/handover-sheet-claim.ts](backend/src/services/fulfillment/handover-sheet-claim.ts) (mới) đọc lại theo khóa chính + hạn giao dịch 30 giây chạy / 10 giây chờ kết nối (số tự chọn theo tiền lệ Bán tại quầy); [backend/src/routes/packing.ts](backend/src/routes/packing.ts) dùng câu mới. Không migration, web + app không đổi.
 - Kiểm: test HTTP mới 2 ca, `scripts/plan-fence.ts` thêm 2 mục (câu mới 1.273 trang / 500 đơn; ca tự kiểm bản cũ 9.440 trang = cả bảng giả), một tờ 500 đơn ở máy dev 0,43 giây, `tsc` + build backend xanh.
+- Lên production: push 20:41, `/health` đúng bản `26f05fca` lúc 20:43:55. CHƯA có lượt lập biên bản nào trên production sau khi sửa — chờ anh bấm lại.
 - CHƯA: đọc log production của lượt lỗi (công cụ chặn em mở trang Logs Render) — chưa loại được khả năng lỗi do hết 2 giây chờ kết nối; bấm thử trên production.
 - Thấy thêm, chưa sửa: số biên bản có thể trùng 4 ký tự cuối (1 / 65.536 mỗi cặp cùng shop cùng ngày); lập nhiều hãng mà tờ sau lỗi thì trả 500 dù tờ đầu đã ghi.
 - Chi tiết: [docs/DONG-GOI-BAN-GIAO.md](docs/DONG-GOI-BAN-GIAO.md) mục 11.

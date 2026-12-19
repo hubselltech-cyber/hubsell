@@ -287,7 +287,7 @@ Tệp: `frontend/src/lib/pick-groups.ts` (+ test), `components/orders/pick-produ
 
 **Kiểm:** 5 test trên database máy dev (`order-line-sku-refill-db.test.ts`). Toàn bộ test máy chủ còn 7 cái hỏng giống hệt bản chưa sửa.
 
-## 11. Bấm "Tạo biên bản bàn giao" báo "Lỗi máy chủ nội bộ" (19/12/2026) — COMMIT + PUSH 19/12 tối
+## 11. Bấm "Tạo biên bản bàn giao" báo "Lỗi máy chủ nội bộ" (19/12/2026) — LIVE 20:43 19/12 (`26f05fca`)
 
 **Anh Trung gửi ảnh 19/12:** web hiện thông báo đỏ "Lỗi máy chủ nội bộ" khi tạo biên bản bàn giao.
 
@@ -315,6 +315,7 @@ Tệp: `frontend/src/lib/pick-groups.ts` (+ test), `components/orders/pick-produ
 
 ### 11.4 CHƯA làm / chưa kiểm
 
+- Bản sửa lên production: push 20:41, máy chủ `/health` trả đúng bản `26f05fca` lúc 20:43:55 19/12 (hỏi mỗi 30 giây; 20:43:24 còn bản cũ). Mới kiểm tới đó — CHƯA có lượt lập biên bản nào trên production sau khi sửa (em không tự bấm: lập biên bản là ghi vào đơn thật của shop).
 - Chưa đọc log production của lượt lỗi; chưa bấm thử trên production sau khi sửa.
 - Thấy khi đọc mã, CHƯA sửa: số biên bản `BG-yyMMdd-XXXX` lấy 4 ký tự cuối của mã ngẫu nhiên và có ràng buộc duy nhất theo (chủ shop, số). Hai tờ cùng shop cùng ngày trùng 4 ký tự (xác suất 1 / 65.536 mỗi cặp) thì lượt lập cũng ra 500.
 - Thấy khi đọc mã, CHƯA sửa: lập nhiều hãng một lượt, tờ đầu ghi xong mà tờ sau lỗi thì khách nhận 500 dù tờ đầu đã có. Tờ đó vẫn mở được từ dòng đơn (nhãn biên bản trên dòng).
