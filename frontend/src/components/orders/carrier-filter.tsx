@@ -1,17 +1,39 @@
-import { NativeSelect } from "@/components/ui/native-select";
-import { CARRIER_OPTIONS, carrierOptionLabel } from "@/lib/carrier-meta";
+"use client";
 
-/** Dòng "không lọc" — cũng là chữ định bề rộng ô khi chưa chọn hãng nào. */
-const ALL_CARRIERS_LABEL = "Tất cả đơn vị vận chuyển";
+import { Select } from "@base-ui/react/select";
+import { ChevronDownIcon } from "lucide-react";
+
+import { CARRIER_OPTIONS } from "@/lib/carrier-meta";
+import { formatNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+/** Dòng "không lọc" — cùng chữ với khóa ALL máy chủ trả trong carrierCounts. */
+const ALL = "ALL";
+const ROWS: { value: string; label: string }[] = [
+  { value: ALL, label: "Tất cả đơn vị vận chuyển" },
+  ...CARRIER_OPTIONS,
+];
+
+/** Viên số — cùng khuôn với viên đếm trên tab (components/ui/page-tabs.tsx). */
+const PILL = "rounded-full px-1.5 py-0.5 text-xs font-semibold tabular-nums";
 
 /**
- * Ô lọc hãng vận chuyển của màn Đơn hàng (19/12/2026). Mỗi hãng kèm số đơn bảng sẽ hiện khi chọn hãng đó —
- * máy chủ đếm trong tab + các bộ lọc đang bật, không theo chính lọc hãng (OrderListResponse.carrierCounts).
+ * Ô lọc hãng vận chuyển của màn Đơn hàng (19/12/2026, docs/DON-HANG-SO-DEM-THEO-HANG.md).
  *
- * Bề rộng do trình duyệt tự đo, hết đoán theo font (w-52 rồi w-56 vẫn cắt "Tất cả đơn vị vận chuyển" trên
- * máy anh Trung 08/09 vì font thật rộng hơn font headless em đo) — và đo theo lựa chọn ĐANG CHỌN
- * (sizeToText): option nay kèm số đơn, đo theo option dài nhất thì ô nở thêm ~36 px, đẩy cụm Sắp xếp xuống
- * dòng ở màn 1440.
+ * Mỗi dòng kèm số đơn bảng sẽ hiện khi chọn dòng đó — máy chủ đếm trong tab + các bộ lọc đang bật, không theo
+ * chính lọc hãng (OrderListResponse.carrierCounts). Số là một viên riêng ở mép phải, cùng kiểu với viên đếm trên
+ * tab: dòng đang chọn viên màu chính, hãng có đơn viên xám, hãng 0 đơn mờ cả dòng.
+ *
+ * Dựng trên Select của Base UI chứ không dùng thẻ <select> gốc: thẻ gốc chỉ cho một màu cho cả dòng nên không
+ * tách được con số. Base UI lo bàn phím (↑ ↓ Home End Enter Esc, gõ chữ để nhảy tới hãng) và tự lật / thu
+ * danh sách khi sát mép màn; danh sách cao quá chỗ trống thì cuộn bên trong, không tràn khỏi màn.
+ *
+ * Ô đóng chưa chọn hãng chỉ hiện chữ, không kèm viên — rộng đúng bằng ô <select> cũ nên hàng bộ lọc không
+ * xuống dòng sớm hơn ở màn 1440.
+ *
+ * Con số không bao giờ được khuất (đo 19/12/2026 từ 320 tới 1920 px, số tới 7 chữ số): ô đóng và danh sách
+ * không rộng quá chỗ chứa nó; thiếu chỗ thì TÊN HÃNG co lại bằng dấu "…", viên số và mũi tên giữ nguyên.
+ * modal={false}: bản khóa cuộn trang của Base UI làm trang giật ngang 8–12 px trên màn điện thoại lúc mở.
  */
 export function CarrierFilter({
   value,
@@ -24,24 +46,74 @@ export function CarrierFilter({
   counts?: Record<string, number>;
   onChange: (value: string) => void;
 }) {
-  const options = CARRIER_OPTIONS.map((o) => ({
-    value: o.value as string,
-    label: carrierOptionLabel(o.label, counts?.[o.value]),
-  }));
+  const current = ROWS.some((r) => r.value === value) ? value : ALL;
+  const selected = ROWS.find((r) => r.value === current) ?? ROWS[0];
+  const selectedCount = current === ALL ? undefined : counts?.[current];
+
   return (
-    <NativeSelect
-      className="w-auto shrink-0"
-      sizeToText={options.find((o) => o.value === value)?.label ?? ALL_CARRIERS_LABEL}
-      aria-label="Lọc theo đơn vị vận chuyển"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      <option value="">{ALL_CARRIERS_LABEL}</option>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </NativeSelect>
+    <Select.Root modal={false} value={current} onValueChange={(next) => onChange(!next || next === ALL ? "" : next)}>
+      <Select.Trigger
+        aria-label="Lọc theo đơn vị vận chuyển"
+        className={cn(
+          // Cùng khuôn với NativeSelect để đứng cạnh các ô lọc khác không lệch (cao 36, viền, bo, mũi tên).
+          "flex h-9 max-w-full min-w-0 shrink-0 cursor-default items-center gap-1.5 whitespace-nowrap rounded-lg border border-input bg-background pl-3 pr-2.5 text-base shadow-xs outline-none transition-colors md:text-sm",
+          "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:border-ring"
+        )}
+      >
+        <span className="min-w-0 truncate">{selected.label}</span>
+        {selectedCount != null && (
+          <span className={cn(PILL, "shrink-0 bg-primary text-primary-foreground")}>{formatNumber(selectedCount)}</span>
+        )}
+        <Select.Icon className="flex shrink-0">
+          <ChevronDownIcon className="size-4 text-muted-foreground" />
+        </Select.Icon>
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          alignItemWithTrigger={false}
+          className="isolate z-50"
+        >
+          <Select.Popup
+            className={cn(
+              "max-h-(--available-height) max-w-(--available-width) min-w-(--anchor-width) origin-(--transform-origin) overflow-y-auto rounded-lg bg-popover p-1 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100",
+              "data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+            )}
+          >
+            {ROWS.map((row) => {
+              const count = counts?.[row.value];
+              const isSelected = row.value === current;
+              return (
+                <Select.Item
+                  key={row.value}
+                  value={row.value}
+                  className={cn(
+                    "flex cursor-default items-center justify-between gap-4 rounded-md px-2 py-1.5 outline-none select-none data-highlighted:bg-muted",
+                    isSelected && "font-medium",
+                    count === 0 && !isSelected && "text-muted-foreground"
+                  )}
+                >
+                  <Select.ItemText className="min-w-0 truncate">{row.label}</Select.ItemText>
+                  {count != null && (
+                    <span
+                      className={cn(
+                        PILL,
+                        "shrink-0",
+                        isSelected ? "bg-primary text-primary-foreground" : count > 0 && "bg-muted text-foreground"
+                      )}
+                    >
+                      {formatNumber(count)}
+                    </span>
+                  )}
+                </Select.Item>
+              );
+            })}
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>
   );
 }

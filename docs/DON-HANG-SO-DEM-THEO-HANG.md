@@ -45,9 +45,9 @@ Không làm bảng đếm sẵn (bản sao dễ trôi lệch — đã rút ở K
   cũ cũng không lọc ra được, chưa đổi.
 - `GET /api/orders` trả thêm `carrierCounts` (khóa `EXPRESS` + mọi mã `Carrier`, hãng không có đơn = 0); `total`
   và `counts` giữ nguyên khóa cũ. Số "khách xin hủy" vẫn là câu riêng (chỉ mục một phần sẵn có).
-- Web: `frontend/src/components/orders/carrier-filter.tsx` (ô lọc tách khỏi trang) + `carrierOptionLabel` ở
-  `lib/carrier-meta.ts`. Chưa có số (đang tải, máy chủ cũ) thì chỉ hiện tên. Ô đóng rộng theo lựa chọn đang
-  chọn (`NativeSelect sizeToText`) — đo theo dòng dài nhất thì ô nở 36 px và đẩy cụm Sắp xếp xuống dòng ở 1440.
+- Web: `frontend/src/components/orders/carrier-filter.tsx` (ô lọc tách khỏi trang). Chưa có số (đang tải, máy
+  chủ cũ) thì chỉ hiện tên. Bản LIVE 14:33 19/12 là thẻ `<select>` gốc, số nằm trong chữ "SPX Express (100)";
+  bản viên số ở mục 9 thay nó.
 - App mobile: chưa đụng. Máy chủ đã trả `carrierCounts`, app gắn số vào chip hãng ở bản build sau nếu anh muốn.
 
 ## 4. Số đo ở máy (Postgres 17.10, dữ liệu giả 1,24 triệu đơn: 300 shop nền × 2.000 đơn + shop 600.000 đơn trên 3 gian + shop 40.000 đơn)
@@ -102,3 +102,42 @@ MỘT shop, không theo cỡ bảng. Thuộc chặng 4 của kế hoạch quy m�
 - Cả bộ vitest backend: 4.161 xanh / 9 đỏ ở 6 tệp (sổ cái, xóa gian, mẫu vận đơn, biến cấp module) — không tệp nào import mã vừa sửa; chưa chạy lại trên bản sạch để khẳng định cả 9 đều đỏ từ trước.
 - Màn local (shop thử 5.992 đơn, 6 hãng): tab Tất cả / Chờ xử lý / Đã xử lý, chọn J&T (21) → bảng 20 / 21 dòng
   đều J&T; bề ngang 1280 / 1366 / 1440 / 1700, bản tối. Ở 1440 chưa chọn hãng: hàng bộ lọc vẫn một dòng như trước.
+
+## 9. Ô lọc kiểu viên số (19/12/2026 chiều — commit + push theo lời anh "Commit và push")
+
+Anh Trung: "Có phương án nào để màu các con số dễ nhìn hơn nhưng vẫn hài hòa không?" → em trình ba phương án, anh
+chọn hướng viên số và dặn: "Em đo thêm kích thước các màn hình. Cái này không được bị che khuất."
+
+- Thẻ `<select>` gốc chỉ cho một màu cho cả dòng nên không tách được con số → ô lọc dựng lại trên `Select` của
+  Base UI (thư viện giao diện trang đang dùng; chưa thêm thư viện nào). Bàn phím do Base UI lo: Enter / ↓ mở,
+  ↑ ↓ Home End, gõ chữ nhảy tới hãng, Enter chọn, Esc đóng.
+- Số là viên riêng ở mép phải, cùng khuôn với viên đếm trên tab: dòng đang chọn viên màu chính (theo màu giao
+  diện khách chọn), hãng có đơn viên xám chữ đậm, hãng 0 đơn mờ cả dòng, không viên.
+- Dòng "Tất cả đơn vị vận chuyển" cũng có số: máy chủ trả thêm khóa `ALL` trong `carrierCounts` (số đơn khi bỏ
+  lọc hãng, gồm cả đơn chưa gán hãng). Máy chủ cũ không trả thì dòng đó không có viên.
+- Ô đóng chưa chọn hãng chỉ hiện chữ (rộng 212 px, bằng ô `<select>` cũ → hàng bộ lọc ở 1440 vẫn một dòng);
+  chọn hãng thì kèm viên số. `NativeSelect sizeToText` của bản trước đã gỡ, tệp về đúng bản gốc;
+  `carrierOptionLabel` cũng gỡ.
+- Luật "con số không được khuất": ô đóng và danh sách không rộng quá chỗ chứa (`max-w-full`,
+  `max-w-(--available-width)`); thiếu chỗ thì TÊN HÃNG co bằng "…", viên số và mũi tên giữ nguyên. Danh sách sát
+  đáy màn thì tự lật lên trên; cao quá chỗ trống thì cuộn bên trong (`max-h-(--available-height)`).
+
+### Đo (bản local, Chromium; mỗi ca: ô và danh sách nằm trọn trong màn, từng tên + từng viên số bấm trúng chính nó — không bị phần tử nào đè, không tràn, không cắt)
+
+| Cỡ màn | Tab đã đo | Danh sách | Kết quả |
+|---|---|---|---|
+| 1920×1080, 1700×900, 1536×864, 1440×900 | Tất cả, Chờ xử lý, Đã xử lý | mở xuống | đạt; hàng bộ lọc một dòng |
+| 1366×768, 1280×720, 1024×768 | cả ba | mở xuống | đạt; hàng bộ lọc hai dòng (như trước khi có số) |
+| 1366×600, 1280×620, 1280×520 | cả ba | xuống hoặc lật lên, cuộn bên trong | đạt |
+| 820×1180, 768×1024 | cả ba | mở xuống | đạt |
+| 390×844, 375×667, 360×640, 320×568 | cả ba | xuống hoặc lật lên | đạt |
+| 7 cỡ từ 320 tới 1920, số giả 7 chữ số, hãng tên dài nhất đang chọn | Đã xử lý | theo cỡ màn | đạt; ở 320 và 360 tên hãng trên ô co "…", số đủ |
+| 1280×720, đang tích đơn (thanh thao tác hàng loạt nổi ở đáy) | Đã xử lý | mở xuống, nằm TRÊN thanh | đạt |
+| 1440×900 bản tối | Đã xử lý | mở xuống | đạt |
+
+Hai lỗi đo ra và đã sửa trước khi báo: (1) ô đóng tràn khỏi thẻ ở 320–360 px khi hãng tên dài + số 7 chữ số,
+viên số bị cắt; (2) chế độ khóa cuộn mặc định của Base UI làm trang giật ngang 8–12 px lúc mở trên màn điện
+thoại → `modal={false}`.
+
+Chưa kiểm: Safari / Firefox, máy cảm ứng thật, production. Ảnh chụp toàn màn của khung trình duyệt không bắt
+được danh sách ngay sau khi mở — phải chụp vùng (zoom).

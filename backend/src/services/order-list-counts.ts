@@ -12,7 +12,8 @@
 //   total            mọi bộ lọc đang bật.
 //   counts[tab]      BỎ lọc trạng thái + lọc in / gói, GIỮ lọc hãng — không thì chỉ tab đang mở có số.
 //   counts[chip]     tab Đã xử lý, mỗi chip đè lọc in / gói bằng điều kiện của chính nó, GIỮ lọc hãng.
-//   carrierCounts    BỎ lọc hãng, GIỮ trạng thái + in / gói — bấm vào hãng nào thì bảng ra đúng số đó.
+//   carrierCounts    BỎ lọc hãng, GIỮ trạng thái + in / gói — bấm vào dòng nào của ô lọc hãng thì bảng ra đúng
+//                    số đó (khóa ALL = dòng "mọi hãng").
 //
 // Bộ lọc dùng lại nguyên orderListFilterSql (services/order-list.ts) nên không có bản luật lọc thứ ba;
 // test db so từng con số với đường Prisma orderListWhere (__tests__/order-list-db.test.ts).
@@ -37,12 +38,14 @@ export interface OrderCountCell {
 
 /** Giá trị "nhóm hỏa tốc" của ô lọc hãng — cùng chữ với ?carrier=EXPRESS. */
 export const EXPRESS_CARRIER_KEY = "EXPRESS";
+/** Dòng "mọi hãng" của ô lọc hãng — số đơn khi bỏ lọc hãng (gồm cả đơn chưa gán hãng). */
+export const ALL_CARRIERS_KEY = "ALL";
 
 export interface OrderListCounts {
   total: number;
   /** ALL + từng trạng thái có đơn + ba chip PROCESSED_* (khóa mà web và app đang đọc). */
   counts: Record<string, number>;
-  /** EXPRESS + mọi mã hãng (hãng không có đơn = 0). Đơn chưa gán hãng không thuộc khóa nào. */
+  /** ALL + EXPRESS + mọi mã hãng (hãng không có đơn = 0). Đơn chưa gán hãng chỉ nằm trong ALL. */
   carrierCounts: Record<string, number>;
 }
 
@@ -89,7 +92,7 @@ export function foldOrderListCounts(cells: OrderCountCell[], f: OrderListFilters
 
   const chips: Record<PrintedState, number> = { no: 0, yes: 0, packed: 0 };
   const counts: Record<string, number> = { ALL: 0 };
-  const carrierCounts: Record<string, number> = { [EXPRESS_CARRIER_KEY]: 0 };
+  const carrierCounts: Record<string, number> = { [ALL_CARRIERS_KEY]: 0, [EXPRESS_CARRIER_KEY]: 0 };
   for (const carrier of Object.values(Carrier)) carrierCounts[carrier] = 0;
   let total = 0;
 
@@ -101,6 +104,7 @@ export function foldOrderListCounts(cells: OrderCountCell[], f: OrderListFilters
       if (inStatus(c) && inPrinted(c)) total += c.n;
     }
     if (inStatus(c) && inPrinted(c)) {
+      carrierCounts[ALL_CARRIERS_KEY] += c.n;
       if (c.express) carrierCounts[EXPRESS_CARRIER_KEY] += c.n;
       if (c.carrier) carrierCounts[c.carrier] += c.n;
     }

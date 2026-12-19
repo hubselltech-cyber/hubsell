@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { Carrier, ShippingStatus } from "@prisma/client";
 import { parseOrderListFilters } from "../order-list";
-import { EXPRESS_CARRIER_KEY, foldOrderListCounts, type OrderCountCell } from "../order-list-counts";
+import { ALL_CARRIERS_KEY, EXPRESS_CARRIER_KEY, foldOrderListCounts, type OrderCountCell } from "../order-list-counts";
 
 const cell = (
   status: ShippingStatus,
@@ -39,6 +39,7 @@ describe("foldOrderListCounts", () => {
       PROCESSED_PACKED: 30,
     });
     expect(r.carrierCounts).toEqual({
+      [ALL_CARRIERS_KEY]: 1252,
       [EXPRESS_CARRIER_KEY]: 7,
       SPX: 137,
       GHTK: 0,
@@ -54,6 +55,8 @@ describe("foldOrderListCounts", () => {
   it("tab Chờ xử lý: số theo hãng chỉ tính đơn của tab; đơn hỏa tốc vừa ở nhóm Hỏa tốc vừa ở hãng của nó", () => {
     const r = foldOrderListCounts(CELLS, parseOrderListFilters({ shippingStatus: "PENDING" }));
     expect(r.total).toBe(192);
+    // Dòng "mọi hãng" = cả tab, gồm 5 đơn chưa gán hãng (tổng các hãng thì không).
+    expect(r.carrierCounts[ALL_CARRIERS_KEY]).toBe(192);
     expect(r.carrierCounts.SPX).toBe(107);
     expect(r.carrierCounts.JT).toBe(80);
     expect(r.carrierCounts[EXPRESS_CARRIER_KEY]).toBe(7);
@@ -66,6 +69,7 @@ describe("foldOrderListCounts", () => {
     const base = foldOrderListCounts(CELLS, parseOrderListFilters({ shippingStatus: "PROCESSED" }));
     const r = foldOrderListCounts(CELLS, parseOrderListFilters({ shippingStatus: "PROCESSED", carrier: "SPX" }));
     expect(r.total).toBe(30);
+    expect(r.carrierCounts[ALL_CARRIERS_KEY]).toBe(60);
     expect(r.counts.PENDING).toBe(107);
     expect(r.counts.PROCESSED).toBe(30);
     expect(r.counts.DELIVERED).toBeUndefined();

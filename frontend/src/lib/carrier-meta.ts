@@ -1,5 +1,4 @@
 import type { Carrier } from "@/lib/api";
-import { formatNumber } from "@/lib/format";
 
 /**
  * Nhãn hiển thị của các đơn vị vận chuyển.
@@ -29,14 +28,6 @@ export const CARRIER_OPTIONS: { value: Carrier | typeof EXPRESS_FILTER_VALUE; la
     label: CARRIER_META[value].label,
   })),
 ];
-
-/**
- * Chữ của một dòng trong ô lọc hãng: tên hãng kèm số đơn, vd "SPX Express (100)". Chưa có số (đang tải lần
- * đầu, máy chủ cũ) thì chỉ hiện tên — không hiện "(0)" khi chưa biết.
- */
-export function carrierOptionLabel(label: string, count: number | undefined): string {
-  return count == null ? label : `${label} (${formatNumber(count)})`;
-}
 
 /** Nhãn an toàn cho đơn chưa được gán hãng vận chuyển. */
 export function carrierLabel(carrier: Carrier | null): string {

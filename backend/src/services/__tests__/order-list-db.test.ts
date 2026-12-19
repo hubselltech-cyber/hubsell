@@ -21,7 +21,7 @@ import {
   restOrderIdsPage,
   restOrderWhere,
 } from "../order-list";
-import { EXPRESS_CARRIER_KEY, orderListCounts } from "../order-list-counts";
+import { ALL_CARRIERS_KEY, EXPRESS_CARRIER_KEY, orderListCounts } from "../order-list-counts";
 
 const dbReady: boolean = await (async () => {
   try {
@@ -232,7 +232,8 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
 
   // ===== SỐ ĐẾM CỦA MÀN (19/12/2026, services/order-list-counts.ts) =====
   // Một câu gom thay năm câu đếm; đối chứng là chính các câu Prisma route chạy trước đó, cộng một luật mới:
-  // số cạnh từng hãng trong ô lọc = số đơn bảng hiện ra khi bấm vào hãng đó (các bộ lọc khác giữ nguyên).
+  // số cạnh từng dòng của ô lọc hãng (kể cả dòng "mọi hãng") = số đơn bảng hiện ra khi bấm vào dòng đó, các
+  // bộ lọc khác giữ nguyên.
   it("số đếm một câu gom khớp đường Prisma: tổng, tab, ba chip Đã xử lý, từng hãng vận chuyển", async () => {
     const scopes: Record<string, ChannelScope> = {
       "cả shop": { userId: owner },
@@ -256,7 +257,7 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
       const f = parseOrderListFilters(query);
       for (const [sname, scope] of Object.entries(scopes)) {
         const where = orderListWhere(scope, f);
-        const [got, total, byStatus, notPrinted, printed, packed, ...perCarrier] = await Promise.all([
+        const [got, total, byStatus, notPrinted, printed, packed, anyCarrier, ...perCarrier] = await Promise.all([
           orderListCounts(scope, f),
           prisma.order.count({ where }),
           prisma.order.groupBy({
@@ -273,6 +274,7 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
           prisma.order.count({
             where: { ...where, shippingStatus: ShippingStatus.PROCESSED, labelPrintedAt: undefined, packingDoneAt: { not: null } },
           }),
+          prisma.order.count({ where: orderListWhere(scope, { ...f, carrier: null }) }),
           ...carrierKeys.map((carrier) =>
             prisma.order.count({ where: orderListWhere(scope, { ...f, carrier: carrier as OrderListFilters["carrier"] }) })
           ),
@@ -285,7 +287,10 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
         wantCounts.PROCESSED_NOT_PRINTED = notPrinted;
         wantCounts.PROCESSED_PRINTED = printed;
         wantCounts.PROCESSED_PACKED = packed;
-        const wantCarriers = Object.fromEntries(carrierKeys.map((k, i) => [k, perCarrier[i]]));
+        const wantCarriers = {
+          [ALL_CARRIERS_KEY]: anyCarrier,
+          ...Object.fromEntries(carrierKeys.map((k, i) => [k, perCarrier[i]])),
+        };
         const label = fname + " · " + sname;
         expect(got.total, label + " · tổng").toBe(total);
         expect(got.counts, label + " · tab + chip").toEqual(wantCounts);
