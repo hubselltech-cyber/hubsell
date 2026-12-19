@@ -41,6 +41,7 @@ import { LEDGER_FORMULA_VERSION } from "../src/lib/order-ledger";
 import { parseOrderListFilters, restOrderNewestSql, scopeChannelsSql } from "../src/services/order-list";
 import { orderCountCellsSql } from "../src/services/order-list-counts";
 import { returnCodeOrdersSql } from "../src/services/order-return-codes";
+import { claimedOrderIdsSql } from "../src/services/fulfillment/handover-sheet-claim";
 
 const SCHEMA = "planfence";
 const REUSE = process.argv.includes("--reuse");
@@ -273,6 +274,10 @@ const RC_HIT = "RC0000000001234";
 const rcList = (query: Record<string, unknown>) =>
   restOrderNewestSql(RC_SCOPE, { ...parseOrderListFilters(query), searchOrderIds: ["pf-o-big-1234"] }, 0, 300, Boolean(query.shippingStatus));
 
+// ── Biên bản bàn giao: một tờ đầy = 500 đơn của shop 40.000 đơn ──
+const HS_SHEET = "pf-hs-khong-co";
+const HS_ORDER_IDS = Array.from({ length: 500 }, (_, i) => `pf-o-big-${i * 80 + 1}`);
+
 // Số đo lúc viết (12/12/2026, Postgres 17.10 ở máy) ghi cạnh từng trần: biết giá trị / kế hoạch chung.
 const CHECKS: Check[] = [
   // ── Cảnh báo cháy hàng (services/ops-alerts.ts, lát 4.2) ──
@@ -295,6 +300,14 @@ const CHECKS: Check[] = [
   { name: "số đếm màn Đơn hàng — shop nền 1.200 đơn, tab Chờ xử lý", sql: () => orderCountCellsSql({ userId: BACKGROUND }, parseOrderListFilters({ shippingStatus: "PENDING" })), maxPages: 400 },
   { name: "số đếm màn Đơn hàng — shop nền, lọc Hỏa tốc + ô tìm", sql: () => orderCountCellsSql({ userId: BACKGROUND }, parseOrderListFilters({ carrier: "EXPRESS", search: "x" })), maxPages: 400 },
   { name: "số đếm màn Đơn hàng — shop 40.000 đơn (đọc hết đơn của shop; chỉ in)", sql: () => orderCountCellsSql({ userId: BIG_NO_WH }, parseOrderListFilters({})) },
+  // ── Biên bản bàn giao (services/fulfillment/handover-sheet-claim.ts, 19/12/2026): câu đọc lại "đơn vừa giành"
+  //    chạy TRONG giao dịch lập biên bản, tờ đầy 500 đơn. Đo lúc viết: 1.273 / 1.273 trang (≈ 2,5 trang mỗi đơn,
+  //    không theo cỡ bảng). Trần 4.000 = khoảng 3 lần số đo, và phải nằm DƯỚI cỡ cả bảng đơn giả (9.440 trang) ──
+  { name: "biên bản bàn giao — đọc lại 500 đơn vừa giành (theo khóa chính)", sql: () => claimedOrderIdsSql(HS_SHEET, HS_ORDER_IDS), maxPages: 4000 },
+  // TỰ KIỂM: bản 01/11 lọc trần theo "handoverSheetId" (cột không có chỉ mục) quét tuần tự cả bảng đơn — khách
+  // nhận "Lỗi máy chủ nội bộ" khi bấm Tạo biên bản bàn giao (19/12/2026). Hàng rào phải bắt được. Đo: 9.440 trang
+  // = cả bảng đơn giả 352.750 dòng (dòng giả rất hẹp; bảng thật rộng hơn nhiều lần).
+  { name: "TỰ KIỂM: bản cũ lọc trần theo handoverSheetId phải bị bắt", sql: () => Prisma.sql`SELECT o."id" FROM "Order" o WHERE o."handoverSheetId" = ${HS_SHEET}`, genericMustExceed: 8000 },
   // ── Sổ cái đơn (services/order-ledger.ts) ──
   // Câu đang chạy chưa có trần: nó lội qua mục chỉ mục chết (ca thật 12/12/2026), chưa có cách sửa an toàn.
   { name: "sổ sạch chưa — câu đang chạy, 300.000 mục chỉ mục chết (chỉ in)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) },

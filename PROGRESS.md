@@ -6,6 +6,17 @@
 
 ---
 
+## Phiên 19/12 (tối) — Bấm "Tạo biên bản bàn giao" báo "Lỗi máy chủ nội bộ" — anh gửi ảnh: "Lỗi khi tạo biên bản bàn giao" — COMMIT + PUSH 19/12 tối (anh: "Commit và push")
+
+- Gốc (đọc mã + đo máy dev): trong giao dịch lập biên bản, câu đọc lại đơn lọc trần theo `handoverSheetId` — cột không có chỉ mục → quét tuần tự cả bảng đơn của mọi shop trong giao dịch hạn 5 giây → `P2028` → 500. `EXPLAIN` máy dev: `Seq Scan on "Order"`.
+- Sửa: [backend/src/services/fulfillment/handover-sheet-claim.ts](backend/src/services/fulfillment/handover-sheet-claim.ts) (mới) đọc lại theo khóa chính + hạn giao dịch 30 giây chạy / 10 giây chờ kết nối (số tự chọn theo tiền lệ Bán tại quầy); [backend/src/routes/packing.ts](backend/src/routes/packing.ts) dùng câu mới. Không migration, web + app không đổi.
+- Kiểm: test HTTP mới 2 ca, `scripts/plan-fence.ts` thêm 2 mục (câu mới 1.273 trang / 500 đơn; ca tự kiểm bản cũ 9.440 trang = cả bảng giả), một tờ 500 đơn ở máy dev 0,43 giây, `tsc` + build backend xanh.
+- CHƯA: đọc log production của lượt lỗi (công cụ chặn em mở trang Logs Render) — chưa loại được khả năng lỗi do hết 2 giây chờ kết nối; bấm thử trên production.
+- Thấy thêm, chưa sửa: số biên bản có thể trùng 4 ký tự cuối (1 / 65.536 mỗi cặp cùng shop cùng ngày); lập nhiều hãng mà tờ sau lỗi thì trả 500 dù tờ đầu đã ghi.
+- Chi tiết: [docs/DONG-GOI-BAN-GIAO.md](docs/DONG-GOI-BAN-GIAO.md) mục 11.
+
+---
+
 ## Phiên 19/12 (trưa) — Màn Đơn hàng: số đơn cạnh từng hãng vận chuyển trong ô lọc — anh: "update thêm số lượng đơn hàng ngay sau các đơn vị vận chuyển… khảo sát phương án để làm chuẩn, code sạch sẽ, chú ý mô hình lớn, đảm bảo mô hình tree" — LIVE 14:33 19/12 `4d70697a` máy chủ + web (anh: "Làm xong rồi thì dọn dẹp, commit và push luôn nhé"); chưa đo production
 
 - Tài liệu: [docs/DON-HANG-SO-DEM-THEO-HANG.md](docs/DON-HANG-SO-DEM-THEO-HANG.md) (ba phương án, số đo, phần chưa kiểm).

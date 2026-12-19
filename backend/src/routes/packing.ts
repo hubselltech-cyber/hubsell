@@ -32,6 +32,10 @@ import {
   type HandoverSheetDoc,
   type HandoverSheetLine,
 } from "../services/fulfillment/handover-sheet-pdf";
+import {
+  HANDOVER_TX_OPTIONS,
+  claimedOrderIdsSql,
+} from "../services/fulfillment/handover-sheet-claim";
 
 const router = Router();
 
@@ -295,15 +299,20 @@ router.post("/handover-sheets", async (req: AuthRequest, res, next) => {
             createdAt: now,
           },
         });
+        const groupIds = group.map((o) => o.id);
         await tx.order.updateMany({
-          where: { id: { in: group.map((o) => o.id) }, handoverSheetId: null },
+          where: { id: { in: groupIds }, handoverSheetId: null },
           data: { handoverSheetId: id },
         });
-        const claimed = await tx.order.findMany({
-          where: { handoverSheetId: id },
-          select: SCAN_SELECT,
-          orderBy: { packingDoneAt: "asc" },
-        });
+        // Đọc lại theo KHÓA CHÍNH của các đơn trong nhóm — KHÔNG lọc trần theo handoverSheetId (cột
+        // không có chỉ mục, lọc trần là quét cả bảng đơn trong giao dịch; xem handover-sheet-claim.ts).
+        const claimedIds = new Set(
+          (
+            await tx.$queryRaw<{ id: string }[]>(claimedOrderIdsSql(id, groupIds))
+          ).map((o) => o.id),
+        );
+        // `group` giữ thứ tự packingDoneAt tăng dần của câu đọc ứng viên.
+        const claimed = group.filter((o) => claimedIds.has(o.id));
         if (claimed.length === 0) {
           await tx.handoverSheet.delete({ where: { id } });
           return null;
@@ -320,7 +329,7 @@ router.post("/handover-sheets", async (req: AuthRequest, res, next) => {
           },
         });
         return { id, code, carrierLabel, orderCount: lines.length };
-      });
+      }, HANDOVER_TX_OPTIONS);
       if (result) created.push(result);
     }
 

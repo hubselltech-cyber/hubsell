@@ -286,3 +286,35 @@ Tệp: `frontend/src/lib/pick-groups.ts` (+ test), `components/orders/pick-produ
 **Chạy bù:** danh mục đã có SKU từ trước bản sửa thì lượt kéo không thấy "vừa đổi mã" → `npx tsx scripts/order-line-sku-refill.ts <channelId>` (chỉ đếm), thêm `--apply` để ghi. Gian của khách ĐÃ chạy ~14:55 17/12: ghi 13 / 37 dòng, đếm lại còn 0, mọi dòng khớp danh mục; 24 dòng còn lại thuộc sản phẩm chưa có SKU trên Shopee lúc 14:26.
 
 **Kiểm:** 5 test trên database máy dev (`order-line-sku-refill-db.test.ts`). Toàn bộ test máy chủ còn 7 cái hỏng giống hệt bản chưa sửa.
+
+## 11. Bấm "Tạo biên bản bàn giao" báo "Lỗi máy chủ nội bộ" (19/12/2026) — COMMIT + PUSH 19/12 tối
+
+**Anh Trung gửi ảnh 19/12:** web hiện thông báo đỏ "Lỗi máy chủ nội bộ" khi tạo biên bản bàn giao.
+
+### 11.1 Gốc — mức chắc
+
+- **Chắc (đọc mã + đo ở máy dev):** trong giao dịch lập biên bản, câu đọc lại "đơn vừa giành được" lọc trần `WHERE "handoverSheetId" = <mã tờ>`. Cột này KHÔNG có chỉ mục (chỉ có chỉ mục một phần cho tập `handoverSheetId IS NULL`, mục 2.1) nên Postgres quét tuần tự **cả bảng đơn của mọi shop**. `EXPLAIN` ở máy dev: `Seq Scan on "Order"`, bỏ 32.336 / 32.336 dòng. Hàng rào `scripts/plan-fence.ts` trên bảng giả 352.750 đơn: câu cũ chạm 9.440 trang (= cả bảng), câu mới 1.273 trang cho 500 đơn.
+- **Chắc:** giao dịch đó dùng hạn mặc định của Prisma (5 giây chạy, 2 giây chờ kết nối); vượt là lỗi `P2028`, trình xử lý lỗi chung trả 500 "Lỗi máy chủ nội bộ". Giao dịch lùi sạch nên không có biên bản dở.
+- **CHƯA xác nhận trên production:** chưa đọc được dòng `[Lỗi API]` của lượt khách bấm (công cụ chặn em mở trang Logs của Render tối 19/12). Còn một khả năng khác cho cùng thông báo: hết 2 giây chờ kết nối vì bể 5 kết nối đang bận (`P2028` "Unable to start a transaction", việc đang theo ở docs KIEN-TRUC mục 10.1). Bản sửa xử lý cả hai, nhưng lỗi thật là cái nào thì phải xem log.
+- Suy ra, chưa đo: bản 01/11 chạy được lúc bảng đơn còn nhỏ, lượt quét dài dần theo cỡ bảng (database 10,7 GB, đĩa chạm trần đọc — ghi ở ha-tang) tới lúc vượt 5 giây. Chưa biết biên bản cuối cùng lập được trên production là ngày nào.
+
+### 11.2 Đã sửa
+
+- `backend/src/services/fulfillment/handover-sheet-claim.ts` (mới): `claimedOrderIdsSql(sheetId, orderIds)` đọc lại theo **khóa chính** của các đơn trong nhóm (`id = ANY(…) AND handoverSheetId = …`); `HANDOVER_TX_OPTIONS` = 30 giây chạy + 10 giây chờ kết nối.
+- `backend/src/routes/packing.ts`: dùng câu trên; dòng ảnh chụp lấy từ danh sách ứng viên đã đọc ngay trước đó (giữ thứ tự quét), không đọc lại cả dòng đơn.
+- Vì sao nới hạn giao dịch: một tờ tối đa 500 đơn, mỗi đơn bị ghi hai lần (gắn mã biên bản; mốc rời kho + xóa dấu giữ) và cả hai lần đều đụng cột nằm trong điều kiện của chỉ mục một phần, nên Postgres thêm mục vào mọi chỉ mục của bảng đơn; cộng thời gian chờ khóa đơn mà webhook đang giữ. **30 / 10 giây là số TỰ CHỌN theo tiền lệ `SALE_TX_OPTIONS` của Bán tại quầy, chưa đo trên production.**
+- ⛔ Đừng lọc bảng đơn theo `handoverSheetId = …` mà không kèm khóa chính hoặc gian. Cần tra "đơn của tờ X" thì đọc `handover_sheets.orders` (ảnh chụp có `orderId`).
+- Không migration, không đổi sổ, không gọi sàn. Web và app không đổi, app không cần OTA.
+
+### 11.3 Đã kiểm (máy dev, 19/12)
+
+- `routes/__tests__/handover-sheets-http-db.test.ts` (mới, 2 ca qua HTTP): mỗi hãng một tờ, ảnh chụp theo thứ tự quét, đơn rời kho nguồn HANDOVER, bộ đếm giữ trừ đúng; đơn chưa gói / đã hủy / của shop khác không lọt; bấm lần hai trả 409 không sinh tờ rỗng; tờ sau không lấy đơn của tờ trước; PDF mở được.
+- `scripts/plan-fence.ts` thêm 2 mục: câu mới trần 4.000 trang (đo 1.273 ở cả hai kế hoạch) + ca tự kiểm "bản cũ phải bị bắt" (9.440 trang, quét tuần tự `Order`). Cả hàng rào đạt.
+- Lập thử MỘT tờ 500 đơn đang giữ hàng qua HTTP: 201 sau 0,43 giây, 500 / 500 đơn rời kho (bảng đơn máy dev 32 nghìn dòng — không nói lên tốc độ production).
+- `tsc`, `npm run build` backend, test `packing-scan` + `stock-committed`: xanh.
+
+### 11.4 CHƯA làm / chưa kiểm
+
+- Chưa đọc log production của lượt lỗi; chưa bấm thử trên production sau khi sửa.
+- Thấy khi đọc mã, CHƯA sửa: số biên bản `BG-yyMMdd-XXXX` lấy 4 ký tự cuối của mã ngẫu nhiên và có ràng buộc duy nhất theo (chủ shop, số). Hai tờ cùng shop cùng ngày trùng 4 ký tự (xác suất 1 / 65.536 mỗi cặp) thì lượt lập cũng ra 500.
+- Thấy khi đọc mã, CHƯA sửa: lập nhiều hãng một lượt, tờ đầu ghi xong mà tờ sau lỗi thì khách nhận 500 dù tờ đầu đã có. Tờ đó vẫn mở được từ dòng đơn (nhãn biên bản trên dòng).
