@@ -74,7 +74,8 @@ import { useApiQuery, useInvalidate } from "@/lib/use-api-query";
 import { useStockSettings } from "@/lib/stock-model";
 import { exportAllOrders } from "@/lib/excel";
 import { openPdfBlob } from "@/lib/print-labels";
-import { CARRIER_OPTIONS, carrierShort } from "@/lib/carrier-meta";
+import { carrierShort } from "@/lib/carrier-meta";
+import { CarrierFilter } from "@/components/orders/carrier-filter";
 import { isExpressShipping, isSameDayShipping } from "@/lib/shipping";
 import { ORDER_KIND_OPTIONS, isOrderKindFilter, orderKindParams, type OrderKindFilter } from "@/lib/pre-order";
 import { PreOrderLine } from "@/components/orders/pre-order-badge";
@@ -1362,25 +1363,14 @@ export default function OrdersPage() {
             }}
           />
 
-          <NativeSelect
-            // w-auto: thẻ select gốc tự đo option dài nhất — hết đoán bề rộng
-            // theo font (w-52 rồi w-56 vẫn cắt "Tất cả đơn vị vận chuyển" trên
-            // máy anh Trung 08/09 vì font thật rộng hơn font headless em đo).
-            className="w-auto shrink-0"
-            aria-label="Lọc theo đơn vị vận chuyển"
+          <CarrierFilter
             value={carrierFilter}
-            onChange={(e) => {
+            counts={ordersQ.data?.carrierCounts}
+            onChange={(v) => {
               setPage(1);
-              setCarrierFilter(e.target.value);
+              setCarrierFilter(v);
             }}
-          >
-            <option value="">Tất cả đơn vị vận chuyển</option>
-            {CARRIER_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </NativeSelect>
+          />
 
           <NativeSelect
             // w-auto như ô hãng vận chuyển: tự đo option dài nhất, nhường chỗ cho ô Sắp xếp ở màn 1440.

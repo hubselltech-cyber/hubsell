@@ -28,6 +28,7 @@ import {
   resolveReturnCodeSearch,
   restOrderWhere,
 } from "../services/order-list";
+import { orderListCounts } from "../services/order-list-counts";
 import { exactLookupWheres, lookupChannelIds, looseLookupIds, returnCodeLookupIds } from "../services/order-lookup";
 import { getLabelStore, loadSavedLabel, LABEL_ARCHIVE_DAYS } from "../services/label-archive";
 import { applySavedLabelTemplate, buildPrintFile } from "../services/label-print";
@@ -221,60 +222,18 @@ router.get("/", async (req: AuthRequest, res, next) => {
       return [...pinned, ...rest];
     };
 
-    const [total, items, cancelRequestedCount, statusCounts, notPrinted, alreadyPrinted, packed] =
-      await Promise.all([
-      prisma.order.count({ where }),
+    // Mọi con số của màn (tổng, tab, ba chip Đã xử lý, từng hãng vận chuyển) lấy từ MỘT câu gom —
+    // services/order-list-counts.ts. Tab và chip cố ý không theo lọc trạng thái / in-gói đang bật (không thì
+    // chỉ tab đang mở có số); số theo hãng không theo lọc hãng.
+    const [{ total, counts, carrierCounts }, items, cancelRequestedCount] = await Promise.all([
+      orderListCounts(scope, filters),
       fetchPage(),
       // Đơn khách đang xin hủy — đếm trên MỌI tab (bỏ lọc trạng thái + lọc chính
       // nó) để nút lọc luôn có số; chỉ mục một phần Order_cancel_request_pending_idx.
       prisma.order.count({
         where: { ...where, shippingStatus: undefined, cancelRequestedAt: { not: null } },
       }),
-      // Đếm số đơn theo từng trạng thái để hiện badge trên tab.
-      // Cố ý BỎ shippingStatus VÀ printed khỏi điều kiện đếm — nếu không thì
-      // tab/bộ lọc con đang mở sẽ là chỗ duy nhất có số, các tab khác luôn 0.
-      prisma.order.groupBy({
-        by: ["shippingStatus"],
-        _count: { _all: true },
-        where: { ...where, shippingStatus: undefined, labelPrintedAt: undefined, packingDoneAt: undefined },
-      }),
-      // Riêng nhóm "Đã xử lý" cần tách chưa in / đã in (chưa gói) / đã đóng gói
-      // cho 3 bộ lọc con — mỗi đếm ĐÈ điều kiện in/gói đang lọc bằng điều kiện của chính nhóm đó để số
-      // không về 0. Ba nhóm rời nhau (02/12/2026: "chưa in" không tính đơn đã đóng gói), khớp orderListWhere.
-      prisma.order.count({
-        where: {
-          ...where,
-          shippingStatus: ShippingStatus.PROCESSED,
-          labelPrintedAt: null,
-          packingDoneAt: null,
-        },
-      }),
-      prisma.order.count({
-        where: {
-          ...where,
-          shippingStatus: ShippingStatus.PROCESSED,
-          labelPrintedAt: { not: null },
-          packingDoneAt: null,
-        },
-      }),
-      prisma.order.count({
-        where: {
-          ...where,
-          shippingStatus: ShippingStatus.PROCESSED,
-          labelPrintedAt: undefined,
-          packingDoneAt: { not: null },
-        },
-      }),
     ]);
-
-    const counts: Record<string, number> = { ALL: 0 };
-    for (const g of statusCounts) {
-      counts[g.shippingStatus] = g._count._all;
-      counts.ALL += g._count._all;
-    }
-    counts.PROCESSED_NOT_PRINTED = notPrinted;
-    counts.PROCESSED_PRINTED = alreadyPrinted;
-    counts.PROCESSED_PACKED = packed;
     counts.CANCEL_REQUESTED = cancelRequestedCount;
 
     res.json({
@@ -285,6 +244,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
       pageSize,
       pageCount: Math.ceil(total / pageSize),
       counts,
+      carrierCounts,
     });
   } catch (err) {
     next(err);

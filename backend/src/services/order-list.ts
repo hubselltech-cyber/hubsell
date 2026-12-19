@@ -135,7 +135,9 @@ export function orderListWhere(scope: ChannelScope, f: OrderListFilters): Prisma
     ...(f.cancelRequested ? { cancelRequestedAt: { not: null } } : {}),
     // "EXPRESS" = nhóm HỎA TỐC mọi sàn (anh Trung 08/09): lọc theo tên hãng
     // nguyên văn qua expressShippingWhere — cùng luật với badge ⚡ và ghim đầu bảng.
-    ...(f.carrier === "EXPRESS" ? expressShippingWhere() : f.carrier ? { carrier: f.carrier } : {}),
+    // Bọc trong AND: mảnh hỏa tốc và mảnh ô tìm bên dưới đều là { OR: [...] } — trải thẳng hai mảnh vào
+    // cùng một object thì khóa OR của ô tìm đè mất lọc hỏa tốc (lỗi có từ trước, test db bắt 19/12/2026).
+    ...(f.carrier === "EXPRESS" ? { AND: [expressShippingWhere()] } : f.carrier ? { carrier: f.carrier } : {}),
     // 01/11/2026 thêm nấc "packed" (Đã đóng gói — quét sau in): "yes" nay là
     // ĐÃ IN NHƯNG CHƯA ĐÓNG GÓI để ba chip con nối nhau thành dây chuyền
     // Chưa in → Đã in → Đã đóng gói; seller không dùng bước quét thì
@@ -183,8 +185,8 @@ function containsPattern(needle: string): string {
   return `%${needle}%`;
 }
 
-/** Tên hãng có chứa một từ khóa hỏa tốc — bản SQL của expressShippingWhere(). */
-function expressSql(o: Prisma.Sql): Prisma.Sql {
+/** Tên hãng có chứa một từ khóa hỏa tốc — bản SQL của expressShippingWhere(). Tên NULL thì ra NULL. */
+export function expressSql(o: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`(${Prisma.join(
     EXPRESS_KEYWORDS.map((k) => Prisma.sql`${o}."shippingCarrierName" ILIKE ${containsPattern(k)}`),
     " OR "

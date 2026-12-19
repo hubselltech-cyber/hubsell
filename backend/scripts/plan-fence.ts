@@ -39,6 +39,7 @@ import { stockoutGateSql, stockoutSql } from "../src/services/ops-alerts";
 import { ledgerFreshnessSql, ledgerScopeSql } from "../src/services/order-ledger";
 import { LEDGER_FORMULA_VERSION } from "../src/lib/order-ledger";
 import { parseOrderListFilters, restOrderNewestSql, scopeChannelsSql } from "../src/services/order-list";
+import { orderCountCellsSql } from "../src/services/order-list-counts";
 import { returnCodeOrdersSql } from "../src/services/order-return-codes";
 
 const SCHEMA = "planfence";
@@ -289,6 +290,11 @@ const CHECKS: Check[] = [
   { name: "mã yêu cầu hoàn — lấy trang theo id, tab Tất cả", sql: () => rcList({}), maxPages: 100 },
   { name: "mã yêu cầu hoàn — lấy trang theo id, tab Chờ xử lý", sql: () => rcList({ shippingStatus: "PENDING" }), maxPages: 100 },
   { name: "mã yêu cầu hoàn — lấy trang theo id, tab Đã giao", sql: () => rcList({ shippingStatus: "DELIVERED" }), maxPages: 100 },
+  // ── Số đếm của màn Đơn hàng (services/order-list-counts.ts, 19/12/2026) — đọc hết đơn CỦA SHOP theo thiết kế,
+  //    trần ở shop nền để bắt ca "tốn theo cỡ bảng" (đọc sang đơn của shop khác). Đo lúc viết: 41 / 41 trang ──
+  { name: "số đếm màn Đơn hàng — shop nền 1.200 đơn, tab Chờ xử lý", sql: () => orderCountCellsSql({ userId: BACKGROUND }, parseOrderListFilters({ shippingStatus: "PENDING" })), maxPages: 400 },
+  { name: "số đếm màn Đơn hàng — shop nền, lọc Hỏa tốc + ô tìm", sql: () => orderCountCellsSql({ userId: BACKGROUND }, parseOrderListFilters({ carrier: "EXPRESS", search: "x" })), maxPages: 400 },
+  { name: "số đếm màn Đơn hàng — shop 40.000 đơn (đọc hết đơn của shop; chỉ in)", sql: () => orderCountCellsSql({ userId: BIG_NO_WH }, parseOrderListFilters({})) },
   // ── Sổ cái đơn (services/order-ledger.ts) ──
   // Câu đang chạy chưa có trần: nó lội qua mục chỉ mục chết (ca thật 12/12/2026), chưa có cách sửa an toàn.
   { name: "sổ sạch chưa — câu đang chạy, 300.000 mục chỉ mục chết (chỉ in)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) },

@@ -667,6 +667,11 @@ export interface OrderListResponse {
   items: Order[];
   /** Số đơn theo từng trạng thái, để hiện badge trên tab */
   counts: Record<string, number>;
+  /**
+   * Số đơn theo từng hãng vận chuyển cho ô lọc hãng (khóa "EXPRESS" + mã Carrier) — tính trong tab và các bộ lọc
+   * đang bật, KHÔNG theo chính lọc hãng. Máy chủ cũ không trả (19/12/2026).
+   */
+  carrierCounts?: Record<string, number>;
   total: number;
   page: number;
   pageSize: number;

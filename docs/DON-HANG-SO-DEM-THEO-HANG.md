@@ -1,0 +1,100 @@
+# Màn Đơn hàng — số đơn cạnh từng hãng vận chuyển + một câu gom cho mọi số đếm
+
+> 19/12/2026. Anh Trung: "update thêm số lượng đơn hàng ngay sau các đơn vị vận chuyển — Shopee express (100),
+> JT (80)… khảo sát phương án để làm chuẩn, code sạch sẽ, chú ý mô hình lớn, đảm bảo mô hình tree".
+> Trạng thái: **commit + push 19/12/2026** (anh: "Làm xong rồi thì dọn dẹp, commit và push luôn nhé"). CHƯA `EXPLAIN` trên production
+> trước khi push (mục 6) — phải soi sau khi bản lên.
+
+## 1. Hiện trạng trước khi sửa
+
+- Ô lọc hãng ở `frontend/src/app/orders/page.tsx` là danh sách cố định (Hỏa tốc + 8 mã `Carrier`), không có số.
+- Mỗi lượt mở bảng, `GET /api/orders` chạy **5 câu đếm riêng** qua Prisma: tổng, `groupBy` trạng thái (số trên
+  tab), ba chip con của tab Đã xử lý. Cả 5 đều là phép đếm trên cùng tập đơn của shop.
+- Đo ở máy (mục 4): cả 5 câu đều đi hết đơn của shop qua `Order_channelId_idx` — Prisma gửi trạng thái bằng
+  tham số nên các chỉ mục một phần theo trạng thái không được dùng.
+
+## 2. Ba phương án đã cân
+
+| | Cách làm | Kết luận |
+|---|---|---|
+| A | Thêm câu thứ 6: `GROUP BY carrier` | Bỏ. Thêm một lượt đi hết đơn của shop + thêm một kết nối mỗi lượt mở bảng, trong khi bể kết nối web là chỗ đang nghẽn (`P2028`, KIEN-TRUC mục 10.12). |
+| B | Chỉ đếm theo hãng ở hai tab còn trong tay shop (chỉ mục một phần) | Bỏ. Tab khác không có số → ô lọc lúc có lúc không; vẫn thêm một câu. |
+| **C** | **Một câu gom theo ba chiều** trạng thái × hãng × in / gói, rồi cộng ô ra mọi con số | **Chọn.** Số theo hãng có được mà không thêm lượt đọc nào; 5 câu còn 1. |
+
+Không làm bảng đếm sẵn (bản sao dễ trôi lệch — đã rút ở KIEN-TRUC mục "4 trụ").
+
+## 3. Thiết kế đã dựng
+
+- `backend/src/services/order-list-counts.ts`
+  - `orderCountCellsSql(scope, filters)`: bước trong gom theo trạng thái, mã hãng, **tên hãng nguyên văn**, nhóm
+    in / gói; bước ngoài mới xét hỏa tốc trên các tên đã gom (cùng biểu thức `ILIKE` với `?carrier=EXPRESS`,
+    nhưng chạy trên vài trăm dòng thay vì từng đơn). Bộ lọc dùng lại nguyên `orderListFilterSql` — không có
+    bản luật lọc thứ ba.
+  - `foldOrderListCounts(cells, filters)`: hàm thuần, cộng ô.
+- Luật của từng con số:
+
+  | Số | Bỏ lọc nào | Giữ lọc nào |
+  |---|---|---|
+  | `total` | — | mọi bộ lọc |
+  | `counts[tab]` | trạng thái, in / gói | hãng + phần còn lại (như trước) |
+  | `counts.PROCESSED_*` (3 chip) | in / gói | hãng + phần còn lại (như trước) |
+  | `carrierCounts[hãng]` (mới) | hãng | trạng thái, in / gói + phần còn lại |
+
+  → số cạnh một hãng = đúng số đơn bảng hiện ra khi bấm vào hãng đó. Đơn hỏa tốc nằm ở cả nhóm "Hỏa tốc" lẫn
+  hãng của nó (đúng như hai bộ lọc đang chạy). Đơn chưa gán hãng (`carrier` NULL) không thuộc dòng nào — bộ lọc
+  cũ cũng không lọc ra được, chưa đổi.
+- `GET /api/orders` trả thêm `carrierCounts` (khóa `EXPRESS` + mọi mã `Carrier`, hãng không có đơn = 0); `total`
+  và `counts` giữ nguyên khóa cũ. Số "khách xin hủy" vẫn là câu riêng (chỉ mục một phần sẵn có).
+- Web: `frontend/src/components/orders/carrier-filter.tsx` (ô lọc tách khỏi trang) + `carrierOptionLabel` ở
+  `lib/carrier-meta.ts`. Chưa có số (đang tải, máy chủ cũ) thì chỉ hiện tên. Ô đóng rộng theo lựa chọn đang
+  chọn (`NativeSelect sizeToText`) — đo theo dòng dài nhất thì ô nở 36 px và đẩy cụm Sắp xếp xuống dòng ở 1440.
+- App mobile: chưa đụng. Máy chủ đã trả `carrierCounts`, app gắn số vào chip hãng ở bản build sau nếu anh muốn.
+
+## 4. Số đo ở máy (Postgres 17.10, dữ liệu giả 1,24 triệu đơn: 300 shop nền × 2.000 đơn + shop 600.000 đơn trên 3 gian + shop 40.000 đơn)
+
+Trang đệm 8 kB được chạm / thời gian chạy; "cũ" = cộng 5 câu Prisma (chữ câu lệnh bắt từ log Prisma), "mới" = một câu gom.
+Kế hoạch "biết giá trị" và "kế hoạch chung" cho cùng số ở mọi ca.
+
+| Ca | Cũ | Mới |
+|---|---|---|
+| Shop 600 nghìn đơn, tab Chờ xử lý | 189.930 trang / 1,7 giây | 37.986 trang / 0,59 giây |
+| Shop 600 nghìn, lọc Hỏa tốc | 189.930 trang / 8,7 giây (riêng `groupBy` 7,1 giây: 13 phép `ILIKE` trên từng đơn) | 37.986 trang / 0,58 giây |
+| Shop 600 nghìn, gõ ô tìm | 189.930 trang / 5,0 giây | 37.986 trang / 2,0 giây |
+| Shop 40 nghìn, tab Chờ xử lý | 12.690 trang / 77 ms | 2.538 trang / 33 ms |
+| Shop nền 2.000 đơn | 665 trang / 10 ms | 133 trang / 5 ms |
+
+Riêng câu gom nặng CPU hơn câu `groupBy` cũ đứng một mình (0,59 so với 0,33 giây trên 600 nghìn đơn) vì gom
+thêm ba cột; bù lại bỏ được 4 câu còn lại.
+
+Hàng rào `backend/scripts/plan-fence.ts` thêm 3 mục: shop nền 41 / 41 trang (trần 400).
+
+## 5. Lỗi có sẵn test bắt được
+
+`orderListWhere`: mảnh lọc Hỏa tốc và mảnh ô tìm đều là `{ OR: [...] }`, trải vào cùng một object nên khóa `OR`
+của ô tìm đè mất lọc Hỏa tốc. Hệ quả trước khi sửa: chọn Hỏa tốc rồi gõ ô tìm thì tổng, số trên tab, nhóm ghim,
+thống kê bốc hàng và "làm theo bộ lọc" tính cả đơn không hỏa tốc, còn phần đơn thường của bảng thì lọc đúng.
+Đã bọc mảnh Hỏa tốc trong `AND`; thêm ca "hỏa tốc · tìm tên" vào test so hai đường.
+
+## 6. Chưa kiểm
+
+- **Production**: chưa `EXPLAIN` hai kế hoạch (`force_generic_plan` / `force_custom_plan`) của câu gom trên
+  database thật — luật trước khi push câu mới trên bảng `Order` (bẫy 18/12). Chưa biết 5 câu cũ trên production
+  có dùng chỉ mục một phần không; nếu có thì mức giảm thật nhỏ hơn bảng trên, nhưng câu gom vẫn không đọc nhiều
+  hơn câu `groupBy` cũ (cùng tập dòng).
+- Danh sách mở ra của thẻ `<select>` trên Safari / Firefox (chỉ soi Chromium). Ảnh chụp không bắt được danh sách
+  gốc của trình duyệt — đã đọc chữ từng dòng bằng JS.
+- Số theo hãng trên dữ liệu thật của khách.
+
+## 7. Giới hạn còn lại (chỉ ghi, không đề xuất sửa)
+
+Câu gom vẫn đi hết đơn của shop mỗi lượt mở bảng — y như câu `groupBy` trước đó. Chi phí lớn theo số đơn của
+MỘT shop, không theo cỡ bảng. Thuộc chặng 4 của kế hoạch quy mô (lưu giữ / chia bảng `Order`).
+
+## 8. Kiểm đã chạy
+
+- `order-list-db.test.ts`: câu gom so với đường Prisma trên 33 bộ lọc × 6 phạm vi gian (tổng, tab, chip, từng
+  hãng) + ca "đơn chưa gán hãng"; `order-list-counts.test.ts` 5 ca cộng ô; `carrier-meta.test.ts` 3 ca.
+- `tsc` backend + web, `npm run build` backend, eslint các tệp web đã sửa; cả bộ web 130 ca xanh.
+- Cả bộ vitest backend: 4.161 xanh / 9 đỏ ở 6 tệp (sổ cái, xóa gian, mẫu vận đơn, biến cấp module) — không tệp nào import mã vừa sửa; chưa chạy lại trên bản sạch để khẳng định cả 9 đều đỏ từ trước.
+- Màn local (shop thử 5.992 đơn, 6 hãng): tab Tất cả / Chờ xử lý / Đã xử lý, chọn J&T (21) → bảng 20 / 21 dòng
+  đều J&T; bề ngang 1280 / 1366 / 1440 / 1700, bản tối. Ở 1440 chưa chọn hãng: hàng bộ lọc vẫn một dòng như trước.

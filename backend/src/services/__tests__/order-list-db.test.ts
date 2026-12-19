@@ -21,6 +21,7 @@ import {
   restOrderIdsPage,
   restOrderWhere,
 } from "../order-list";
+import { EXPRESS_CARRIER_KEY, orderListCounts } from "../order-list-counts";
 
 const dbReady: boolean = await (async () => {
   try {
@@ -159,6 +160,8 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
     "Đã xử lý · đã in chưa gói": { shippingStatus: "PROCESSED", printed: "yes" },
     "đã đóng gói": { printed: "packed" },
     "hỏa tốc": { carrier: "EXPRESS" },
+    // Hai mảnh OR (hỏa tốc + ô tìm) cùng lúc — trước 19/12/2026 đường Prisma đánh rơi lọc hỏa tốc.
+    "hỏa tốc · tìm tên": { carrier: "EXPRESS", search: "nguyễn" },
     "hãng SPX": { carrier: "SPX" },
     "hãng lạ (bỏ qua)": { carrier: "KHONG_CO" },
     "đặt trước": { preOrder: "yes" },
@@ -225,6 +228,86 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
     expect(
       await restOrderIdsPage({ userId: owner }, parseOrderListFilters({ search: "khong-co-don-nao-nhu-the" }), 0, 20)
     ).toEqual([]);
+  });
+
+  // ===== SỐ ĐẾM CỦA MÀN (19/12/2026, services/order-list-counts.ts) =====
+  // Một câu gom thay năm câu đếm; đối chứng là chính các câu Prisma route chạy trước đó, cộng một luật mới:
+  // số cạnh từng hãng trong ô lọc = số đơn bảng hiện ra khi bấm vào hãng đó (các bộ lọc khác giữ nguyên).
+  it("số đếm một câu gom khớp đường Prisma: tổng, tab, ba chip Đã xử lý, từng hãng vận chuyển", async () => {
+    const scopes: Record<string, ChannelScope> = {
+      "cả shop": { userId: owner },
+      "một gian": { userId: owner, id: ch[1] },
+      "nhân viên 2 gian": { userId: owner, id: { in: [ch[0], ch[2]] } },
+      "nhân viên chưa được phân gian": { userId: owner, id: { in: [] } },
+      "lọc theo sàn": { userId: owner, channelName: ChannelName.SHOPEE },
+      "gian của shop khác (phải rỗng)": { userId: owner, id: chNoise },
+    };
+    const countCases: Record<string, Record<string, unknown>> = {
+      ...filterCases,
+      "Chờ xử lý · hỏa tốc": { shippingStatus: "PENDING", carrier: "EXPRESS" },
+      "Đã xử lý · chưa in · hãng SPX": { shippingStatus: "PROCESSED", printed: "no", carrier: "SPX" },
+      "Đã xử lý · đã gói · hỏa tốc": { shippingStatus: "PROCESSED", printed: "packed", carrier: "EXPRESS" },
+      "đã in chưa gói · hãng J&T · tìm tên": { printed: "yes", carrier: "JT", search: "nguyễn" },
+      "khách xin hủy · hãng GHN": { cancelRequested: "1", carrier: "GHN" },
+    };
+    const carrierKeys = [EXPRESS_CARRIER_KEY, ...Object.values(Carrier)];
+    let withCarrierRows = 0;
+    for (const [fname, query] of Object.entries(countCases)) {
+      const f = parseOrderListFilters(query);
+      for (const [sname, scope] of Object.entries(scopes)) {
+        const where = orderListWhere(scope, f);
+        const [got, total, byStatus, notPrinted, printed, packed, ...perCarrier] = await Promise.all([
+          orderListCounts(scope, f),
+          prisma.order.count({ where }),
+          prisma.order.groupBy({
+            by: ["shippingStatus"],
+            _count: { _all: true },
+            where: { ...where, shippingStatus: undefined, labelPrintedAt: undefined, packingDoneAt: undefined },
+          }),
+          prisma.order.count({
+            where: { ...where, shippingStatus: ShippingStatus.PROCESSED, labelPrintedAt: null, packingDoneAt: null },
+          }),
+          prisma.order.count({
+            where: { ...where, shippingStatus: ShippingStatus.PROCESSED, labelPrintedAt: { not: null }, packingDoneAt: null },
+          }),
+          prisma.order.count({
+            where: { ...where, shippingStatus: ShippingStatus.PROCESSED, labelPrintedAt: undefined, packingDoneAt: { not: null } },
+          }),
+          ...carrierKeys.map((carrier) =>
+            prisma.order.count({ where: orderListWhere(scope, { ...f, carrier: carrier as OrderListFilters["carrier"] }) })
+          ),
+        ]);
+        const wantCounts: Record<string, number> = { ALL: 0 };
+        for (const g of byStatus) {
+          wantCounts[g.shippingStatus] = g._count._all;
+          wantCounts.ALL += g._count._all;
+        }
+        wantCounts.PROCESSED_NOT_PRINTED = notPrinted;
+        wantCounts.PROCESSED_PRINTED = printed;
+        wantCounts.PROCESSED_PACKED = packed;
+        const wantCarriers = Object.fromEntries(carrierKeys.map((k, i) => [k, perCarrier[i]]));
+        const label = fname + " · " + sname;
+        expect(got.total, label + " · tổng").toBe(total);
+        expect(got.counts, label + " · tab + chip").toEqual(wantCounts);
+        expect(got.carrierCounts, label + " · từng hãng").toEqual(wantCarriers);
+        if (perCarrier.some((n) => n > 0)) withCarrierRows++;
+      }
+    }
+    // Chống test "xanh vì rỗng": phần lớn ca phải thật sự có đơn ở ít nhất một hãng.
+    expect(withCarrierRows).toBeGreaterThan(Object.keys(countCases).length * 2);
+  }, 180_000);
+
+  it("số theo hãng: hỏa tốc đếm theo tên hãng nguyên văn, đơn chưa gán hãng không thuộc hãng nào", async () => {
+    const scope: ChannelScope = { userId: owner };
+    const { total, carrierCounts } = await orderListCounts(scope, parseOrderListFilters({}));
+    // Dữ liệu thử có đơn hỏa tốc mang đủ kiểu mã hãng (kể cả chưa gán) và đơn không có tên hãng.
+    expect(carrierCounts[EXPRESS_CARRIER_KEY]).toBeGreaterThan(0);
+    expect(carrierCounts[Carrier.SPX]).toBeGreaterThan(0);
+    expect(carrierCounts[Carrier.BEST]).toBe(0);
+    const unassigned = await prisma.order.count({ where: { channelId: { in: ch }, carrier: null } });
+    expect(unassigned).toBeGreaterThan(0);
+    const byEnum = Object.values(Carrier).reduce((sum, c) => sum + carrierCounts[c], 0);
+    expect(byEnum).toBe(total - unassigned);
   });
 
   it("take = 0 không chạm database; trang vượt cuối trả rỗng", async () => {
