@@ -2,8 +2,8 @@
 
 > 19/12/2026. Anh Trung: "update thêm số lượng đơn hàng ngay sau các đơn vị vận chuyển — Shopee express (100),
 > JT (80)… khảo sát phương án để làm chuẩn, code sạch sẽ, chú ý mô hình lớn, đảm bảo mô hình tree".
-> Trạng thái: **commit + push 19/12/2026** (anh: "Làm xong rồi thì dọn dẹp, commit và push luôn nhé"). CHƯA `EXPLAIN` trên production
-> trước khi push (mục 6) — phải soi sau khi bản lên.
+> Trạng thái: **LIVE 14:33 19/12/2026 `4d70697a`** (anh: "Làm xong rồi thì dọn dẹp, commit và push luôn nhé") — máy chủ `/health` đúng bản
+> 14:33:00, gói JS trang Đơn hàng của web có mã mới 14:33:39. CHƯA `EXPLAIN` trên production, chưa thấy số trên shop có đơn (mục 6).
 
 ## 1. Hiện trạng trước khi sửa
 
@@ -75,7 +75,11 @@ của ô tìm đè mất lọc Hỏa tốc. Hệ quả trước khi sửa: chọ
 thống kê bốc hàng và "làm theo bộ lọc" tính cả đơn không hỏa tốc, còn phần đơn thường của bảng thì lọc đúng.
 Đã bọc mảnh Hỏa tốc trong `AND`; thêm ca "hỏa tốc · tìm tên" vào test so hai đường.
 
-## 6. Chưa kiểm
+## 6. Đã soi sau khi lên + chưa kiểm
+
+- Đã soi 14:35 19/12 trên production bằng tài khoản công ty (không có đơn): ô lọc đủ 10 dòng, mỗi hãng kèm "(0)",
+  máy chủ có trả `carrierCounts`, lượt `GET /api/orders` 257 ms, ô rộng 212 px. Tài khoản này không có đơn nên
+  CHƯA thấy số thật.
 
 - **Production**: chưa `EXPLAIN` hai kế hoạch (`force_generic_plan` / `force_custom_plan`) của câu gom trên
   database thật — luật trước khi push câu mới trên bảng `Order` (bẫy 18/12). Chưa biết 5 câu cũ trên production

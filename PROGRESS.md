@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 19/12 (trưa) — Màn Đơn hàng: số đơn cạnh từng hãng vận chuyển trong ô lọc — anh: "update thêm số lượng đơn hàng ngay sau các đơn vị vận chuyển… khảo sát phương án để làm chuẩn, code sạch sẽ, chú ý mô hình lớn, đảm bảo mô hình tree" — commit + push 19/12 (anh: "Làm xong rồi thì dọn dẹp, commit và push luôn nhé"), chưa đo production trước khi push
+## Phiên 19/12 (trưa) — Màn Đơn hàng: số đơn cạnh từng hãng vận chuyển trong ô lọc — anh: "update thêm số lượng đơn hàng ngay sau các đơn vị vận chuyển… khảo sát phương án để làm chuẩn, code sạch sẽ, chú ý mô hình lớn, đảm bảo mô hình tree" — LIVE 14:33 19/12 `4d70697a` máy chủ + web (anh: "Làm xong rồi thì dọn dẹp, commit và push luôn nhé"); chưa đo production
 
 - Tài liệu: [docs/DON-HANG-SO-DEM-THEO-HANG.md](docs/DON-HANG-SO-DEM-THEO-HANG.md) (ba phương án, số đo, phần chưa kiểm).
 - Khảo sát: `GET /api/orders` đang chạy 5 câu đếm Prisma mỗi lượt mở bảng (tổng, `groupBy` trạng thái, 3 chip Đã xử lý); đo ở máy cả 5 đều đi hết đơn của shop. Thêm câu thứ 6 cho hãng = thêm một lượt đọc + một kết nối → không chọn.
@@ -16,7 +16,8 @@
 - Lỗi có sẵn test bắt được, đã sửa: `orderListWhere` trải hai mảnh `{ OR }` (Hỏa tốc + ô tìm) vào một object → ô tìm đè mất lọc Hỏa tốc ở tổng, số tab, nhóm ghim, thống kê bốc hàng, "làm theo bộ lọc". Nay bọc `AND`.
 - Kiểm: `order-list-db.test.ts` (câu gom so đường Prisma, 33 bộ lọc × 6 phạm vi gian) + `order-list-counts.test.ts` 5 ca + web `carrier-meta.test.ts` 3 ca (cả bộ web 130 ca xanh); `tsc` backend + web; `npm run build` backend; màn local 1280 / 1366 / 1440 / 1700 + bản tối, chọn J&T (21) → bảng toàn J&T.
 - Cả bộ vitest backend: 4.161 xanh / 9 đỏ ở 6 tệp (`ads-rows-ledger-db`, `channel-delete-db`, `order-ledger-db`, `realized-pnl-ledger-db`, `label-template-http-db`, `no-module-state`) — không tệp nào import mã vừa sửa; CHƯA chạy lại trên bản sạch để khẳng định cả 9 đều đỏ từ trước (ba tệp đã ghi là đỏ sẵn ở KIEN-TRUC 10.10 / 10.12).
-- Chưa kiểm: `EXPLAIN` hai kế hoạch trên production (bắt buộc trước khi push); Safari / Firefox; app mobile chưa gắn số (máy chủ đã trả `carrierCounts`).
+- Sau push: `/health` = `4d70697a` lúc 14:33:00, gói JS trang Đơn hàng có mã mới 14:33:39; soi production bằng tài khoản công ty (không có đơn): ô lọc đủ 10 dòng kèm "(0)", `GET /api/orders` 257 ms — chưa thấy số thật trên shop có đơn. Đã dọn: dừng máy chủ local, xóa tệp tạm, database local không còn schema thử.
+- Chưa kiểm: `EXPLAIN` hai kế hoạch trên production (anh chốt push luôn — soi thẻ "Câu lệnh đọc đĩa nhiều nhất" ở HQ Sức khỏe sau giờ đỉnh); Safari / Firefox; app mobile chưa gắn số (máy chủ đã trả `carrierCounts`).
 
 ## Phiên 18/12 (tối) — Lãi/Lỗ thực hiện: Shopee hoàn một phần + TikTok "Mẫu miễn phí" — anh: "khảo sát API xem có API nào để phục vụ cho 2 trạng thái đơn kia không?" → "Đơn mẫu miễn phí vẫn tính theo API sàn bình thường… phân biệt để ghi chú vào đơn" — → "Làm nốt Shopee" — nhãn Mẫu miễn phí + nhãn hoàn 1 phần Shopee LIVE 22:43 18/12 `b8f6e7a3` (máy chủ + web); app chưa OTA
 
