@@ -38,6 +38,7 @@ import {
   platformNotes,
   platformSupport,
   previewPlatforms,
+  printCarriersFor,
   printsNothing,
   sameTemplate,
   setNotesSwitch,
@@ -187,7 +188,8 @@ function Editor({ state, onState }: { state: PrintTemplateState; onState: (next:
   // Chưa chọn đơn mẫu: tờ chỉ in ở đuôi thì mở sẵn đơn CÓ ghi chú, để thấy ngay ghi chú nằm ở đâu.
   const wantedSample = pickedSample ?? (notesMode || tailMode ? NOTES_SAMPLE : DEFAULT_SAMPLE);
   const sample = samples.some((s) => s.key === wantedSample) ? wantedSample : (samples[0]?.key ?? DEFAULT_SAMPLE);
-  const carriers = state.platforms.find((p) => p.platform === platform)?.carriers ?? null;
+  // Theo kiểu mẫu đang chọn: mẫu có bảng sản phẩm in được với nhiều hãng hơn mẫu Chuẩn (Shopee).
+  const carriers = printCarriersFor(state, platform, draft.layout);
   const layouts = useMemo(() => availableLayouts(state, override?.channelIds), [state, override]);
   const layoutCards = useMemo(() => {
     const known = knownLayouts(state);

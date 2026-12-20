@@ -9,7 +9,7 @@ import { legacyCanPlace, legacyToPrintTemplate, mergeLegacyIntoPrint, printToLeg
 import { resolveTemplate, type OwnerTemplateSet } from "../template/resolve";
 import { DEFAULT_PRINT_TEMPLATE, notesOnlyTemplate, parsePrintTemplate, parsePrintTemplateForSave, type PrintTemplate } from "../template/schema";
 import { buildBlocks } from "../blocks";
-import { notesOnlyFits, notesOnlyScope, annotatableCarriers, tailOnlyFor } from "../molds/resolve";
+import { notesOnlyFits, notesOnlyScope, annotatableCarriers, printableCarriers, tailOnlyFor } from "../molds/resolve";
 import { sampleFacts } from "../preview";
 
 // MẪU CỦA GIAN → ĐƯỜNG IN (docs/CHU-THICH-VAN-DON-KHAO-SAT.md mục 10.13). Điều phải giữ:
@@ -157,9 +157,19 @@ describe("chia đường cho một lượt in", () => {
     const plain = routeOrders(emptySet({ defaultTemplate: NEW_ON }), [order("SHOPEE", { shippingCarrierName: "SPX Express" })], { allowSampleMolds: false });
     expect(plain.blocks).toEqual([]);
     expect(plain.notReady).toBe(0);
-    // Shop chọn mẫu khuyết (đã bật trên khuôn SPX): không thuộc luật trên → đơn SPX nào cũng vào đường vẽ như trước.
-    const trim = routeOrders(emptySet({ defaultTemplate: { ...NEW_ON, layout: "trim1" } }), [order("SHOPEE", { shippingCarrierName: "SPX Express" }), order("SHOPEE", { shippingCarrierName: "Giao Hàng Nhanh" })], { allowSampleMolds: false });
-    expect(trim.blocks.map((b) => b.order.shippingCarrierName)).toEqual(["SPX Express"]);
+    // Shop chọn mẫu CÓ BẢNG SẢN PHẨM (hai mẫu ô ghi chú, Rút gọn): không thuộc luật trên → đơn của MỌI hãng đã có khuôn
+    // đều vào đường vẽ — kể cả hãng chưa đo ô ghi chú riêng (Giao Hàng Nhanh: bảng in vào ô hàng hóa; khách báo 20/12:
+    // đơn hỏa tốc và hãng khác in nguyên phiếu sàn). Hãng chưa có khuôn (Green SM) vẫn in nguyên phiếu sàn.
+    const mixed = ["SPX Express", "Giao Hàng Nhanh", "SPX Instant", "GHN - Hàng Cồng Kềnh", "Viettel Post", "Điểm nhận hàng", "Green SM"].map((c) => order("SHOPEE", { shippingCarrierName: c }));
+    for (const layout of ["trim1", "trim2", "compact"] as const) {
+      const got = routeOrders(emptySet({ defaultTemplate: { ...NEW_ON, layout } }), mixed, { allowSampleMolds: false });
+      expect(got.blocks.map((b) => b.order.shippingCarrierName), layout).toEqual(["SPX Express", "Giao Hàng Nhanh", "SPX Instant", "GHN - Hàng Cồng Kềnh", "Viettel Post", "Điểm nhận hàng"]);
+      // Bảng sản phẩm còn bật trong bản mẫu của từng đơn (mẫu Chuẩn thì bị tắt vì không in bảng).
+      expect(got.blocks.every((b) => b.template.pickTable.on), layout).toBe(true);
+    }
+    // Chèn đuôi phiếu GIỮ ô hàng hóa của sàn: hãng không có đuôi riêng thì như Chuẩn — đơn không có gì để chèn không vào đường vẽ.
+    const tail = routeOrders(emptySet({ defaultTemplate: { ...NEW_ON, layout: "tail" } }), mixed, { allowSampleMolds: false });
+    expect(tail.blocks.map((b) => b.order.shippingCarrierName)).toEqual(["SPX Express"]);
   });
 
   it("có khuôn (máy dev với tem mẫu): mọi sàn đi bộ khối mới, gian có mẫu riêng dùng mẫu riêng", () => {
@@ -293,15 +303,27 @@ describe("mẫu chỉ in ghi chú", () => {
     order(platform, { shippingCarrierName: SPX, sellerNote: "Tặng kèm 1 móc khóa", ...over });
 
   it("hãng hiện trên màn cho shop bật in thêm: Shopee chỉ hãng có chân tem / mẫu khuyết (mẫu Chuẩn chỉ chèn ở đuôi), TikTok mọi hãng", () => {
-    expect(annotatableCarriers("SHOPEE")).toEqual(["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng"]);
+    expect(annotatableCarriers("SHOPEE")).toEqual(["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng", "SPX Instant", "SPX Instant - Hỏa Tốc - Ưu Tiên"]);
+    // Theo KIỂU MẪU đang chọn (20/12): mẫu có bảng sản phẩm in được với mọi hãng đã có khuôn; Chuẩn / Chèn đuôi phiếu chỉ hãng có chân tem.
+    const footed = ["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng", "SPX Instant", "SPX Instant - Hỏa Tốc - Ưu Tiên"];
+    const all = [...footed, "Giao Hàng Nhanh", "GHN - Hàng Cồng Kềnh", "Viettel Post"];
+    expect(printableCarriers("SHOPEE", "inside")).toEqual(footed);
+    expect(printableCarriers("SHOPEE", "tail")).toEqual(footed);
+    for (const layout of ["trim1", "trim2", "compact"] as const) expect(printableCarriers("SHOPEE", layout), layout).toEqual(all);
+    for (const layout of ["inside", "trim1"] as const) expect(printableCarriers("TIKTOK", layout)).toBeNull();
+    expect(printableCarriers("LAZADA", "inside")).toBeNull();
     expect(annotatableCarriers("TIKTOK")).toBeNull();
     expect(annotatableCarriers("LAZADA")).toBeNull();
     expect(tailOnlyFor("SHOPEE", "inside", "SPX Express", { allowSample: false })).toEqual({ hasFooter: true });
     expect(tailOnlyFor("SHOPEE", "inside", "Giao Hàng Nhanh", { allowSample: false })).toEqual({ hasFooter: false });
     expect(tailOnlyFor("SHOPEE", "inside", "Hãng chưa đo", { allowSample: false })).toEqual({ hasFooter: false });
-    // Mẫu khuyết đã bật trên khuôn SPX → không thuộc luật; khuôn chưa có mẫu khuyết (GHN) thì về Chuẩn → thuộc luật.
+    // Mẫu có bảng sản phẩm (hai mẫu ô ghi chú, Rút gọn) KHÔNG thuộc luật — cả với khuôn chưa có chỗ riêng cho kiểu đó
+    // (GHN: bảng in vào ô hàng hóa). Hãng chưa có khuôn thì vẫn "không có chân tem" (đằng nào cũng in nguyên phiếu sàn).
     expect(tailOnlyFor("SHOPEE", "trim1", "SPX Express", { allowSample: false })).toBeNull();
-    expect(tailOnlyFor("SHOPEE", "trim1", "Giao Hàng Nhanh", { allowSample: false })).toEqual({ hasFooter: false });
+    expect(tailOnlyFor("SHOPEE", "trim1", "Giao Hàng Nhanh", { allowSample: false })).toBeNull();
+    expect(tailOnlyFor("SHOPEE", "compact", "Viettel Post", { allowSample: false })).toBeNull();
+    expect(tailOnlyFor("SHOPEE", "trim1", "Hãng chưa đo", { allowSample: false })).toEqual({ hasFooter: false });
+    expect(tailOnlyFor("SHOPEE", "inside", "SPX Instant", { allowSample: false })).toEqual({ hasFooter: true });
     // Chèn đuôi phiếu / Rút gọn đã bật trên khuôn SPX → không thuộc luật; hãng không có hai kiểu đó (GHN) về Chuẩn → thuộc luật.
     expect(tailOnlyFor("SHOPEE", "tail", "SPX Express", { allowSample: false })).toBeNull();
     expect(tailOnlyFor("SHOPEE", "compact", "SPX Express - Trong Ngày", { allowSample: false })).toBeNull();
@@ -310,7 +332,8 @@ describe("mẫu chỉ in ghi chú", () => {
   });
 
   it("sàn / hãng nào có mẫu này: PRODUCTION chỉ Shopee · SPX (khuôn có chân tem)", () => {
-    expect(notesOnlyScope("SHOPEE", { allowSample: false })).toEqual({ carriers: ["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng"] });
+    expect(notesOnlyScope("SHOPEE", { allowSample: false })).toEqual({ carriers: ["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng", "SPX Instant", "SPX Instant - Hỏa Tốc - Ưu Tiên"] });
+    expect(notesOnlyFits("SHOPEE", "SPX Instant", { allowSample: false })).toBe(true);
     expect(notesOnlyScope("TIKTOK", { allowSample: false })).toBeNull();
     expect(notesOnlyScope("LAZADA", { allowSample: false })).toBeNull();
     expect(notesOnlyFits("SHOPEE", "SPX Express - Trong Ngày", { allowSample: false })).toBe(true);

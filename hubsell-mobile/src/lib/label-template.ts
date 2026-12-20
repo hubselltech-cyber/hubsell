@@ -42,6 +42,11 @@ export interface PrintTemplatePlatform {
   legacy: boolean;
   /** Chỉ đơn của các hãng vận chuyển này in được chú thích; null / thiếu = mọi hãng. */
   carriers?: string[] | null;
+  /**
+   * Như `carriers` nhưng THEO KIỂU MẪU đang chọn (máy chủ từ 20/12/2026): mẫu có bảng sản phẩm (hai mẫu ô ghi chú, Rút
+   * gọn) in được với mọi hãng đã có khuôn, mẫu Chuẩn của Shopee chỉ với hãng có chỗ ở đuôi tem. Thiếu = máy chủ bản cũ.
+   */
+  printCarriers?: Partial<Record<PrintLayout, string[] | null>> | null;
   /** Kiểu mẫu in ra được thật với sàn này; kiểu không có ở đây thì in theo "inside". */
   layouts?: PrintLayout[];
   /** Kiểu mẫu chỉ in được với đơn của các hãng này trên sàn (null / thiếu = mọi hãng sàn in được chú thích). */
@@ -227,18 +232,48 @@ export function layoutScope(state: PrintTemplateState, layout: PrintLayout, chan
     .join("; ");
 }
 
+/** Kiểu mẫu mà BẢNG SẢN PHẨM của Hubsell in thay danh sách hàng của sàn — cùng luật với máy chủ (molds/resolve.ts writesGoodsBox). */
+export function writesGoodsBox(layout: PrintLayout): boolean {
+  return layout === "trim1" || layout === "trim2" || layout === "compact";
+}
+
 /**
- * Câu phạm vi dưới dãy thẻ mẫu: gom các kiểu cùng phạm vi vào MỘT câu, vd "Mẫu Chèn đuôi phiếu, Rút gọn hiện áp
- * dụng cho đơn Shopee giao qua SPX Express. Đơn khác in theo mẫu Chuẩn."
+ * Hãng vận chuyển của sàn mà đơn in được chú thích THEO KIỂU MẪU đang chọn (null = mọi hãng). Máy chủ bản cũ chưa trả
+ * `printCarriers` thì dùng danh sách chung `carriers`.
+ */
+export function printCarriersFor(state: PrintTemplateState, platform: TemplatePlatform, layout: PrintLayout): string[] | null {
+  const p = state.platforms.find((x) => x.platform === platform);
+  if (!p) return null;
+  return p.printCarriers ? (p.printCarriers[layout] ?? null) : (p.carriers ?? null);
+}
+
+/**
+ * Câu phạm vi của các kiểu mẫu cùng áp cho một phần đơn (`only`, vd "Shopee giao qua SPX Express"). Kiểu có bảng sản
+ * phẩm thì đơn của hãng khác VẪN in bảng (vào ô hàng hóa), chỉ thiếu chỗ in riêng của kiểu đó; kiểu còn lại thì về Chuẩn.
+ */
+export function layoutScopeSentence(titles: string[], only: string, table: boolean): string {
+  return table
+    ? `Mẫu ${titles.join(", ")} hiện in đúng kiểu với đơn ${only}. Đơn của hãng khác vẫn in bảng sản phẩm vào ô hàng hóa; ghi chú nằm cùng ô đó hoặc ở đuôi tem.`
+    : `Mẫu ${titles.join(", ")} hiện áp dụng cho đơn ${only}. Đơn khác in theo mẫu Chuẩn.`;
+}
+
+/**
+ * Câu phạm vi dưới dãy thẻ mẫu: gom các kiểu cùng phạm vi VÀ cùng loại (có bảng sản phẩm hay không) vào MỘT câu, vd
+ * "Mẫu Chèn đuôi phiếu hiện áp dụng cho đơn Shopee giao qua SPX Express. Đơn khác in theo mẫu Chuẩn."
  */
 export function layoutScopeNotes(state: PrintTemplateState, layouts: PrintLayout[], channelIds?: string[]): string[] {
-  const scopes = new Map<string, string[]>();
+  const scopes = new Map<string, { only: string; table: boolean; titles: string[] }>();
   for (const o of LAYOUT_OPTIONS) {
     if (!layouts.includes(o.key)) continue;
     const only = layoutScope(state, o.key, channelIds);
-    if (only) scopes.set(only, [...(scopes.get(only) ?? []), o.title]);
+    if (!only) continue;
+    const table = writesGoodsBox(o.key);
+    const key = `${table}|${only}`;
+    const group = scopes.get(key) ?? { only, table, titles: [] };
+    group.titles.push(o.title);
+    scopes.set(key, group);
   }
-  return [...scopes].map(([only, titles]) => `Mẫu ${titles.join(", ")} hiện áp dụng cho đơn ${only}. Đơn khác in theo mẫu Chuẩn.`);
+  return [...scopes.values()].map((g) => layoutScopeSentence(g.titles, g.only, g.table));
 }
 
 /** Công tắc "In ghi chú của đơn" đang bật không (bản lưu từ app cũ có thể đã bỏ cả hai loại ghi chú → coi là tắt). */
@@ -279,11 +314,14 @@ export function tailOnlyScope(state: PrintTemplateState, channelIds?: string[]):
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
-/** Bản nháp này in trên sàn `platform` theo mẫu Chuẩn-giữ-nguyên-ô-hàng-hóa không (kiểu mẫu sàn chưa in được thì về Chuẩn). */
+/**
+ * Bản nháp này in trên sàn `platform` theo mẫu Chuẩn-giữ-nguyên-ô-hàng-hóa không. Kiểu mẫu sàn chưa in được thì về
+ * Chuẩn — TRỪ kiểu có bảng sản phẩm (writesGoodsBox): kiểu đó luôn in bảng vào ô hàng hóa, không thuộc luật này.
+ */
 export function tailOnlyOn(state: PrintTemplateState, platform: TemplatePlatform, t: PrintTemplate): boolean {
   const p = state.platforms.find((x) => x.platform === platform);
   if (!p?.tailOnlyInside) return false;
-  return t.layout === "inside" || !(p.layouts ?? []).includes(t.layout);
+  return t.layout === "inside" || (!writesGoodsBox(t.layout) && !(p.layouts ?? []).includes(t.layout));
 }
 
 /** Bật mẫu mà không bật ô nào và không có dòng nhắn → tờ in ra y như phiếu sàn. */

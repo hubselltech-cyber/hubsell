@@ -80,7 +80,7 @@ describe("lấy lại ghi chú trước khi in", () => {
       set(),
       [
         order(ch, { shippingCarrierName: "Giao Hàng Nhanh" }),
-        order(ch, { shippingCarrierName: "SPX Instant" }),
+        order(ch, { shippingCarrierName: "Green SM" }),
         order(ch, { shippingStatus: ShippingStatus.PENDING }),
         order(shop("t", ChannelName.TIKTOK), { shippingCarrierName: "Standard shipping · J&T Express" }),
       ],
@@ -88,6 +88,13 @@ describe("lấy lại ghi chú trước khi in", () => {
       REAL
     );
     expect(calls).toEqual([]);
+    // SPX Instant (hỏa tốc) có chân tem từ 20/12 → có hỏi. Shop chọn mẫu có bảng sản phẩm thì hãng chỉ có khuôn ô hàng
+    // hóa (Giao Hàng Nhanh) cũng có chỗ in ghi chú → có hỏi.
+    await refreshNotesForPrint(set(), [order(ch, { shippingCarrierName: "SPX Instant" })], d, REAL);
+    expect(calls).toHaveLength(1);
+    await refreshNotesForPrint(set({ ...DEFAULT_PRINT_TEMPLATE, enabled: true, layout: "trim1" }), [order(ch, { shippingCarrierName: "Giao Hàng Nhanh" })], d, REAL);
+    expect(calls).toHaveLength(2);
+    calls.length = 0;
     // TikTok bật "In thêm thông tin đóng hàng" thì có chỗ in ghi chú → có hỏi.
     const on = set({ ...DEFAULT_PRINT_TEMPLATE, enabled: true });
     await refreshNotesForPrint(on, [order(shop("t", ChannelName.TIKTOK), { shippingCarrierName: "Standard shipping · J&T Express" })], d, REAL);

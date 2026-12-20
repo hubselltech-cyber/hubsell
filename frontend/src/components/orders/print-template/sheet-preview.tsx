@@ -30,6 +30,7 @@ import {
   platformNotes,
   platformSupport,
   previewPlatforms,
+  printCarriersFor,
   tailOnlyOn,
 } from "@/lib/print-template";
 import { TEXT_SUB } from "@/lib/typography";
@@ -253,7 +254,8 @@ export function PreviewPane({
   const wanted = pickedSample ?? (notesMode || tailMode ? NOTES_SAMPLE : DEFAULT_SAMPLE);
   const sample = samples.some((s) => s.key === wanted) ? wanted : (samples[0]?.key ?? DEFAULT_SAMPLE);
   const platformLabel = CHANNEL_META[platform].label;
-  const carriers = state.platforms.find((p) => p.platform === platform)?.carriers ?? null;
+  // Theo kiểu mẫu đang chọn: mẫu có bảng sản phẩm in được với nhiều hãng hơn mẫu Chuẩn (Shopee).
+  const carriers = printCarriersFor(state, platform, template.layout);
 
   // Sàn mới in được bảng + dòng nhắn → xem trước đúng phần đó, không vẽ thứ chưa in được.
   const shown = React.useMemo<PrintTemplate>(

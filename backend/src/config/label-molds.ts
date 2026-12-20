@@ -142,7 +142,8 @@ export const NOTES_ONLY_PLATFORMS: ChannelName[] = [ChannelName.SHOPEE];
  * sửa phần gì cả. Chỉ chèn thêm vào đuôi… Không sửa tên, SKU, số lượng, vẫn để theo phong cách tem chuẩn"): với các sàn
  * dưới đây, kiểu mẫu "inside" (Chuẩn) KHÔNG viết gì vào ô hàng hóa — bảng sản phẩm, dấu số món, hỏa tốc, giờ in không in;
  * chỉ ghi chú của đơn + dòng nhắn của shop được chèn ở CHÂN TEM (khuôn có `footer`). Khuôn không có chân tem → in nguyên
- * phiếu sàn. Hai mẫu khuyết (`trim1` / `trim2`) không thuộc luật này (anh chọn "Chỉ mẫu Chuẩn").
+ * phiếu sàn. Hai mẫu khuyết (`trim1` / `trim2`) không thuộc luật này (anh chọn "Chỉ mẫu Chuẩn") — kể cả với tem của hãng
+ * CHƯA đo ô ghi chú riêng: shop đã chọn mẫu có bảng sản phẩm thì bảng in vào ô hàng hóa `zone` (molds/resolve.ts writesGoodsBox).
  */
 export const TAIL_ONLY_INSIDE: ChannelName[] = [ChannelName.SHOPEE];
 
@@ -227,6 +228,49 @@ const SPX_TRIM2: MoldTrim = {
   ],
   lines: [{ x1: 9.2, y1: 130.6, x2: 288.6, y2: 130.6 }],
   notes: { left: 9.7, bottom: 5.8, right: 287.3, top: 107 },
+};
+// ── Shopee · SPX Instant (hỏa tốc) — số ĐO 20/12/2026 trên 12 tem ĐÃ IN của 4 gian (kho vận đơn, PROBE_SAVED=1; nét kẻ,
+//    mã và các dòng chữ đuôi tem trùng nhau tới từng số ở cả bốn gian): viền ngoài x 3,7…291,8, y 8,3…415,3 · nét kẻ
+//    ngang 355,1 / 284,8 / 269,0 / 256,3 · hàng tiêu đề "Nội dung hàng" 256,3…269,0 · Ô HÀNG HÓA cột trái x 3,0…211,0,
+//    y 98,5…256,3 (dòng hàng của sàn: chân chữ 249,2 rồi cách nhau 7,5, cỡ 7,5) · cột phải từ x = 213,2: mã QR L216,2
+//    B181,9 R287,3 T252,2, dưới mã QR (98,5…177,8) để trống · dòng lưu ý của sàn ở đáy ô: chân chữ 115,3 / 108,6 /
+//    101,8 (cỡ 6,9 → đỉnh chữ ~121,8) · dưới nét kẻ 98,5: "Tiền thu Người nhận:" chân chữ 88,4 (x 8,5…86,6, cỡ 8,2) ·
+//    "Khối lượng tối đa" 90,6 · Ô CHỮ KÝ L141,8 B17,7 R283,9 T86,5 · SỐ TIỀN THU chân chữ 67,4 (cỡ 16,5, canh giữa cột
+//    trái) · "Chỉ dẫn giao hàng" chân chữ 10,6 (x 7,1…138,9, cỡ 7,5). Tem KHÔNG có ba dòng quảng cáo ở chân như SPX
+//    Express; chỗ trống duy nhất ở đuôi là GÓC DƯỚI-TRÁI: dưới số tiền thu, trên dòng chỉ dẫn, bên trái ô chữ ký.
+/**
+ * Chân tem SPX Instant — góc dưới-trái (135 × 43 pt): ghi chú của đơn + dòng nhắn của shop khi in kiểu Chuẩn. Không phủ
+ * chữ nào của tem: đỉnh 62,5 dưới số tiền thu (chân chữ 67,4, dấu phẩy thòng ~3 pt), đáy 19,6 trên đỉnh dòng "Chỉ dẫn
+ * giao hàng" (~18,1), mép phải cách ô chữ ký 1,4 pt.
+ */
+const INSTANT_FOOTER: MoldRect = { left: 5.3, bottom: 19.6, right: 140.4, top: 62.5 };
+// Hai mảnh tiền thu được giữ khi khuyết (cùng ý với SPX_COD_LABEL / SPX_COD_AMOUNT): nhãn + số tiền dồn lên MỘT hàng.
+const INSTANT_COD_LABEL: MoldRect = { left: 7.5, bottom: 85.6, right: 92, top: 97.2 };
+const INSTANT_COD_AMOUNT: MoldRect = { left: 5, bottom: 63.6, right: 140.6, top: 81.5 };
+/**
+ * Khuyết 1 — SPX Instant: bỏ mọi thứ dưới nét kẻ 98,5 trừ tiền thu (khối lượng, ô chữ ký, dòng chỉ dẫn giao hàng).
+ * Hàng tiền thu 79,6…97,5; khung ghi chú 285,9 × 69,3 pt.
+ */
+const INSTANT_TRIM1: MoldTrim = {
+  cover: [{ left: 4.4, bottom: 8.9, right: 291.1, top: 97.9 }],
+  keep: [
+    { from: INSTANT_COD_LABEL, to: { left: 7.5, bottom: 83.5 } },
+    { from: INSTANT_COD_AMOUNT, to: { left: 100, bottom: 79.6 } },
+  ],
+  notes: { left: 4.8, bottom: 9.3, right: 290.7, top: 78.6 },
+};
+/**
+ * Khuyết 2 — SPX Instant: bỏ thêm ba dòng lưu ý của sàn (đáy ô hàng hóa) — phần xóa lên tới ĐÚNG đáy khung bảng (124),
+ * kẻ lại một nét ngang ở đó cho ô hàng hóa + ô mã QR kín đáy. Hàng tiền thu 105,2…123,1; khung ghi chú 285,9 × 94,9 pt.
+ */
+const INSTANT_TRIM2: MoldTrim = {
+  cover: [{ left: 4.4, bottom: 8.9, right: 291.1, top: 124 }],
+  keep: [
+    { from: INSTANT_COD_LABEL, to: { left: 7.5, bottom: 109.1 } },
+    { from: INSTANT_COD_AMOUNT, to: { left: 100, bottom: 105.2 } },
+  ],
+  lines: [{ x1: 3.7, y1: 123.6, x2: 291.8, y2: 123.6 }],
+  notes: { left: 4.8, bottom: 9.3, right: 290.7, top: 104.2 },
 };
 /**
  * TikTok · J&T Express — khung Hubsell kẻ THẲNG MÉP với khung tem (anh Trung 10/12: bố cục phải gọn):
@@ -365,8 +409,8 @@ export const LABEL_MOLDS: LabelMold[] = [
     // Shopee — Điểm nhận hàng. 14 tem / 4 gian (17/12, bản lưu tem đã in): trùng nhau tới từng số. Đuôi tem giống SPX
     // nhưng dời lên 3 pt: nét kẻ 34,1 … viền dưới 5,0 (x 7 … 289), ba dòng quảng cáo của hãng chân chữ 26,3 / 18,8 /
     // 9,8 → chân tem cho ghi chú. GIỮ dòng "Chỉ dẫn giao hàng" (45,0 / 39,0). Vẽ thử 14 / 14 đạt: docs mục 10.49.
-    // `zone` (ô hàng hóa giữa hai nét kẻ 103,7 và 257,8, QR từ x = 215) CHƯA vẽ thử — chỉ dùng tới nếu gỡ Shopee
-    // khỏi TAIL_ONLY_INSIDE. Chưa có Rút gọn / mẫu khuyết: shop chọn các mẫu đó thì đơn này in ghi chú ở chân tem.
+    // `zone` (ô hàng hóa giữa hai nét kẻ 103,7 và 257,8, QR từ x = 215): dùng khi shop chọn mẫu có bảng sản phẩm (hai mẫu
+    // ô ghi chú, Rút gọn) — bảng vào `zone`, ghi chú + dòng nhắn vẫn ở chân tem. Chưa có ô ghi chú riêng / Rút gọn.
     key: "shopee-pickup-point",
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },
@@ -377,12 +421,34 @@ export const LABEL_MOLDS: LabelMold[] = [
     sampleOnly: false,
   },
   {
+    // Shopee — SPX Instant (HỎA TỐC; 330 đơn / 39 gian trong 5 ngày tới 20/12 — hãng Shopee đông đơn nhất chưa có
+    // khuôn). Số đo ở khối chú thích phía trên. Khung bảng = CỘT TRÁI ô hàng hóa, phía trên ba dòng lưu ý của sàn. Dòng
+    // hàng đầu của sàn nằm SÁT nét kẻ trên (chân chữ 249,2, nét kẻ 256,3 — gần hơn tem SPX Express 1,2 pt) và có dòng
+    // dài tới x = 210,5 sát nét kẻ dọc 211,0 (2 / 12 tem) → đỉnh 255,9 và mép phải 210,6: viền khung 0,8 pt của Hubsell
+    // CHỒNG lên chính hai nét kẻ đó, không để dấu thanh / mẩu chữ của sàn ló ra ngoài khung. Mép trái cách viền 0,8 pt;
+    // đáy 124 = cách đỉnh dòng lưu ý ~2,2 pt và thấp hơn mọi dòng hàng sàn in được (dòng thứ 17 chân chữ 129,2; dòng
+    // thứ 18 sẽ đè lên dòng lưu ý nên sàn không in tới). Vẽ thử 20/12 trên 12 tem / 4 gian: nhật ký mục 10.52.
+    // Chưa có Chèn đuôi phiếu (đuôi tem không có dải ngang trống) và Rút gọn — shop chọn Rút gọn thì in bảng vào ô hàng hóa.
+    key: "shopee-spx-instant",
+    platform: ChannelName.SHOPEE,
+    page: { width: 297.1, height: 419 },
+    zone: { left: 4.5, bottom: 124, right: 210.6, top: 255.9 },
+    trims: { trim1: INSTANT_TRIM1, trim2: INSTANT_TRIM2 },
+    footer: INSTANT_FOOTER,
+    dropExtraPages: false,
+    // "SPX Instant - Hỏa Tốc - Ưu Tiên" (2 đơn / 1 gian trong 5 ngày): MỘT tem đo được 20/12, mọi nét kẻ, mã và dòng chữ
+    // đuôi tem trùng tem SPX Instant tới từng số → dùng chung khuôn (như SPX Express - Trong Ngày với SPX Express).
+    carriers: ["SPX Instant", "SPX Instant - Hỏa Tốc - Ưu Tiên"],
+    sampleOnly: false,
+  },
+  {
     // Shopee — Giao Hàng Nhanh. Đo 4 đơn / 1 gian (đều 1 món): ô nằm giữa hai nét kẻ 79,0 và
     // 268,3 pt; cột phải bắt đầu ở x = 208 pt (QR từ 211,7 pt); dòng lưu ý của sàn có đỉnh chữ
     // 99 pt → đáy khung 101,5 (cùng khoảng hở với khuôn SPX). Soi 17 tem / 3 gian (10/12).
     // "GHN - Hàng Cồng Kềnh" có đáy ô khác → khuôn riêng `shopee-ghn-bulky`.
-    // ⚠ Ba khuôn Shopee KHÔNG có chân tem (khuôn này + hai khuôn dưới): khi Shopee còn ở TAIL_ONLY_INSIDE thì
-    // đơn của ba hãng này in nguyên phiếu sàn; `zone` chỉ được dùng lại nếu gỡ Shopee khỏi luật đó.
+    // ⚠ Ba khuôn Shopee KHÔNG có chân tem (khuôn này + hai khuôn dưới): khi Shopee còn ở TAIL_ONLY_INSIDE thì mẫu
+    // Chuẩn / Chèn đuôi phiếu in nguyên phiếu sàn với đơn của ba hãng này. `zone` dùng khi shop chọn mẫu CÓ BẢNG SẢN PHẨM
+    // (hai mẫu ô ghi chú, Rút gọn — molds/resolve.ts writesGoodsBox, từ 20/12/2026): bảng + ghi chú + dòng nhắn in vào `zone`.
     key: "shopee-ghn",
     platform: ChannelName.SHOPEE,
     page: { width: 297.1, height: 419 },

@@ -3,7 +3,7 @@
 import { Check } from "lucide-react";
 
 import type { PrintLayout } from "@/lib/api";
-import { LAYOUT_OPTIONS } from "@/lib/print-template";
+import { LAYOUT_OPTIONS, layoutScopeSentence, writesGoodsBox } from "@/lib/print-template";
 import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
@@ -92,10 +92,15 @@ export function LayoutPicker({
 }) {
   const options = LAYOUT_OPTIONS.filter((o) => !shown || shown.includes(o.key) || value === o.key);
   // Kiểu chỉ áp cho một phần đơn: gom các kiểu cùng phạm vi vào MỘT câu dưới lưới thẻ (thẻ hẹp không bị dài thêm).
-  const scopes = new Map<string, string[]>();
+  // Kiểu có bảng sản phẩm tách câu riêng: đơn của hãng khác vẫn in bảng, không phải "in theo mẫu Chuẩn".
+  const scopes = new Map<string, { only: string; table: boolean; titles: string[] }>();
   for (const o of options) {
     const only = available.includes(o.key) ? scope?.(o.key) : null;
-    if (only) scopes.set(only, [...(scopes.get(only) ?? []), o.title]);
+    if (!only) continue;
+    const table = writesGoodsBox(o.key);
+    const group = scopes.get(`${table}|${only}`) ?? { only, table, titles: [] };
+    group.titles.push(o.title);
+    scopes.set(`${table}|${only}`, group);
   }
   return (
     <div className="grid gap-2">
@@ -131,9 +136,9 @@ export function LayoutPicker({
           );
         })}
       </div>
-      {[...scopes].map(([only, titles]) => (
-        <p key={only} className={TEXT_SUB}>
-          Mẫu {titles.join(", ")} hiện áp dụng cho đơn {only}. Đơn khác in theo mẫu Chuẩn.
+      {[...scopes].map(([key, g]) => (
+        <p key={key} className={TEXT_SUB}>
+          {layoutScopeSentence(g.titles, g.only, g.table)}
         </p>
       ))}
     </div>

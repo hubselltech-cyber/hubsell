@@ -1,6 +1,6 @@
 # Chú thích trên vận đơn — hiện trạng
 
-> Tệp này nói **đang chạy cái gì** (cập nhật 17/12/2026). Lịch sử khảo sát, số đo tem thật, từng lượt vẽ thử và
+> Tệp này nói **đang chạy cái gì** (cập nhật 20/12/2026). Lịch sử khảo sát, số đo tem thật, từng lượt vẽ thử và
 > lời anh chốt nằm ở nhật ký [CHU-THICH-VAN-DON-KHAO-SAT.md](CHU-THICH-VAN-DON-KHAO-SAT.md) (mục 10.x) — đổi hành vi
 > thì ghi một mục mới ở nhật ký VÀ sửa tệp này.
 
@@ -24,15 +24,24 @@ Kiểu mẫu khách chọn được: **Chuẩn** (`inside`), **Chèn đuôi phi�
 
 ## 2. Đơn nào in được gì
 
-| Sàn · hãng | Chuẩn | Chèn đuôi phiếu / Rút gọn | Thêm ô ghi chú / Ô ghi chú lớn |
-|---|---|---|---|
-| Shopee · SPX Express, SPX Express - Trong Ngày | Ô hàng hóa của sàn GIỮ NGUYÊN; chỉ ghi chú của đơn + dòng nhắn ở chân tem | Đuôi phiếu: mọi chú thích ở đuôi tờ, ô hàng hóa + tiền thu giữ nguyên. Rút gọn: tem sắp lại, phần còn lại cho sản phẩm | Bảng sản phẩm trong ô hàng hóa + ô ghi chú riêng (giữ tiền thu) |
-| Shopee · Điểm nhận hàng (17/12) | Như SPX: ô hàng hóa giữ nguyên, ghi chú + dòng nhắn ở chân tem | Như Chuẩn | Như Chuẩn |
-| Shopee · Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh, Viettel Post | In nguyên phiếu sàn (tem không có chỗ ở đuôi) | Như Chuẩn | Như Chuẩn |
-| Shopee · hãng khác | In nguyên phiếu sàn (chưa có khuôn) | Như Chuẩn | Như Chuẩn |
-| TikTok · J&T Express | Bảng, dấu, ghi chú, dòng nhắn trong phần phiếu đóng gói | Như Chuẩn | Có, ô ghi chú lấy từ dải đáy tem |
-| TikTok · hãng khác | Như trên (khuôn chung) | Như Chuẩn | Như Chuẩn |
-| Lazada | In nguyên phiếu sàn (tem là ảnh, chưa có khuôn) | — | — |
+> Bảng dưới theo bản push 20/12/2026 (nhật ký 10.52): thêm khuôn SPX Instant + mẫu có bảng sản phẩm in ở mọi hãng đã có khuôn.
+
+| Sàn · hãng | Chuẩn | Chèn đuôi phiếu | Rút gọn | Thêm ô ghi chú / Ô ghi chú lớn |
+|---|---|---|---|---|
+| Shopee · SPX Express, SPX Express - Trong Ngày | Ô hàng hóa của sàn GIỮ NGUYÊN; chỉ ghi chú của đơn + dòng nhắn ở chân tem | Mọi chú thích ở đuôi tờ, ô hàng hóa + tiền thu giữ nguyên | Tem sắp lại, phần còn lại cho sản phẩm | Bảng sản phẩm trong ô hàng hóa + ô ghi chú riêng (giữ tiền thu) |
+| Shopee · SPX Instant, SPX Instant - Hỏa Tốc - Ưu Tiên (HỎA TỐC, 20/12) | Ô hàng hóa giữ nguyên; ghi chú + dòng nhắn ở chân tem = góc dưới-trái (dưới số tiền thu, cạnh ô chữ ký) | Như Chuẩn | Bảng trong ô hàng hóa, ghi chú + dòng nhắn ở chân tem | Bảng trong ô hàng hóa + ô ghi chú riêng (giữ tiền thu; bỏ khối lượng, ô chữ ký, dòng chỉ dẫn; "Ô ghi chú lớn" bỏ thêm ba dòng lưu ý của sàn) |
+| Shopee · Điểm nhận hàng (17/12) | Như SPX: ô hàng hóa giữ nguyên, ghi chú + dòng nhắn ở chân tem | Như Chuẩn | Bảng trong ô hàng hóa, ghi chú + dòng nhắn ở chân tem | Như Rút gọn (chưa có ô ghi chú riêng) |
+| Shopee · Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh, Viettel Post | In nguyên phiếu sàn (tem không có chỗ ở đuôi) | Như Chuẩn | Bảng + ghi chú + dòng nhắn trong ô hàng hóa | Như Rút gọn (chưa có ô ghi chú riêng) |
+| Shopee · hãng khác (J&T Express, Green SM, VTP - Hàng Cồng Kềnh, VNPost Nhanh, Viettel Smartbox, SPX - Hàng Cồng Kềnh, AhaMove, Nhanh…) | In nguyên phiếu sàn (chưa có khuôn) | Như Chuẩn | Như Chuẩn | Như Chuẩn |
+| TikTok · J&T Express | Bảng, dấu, ghi chú, dòng nhắn trong phần phiếu đóng gói | Như Chuẩn | Như Chuẩn | Có, ô ghi chú lấy từ dải đáy tem |
+| TikTok · hãng khác | Như trên (khuôn chung) | Như Chuẩn | Như Chuẩn | Như Chuẩn |
+| Lazada | In nguyên phiếu sàn (tem là ảnh, chưa có khuôn) | — | — | — |
+
+- **Luật 20/12 (nhật ký 10.52):** shop chọn mẫu CÓ BẢNG SẢN PHẨM (Rút gọn, Thêm ô ghi chú, Ô ghi chú lớn) thì hãng nào đã có
+  khuôn cũng in bảng — tem chưa đo chỗ riêng cho mẫu đó thì bảng vào ô hàng hóa `zone` của khuôn, ghi chú + dòng nhắn ở chân
+  tem (nếu khuôn có) hoặc cùng ô hàng hóa. Mẫu Chuẩn và Chèn đuôi phiếu vẫn GIỮ NGUYÊN ô hàng hóa của sàn (anh chốt 10/12).
+  Một hàm quyết: `writesGoodsBox` ở `molds/resolve.ts`. Màn nói rõ hãng theo mẫu đang chọn (`platforms[].printCarriers`).
+- Phủ theo đơn Shopee 5 ngày tới 20/12 (đơn đã có hãng): mẫu có bảng ≈ 98,3 %; mẫu Chuẩn (hãng có chân tem) ≈ 87 %.
 
 - Chân tem SPX cao 24,6 pt: một ghi chú ngắn + dòng nhắn ngắn in chung; không cùng vừa ở cỡ chữ từ 7 pt thì đơn đó bỏ
   dòng nhắn; ghi chú dài cắt "…".
@@ -101,7 +110,9 @@ hubsell-mobile/src/lib/label-template.ts           phần thuần của app + te
 
 ## 6. Thêm khuôn cho một hãng / một kiểu mới — trình tự bắt buộc
 
-1. Đo tem thật bằng `label-shape-probe.ts` (chỉ đọc, không lưu tệp tem, không in tên / địa chỉ người mua).
+1. Đo tem thật bằng `label-shape-probe.ts` (chỉ đọc, không lưu tệp tem, không in tên / địa chỉ người mua). Hãng mà đơn
+   rời "Đã xử lý" quá nhanh (hỏa tốc) hoặc muốn khỏi gọi sàn: thêm `PROBE_SAVED=1` — đọc tem ĐÃ IN từ kho lưu vận đơn
+   (chỉ gian bật Lưu vận đơn mới có tệp); `PROBE_DUMP=1` in cả nét kẻ dọc + ô có viền.
 2. Thêm MỘT dòng ở `LABEL_MOLDS` với `trial: true` (kiểu mới trên khuôn có sẵn: ghi vào `trialLayouts`) → push.
 3. Vẽ thử trên tem thật (`PROBE_RENDER=1`): khung đúng tọa độ, không cắt chữ / mã vạch / QR / nét kẻ.
 4. Anh đồng ý → gỡ cờ → push. Ghi một mục ở nhật ký và sửa bảng mục 2.
@@ -111,9 +122,17 @@ hubsell-mobile/src/lib/label-template.ts           phần thuần của app + te
 - In thử ra giấy các mẫu đang bật (kể cả Chèn đuôi phiếu / Rút gọn bật 10/12 — nhật ký 10.46); tem thật theo luật Shopee
   mẫu Chuẩn chỉ chèn chân tem (10.43) chưa vẽ thử.
 - Ghi chú người bán Shopee gõ sau khi đơn về: lúc in đã lấy lại (10.49), nhưng BẢNG ĐƠN vẫn chưa thấy cho tới khi đơn đổi trạng thái / được in.
-- SPX Instant: đã đo 4 tem / 2 gian (17/12), đuôi tem không còn chỗ trống → không in được ghi chú ở chân tem.
+- SPX Instant (hỏa tốc): ĐÃ CÓ KHUÔN, push 20/12 (nhật ký 10.52). Kết luận 17/12 "đuôi tem không còn chỗ"
+  chỉ đúng với một dải ngang trọn bề rộng; góc dưới-trái (135 × 43 pt) trống ở cả 12 tem / 4 gian → làm chân tem.
+  Chưa có Chèn đuôi phiếu / Rút gọn riêng cho tem này.
 - Shop có đặt dòng nhắn → mọi đơn SPX tải tem riêng khi in gộp; chưa đo tệp gộp Shopee để khỏi tải riêng (10.42).
 - App: đã theo kịp web và đã OTA cho máy 1.6.1 (10.47); chưa thử máy thật, chưa soi cỡ chữ lớn 1,2×.
-- Hãng Shopee còn lại, hãng TikTok ngoài J&T (mẫu khuyết), Lazada: chưa có khuôn.
+- Hãng Shopee còn lại (≈ 1,7 % đơn: J&T Express 87 đơn / 1 gian, Green SM 28, VTP - Hàng Cồng Kềnh 22, VNPost Nhanh 19, Viettel
+  Smartbox 11, Nhanh 8, SPX - Hàng Cồng Kềnh 7, AhaMove 6 trong 5 ngày): chưa có khuôn — 20/12 không hãng nào đủ 3 tem / 2
+  gian để đo (đã có số đo lẻ: VNPost 2 tem, Smartbox 2 tem, AhaMove 1 tem, chưa dựng khuôn). Hãng TikTok ngoài J&T (mẫu
+  khuyết), Lazada: chưa có khuôn.
+- Giao Hàng Nhanh / GHN Cồng Kềnh / Viettel Post / Điểm nhận hàng chưa có Ô GHI CHÚ RIÊNG (ghi chú in cùng ô hàng hóa hoặc ở
+  chân tem). Tem Điểm nhận hàng: đơn từ ~15 dòng hàng, dòng thấp nhất của sàn ló ~3 pt dưới khung bảng (chính tem sàn đã
+  in dòng đó đè lên dòng lưu ý) — 1 / 9 tem thật, chưa xử lý.
 - **Ô tích "SKU sản phẩm" (18/12, nhật ký 10.50–10.51):** LIVE 14:00 18/12 `0df6aa65`; app đã OTA 1.6.2 (`2eae6237`) + 1.6.1 (`88255734`) 18/12, máy 1.6.0 trở về trước chưa có. Chưa vẽ trên tem
   thật, chưa soi màn app. Lên production thì báo khách: gian Shopee thứ hai phải điền ô "SKU sản phẩm" trên sàn, TikTok vẫn in SKU phân loại.

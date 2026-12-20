@@ -2331,3 +2331,74 @@ phân loại). Làm đúng một việc: thêm một ô tích.
   khi backend lên vì đi chung đường in.
 - **Khi lên production, báo khách hai điều:** gian Shopee thứ hai phải điền ô "SKU sản phẩm" trên Seller Center; gian TikTok vẫn in SKU
   phân loại.
+
+### 10.52 "Đơn hỏa tốc và các đơn vị vận chuyển khác không dùng được" (20/12) — VẼ THỬ TRÊN TEM THẬT ĐẠT, PUSH 20/12 (anh Trung: "Commit và push") — PRODUCTION ĐỔI HÀNH VI
+
+Anh Trung 20/12 (kèm ảnh tem Shopee · SPX Hỏa Tốc in nguyên phiếu sàn): "khách hàng dùng tùy chỉnh phiếu in nói đơn hỏa tốc và các đơn
+vị vận chuyển khác không dùng được. Hôm nay hoàn thiện nốt phần này. Khảo sát kỹ, làm chuẩn".
+
+**Gốc (đọc mã + đo production, chỉ đọc — đừng đo lại):**
+- Shop báo lỗi dùng mẫu riêng của gian: **Thêm ô ghi chú** (`trim1`), bảng chỉ có SKU phân loại. Ô ghi chú riêng mới đo trên khuôn SPX
+  Express → `moldPlacement` trả các hãng khác về `inside` → dính luật 10.43 "Chuẩn chỉ chèn chân tem" (`TAIL_ONLY_INSIDE`) → hãng không
+  có chân tem / chưa có khuôn in NGUYÊN PHIẾU SÀN, mất luôn bảng SKU. Tức luật "Chỉ mẫu Chuẩn" của anh đã bị áp lan sang mẫu khuyết ở
+  mọi hãng ngoài SPX Express — lỗi của bản 10/12, không phải lựa chọn của anh.
+- Cả hệ thống mới có 10 mẫu đã lưu: đang bật Chuẩn 3 shop, Thêm ô ghi chú 4 mẫu; chưa ai bật Chèn đuôi phiếu / Rút gọn / Ô ghi chú lớn.
+- Đơn Shopee tạo trong 5 ngày tới 20/12 (đơn / gian): SPX Express 9.172 / 120 · chưa có hãng 1.164 · Giao Hàng Nhanh 979 / 93 · **SPX Instant
+  330 / 39** · GHN - Hàng Cồng Kềnh 216 / 16 · SPX Express - Trong Ngày 105 / 13 · J&T Express 87 / 1 · Điểm nhận hàng 46 / 25 · Viettel Post
+  30 / 14 · Green SM 28 / 13 · VTP - Hàng Cồng Kềnh 22 / 5 · VNPost Nhanh 19 / 5 · Tự nhận hàng - Viettel Smartbox 11 / 9 · Nhanh 8 / 7 · SPX -
+  Hàng Cồng Kềnh 7 / 3 · AhaMove 6 / 5 · SPX Instant - Hỏa Tốc - Ưu Tiên 2 / 1.
+
+**Sửa (hai việc):**
+1. **Luật `writesGoodsBox` (`molds/resolve.ts`):** shop chọn mẫu có BẢNG SẢN PHẨM của Hubsell (`trim1`, `trim2`, `compact`) thì KHÔNG thuộc
+   luật Chuẩn-chỉ-chèn-chân-tem, kể cả khi tem của hãng chưa đo chỗ riêng cho mẫu đó: bảng in vào ô hàng hóa `zone` của khuôn, ghi chú + dòng
+   nhắn ở chân tem (khuôn có `footer`) hoặc cùng ô hàng hóa (`planFooter` / `composeZone` sẵn có — đúng cách in của bản 10/12 trước 10.43).
+   Mẫu Chuẩn và Chèn đuôi phiếu KHÔNG đổi (vẫn giữ nguyên ô hàng hóa của sàn). `MoldPlacement` thêm `requested`; `tailOnlyFor` trả null cho
+   ba mẫu này nên bước chia đường + bước hỏi lại ghi chú trước khi in tự theo. → Giao Hàng Nhanh, GHN - Hàng Cồng Kềnh, Viettel Post, Điểm
+   nhận hàng in được bảng ngay bằng khuôn đã có.
+2. **Khuôn `shopee-spx-instant`** (SPX Instant + SPX Instant - Hỏa Tốc - Ưu Tiên): `zone` L4,5 B124 R210,6 T255,9 · `footer` (góc dưới-trái)
+   L5,3 B19,6 R140,4 T62,5 · `trim1` (ô ghi chú 285,9 × 69,3) · `trim2` (285,9 × 94,9, bỏ thêm ba dòng lưu ý của sàn). Số đo tem ở chú
+   thích trong `config/label-molds.ts`. Chưa có `tail` (đuôi tem không có dải ngang trống) và `compact`.
+
+**Đo tem SPX Instant:** 12 tem ĐÃ IN / 4 gian (kho lưu vận đơn) — nét kẻ, mã, ô có viền và mọi dòng chữ đuôi tem TRÙNG nhau tới từng số.
+Khác tem SPX Express: không hàng mã phân tuyến, không ba dòng chân tem, ô chữ ký xuống sát đáy, "Chỉ dẫn giao hàng" ở góc dưới-trái. Kết
+luận 17/12 "hết chỗ ở đuôi" (10.49) chỉ xét dải ngang trọn bề rộng; góc dưới-trái 135 × 43 pt (dưới số tiền thu, trái ô chữ ký) trống ở cả 12 tem.
+
+**Vẽ thử trên tem thật (hàm vẽ của đường in, mã bản này chép tạm lên máy worker, xong đã trả về nguyên bản):**
+
+| Hãng | Tem / gian | Kiểu vẽ | Kết quả |
+|---|---|---|---|
+| SPX Instant | 12 / 4 (3 đơn thu hộ sáu chữ số) | Chuẩn: ghi chú + dòng nhắn ở chân tem | 12 / 12 khung đúng tọa độ, phủ 0 mẩu chữ, 0 mã, 0 nét kẻ |
+| SPX Instant | 12 / 4 | Thêm ô ghi chú; Ô ghi chú lớn | 12 / 12 mỗi kiểu: khung đúng, phần xóa không cắt ngang mẩu chữ / mã nào, hai mảnh tiền thu lấy trọn |
+| SPX Instant - Hỏa Tốc - Ưu Tiên | 1 / 1 (tem lấy từ sàn) | Chuẩn; Thêm ô ghi chú | sạch; nét kẻ + chữ đuôi tem trùng SPX Instant → chung khuôn (mức chắc: MỘT tem) |
+| Giao Hàng Nhanh | 18 / 3 | Thêm ô ghi chú → bảng vào ô hàng hóa | 18 / 18 đúng khung, cắt ngang 0 dòng, mã gần nhất 5,2 pt |
+| GHN - Hàng Cồng Kềnh | 3 / 1 (tem lấy từ sàn) | như trên | 3 / 3 |
+| Viettel Post | 3 / 2 | như trên | 3 / 3, mã gần nhất 3,0 pt |
+| Điểm nhận hàng | 9 / 3 | như trên + ghi chú ở chân tem | 9 / 9 đúng khung, chân tem sạch; 1 tem nhiều món có dòng hàng thấp nhất của sàn (chân chữ 130,3) ló ~3 pt dưới đáy khung 132 |
+
+- Khung bảng SPX Instant lúc đầu là 210,2 / 255,5 (lùi 0,8 pt như khuôn SPX Express): 2 / 12 tem có dòng hàng của sàn dài tới x = 210,5 lọt
+  mép phải, và dòng hàng đầu của sàn sát nét kẻ trên hơn tem SPX Express 1,2 pt → đổi thành 210,6 / 255,9 (viền 0,8 pt của Hubsell chồng lên
+  chính hai nét kẻ đó), vẽ lại 12 / 12 đạt.
+- Điểm nhận hàng: dòng lưu ý đầu của sàn cỡ 6, đỉnh chữ ~131,5 → đáy khung 132 không hạ được; dòng hàng thứ ~15 của sàn vốn đã in đè lên
+  dòng lưu ý trên chính tem sàn. Để nguyên, ghi ở mục 7 tệp hiện trạng.
+
+**Màn (web + app, chỉ câu chữ):** máy chủ trả thêm `platforms[].printCarriers` = hãng in được THEO MẪU đang chọn (`printableCarriers`);
+câu "Vận đơn Shopee hiện in được chú thích với đơn giao qua …" đọc theo mẫu đang chọn (chọn Thêm ô ghi chú → 8 hãng, Chuẩn → 5 hãng có
+chân tem); câu phạm vi dưới thẻ mẫu tách riêng mẫu có bảng: "… hiện in đúng kiểu với đơn …. Đơn của hãng khác vẫn in bảng sản phẩm vào ô
+hàng hóa; ghi chú nằm cùng ô đó hoặc ở đuôi tem." App bản đang phát hành đọc `carriers` cũ (danh sách hẹp hơn, không sai) — câu mới cần OTA.
+
+**Công cụ:** `label-shape-probe.ts` thêm `PROBE_SAVED=1` (đọc tem đã in từ kho lưu vận đơn, không gọi sàn — cần cho hỏa tốc vì đơn rời "Đã xử
+lý" trong vài phút) + in nét kẻ dọc / ô có viền ở `PROBE_DUMP=1`. Tem mẫu: đơn Shopee hãng "SPX Instant" vẽ theo số đo tem hỏa tốc thật
+(`FAKE_INSTANT`, `fake-label-pdf.ts`) → test soát khuôn thật trên bố cục thật, máy dev xem được tem hỏa tốc.
+
+**Em tự chọn, anh chưa nhận xét:** (1) mẫu Rút gọn cũng theo luật mới (bảng vào ô hàng hóa ở hãng chưa có bố cục rút gọn); Chèn đuôi phiếu thì
+không (mẫu đó cam kết giữ ô hàng hóa của sàn); (2) chân tem SPX Instant bật luôn cho mẫu "chỉ in ghi chú" (công tắc bật sẵn mọi shop) —
+đơn hỏa tốc CÓ ghi chú của mọi shop sẽ có ô ghi chú ở góc dưới-trái; (3) dịch vụ "Hỏa Tốc - Ưu Tiên" dùng chung khuôn dù mới có một tem;
+(4) ô ghi chú SPX Instant bỏ ô chữ ký + khối lượng + dòng chỉ dẫn giao hàng (cùng ý với mẫu khuyết SPX Express anh đã duyệt 10/12).
+
+**Đã kiểm:** vitest `label-print` + `fulfillment` + `label-overlay` + `label-archive` 220 ca (thêm 4 ca: đường in thật của 4 hãng, SPX
+Instant trên tem mẫu số đo thật — chân tem phủ 0 mẩu chữ, khung bảng phủ trọn 17 dòng hàng, mảnh tiền thu trọn); test web 18, app 15; `tsc`
+ba phía; `npm run build` backend; eslint tệp web. Soi màn web ở máy (cấu hình `backend-http`, 1440): câu chữ đổi đúng theo mẫu chọn.
+`npm run build` web đạt (bản ở máy, có lẫn thay đổi chưa commit của việc khác). **Chưa:** in ra giấy; quét mã QR sau khi in; tem SPX Instant có dòng "Chỉ dẫn giao hàng" dài hai dòng (chưa gặp trong 13 tem);
+tệp gộp nhiều đơn hỏa tốc trên production; màn app; OTA app. Sáu hãng còn lại (≈ 1,7 % đơn) chưa đủ tem để đo: J&T Express, Green SM, VTP -
+Hàng Cồng Kềnh, SPX - Hàng Cồng Kềnh không có đơn nào còn in được lúc đo; VNPost Nhanh 2 tem / 1 gian, Viettel Smartbox 2 tem / 2 gian,
+AhaMove 1 tem (đã có số đo lẻ, chưa dựng khuôn).

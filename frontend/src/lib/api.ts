@@ -11750,6 +11750,11 @@ export interface PrintTemplatePlatform {
    * shop ở đuôi vận đơn; bảng sản phẩm, các dấu, giờ in không in ở mẫu Chuẩn.
    */
   tailOnlyInside?: boolean;
+  /**
+   * Như `carriers` nhưng THEO KIỂU MẪU đang chọn (máy chủ từ 20/12/2026): mẫu có bảng sản phẩm (hai mẫu ô ghi chú, Rút
+   * gọn) in được với mọi hãng đã có khuôn, mẫu Chuẩn của Shopee chỉ với hãng có chỗ ở đuôi tem. Thiếu = máy chủ bản cũ.
+   */
+  printCarriers?: Partial<Record<PrintLayout, string[] | null>> | null;
 }
 
 export interface PrintTemplateState {

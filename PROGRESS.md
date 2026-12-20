@@ -6,6 +6,19 @@
 
 ---
 
+## Phiên 20/12 — Thiết lập phiếu in: đơn hỏa tốc + hãng vận chuyển khác in nguyên phiếu sàn — anh: "khách hàng dùng tùy chỉnh phiếu in nói đơn hỏa tốc và các đơn vị vận chuyển khác không dùng được. Hôm nay hoàn thiện nốt phần này. Khảo sát kỹ, làm chuẩn" — vẽ thử trên tem thật đạt, PUSH 20/12 (anh: "Commit và push")
+
+- **Gốc (đọc mã + đo production chỉ đọc):** shop báo lỗi dùng mẫu "Thêm ô ghi chú" (bảng SKU + ô ghi chú). Ô ghi chú riêng mới đo trên tem SPX Express; hãng khác bị trả về "Chuẩn" rồi dính luật Chuẩn-chỉ-chèn-chân-tem (10/12) → in nguyên phiếu sàn, mất cả bảng SKU. SPX Instant (hỏa tốc, 330 đơn / 39 gian trong 5 ngày) chưa có khuôn nào.
+- **Sửa:** (1) luật `writesGoodsBox` ở [backend/src/services/label-print/molds/resolve.ts](backend/src/services/label-print/molds/resolve.ts) — shop chọn mẫu có bảng sản phẩm (Thêm ô ghi chú, Ô ghi chú lớn, Rút gọn) thì hãng nào đã có khuôn cũng in bảng vào ô hàng hóa; Chuẩn + Chèn đuôi phiếu không đổi. (2) khuôn `shopee-spx-instant` ở [backend/src/config/label-molds.ts](backend/src/config/label-molds.ts): ô hàng hóa, chân tem (góc dưới-trái), hai mẫu ô ghi chú; dịch vụ "Hỏa Tốc - Ưu Tiên" chung khuôn. (3) màn web + app nói rõ hãng in được theo mẫu đang chọn (`printCarriers`).
+- **Đo + vẽ thử trên tem thật (Shell worker, chỉ đọc; tệp nguồn trên máy đó đã trả về nguyên bản):** SPX Instant 12 tem / 4 gian — Chuẩn, Thêm ô ghi chú, Ô ghi chú lớn đều 12 / 12 sạch; Giao Hàng Nhanh 18 / 18; GHN - Hàng Cồng Kềnh 3 / 3; Viettel Post 3 / 3; Điểm nhận hàng 9 / 9 (1 tem nhiều món còn ló ~3 pt dòng hàng của sàn dưới khung).
+- **Phủ đơn Shopee 5 ngày (đơn đã có hãng):** mẫu có bảng ≈ 98,3 %, mẫu Chuẩn ≈ 87 %. Còn ≈ 1,7 % (J&T Express, Green SM, VTP - Hàng Cồng Kềnh, VNPost Nhanh, Smartbox, SPX - Hàng Cồng Kềnh, AhaMove) chưa đủ tem để đo.
+- **Công cụ:** `label-shape-probe.ts` thêm `PROBE_SAVED=1` (đọc tem đã in từ kho lưu vận đơn, không gọi sàn); tem mẫu hỏa tốc vẽ theo số đo thật (`FAKE_INSTANT`).
+- **Kiểm:** vitest 220 ca (label-print, fulfillment, label-overlay, label-archive), web 18, app 15, `tsc` ba phía, build backend + build web, eslint web; soi màn web ở máy.
+- **Chưa:** in ra giấy, quét QR, màn app + OTA, tệp gộp nhiều đơn hỏa tốc trên production.
+- Chi tiết: [docs/CHU-THICH-VAN-DON-KHAO-SAT.md](docs/CHU-THICH-VAN-DON-KHAO-SAT.md) mục 10.52; hiện trạng: [docs/CHU-THICH-VAN-DON.md](docs/CHU-THICH-VAN-DON.md) mục 2.
+
+---
+
 ## Phiên 19/12 (tối) — Bấm "Tạo biên bản bàn giao" báo "Lỗi máy chủ nội bộ" — anh gửi ảnh: "Lỗi khi tạo biên bản bàn giao" — LIVE 20:43 19/12 (`26f05fca`) (anh: "Commit và push")
 
 - Gốc (đọc mã + đo máy dev): trong giao dịch lập biên bản, câu đọc lại đơn lọc trần theo `handoverSheetId` — cột không có chỉ mục → quét tuần tự cả bảng đơn của mọi shop trong giao dịch hạn 5 giây → `P2028` → 500. `EXPLAIN` máy dev: `Seq Scan on "Order"`.

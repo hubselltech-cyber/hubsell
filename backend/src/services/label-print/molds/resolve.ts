@@ -81,10 +81,23 @@ export function zoneStyle(layout: PrintLayout): ZoneStyle {
   return layout === "tail" ? "strip" : layout === "compact" ? "panel" : "stack";
 }
 
+/**
+ * Kiểu mẫu mà BẢNG SẢN PHẨM của Hubsell in THAY danh sách hàng của sàn trong ô hàng hóa (hai mẫu khuyết, Rút gọn) —
+ * khác "inside" (Chuẩn) và "tail" (Chèn đuôi phiếu) là hai kiểu GIỮ NGUYÊN ô hàng hóa của sàn. Shop đã chọn một kiểu
+ * như vậy mà tem của hãng chưa đo chỗ riêng cho kiểu đó (chưa có ô ghi chú riêng / chưa sắp lại được tem) thì bảng vẫn
+ * in vào ô hàng hóa `zone` của khuôn, ghi chú + dòng nhắn ở chân tem (khuôn có `footer`) hoặc đáy ô hàng hóa — không rơi
+ * về luật "mẫu Chuẩn chỉ chèn chân tem" (khách báo 20/12/2026: đơn hỏa tốc và hãng khác in nguyên phiếu sàn).
+ */
+export function writesGoodsBox(layout: PrintLayout): boolean {
+  return layout === "trim1" || layout === "trim2" || layout === "compact";
+}
+
 /** Chỗ in chú thích trên một tem, theo kiểu mẫu. */
 export interface MoldPlacement {
   /** Kiểu THỰC SỰ dùng — tem chưa đo (hoặc chưa bật) chỗ cho kiểu khách chọn thì về "inside". */
   layout: PrintLayout;
+  /** Kiểu khách CHỌN — để biết khi về "inside" thì ô hàng hóa giữ nguyên (Chuẩn, Chèn đuôi phiếu) hay in bảng (writesGoodsBox). */
+  requested: PrintLayout;
   zone: MoldRect;
   /** Phần phiếu của sàn phải phủ trắng trước khi vẽ khung chính (khung Hubsell hẹp hơn phần phiếu của sàn). */
   wipe: MoldRect[];
@@ -102,17 +115,19 @@ const layoutLive = (mold: LabelMold, layout: PrintLayout, allowTrial: boolean) =
 export function moldPlacement(mold: LabelMold, layout: PrintLayout, opts: { allowTrial?: boolean } = {}): MoldPlacement {
   const allowTrial = opts.allowTrial === true;
   if (layout === "compact" && mold.compact && layoutLive(mold, layout, allowTrial)) {
-    return { layout, zone: mold.compact.zone, wipe: [], compact: mold.compact, footer: null, trim: null };
+    return { layout, requested: layout, zone: mold.compact.zone, wipe: [], compact: mold.compact, footer: null, trim: null };
   }
-  if (layout === "tail" && mold.tail && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.tail, wipe: [], compact: null, footer: null, trim: null };
+  if (layout === "tail" && mold.tail && layoutLive(mold, layout, allowTrial)) {
+    return { layout, requested: layout, zone: mold.tail, wipe: [], compact: null, footer: null, trim: null };
+  }
   const footer = mold.footer && (!mold.footerTrial || allowTrial) ? mold.footer : null;
   const wipe = mold.wipe ?? [];
   if (layout === "trim1" || layout === "trim2") {
     const trim = mold.trims?.[layout];
     // `zone` ở đây là khung chính khi mẫu khuyết KHÔNG áp (đơn không có ghi chú); áp thì dùng `trimZone`.
-    if (trim && layoutLive(mold, layout, allowTrial)) return { layout, zone: mold.zone, wipe, compact: null, footer, trim };
+    if (trim && layoutLive(mold, layout, allowTrial)) return { layout, requested: layout, zone: mold.zone, wipe, compact: null, footer, trim };
   }
-  return { layout: "inside", zone: mold.zone, wipe, compact: null, footer, trim: null };
+  return { layout: "inside", requested: layout, zone: mold.zone, wipe, compact: null, footer, trim: null };
 }
 
 /**
@@ -150,9 +165,12 @@ export function layoutCarriers(platform: ChannelName, layout: PrintLayout, opts:
 
 const footerLive = (m: LabelMold): boolean => Boolean(m.footer) && !m.footerTrial;
 
-/** Tem này (sàn + kiểu THỰC SỰ dùng) chỉ được chèn ở chân tem, ô hàng hóa của sàn giữ nguyên — xem TAIL_ONLY_INSIDE. */
-export function tailOnlyPlacement(platform: ChannelName, place: { layout: PrintLayout }): boolean {
-  return place.layout === "inside" && TAIL_ONLY_INSIDE.includes(platform);
+/**
+ * Tem này (sàn + kiểu THỰC SỰ dùng) chỉ được chèn ở chân tem, ô hàng hóa của sàn giữ nguyên — xem TAIL_ONLY_INSIDE.
+ * Không áp khi shop CHỌN kiểu có bảng sản phẩm của Hubsell (writesGoodsBox): khi đó bảng in vào ô hàng hóa của khuôn.
+ */
+export function tailOnlyPlacement(platform: ChannelName, place: { layout: PrintLayout; requested: PrintLayout }): boolean {
+  return place.layout === "inside" && !writesGoodsBox(place.requested) && TAIL_ONLY_INSIDE.includes(platform);
 }
 
 /**
@@ -172,7 +190,7 @@ export function tailOnlyFor(
     (m) => m.platform === platform && !m.trial && (!m.sampleOnly || opts.allowSample) && moldFitsCarrier(m, carrier)
   );
   if (!mold) return { hasFooter: false };
-  if (moldPlacement(mold, layout).layout !== "inside") return null;
+  if (writesGoodsBox(layout) || moldPlacement(mold, layout).layout !== "inside") return null;
   return { hasFooter: footerLive(mold) };
 }
 
@@ -188,6 +206,23 @@ export function annotatableCarriers(platform: ChannelName, molds: LabelMold[] = 
   const able = real.filter(
     (m) => footerLive(m) || (["trim1", "trim2"] as const).some((k) => m.trims?.[k] && layoutLive(m, k, false))
   );
+  if (able.some((m) => !m.carriers?.length)) return null;
+  return [...new Set(able.flatMap((m) => m.carriers ?? []))];
+}
+
+/**
+ * Shop chọn kiểu mẫu này thì đơn của HÃNG VẬN CHUYỂN nào trên sàn được in thêm gì đó (không còn là nguyên phiếu sàn) —
+ * để màn nói đúng theo kiểu đang chọn. Kiểu có bảng sản phẩm (writesGoodsBox): mọi hãng đã có khuôn (bảng vào ô hàng
+ * hóa). Chuẩn / Chèn đuôi phiếu trên sàn TAIL_ONLY_INSIDE: chỉ hãng có chân tem hoặc có chỗ riêng cho kiểu đó. Sàn khác:
+ * mọi hãng đã có khuôn. null = mọi hãng của sàn (hoặc sàn chưa có khuôn thật).
+ */
+export function printableCarriers(platform: ChannelName, layout: PrintLayout, molds: LabelMold[] = LABEL_MOLDS): string[] | null {
+  const real = molds.filter((m) => m.platform === platform && !m.sampleOnly && !m.trial);
+  if (real.length === 0) return null;
+  const able =
+    !TAIL_ONLY_INSIDE.includes(platform) || writesGoodsBox(layout)
+      ? real
+      : real.filter((m) => footerLive(m) || (layout !== "inside" && moldHasLayout(m, layout) && layoutLive(m, layout, false)));
   if (able.some((m) => !m.carriers?.length)) return null;
   return [...new Set(able.flatMap((m) => m.carriers ?? []))];
 }

@@ -91,17 +91,17 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
 
   it("moldPlacement: kiểu chưa đo / còn thử trên khuôn → về inside; platformLayouts chỉ kể kiểu in ra được", () => {
     const spx = LABEL_MOLDS.find((m) => m.key === "sample-shopee-spx")!;
-    expect(moldPlacement(spx, "inside")).toEqual({ layout: "inside", zone: spx.zone, wipe: [], compact: null, footer: spx.footer, trim: null });
-    expect(moldPlacement(spx, "tail")).toEqual({ layout: "tail", zone: spx.tail, wipe: [], compact: null, footer: null, trim: null });
+    expect(moldPlacement(spx, "inside")).toEqual({ layout: "inside", requested: "inside", zone: spx.zone, wipe: [], compact: null, footer: spx.footer, trim: null });
+    expect(moldPlacement(spx, "tail")).toEqual({ layout: "tail", requested: "tail", zone: spx.tail, wipe: [], compact: null, footer: null, trim: null });
     expect(moldPlacement(spx, "compact").compact!.keep.length).toBeGreaterThanOrEqual(5);
     // Khuôn thật SPX: Chèn đuôi phiếu + Rút gọn ĐÃ BẬT (10/12) → đường in dùng thật.
     const real = LABEL_MOLDS.find((m) => m.key === "shopee-spx-express")!;
     expect(real.trialLayouts).toBeUndefined();
-    expect(moldPlacement(real, "tail")).toEqual({ layout: "tail", zone: real.tail, wipe: [], compact: null, footer: null, trim: null });
-    expect(moldPlacement(real, "compact")).toEqual({ layout: "compact", zone: real.compact!.zone, wipe: [], compact: real.compact, footer: null, trim: null });
+    expect(moldPlacement(real, "tail")).toEqual({ layout: "tail", requested: "tail", zone: real.tail, wipe: [], compact: null, footer: null, trim: null });
+    expect(moldPlacement(real, "compact")).toEqual({ layout: "compact", requested: "compact", zone: real.compact!.zone, wipe: [], compact: real.compact, footer: null, trim: null });
     // Cờ thử theo từng kiểu vẫn tắt được: kiểu còn thử thì đường in về Chuẩn, chỉ script đo dùng.
     const onTrial: LabelMold = { ...real, trialLayouts: ["tail", "compact"] };
-    expect(moldPlacement(onTrial, "tail")).toEqual({ layout: "inside", zone: real.zone, wipe: [], compact: null, footer: real.footer, trim: null });
+    expect(moldPlacement(onTrial, "tail")).toEqual({ layout: "inside", requested: "tail", zone: real.zone, wipe: [], compact: null, footer: real.footer, trim: null });
     expect(moldPlacement(onTrial, "compact").layout).toBe("inside");
     expect(moldPlacement(onTrial, "tail", { allowTrial: true }).layout).toBe("tail");
     expect(moldPlacement(onTrial, "compact", { allowTrial: true }).layout).toBe("compact");
@@ -109,11 +109,12 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     const ghn = LABEL_MOLDS.find((m) => m.key === "shopee-ghn")!;
     expect(moldPlacement(ghn, "compact", { allowTrial: true }).layout).toBe("inside");
     // Mẫu khuyết SPX ĐÃ BẬT (10/12): đường in dùng thật. TikTok một mẫu còn THỬ: đường in về Chuẩn, chỉ script đo dùng.
-    expect(moldPlacement(real, "trim1")).toEqual({ layout: "trim1", zone: real.zone, wipe: [], compact: null, footer: real.footer, trim: real.trims!.trim1 });
+    expect(moldPlacement(real, "trim1")).toEqual({ layout: "trim1", requested: "trim1", zone: real.zone, wipe: [], compact: null, footer: real.footer, trim: real.trims!.trim1 });
     expect(moldPlacement(real, "trim2").trim).toEqual(real.trims!.trim2);
-    // Giao Hàng Nhanh chưa có mẫu khuyết → shop chọn mẫu khuyết thì đơn GHN in theo Chuẩn.
-    expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
-    expect(layoutCarriers(ChannelName.SHOPEE, "trim2", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
+    // Ô ghi chú RIÊNG mới có trên tem SPX Express / Trong Ngày / Instant; Giao Hàng Nhanh chưa đo → shop chọn mẫu ô ghi
+    // chú thì đơn GHN in bảng vào ô hàng hóa, ghi chú nằm cùng ô (writesGoodsBox), không có ô ghi chú riêng.
+    expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày", "SPX Instant", "SPX Instant - Hỏa Tốc - Ưu Tiên"]);
+    expect(layoutCarriers(ChannelName.SHOPEE, "trim2", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày", "SPX Instant", "SPX Instant - Hỏa Tốc - Ưu Tiên"]);
     expect(layoutCarriers(ChannelName.SHOPEE, "tail", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
     expect(layoutCarriers(ChannelName.SHOPEE, "compact", { allowSample: false })).toEqual(["SPX Express", "SPX Express - Trong Ngày"]);
     expect(layoutCarriers(ChannelName.SHOPEE, "trim1", { allowSample: true })).toBeNull();
@@ -143,7 +144,7 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(Math.min(...t2.cover.filter((c) => c.top > 140).map((c) => c.left))).toBeGreaterThan(59.3);
     expect(trimZone(moldPlacement(tiktokReal, "trim1", { allowTrial: true }), tiktokReal.trims!.trim1!)).toEqual(tiktokReal.zone);
     expect(moldPlacement(ghn, "trim1", { allowTrial: true }).layout).toBe("inside");
-    expect(moldPlacement(spx, "trim2")).toEqual({ layout: "trim2", zone: spx.zone, wipe: [], compact: null, footer: spx.footer, trim: spx.trims!.trim2 });
+    expect(moldPlacement(spx, "trim2")).toEqual({ layout: "trim2", requested: "trim2", zone: spx.zone, wipe: [], compact: null, footer: spx.footer, trim: spx.trims!.trim2 });
     // Production: Shopee đủ năm kiểu (đuôi phiếu / rút gọn chỉ trên khuôn SPX), TikTok Chuẩn + hai mẫu khuyết; sàn chưa có khuôn → rỗng.
     expect(platformLayouts(ChannelName.SHOPEE, { allowSample: false })).toEqual(["inside", "tail", "compact", "trim1", "trim2"]);
     expect(platformLayouts(ChannelName.TIKTOK, { allowSample: false })).toEqual(["inside", "trim1", "trim2"]);
@@ -180,13 +181,14 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     expect(resolveMold(ChannelName.TIKTOK, TIKTOK_PAGE, { ...real, carrier: null })?.key).toBe("tiktok-packing-slip");
     expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Express" })?.key).toBe("shopee-spx-express");
     expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "Giao Hàng Nhanh" })?.key).toBe("shopee-ghn");
-    for (const carrier of ["SPX Instant", "VTP - Hàng Cồng Kềnh", "Green SM", "VNPost Nhanh", null]) {
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Instant" })?.key).toBe("shopee-spx-instant");
+    for (const carrier of ["SPX - Hàng Cồng Kềnh", "VTP - Hàng Cồng Kềnh", "Green SM", "VNPost Nhanh", null]) {
       expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier })).toBeNull();
     }
     expect(resolveMold(ChannelName.LAZADA, A6, { ...real, carrier: "J&T VN" })).toBeNull();
     // Khổ trang lạ (A5, tem 100 × 150 xoay ngang…) → không vẽ.
     expect(resolveMold(ChannelName.TIKTOK, { width: 420, height: 595 }, real)).toBeNull();
-    expect(realMoldCarriers(ChannelName.SHOPEE)).toEqual(["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng", "Giao Hàng Nhanh", "GHN - Hàng Cồng Kềnh", "Viettel Post"]);
+    expect(realMoldCarriers(ChannelName.SHOPEE)).toEqual(["SPX Express", "SPX Express - Trong Ngày", "Điểm nhận hàng", "SPX Instant", "SPX Instant - Hỏa Tốc - Ưu Tiên", "Giao Hàng Nhanh", "GHN - Hàng Cồng Kềnh", "Viettel Post"]);
     expect(realMoldCarriers(ChannelName.TIKTOK)).toBeNull();
     expect(realMoldCarriers(ChannelName.LAZADA)).toBeNull();
     // Máy dev / xem trước (cho dùng khuôn mẫu) vẫn gặp khuôn mẫu trước.
@@ -218,7 +220,7 @@ describe("khuôn tem mẫu khớp tem mẫu", () => {
     }
     // Tên gần giống KHÔNG được kéo theo: so đúng tên hãng.
     expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "VTP - Hàng Cồng Kềnh" })).toBeNull();
-    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Instant" })).toBeNull();
+    expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX - Hàng Cồng Kềnh" })).toBeNull();
     // Hai hãng đã chạy từ trước không đổi khuôn.
     expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "SPX Express" })?.key).toBe("shopee-spx-express");
     expect(resolveMold(ChannelName.SHOPEE, SHOPEE_PAGE, { ...real, carrier: "Giao Hàng Nhanh" })?.key).toBe("shopee-ghn");
@@ -621,7 +623,8 @@ describe("mẫu khuyết (trim1 / trim2) — mới có trên khuôn mẫu", () =
   const NOTES: PrintTemplate = { ...ON, buyerNote: true, sellerNote: true, shopMessage: "Quay video khi mở hàng" };
 
   it("số đo: khung ghi chú nằm trong phần bị xóa, không lấn ô hàng hóa; khuyết 2 rộng hơn khuyết 1; mảnh tiền thu đặt trong phần bị xóa", () => {
-    for (const mold of [spx, tiktok]) {
+    // Kèm khuôn THẬT của SPX Instant (hỏa tốc, 20/12) — tem mẫu không có bố cục này nên số đo được soát ở đây.
+    for (const mold of [spx, tiktok, LABEL_MOLDS.find((m) => m.key === "shopee-spx-instant")!]) {
       const h = (r: { top: number; bottom: number }) => r.top - r.bottom;
       for (const trim of [mold.trims!.trim1!, mold.trims!.trim2!]) {
         // Khung ghi chú nằm trọn trong phần bị xóa (các ô xóa không chồng nhau → cộng diện tích giao).
@@ -692,5 +695,138 @@ describe("mẫu khuyết (trim1 / trim2) — mới có trên khuôn mẫu", () =
     expect(textsOf(r.result.composed).join(" ")).toContain("Quay video");
     const onlyMsg = await render(ChannelName.TIKTOK, sample("C"), { ...NOTES, layout: "trim1" });
     expect(onlyMsg.result.footer).toBeNull();
+  });
+});
+
+// Khách báo 20/12/2026: shop dùng mẫu "Thêm ô ghi chú" thì đơn HỎA TỐC và đơn của hãng khác in nguyên phiếu sàn. Gốc: ô
+// ghi chú riêng mới đo trên tem SPX Express, hãng khác rơi về "Chuẩn" rồi dính luật Chuẩn-chỉ-chèn-chân-tem. Điều phải giữ:
+//   · shop chọn mẫu CÓ BẢNG SẢN PHẨM (hai mẫu ô ghi chú, Rút gọn) → hãng nào đã có khuôn cũng in bảng vào ô hàng hóa;
+//   · mẫu Chuẩn / Chèn đuôi phiếu vẫn giữ nguyên ô hàng hóa của sàn (anh Trung chốt 10/12) — không đổi;
+//   · SPX Instant (hỏa tốc) có khuôn riêng: ô hàng hóa, chân tem, hai mẫu ô ghi chú.
+describe("mẫu có bảng sản phẩm trên tem của hãng chưa có ô ghi chú riêng + khuôn SPX Instant (ĐƯỜNG IN THẬT, không khuôn mẫu)", () => {
+  const textsOf = (c: { ops: { op: string }[] } | null) => (c?.ops ?? []).filter((o) => o.op === "text").map((o) => (o as unknown as { text: string }).text);
+  // Tem mẫu Shopee cùng khổ với tem thật (lệch 0,5 pt) → khuôn thật của hãng khớp. Đơn "SPX Instant" có tem mẫu vẽ theo
+  // ĐÚNG số đo tem hỏa tốc thật; hãng khác dùng tem mẫu SPX Express (bố cục bên trong khác tem thật của hãng — chỉ soát ĐƯỜNG ĐI).
+  const labelOf = (carrier: string, facts: OrderFacts) =>
+    buildFakeLabelPdf({
+      platform: ChannelName.SHOPEE,
+      shopName: "Shop Mẫu",
+      orderCode: facts.orderCode,
+      trackingCode: facts.trackingCode ?? "MAU",
+      carrierName: carrier,
+      items: facts.lines.map((l) => ({ name: l.name, variant: l.variant, sku: l.sku ?? "", quantity: l.quantity })),
+    });
+  async function real(carrier: string, facts: OrderFacts, template: PrintTemplate) {
+    const labelPdf = await labelOf(carrier, facts);
+    const out = await PDFDocument.create();
+    const fonts = await embedPrintFonts(out);
+    const r = await renderOrderLabel(out, fonts, { labelPdf, platform: ChannelName.SHOPEE, facts, template, carrier, allowSampleMolds: false });
+    return { ...r, fonts };
+  }
+
+  it("Giao Hàng Nhanh / GHN Cồng Kềnh / Viettel Post / Điểm nhận hàng: mẫu ô ghi chú + Rút gọn in BẢNG vào ô hàng hóa của khuôn; Chuẩn + Chèn đuôi phiếu không đụng ô hàng hóa", async () => {
+    for (const [carrier, key] of [
+      ["Giao Hàng Nhanh", "shopee-ghn"],
+      ["GHN - Hàng Cồng Kềnh", "shopee-ghn-bulky"],
+      ["Viettel Post", "shopee-viettel-post"],
+      ["Điểm nhận hàng", "shopee-pickup-point"],
+    ] as const) {
+      const mold = LABEL_MOLDS.find((m) => m.key === key)!;
+      for (const layout of ["trim1", "trim2", "compact"] as const) {
+        const r = await real(carrier, sample("C"), { ...ON, layout });
+        expect(r, `${carrier} ${layout}`).toMatchObject({ applied: true, moldKey: key, layout: "inside", extraSheets: 0, skipped: null });
+        // Bảng nằm trong khung ô hàng hóa của khuôn, đủ ba dòng hàng của đơn mẫu.
+        expect(r.composed!.frame).toEqual({ width: mold.zone.right - mold.zone.left, height: mold.zone.top - mold.zone.bottom });
+        expect(r.composed!.table).toMatchObject({ rows: 3 });
+        expectInside(r.composed!, pdfMeasurer(r.fonts));
+      }
+      // Chuẩn / Chèn đuôi phiếu: đơn không có ghi chú, shop không đặt dòng nhắn → in nguyên phiếu sàn (không tính lỗi).
+      for (const layout of ["inside", "tail"] as const) {
+        const r = await real(carrier, sample("C"), { ...ON, layout });
+        expect(r.applied, `${carrier} ${layout}`).toBe(false);
+        expect(["no-footer", "empty"]).toContain(r.skipped);
+      }
+    }
+  });
+
+  it("hãng không có chân tem (Giao Hàng Nhanh) + mẫu ô ghi chú: ghi chú của đơn và dòng nhắn nằm CÙNG ô hàng hóa với bảng; hãng có chân tem (Điểm nhận hàng): ghi chú ra chân tem", async () => {
+    const NOTES: PrintTemplate = { ...ON, layout: "trim1", shopMessage: "Quay video khi mở hàng" };
+    const ghn = await real("Giao Hàng Nhanh", sample("O"), NOTES);
+    expect(ghn).toMatchObject({ applied: true, footer: null });
+    expect(textsOf(ghn.composed).join(" ")).toContain("Quay video");
+    expect(ghn.composed!.table).not.toBeNull();
+    const pickup = await real("Điểm nhận hàng", sample("O"), NOTES);
+    expect(pickup.applied).toBe(true);
+    expect(pickup.footer).not.toBeNull();
+    expect(pickup.composed!.table).not.toBeNull();
+  });
+
+  it("SPX Instant: Chuẩn chỉ chèn ghi chú ở chân tem (góc dưới-trái); mẫu ô ghi chú có khung ghi chú riêng + bảng trong ô hàng hóa; đơn không ghi chú thì không khuyết", async () => {
+    const mold = LABEL_MOLDS.find((m) => m.key === "shopee-spx-instant")!;
+    expect(mold.trial).toBeUndefined();
+    const w = (r: { left: number; right: number }) => r.right - r.left;
+    const h = (r: { bottom: number; top: number }) => r.top - r.bottom;
+    // Chân tem nằm TRÁI ô chữ ký (x 141,8), DƯỚI số tiền thu (chân chữ 67,4), TRÊN dòng chỉ dẫn giao hàng (đỉnh ~18,1).
+    expect(mold.footer!.right).toBeLessThan(141.8);
+    expect(mold.footer!.top).toBeLessThan(64);
+    expect(mold.footer!.bottom).toBeGreaterThan(18.1);
+    // Khung bảng: trong cột trái của ô hàng hóa (x 3,7 … 211), trên dòng lưu ý của sàn (đỉnh ~121,8), dưới nét kẻ 256,3.
+    expect(mold.zone.left).toBeGreaterThan(3.7);
+    expect(mold.zone.right).toBeLessThan(211);
+    expect(mold.zone.bottom).toBeGreaterThan(121.8);
+    expect(mold.zone.top).toBeLessThan(256.3);
+    // Khuyết 2 xóa tới ĐÚNG đáy khung bảng — không để hở dải nào giữa bảng và hàng tiền thu.
+    expect(mold.trims!.trim2!.cover[0].top).toBe(mold.zone.bottom);
+
+    const inside = await real("SPX Instant", sample("O"), ON);
+    expect(inside).toMatchObject({ applied: true, moldKey: "shopee-spx-instant", layout: "inside", composed: null });
+    expect(inside.footer!.frame).toEqual({ width: w(mold.footer!), height: h(mold.footer!) });
+    expect(inside.footer!.truncatedNotes).toBe(false);
+    expect((await real("SPX Instant", sample("C"), ON)).skipped).toBe("empty");
+
+    for (const key of ["trim1", "trim2"] as const) {
+      const noted = await real("SPX Instant", sample("K"), { ...ON, layout: key });
+      expect(noted).toMatchObject({ applied: true, layout: key });
+      expect(noted.footer!.frame).toMatchObject({ width: w(mold.trims![key]!.notes), height: h(mold.trims![key]!.notes) });
+      expect(noted.composed!.table).not.toBeNull();
+      const plain = await real("SPX Instant", sample("C"), { ...ON, layout: key });
+      expect(plain).toMatchObject({ applied: true, layout: key, footer: null });
+      expect(plain.composed!.frame).toEqual({ width: w(mold.zone), height: h(mold.zone) });
+    }
+    // Rút gọn chưa đo trên tem hỏa tốc → bảng vào ô hàng hóa, ghi chú ở chân tem.
+    const compact = await real("SPX Instant", sample("O"), { ...ON, layout: "compact" });
+    expect(compact).toMatchObject({ applied: true, layout: "inside" });
+    expect(compact.composed!.table).not.toBeNull();
+    expect(compact.footer).not.toBeNull();
+    // Dịch vụ "Hỏa Tốc - Ưu Tiên": tem trùng tem SPX Instant (đo 20/12) → chung khuôn.
+    expect((await real("SPX Instant - Hỏa Tốc - Ưu Tiên", sample("O"), ON)).moldKey).toBe("shopee-spx-instant");
+  });
+
+  it("SPX Instant trên tem mẫu vẽ theo SỐ ĐO THẬT: chân tem không phủ chữ nào của tem, khung bảng phủ trọn danh sách hàng của sàn mà không chạm dòng lưu ý / mã QR, mảnh tiền thu lấy trọn nhãn + số tiền", async () => {
+    const mold = LABEL_MOLDS.find((m) => m.key === "shopee-spx-instant")!;
+    // Đơn 20 dòng: danh sách của sàn dài hết cỡ (17 dòng in được) — ca khung bảng dễ để lọt dòng hàng nhất.
+    for (const key of ["C", "E"]) {
+      const geo = await readLabelGeometry(await labelOf("SPX Instant", sample(key)));
+      const page = geo.pages[0];
+      // Chân tem: không mẩu chữ nào của tem nằm trong hay vắt qua khung; không mã vạch / QR.
+      const foot = pieceReport(page, [{ from: mold.footer! }]);
+      expect(foot.pieces[0], key).toMatchObject({ whole: 0, cut: [] });
+      expect(foot.codes.whole + foot.codes.cut.length).toBe(0);
+      // Khung bảng: mọi mẩu chữ trong cột trái của ô hàng hóa, phía trên dòng lưu ý, nằm TRỌN trong khung (bị phủ hẳn);
+      // ba dòng lưu ý của sàn (đường chân chữ ≤ 115,3) không bị khung chạm tới; mã QR nằm ngoài khung.
+      const zone = pieceReport(page, [{ from: mold.zone }]);
+      expect(zone.pieces[0].cut, key).toEqual([]);
+      expect(zone.pieces[0].whole).toBeGreaterThanOrEqual(key === "E" ? 17 : 3);
+      expect(zone.codes.whole + zone.codes.cut.length).toBe(0);
+      const notice = page.lines.filter((l) => l.y > 100 && l.y < 116 && l.x < 100);
+      expect(notice.length).toBe(3);
+      for (const l of notice) expect(l.y + l.height * 0.95).toBeLessThan(mold.zone.bottom);
+      // Hai mảnh tiền thu của mẫu khuyết: mỗi mảnh đúng MỘT mẩu chữ (nhãn / số tiền), không cắt ngang mẩu nào.
+      for (const trim of [mold.trims!.trim1!, mold.trims!.trim2!]) {
+        const rep = pieceReport(page, trim.keep);
+        expect(rep.pieces.map((p) => p.whole)).toEqual([1, 1]);
+        expect(rep.pieces.flatMap((p) => p.cut)).toEqual([]);
+      }
+    }
   });
 });

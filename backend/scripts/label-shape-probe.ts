@@ -51,6 +51,11 @@
 // BO NHO: pdf.js nap ~115 MB va khong tu tra lai (xem label-overlay/read-page.ts) — chay luc
 // vang, giu so don <= 20; dong cuoi in RSS cua tien trinh.
 //
+// PROBE_SAVED=1: KHONG goi san - doc TEM DA IN tu kho luu van don (label-archive, ban GOC cua san) cua cac don co
+// moc in trong PROBE_DAYS ngay, moi trang thai don. Dung cho hang ma don roi "Da xu ly" qua nhanh (SPX Instant / hoa
+// toc: tai xe lay hang trong vai phut, san khong cho in lai) va de do nhieu hang ma khong ton lenh goi san. Chi gian
+// dang bat "Luu van don" moi co tep. Che do nay bo qua phan do them G6 / G11 / G12.
+//
 // Chay tren Render shell worker (token gian chi co o DB prod). Tren may dev: dat
 // FULFILLMENT_FAKE=1 → tem + cac loai phieu "do them" lay tu san gia lap, KHONG goi san that.
 // ============================================================
@@ -67,6 +72,7 @@ import { DEFAULT_PRINT_TEMPLATE, PRINT_LAYOUTS, type PrintLayout } from "../src/
 import { moldFitsCarrier, moldFitsPage, moldPlacement } from "../src/services/label-print/molds/resolve";
 import { platformFetch } from "../src/lib/platform-http";
 import { getFulfillmentAdapter, type FulfillOrderRef } from "../src/services/fulfillment";
+import { getLabelStore, loadSavedLabel } from "../src/services/label-archive";
 import { buildFakeLabelPdf, type FakeLabelInput } from "../src/services/fulfillment/fake-label-pdf";
 import { getShippingDocument } from "../src/integrations/tiktok/client";
 import { getValidAccessToken } from "../src/integrations/tiktok/service";
@@ -134,10 +140,13 @@ const RENDER_MESSAGE = process.env.PROBE_MESSAGE === "1" ? "Quay video khi mo ha
 const RENDER_LAYOUT: PrintLayout = (PRINT_LAYOUTS as readonly string[]).includes(process.env.PROBE_LAYOUT ?? "")
   ? (process.env.PROBE_LAYOUT as PrintLayout)
   : "inside";
+/** PROBE_SAVED=1: doc tem da in tu kho luu van don thay cho goi san (xem dau tep). */
+const SAVED = process.env.PROBE_SAVED === "1";
 /** Chi do don cua hang van chuyen co ten chua chuoi nay (PROBE_CARRIER="J&T") — de do tung hang mot. */
 const CARRIER = (process.env.PROBE_CARRIER ?? "").trim();
 
 interface ProbeOrder {
+  labelPrintedAt?: Date | null;
   id: string;
   orderCode: string;
   trackingCode: string | null;
@@ -475,6 +484,26 @@ function dumpLayout(page: PageGeometry) {
     const shape = Math.abs(w - h) <= Math.max(w, h) * 0.15 ? "VUONG" : w > h ? "ngang" : "doc";
     console.log(`   M khoi muc L${pt(b.left)} B${pt(b.bottom)} R${pt(b.right)} T${pt(b.top)}pt ${pt(w)}x${pt(h)} ${shape} n=${b.parts}`);
   }
+  // Net ke DOC + o co vien (mep trai / phai cua cac o tren tem) - khong tinh thanh ma vach va o cua ma QR.
+  const codeLike = [...codeBoxes(page), ...inkBlocks(page)];
+  const inCode = (m: { left: number; bottom: number; right: number; top: number }) =>
+    codeLike.some((c) => m.left >= c.left - 1 && m.right <= c.right + 1 && m.bottom >= c.bottom - 1 && m.top <= c.top + 1);
+  const seen = new Set<string>();
+  for (const m of page.marks) {
+    if (m.white || m.kind === "image" || inCode(m)) continue;
+    const w = m.right - m.left;
+    const h = m.top - m.bottom;
+    const line =
+      w <= 2 && h >= 12
+        ? `V net doc x=${pt((m.left + m.right) / 2)}pt y=${pt(m.bottom)}..${pt(m.top)}pt`
+        : m.kind === "stroke" && w >= 20 && h >= 10
+          ? `B o vien L${pt(m.left)} B${pt(m.bottom)} R${pt(m.right)} T${pt(m.top)}pt`
+          : "";
+    if (line && !seen.has(line) && seen.size < 40) {
+      seen.add(line);
+      console.log(`   ${line}`);
+    }
+  }
   const k = { stroke: 0, fill: 0, image: 0, white: 0 };
   for (const m of page.marks) {
     k[m.kind] += 1;
@@ -618,6 +647,23 @@ const RECENT_DAYS = Math.min(30, Math.max(1, Number(process.env.PROBE_DAYS) || 3
  * (chi cac don chua giao), khong quet bang don.
  */
 async function rankChannels(platform: string): Promise<{ channelId: string; orders: number }[]> {
+  if (SAVED) {
+    // Gian dang bat "Luu van don", xep theo so don CO MOC IN tao trong `RECENT_DAYS` ngay. Di chi muc
+    // (channelId, createdAt) cua tung gian - chi vai chuc gian bat luu.
+    const saved = await prisma.$queryRaw<{ channelId: string; n: bigint }[]>`
+      SELECT o."channelId", count(*) AS n
+      FROM "Order" o
+      JOIN "Channel" c ON c."id" = o."channelId"
+      WHERE c."channelName"::text = ${platform}
+        AND c."labelArchiveEnabledAt" IS NOT NULL
+        AND o."createdAt" >= (now() AT TIME ZONE 'utc') - (${RECENT_DAYS}::int * interval '1 day')
+        AND o."labelPrintedAt" IS NOT NULL
+        AND (${CARRIER} = '' OR o."shippingCarrierName" ILIKE '%' || ${CARRIER} || '%')
+      GROUP BY o."channelId"
+      ORDER BY n DESC
+      LIMIT 10`;
+    return saved.map((r) => ({ channelId: r.channelId, orders: Number(r.n) }));
+  }
   const rows = await prisma.$queryRaw<{ channelId: string; n: bigint }[]>`
     SELECT o."channelId", count(*) AS n
     FROM "Order" o
@@ -638,6 +684,24 @@ async function rankChannels(platform: string): Promise<{ channelId: string; orde
 
 /** Cac hang van chuyen dang co don Da xu ly cua san (cung dieu kien chon gian) — de biet con hang nao chua do. */
 async function printCarriers(platform: string): Promise<void> {
+  if (SAVED) {
+    // MOI don tao trong `RECENT_DAYS` ngay cua gian con hoat dong (moi trang thai) - de biet hang nao dong don;
+    // `luu` = don co moc in o gian dang bat "Luu van don" (so tem doc duoc tu kho).
+    const all = await prisma.$queryRaw<{ carrier: string | null; n: bigint; shops: bigint; saved: bigint }[]>`
+      SELECT o."shippingCarrierName" AS carrier, count(*) AS n, count(DISTINCT o."channelId") AS shops,
+             count(*) FILTER (WHERE c."labelArchiveEnabledAt" IS NOT NULL AND o."labelPrintedAt" IS NOT NULL) AS saved
+      FROM "Order" o
+      JOIN "Channel" c ON c."id" = o."channelId"
+      WHERE c."channelName"::text = ${platform}
+        AND c."status" = 'ACTIVE'
+        AND o."createdAt" >= (now() AT TIME ZONE 'utc') - (${RECENT_DAYS}::int * interval '1 day')
+      GROUP BY 1
+      ORDER BY n DESC
+      LIMIT 20`;
+    console.log(`HANG ${platform} (${RECENT_DAYS} ngay, MOI don: so don / so gian / tem trong kho):`);
+    for (const r of all) console.log(`   ${ascii(r.carrier ?? "?", 44)} = ${r.n} / ${r.shops} / ${r.saved}`);
+    return;
+  }
   const rows = await prisma.$queryRaw<{ carrier: string | null; n: bigint; shops: bigint }[]>`
     SELECT o."shippingCarrierName" AS carrier, count(*) AS n, count(DISTINCT o."channelId") AS shops
     FROM "Order" o
@@ -684,7 +748,7 @@ async function main() {
     for (let i = rank - 1; i < Math.min(ranked.length, rank + 3); i++) {
       const channel = await prisma.channel.findUnique({ where: { id: ranked[i].channelId } });
       if (!channel) continue;
-      const label = `..${channel.id.slice(-6)} (tu chon, thu hang ${i + 1}/${ranked.length}, ${ranked[i].orders} don Da xu ly trong ${RECENT_DAYS} ngay)`;
+      const label = `..${channel.id.slice(-6)} (tu chon, thu hang ${i + 1}/${ranked.length}, ${ranked[i].orders} don ${SAVED ? "co tem trong kho" : "Da xu ly"} trong ${RECENT_DAYS} ngay)`;
       const got = await probeChannel(channel, label, take, extra, true);
       if (got > 0) return;
       console.log("=> gian nay khong tra duoc phieu nao, chuyen gian ke");
@@ -715,16 +779,20 @@ async function probeChannel(channel: Channel, shopLabel: string, take: number, e
   const orders: ProbeOrder[] = await prisma.order.findMany({
     where: {
       channelId: channel.id,
-      shippingStatus: ShippingStatus.PROCESSED,
-      ...(recentOnly ? { createdAt: { gte: new Date(Date.now() - RECENT_DAYS * 86_400_000) } } : {}),
+      ...(SAVED
+        ? { labelPrintedAt: { not: null }, createdAt: { gte: new Date(Date.now() - RECENT_DAYS * 86_400_000) } }
+        : {
+            shippingStatus: ShippingStatus.PROCESSED,
+            ...(recentOnly ? { createdAt: { gte: new Date(Date.now() - RECENT_DAYS * 86_400_000) } } : {}),
+          }),
       ...(CARRIER ? { shippingCarrierName: { contains: CARRIER, mode: "insensitive" as const } } : {}),
     },
     orderBy: [{ itemCount: "desc" }, { createdAt: "desc" }],
     take,
-    select: { id: true, orderCode: true, trackingCode: true, platformPackageId: true, itemCount: true, shippingCarrierName: true },
+    select: { id: true, orderCode: true, trackingCode: true, platformPackageId: true, itemCount: true, shippingCarrierName: true, labelPrintedAt: true },
   });
   console.log(
-    `GIAN ${platform} ${shopLabel} - do ${orders.length} don Da xu ly${FAKE ? " | SAN GIA LAP (khong goi san that)" : ""}`
+    `GIAN ${platform} ${shopLabel} - do ${orders.length} don ${SAVED ? "co tem trong kho (KHONG goi san)" : "Da xu ly"}${FAKE ? " | SAN GIA LAP (khong goi san that)" : ""}`
   );
   if (orders.length === 0) return 0;
 
@@ -744,7 +812,24 @@ async function probeChannel(channel: Channel, shopLabel: string, take: number, e
     const tag = `#${n} ..${o.orderCode.slice(-6)} items=${o.itemCount} ${carrier}`;
     const ref: FulfillOrderRef = { id: o.id, orderCode: o.orderCode, trackingCode: o.trackingCode, platformPackageId: o.platformPackageId };
     let pdf: Buffer | undefined;
-    try {
+    if (SAVED) {
+      try {
+        const store = getLabelStore();
+        const found = store ? await loadSavedLabel(store, { id: o.id, channelId: channel.id, labelPrintedAt: o.labelPrintedAt ?? null }) : null;
+        // Tep gop khong tach duoc trang (`wholeBatch`) thi bo: khong biet trang nao la cua don nay.
+        if (found?.kind === "ok" && !found.wholeBatch) pdf = found.pdf;
+        else console.log(`${tag} | KHO KHONG CO TEP RIENG (${found ? (found.kind === "ok" ? "tep gop khong tach duoc" : found.kind) : "chua cau hinh kho"})`);
+      } catch (err) {
+        console.log(`${tag} | LOI doc kho: ${errText(err)}`);
+      }
+      if (!pdf) {
+        failed += 1;
+        // Kho hay thieu tep cua don in truoc khi gian bat luu -> cho hong nhieu hon duong goi san.
+        if (got === 0 && failed >= 5) break;
+        continue;
+      }
+      got += 1;
+    } else try {
       const res = await adapter.fetchLabels(channel, [ref]);
       pdf = res.pdfs.get(o.id);
       if (!pdf) {
@@ -796,7 +881,7 @@ async function probeChannel(channel: Channel, shopLabel: string, take: number, e
     if (p2) console.log(`   p2 text=${p2.textItems} dong dau: "${ascii(p2.lines[0]?.text ?? "", 50)}"`);
 
     // Do them (G6 / G11 / G12): Shopee moi hang van chuyen mot don, hai san kia `extra` don dau.
-    const wantExtra = platform === "SHOPEE" ? !extraCarriers.has(carrier) && extraCarriers.size < extra : extras.length < extra;
+    const wantExtra = !SAVED && (platform === "SHOPEE" ? !extraCarriers.has(carrier) && extraCarriers.size < extra : extras.length < extra);
     if (!wantExtra) continue;
     extraCarriers.add(carrier);
     try {

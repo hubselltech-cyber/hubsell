@@ -8,6 +8,8 @@ import {
   knownLayouts,
   layoutScope,
   layoutScopeNotes,
+  printCarriersFor,
+  writesGoodsBox,
   notesScope,
   notesSwitchOn,
   platformSupport,
@@ -138,11 +140,29 @@ test("câu phạm vi của kiểu mẫu: nói rõ sàn + hãng, gom các kiểu 
     layoutScope(s, "trim1"),
     "Shopee giao qua SPX Express, SPX Express - Trong Ngày; TikTok giao qua J&T Express"
   );
+  // Kiểu có bảng sản phẩm (Rút gọn, hai mẫu ô ghi chú) tách câu riêng: đơn của hãng khác VẪN in bảng vào ô hàng hóa
+  // (20/12/2026 — khách báo đơn hỏa tốc và hãng khác in nguyên phiếu sàn), chỉ Chèn đuôi phiếu mới "in theo mẫu Chuẩn".
   assert.deepEqual(layoutScopeNotes(s, availableLayouts(s)), [
-    "Mẫu Chèn đuôi phiếu, Rút gọn hiện áp dụng cho đơn Shopee giao qua SPX Express, SPX Express - Trong Ngày. Đơn khác in theo mẫu Chuẩn.",
-    "Mẫu Thêm ô ghi chú, Ô ghi chú lớn hiện áp dụng cho đơn Shopee giao qua SPX Express, SPX Express - Trong Ngày; TikTok giao qua J&T Express. Đơn khác in theo mẫu Chuẩn.",
+    "Mẫu Chèn đuôi phiếu hiện áp dụng cho đơn Shopee giao qua SPX Express, SPX Express - Trong Ngày. Đơn khác in theo mẫu Chuẩn.",
+    "Mẫu Rút gọn hiện in đúng kiểu với đơn Shopee giao qua SPX Express, SPX Express - Trong Ngày. Đơn của hãng khác vẫn in bảng sản phẩm vào ô hàng hóa; ghi chú nằm cùng ô đó hoặc ở đuôi tem.",
+    "Mẫu Thêm ô ghi chú, Ô ghi chú lớn hiện in đúng kiểu với đơn Shopee giao qua SPX Express, SPX Express - Trong Ngày; TikTok giao qua J&T Express. Đơn của hãng khác vẫn in bảng sản phẩm vào ô hàng hóa; ghi chú nằm cùng ô đó hoặc ở đuôi tem.",
   ]);
   assert.deepEqual(layoutScopeNotes(state(), ["inside"]), []);
+});
+
+test("hãng in được chú thích THEO KIỂU MẪU đang chọn: máy chủ mới trả printCarriers, máy chủ cũ thì dùng carriers", () => {
+  const ALL = [...SPX, "Giao Hàng Nhanh"];
+  const s = real();
+  // Máy chủ bản cũ (không có printCarriers): mọi kiểu dùng chung danh sách `carriers`.
+  assert.deepEqual(printCarriersFor(s, "SHOPEE", "inside"), SPX);
+  assert.deepEqual(printCarriersFor(s, "SHOPEE", "trim1"), SPX);
+  assert.equal(printCarriersFor(s, "TIKTOK", "trim1"), null);
+  const next = real();
+  next.platforms[0] = { ...next.platforms[0], printCarriers: { inside: SPX, tail: SPX, compact: ALL, trim1: ALL, trim2: ALL } };
+  assert.deepEqual(printCarriersFor(next, "SHOPEE", "inside"), SPX);
+  assert.deepEqual(printCarriersFor(next, "SHOPEE", "trim1"), ALL);
+  assert.deepEqual(printCarriersFor(next, "SHOPEE", "compact"), ALL);
+  assert.equal(writesGoodsBox("trim2") && writesGoodsBox("compact") && !writesGoodsBox("tail") && !writesGoodsBox("inside"), true);
 });
 
 test("mẫu chỉ in ghi chú + mẫu Chuẩn giữ nguyên ô hàng hóa: chỉ sàn máy chủ báo", () => {

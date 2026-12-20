@@ -14,6 +14,9 @@ import {
   availableLayouts,
   knownLayouts,
   layoutScope,
+  layoutScopeSentence,
+  printCarriersFor,
+  writesGoodsBox,
   featuredSamples,
   platformSupport,
   previewPlatforms,
@@ -235,6 +238,31 @@ test("mẫu khuyết: chỉ hiện thẻ kiểu có sàn in được; nói rõ k
   assert.equal(layoutScope(all, "trim1"), null);
 });
 
+test("hãng in được chú thích THEO KIỂU MẪU đang chọn + câu phạm vi của kiểu có bảng sản phẩm (20/12/2026)", () => {
+  const SPX = ["SPX Express", "SPX Instant"];
+  const ALL = [...SPX, "Giao Hàng Nhanh"];
+  const old = state({ platforms: [{ platform: "SHOPEE", ready: true, legacy: false, carriers: SPX }] });
+  // Máy chủ bản cũ (không có printCarriers): mọi kiểu dùng chung danh sách `carriers`.
+  assert.deepEqual(printCarriersFor(old, "SHOPEE", "trim1"), SPX);
+  assert.equal(printCarriersFor(old, "TIKTOK", "inside"), null);
+  const s = state({
+    platforms: [{ platform: "SHOPEE", ready: true, legacy: false, carriers: SPX, printCarriers: { inside: SPX, tail: SPX, compact: ALL, trim1: ALL, trim2: ALL } }],
+  });
+  assert.deepEqual(printCarriersFor(s, "SHOPEE", "inside"), SPX);
+  assert.deepEqual(printCarriersFor(s, "SHOPEE", "trim1"), ALL);
+  assert.equal(writesGoodsBox("trim1") && writesGoodsBox("trim2") && writesGoodsBox("compact"), true);
+  assert.equal(writesGoodsBox("inside") || writesGoodsBox("tail"), false);
+  // Kiểu có bảng: đơn của hãng khác vẫn in bảng; Chèn đuôi phiếu: đơn khác in theo mẫu Chuẩn.
+  assert.equal(
+    layoutScopeSentence(["Thêm ô ghi chú", "Ô ghi chú lớn"], "Shopee giao qua SPX Express", true),
+    "Mẫu Thêm ô ghi chú, Ô ghi chú lớn hiện in đúng kiểu với đơn Shopee giao qua SPX Express. Đơn của hãng khác vẫn in bảng sản phẩm vào ô hàng hóa; ghi chú nằm cùng ô đó hoặc ở đuôi tem."
+  );
+  assert.equal(
+    layoutScopeSentence(["Chèn đuôi phiếu"], "Shopee giao qua SPX Express", false),
+    "Mẫu Chèn đuôi phiếu hiện áp dụng cho đơn Shopee giao qua SPX Express. Đơn khác in theo mẫu Chuẩn."
+  );
+});
+
 test("công tắc In ghi chú của đơn: bật là bật cả hai loại ghi chú; tắt chỉ tắt công tắc; đổi là có thay đổi chưa lưu", () => {
   assert.equal(notesSwitchOn(T), true);
   const off = setNotesSwitch(T, false);
@@ -279,7 +307,10 @@ test("mẫu Chuẩn giữ nguyên ô hàng hóa của sàn (Shopee): sàn nào, 
   assert.equal(tailOnlyOn(s, "TIKTOK", { ...T, layout: "inside" }), false);
   // Mẫu khuyết sàn in được → không thuộc luật; kiểu sàn chưa in được (về Chuẩn) → thuộc luật.
   assert.equal(tailOnlyOn(s, "SHOPEE", { ...T, layout: "trim1" }), false);
-  assert.equal(tailOnlyOn(s, "SHOPEE", { ...T, layout: "compact" }), true);
+  // Kiểu có bảng sản phẩm mà sàn chưa có chỗ riêng (Rút gọn): vẫn in bảng vào ô hàng hóa → KHÔNG thuộc luật (20/12).
+  assert.equal(tailOnlyOn(s, "SHOPEE", { ...T, layout: "compact" }), false);
+  // Chèn đuôi phiếu giữ ô hàng hóa của sàn: sàn chưa in được thì về Chuẩn → thuộc luật.
+  assert.equal(tailOnlyOn(s, "SHOPEE", { ...T, layout: "tail" }), true);
 });
 
 test("lối vào ở hộp In: tùy chỉnh tắt mà còn in ghi chú của đơn → vẫn nhận ra là đang in ghi chú", () => {

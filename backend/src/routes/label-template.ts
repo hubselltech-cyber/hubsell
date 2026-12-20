@@ -32,7 +32,7 @@ import { ChannelName, Prisma, Role } from "@prisma/client";
 import { channelScope } from "../lib/channel-filter";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
-import { annotatableCarriers, layoutCarriers, notesOnlyScope, platformHasMold, platformLayouts, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
+import { annotatableCarriers, layoutCarriers, notesOnlyScope, platformHasMold, platformLayouts, printableCarriers, sampleMoldsAllowed } from "../services/label-print/molds/resolve";
 import { TAIL_ONLY_INSIDE } from "../config/label-molds";
 import { previewOps, previewPdf } from "../services/label-print/preview";
 import { PRINT_SAMPLES } from "../services/label-print/samples";
@@ -43,7 +43,7 @@ import {
   mergeLegacyIntoPrint,
   printToLegacyTemplate,
 } from "../services/label-print/template/legacy";
-import { DEFAULT_PRINT_TEMPLATE, parsePrintTemplate } from "../services/label-print/template/schema";
+import { DEFAULT_PRINT_TEMPLATE, PRINT_LAYOUTS, parsePrintTemplate } from "../services/label-print/template/schema";
 import {
   createOverride,
   deleteOverride,
@@ -245,6 +245,9 @@ router.get("/v2", async (req: AuthRequest, res, next) => {
         // Khuôn thật của sàn chỉ áp cho vài hãng vận chuyển (Shopee: mỗi hãng một bố cục tem) →
         // màn nói rõ đơn hãng nào in được. null = mọi hãng. Máy dev dùng khuôn mẫu = mọi hãng.
         carriers: allowSample ? null : annotatableCarriers(platform),
+        // Như `carriers` nhưng THEO KIỂU MẪU đang chọn (20/12/2026): mẫu có bảng sản phẩm in được với mọi hãng đã có
+        // khuôn, mẫu Chuẩn của Shopee chỉ với hãng có chân tem. Màn bản mới đọc trường này; app bản cũ vẫn đọc `carriers`.
+        printCarriers: allowSample ? null : Object.fromEntries(PRINT_LAYOUTS.map((l) => [l, printableCarriers(platform, l)])),
         // Mẫu Chuẩn của sàn này giữ nguyên ô hàng hóa: chỉ chèn ghi chú + dòng nhắn ở đuôi tem (bảng sản phẩm, các dấu
         // không in ở mẫu Chuẩn) → màn nói rõ với khách.
         tailOnlyInside: TAIL_ONLY_INSIDE.includes(platform) && platformHasMold(platform, { allowSample }),

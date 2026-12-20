@@ -7,7 +7,8 @@
 // CHU-THICH-VAN-DON mục 10.18: hai nét kẻ của ô "Nội dung hàng", mã QR, dòng lưu ý) — phần đầu
 // tem và phần đuôi chưa đo, dựng theo hình anh Trung gửi; nửa trên tem TikTok vẽ theo số đo tem
 // thật của dịch vụ có nhiều đơn nhất (Standard shipping, đo 10/12/2026, docs mục 10.23: mã vạch,
-// HAI mã QR, cột mã phân tuyến); tem Lazada là bố cục minh họa chung.
+// HAI mã QR, cột mã phân tuyến); đơn Shopee của hãng "SPX Instant" vẽ theo số đo tem HỎA TỐC thật (20/12/2026,
+// nhật ký mục 10.52 — bố cục khác tem SPX Express); tem Lazada là bố cục minh họa chung.
 // Vị trí thật của từng khối trên phiếu thật phải đo bằng scripts/label-shape-probe.ts.
 // ============================================================
 
@@ -266,6 +267,130 @@ function drawSpxLabel(page: PDFPage, input: FakeLabelInput, regular: PDFFont, bo
   centered("(Chân tem của hãng: tuyển dụng, tổng đài — tem mẫu)", regular, 7, G.left, G.right, 15.8);
 }
 
+/**
+ * Số đo của tem Shopee · SPX Instant (HỎA TỐC) mẫu (pt, gốc DƯỚI-TRÁI) = số ĐO ĐƯỢC trên 12 tem thật đã in của 4 gian
+ * (20/12/2026, nhật ký CHU-THICH-VAN-DON mục 10.52; chú thích đầy đủ ở config/label-molds.ts). Khác tem SPX Express:
+ * không có hàng mã phân tuyến, không có ba dòng chân tem; ô chữ ký xuống sát đáy, dòng chỉ dẫn giao hàng ở góc dưới-trái.
+ */
+export const FAKE_INSTANT = {
+  frame: { left: 3.7, bottom: 8.3, right: 291.8, top: 415.3 },
+  headerBottom: 355.1,
+  addressBottom: 284.8,
+  goodsHeadTop: 269.0,
+  goodsTop: 256.3,
+  goodsBottom: 98.5,
+  /** Nét kẻ dọc giữa danh sách hàng và cột mã QR. */
+  goodsRight: 211.0,
+  barcode: { left: 136.9, bottom: 377.9, right: 282.8, top: 403.3 },
+  qr: { left: 216.2, bottom: 181.9, right: 287.3, top: 252.2 },
+  qrBoxBottom: 177.8,
+  /** Dòng hàng đầu của sàn (đường chân chữ) và khoảng cách dòng. */
+  itemBaseline: 249.2,
+  itemPitch: 7.5,
+  /** Ba dòng lưu ý của sàn ở đáy ô hàng hóa (đường chân chữ, cỡ 6,9). */
+  noteBaselines: [115.3, 108.6, 101.8],
+  signature: { left: 141.8, bottom: 17.7, right: 283.9, top: 86.5 },
+  codLabelBaseline: 88.4,
+  codBaseline: 67.4,
+  instructionBaseline: 10.6,
+} as const;
+
+/** Đơn giao bằng dịch vụ hỏa tốc của SPX (tem bố cục riêng) — so tên hãng bỏ dấu, bỏ hoa thường. */
+export function isSpxInstantCarrier(carrierName: string | null | undefined): boolean {
+  return /spx\s*instant/i.test(carrierName ?? "");
+}
+
+/** Ngắt một dòng dài thành nhiều dòng theo bề rộng (tem thật của sàn tự xuống dòng tên sản phẩm). */
+function wrapText(text: string, font: PDFFont, size: number, maxWidth: number, maxLines: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (font.widthOfTextAtSize(next, size) <= maxWidth || !line) line = next;
+    else {
+      out.push(line);
+      line = word;
+      if (out.length === maxLines) return out;
+    }
+  }
+  if (line) out.push(line);
+  return out.slice(0, maxLines);
+}
+
+function drawSpxInstantLabel(page: PDFPage, input: FakeLabelInput, regular: PDFFont, bold: PDFFont) {
+  const G = FAKE_INSTANT;
+  const F = G.frame;
+  const line = (x1: number, y1: number, x2: number, y2: number, dash?: number[]) =>
+    page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: 0.6, ...(dash ? { dashArray: dash } : {}) });
+  const centered = (text: string, font: PDFFont, size: number, x1: number, x2: number, y: number) =>
+    page.drawText(text, { x: x1 + (x2 - x1 - font.widthOfTextAtSize(text, size)) / 2, y, size, font });
+  page.drawRectangle({ x: F.left, y: F.bottom, width: F.right - F.left, height: F.top - F.bottom, borderColor: INK, borderWidth: 1 });
+
+  // Dải đầu: logo sàn + logo hãng, "Hỏa Tốc", mã vạch, mã đơn hàng (tem hỏa tốc không in mã vận đơn).
+  page.drawText("Shopee", { x: 27, y: 391, size: 21, font: bold });
+  page.drawText("SPX", { x: 16, y: 360.5, size: 28, font: bold });
+  page.drawText("Hỏa Tốc", { x: 86, y: 368.9, size: 10.5, font: bold });
+  drawBarcode(page, input.trackingCode, G.barcode.left, G.barcode.top, G.barcode.right - G.barcode.left, G.barcode.top - G.barcode.bottom);
+  page.drawText(fit(`Mã đơn hàng: ${input.orderCode}`, bold, 9, 150), { x: 134, y: 368.9, size: 9, font: bold });
+  page.drawRectangle({ x: 258, y: 404.5, width: 30, height: 9, color: INK });
+  page.drawText("MẪU THỬ", { x: 260, y: 407, size: 5.5, font: bold, color: rgb(1, 1, 1) });
+  line(3.0, G.headerBottom, 289.5, G.headerBottom, [3, 2]);
+
+  // Từ / Đến.
+  line(144.8, G.addressBottom, 144.8, G.headerBottom, [3, 2]);
+  page.drawText("Từ:", { x: 8.5, y: 348.0, size: 7.5, font: bold });
+  page.drawText(fit(input.shopName, regular, 7.5, 132), { x: 8.5, y: 339.7, size: 7.5, font: regular });
+  page.drawText("Hẻm 9*, đường T*** N***, Xã N** B*,", { x: 8.5, y: 327.8, size: 7, font: regular });
+  page.drawText("Thành phố H* C** M***", { x: 8.5, y: 320.3, size: 7, font: regular });
+  page.drawText("Đến:", { x: 148.4, y: 348.0, size: 7.5, font: bold });
+  page.drawText("X*** N***", { x: 148.4, y: 339.7, size: 7.5, font: regular });
+  page.drawText("4**/6*, Đường 3 T**** 2, Phường H** H***,", { x: 148.4, y: 324.0, size: 7, font: regular });
+  page.drawText("Thành phố H* C** M***", { x: 148.4, y: 316.5, size: 7, font: regular });
+  line(3.0, G.addressBottom, 289.5, G.addressBottom, [3, 2]);
+  line(3.0, G.goodsHeadTop, 289.5, G.goodsHeadTop, [3, 2]);
+
+  // Ô "Nội dung hàng": danh sách của sàn (tự xuống dòng) + ba dòng lưu ý ở cột trái, mã QR ở cột phải.
+  const total = input.items.reduce((s, i) => s + i.quantity, 0);
+  page.drawText(`Nội dung hàng (Tổng SL sản phẩm: ${total})`, { x: 8.5, y: 261.2, size: 7.5, font: bold });
+  line(3.0, G.goodsTop, G.goodsRight, G.goodsTop, [3, 2]);
+  line(213.2, G.goodsTop, 291.0, G.goodsTop, [3, 2]);
+  line(G.goodsRight, G.goodsBottom, G.goodsRight, G.goodsTop, [3, 2]);
+  let yy: number = G.itemBaseline;
+  // Sàn in tối đa 17 dòng (dòng thứ 18 sẽ đè lên dòng lưu ý).
+  const floor = G.itemBaseline - 16 * G.itemPitch;
+  for (const [i, it] of input.items.entries()) {
+    const text = `${i + 1}. ${it.name}${it.variant ? `,${it.variant}` : ""},SL: ${it.quantity}`;
+    for (const part of wrapText(text, regular, 7, 198, 3)) {
+      if (yy < floor - 0.01) break;
+      page.drawText(part, { x: 8.5, y: yy, size: 7, font: regular });
+      yy -= G.itemPitch;
+    }
+  }
+  const qrSize = G.qr.top - G.qr.bottom;
+  drawFakeQr(page, input.trackingCode, G.qr.left + (G.qr.right - G.qr.left - qrSize) / 2, G.qr.bottom, qrSize);
+  line(213.2, G.qrBoxBottom, 291.0, G.qrBoxBottom, [3, 2]);
+  for (const [i, text] of [
+    "Kiểm tra tên sản phẩm và đối chiếu Mã vận đơn/Mã đơn hàng",
+    "trên ứng dụng Shopee trước khi nhận hàng (Lưu ý: Một số sản",
+    "phẩm có thể bị ẩn do danh sách quá dài).",
+  ].entries()) {
+    page.drawText(fit(text, regular, 6.4, 198), { x: 9.9, y: G.noteBaselines[i], size: 6.4, font: regular });
+  }
+  line(3.0, G.goodsBottom, G.goodsRight, G.goodsBottom, [3, 2]);
+  line(214.7, G.goodsBottom, 291.0, G.goodsBottom, [3, 2]);
+
+  // Đuôi phiếu: tiền thu (cột trái), khối lượng + ô chữ ký (cột phải), chỉ dẫn giao hàng ở góc dưới-trái.
+  const S = G.signature;
+  page.drawText("Tiền thu Người nhận:", { x: 8.5, y: G.codLabelBaseline, size: 8.2, font: regular });
+  page.drawText("Khối lượng tối đa: 30,000 g", { x: 168.8, y: 90.6, size: 7.5, font: regular });
+  centered("0 VND", bold, 16.5, F.left, S.left, G.codBaseline);
+  page.drawRectangle({ x: S.left, y: S.bottom, width: S.right - S.left, height: S.top - S.bottom, borderColor: INK, borderWidth: 0.6 });
+  centered("Chữ ký người nhận", bold, 7.5, S.left, S.right, 78.6);
+  centered("Xác nhận hàng nguyên vẹn, không móp/méo,", regular, 6.6, S.left, S.right, 67.4);
+  centered("bể/vỡ", regular, 6.6, S.left, S.right, 59.2);
+  page.drawText("Chỉ dẫn giao hàng: Không đồng kiểm.", { x: 7.1, y: G.instructionBaseline, size: 7.3, font: bold });
+}
+
 export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
@@ -277,7 +402,8 @@ export async function buildFakeLabelPdf(input: FakeLabelInput): Promise<Uint8Arr
 
   const page = doc.addPage([A6_WIDTH, A6_HEIGHT]);
   if (input.platform === "SHOPEE") {
-    drawSpxLabel(page, input, regular, bold);
+    if (isSpxInstantCarrier(input.carrierName)) drawSpxInstantLabel(page, input, regular, bold);
+    else drawSpxLabel(page, input, regular, bold);
     return doc.save();
   }
   let y = A6_HEIGHT - M;
