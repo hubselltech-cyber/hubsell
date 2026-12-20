@@ -25,7 +25,11 @@
 // ============================================================
 
 import { Prisma, type ShippingStatus } from "@prisma/client";
-import { ADS_CHARGED_IN_ORDER_SQL } from "../lib/finance-definitions";
+import {
+  ADS_CHARGED_IN_ORDER_SQL,
+  SALES_SOURCE_AFFILIATE_SQL,
+  SALES_SOURCE_PENDING_SQL,
+} from "../lib/finance-definitions";
 import { prisma } from "../lib/prisma";
 import {
   buildLedgerRows,
@@ -1131,9 +1135,24 @@ export async function ledgerOverviewBreakdown(
       AND "formulaVersion" = ${LEDGER_FORMULA_VERSION}::int
       AND "countsAsRevenue"`;
   const [channels, days] = await Promise.all([
-    prisma.$queryRaw<{ key: string; n: unknown; rev: unknown; gmv: unknown }[]>(Prisma.sql`
+    // Hai nhóm nguồn bán (lib/finance-definitions.ts salesSourceOf) cộng NGAY trong câu gom theo gian này:
+    // cùng WHERE, cùng lượt đọc, không thêm câu nào cho thẻ "Doanh số theo nguồn" của Tổng quan.
+    prisma.$queryRaw<
+      {
+        key: string; n: unknown; rev: unknown; gmv: unknown; prof: unknown;
+        an: unknown; arev: unknown; afee: unknown; aprof: unknown; pn: unknown; prev: unknown; pprof: unknown;
+      }[]
+    >(Prisma.sql`
       SELECT "channelId" AS key, count(*) AS n,
-             COALESCE(sum("revenueGross"), 0) AS rev, COALESCE(sum(${Prisma.raw(ADS_CHARGED_IN_ORDER_SQL)}), 0) AS gmv
+             COALESCE(sum("revenueGross"), 0) AS rev, COALESCE(sum(${Prisma.raw(ADS_CHARGED_IN_ORDER_SQL)}), 0) AS gmv,
+             count(*) FILTER (WHERE ${Prisma.raw(SALES_SOURCE_AFFILIATE_SQL)}) AS an,
+             COALESCE(sum("revenueGross") FILTER (WHERE ${Prisma.raw(SALES_SOURCE_AFFILIATE_SQL)}), 0) AS arev,
+             COALESCE(sum("feeAffiliate"), 0) AS afee,
+             COALESCE(sum("profitAfterTax"), 0) AS prof,
+             COALESCE(sum("profitAfterTax") FILTER (WHERE ${Prisma.raw(SALES_SOURCE_AFFILIATE_SQL)}), 0) AS aprof,
+             count(*) FILTER (WHERE ${Prisma.raw(SALES_SOURCE_PENDING_SQL)}) AS pn,
+             COALESCE(sum("revenueGross") FILTER (WHERE ${Prisma.raw(SALES_SOURCE_PENDING_SQL)}), 0) AS prev,
+             COALESCE(sum("profitAfterTax") FILTER (WHERE ${Prisma.raw(SALES_SOURCE_PENDING_SQL)}), 0) AS pprof
       FROM "order_ledger" WHERE ${where}
       GROUP BY "channelId"
     `),
@@ -1159,7 +1178,22 @@ export async function ledgerOverviewBreakdown(
   }
   return {
     byChannelId: new Map(
-      channels.map((r) => [r.key, { count: Number(r.n), revenueGross: Number(r.rev), adsCharged: Number(r.gmv) }])
+      channels.map((r) => [
+        r.key,
+        {
+          count: Number(r.n),
+          revenueGross: Number(r.rev),
+          adsCharged: Number(r.gmv),
+          profit: Number(r.prof),
+          affiliateCount: Number(r.an),
+          affiliateRevenue: Number(r.arev),
+          affiliateFee: Number(r.afee),
+          affiliateProfit: Number(r.aprof),
+          pendingCount: Number(r.pn),
+          pendingRevenue: Number(r.prev),
+          pendingProfit: Number(r.pprof),
+        },
+      ])
     ),
     byDay,
   };

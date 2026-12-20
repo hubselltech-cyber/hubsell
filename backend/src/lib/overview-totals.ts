@@ -13,7 +13,7 @@
 
 import { toBusinessDateKey } from "./date-range";
 import { ShippingStatus } from "@prisma/client";
-import { adsChargedInOrder, countsAsRevenue } from "./finance-definitions";
+import { adsChargedInOrder, countsAsRevenue, salesSourceOf } from "./finance-definitions";
 import type { LedgerSummary } from "./order-ledger";
 import type { PnlRow } from "./pnl-formula";
 
@@ -49,10 +49,46 @@ export interface OverviewTotals {
     /** Số đơn chưa có giá vốn — chỉ để nhắc nhập; lợi nhuận tính như giá vốn 0 (04/11/2026, lib/finance-definitions.ts). */
     missingCostCount: number;
   };
-  /** Theo GIAN: số đơn, doanh thu, Σ tiền quảng cáo sàn thu trong đơn (adsChargedInOrder; ≠ 0 → AdSpend gian đó chỉ cộng phần vượt). */
-  byChannelId: Map<string, { count: number; revenueGross: number; adsCharged: number }>;
+  /**
+   * Theo GIAN: số đơn, doanh thu, Σ tiền quảng cáo sàn thu trong đơn (adsChargedInOrder; ≠ 0 → AdSpend gian đó chỉ cộng phần vượt),
+   * và phần của hai nhóm nguồn bán (salesSourceOf): đơn qua tiếp thị liên kết + đơn chờ quyết toán. Nhóm shop tự bán = phần còn lại.
+   */
+  byChannelId: Map<string, OverviewChannelTotals>;
   /** Theo NGÀY PHÁT SINH giờ VN: số đơn, doanh thu, giá vốn, sàn khấu trừ. */
   byDay: Map<string, { count: number; revenueGross: number; costSnapshot: number; platformDeduction: number }>;
+}
+
+export interface OverviewChannelTotals {
+  count: number;
+  revenueGross: number;
+  adsCharged: number;
+  /** Σ lãi đơn hàng (profitAfterTax: sau giá vốn + phí sàn, trước quảng cáo và chi phí vận hành) của mọi đơn tính doanh thu. */
+  profit: number;
+  /** Đơn có phí tiếp thị liên kết: số đơn, doanh thu, Σ phí, Σ lãi đơn hàng. */
+  affiliateCount: number;
+  affiliateRevenue: number;
+  affiliateFee: number;
+  affiliateProfit: number;
+  /** Đơn chưa quyết toán và chưa có phí liên kết (chưa biết nguồn): số đơn, doanh thu, Σ lãi đơn hàng (chưa trừ phí sàn). */
+  pendingCount: number;
+  pendingRevenue: number;
+  pendingProfit: number;
+}
+
+export function emptyChannelTotals(): OverviewChannelTotals {
+  return {
+    count: 0,
+    revenueGross: 0,
+    adsCharged: 0,
+    profit: 0,
+    affiliateCount: 0,
+    affiliateRevenue: 0,
+    affiliateFee: 0,
+    affiliateProfit: 0,
+    pendingCount: 0,
+    pendingRevenue: 0,
+    pendingProfit: 0,
+  };
 }
 
 function emptyActive(): OverviewTotals["active"] {
@@ -81,10 +117,22 @@ export function overviewTotalsFromRows(pnlRows: PnlRow[]): OverviewTotals {
     active.platformDeduction += deduction;
     for (const c of OVERVIEW_SUM_COLUMNS) active[c] += r[c];
     if (r.missingCostPrice) active.missingCostCount += 1;
-    const ch = byChannelId.get(r.channelId) ?? { count: 0, revenueGross: 0, adsCharged: 0 };
+    const ch = byChannelId.get(r.channelId) ?? emptyChannelTotals();
     ch.count += 1;
     ch.revenueGross += r.revenueGross;
     ch.adsCharged += adsChargedInOrder(r);
+    ch.profit += r.profitAfterTax;
+    const source = salesSourceOf(r);
+    if (source === "AFFILIATE") {
+      ch.affiliateCount += 1;
+      ch.affiliateRevenue += r.revenueGross;
+      ch.affiliateFee += r.feeAffiliate;
+      ch.affiliateProfit += r.profitAfterTax;
+    } else if (source === "PENDING") {
+      ch.pendingCount += 1;
+      ch.pendingRevenue += r.revenueGross;
+      ch.pendingProfit += r.profitAfterTax;
+    }
     byChannelId.set(r.channelId, ch);
     const key = toBusinessDateKey(r.createdAt);
     const d = byDay.get(key) ?? { count: 0, revenueGross: 0, costSnapshot: 0, platformDeduction: 0 };

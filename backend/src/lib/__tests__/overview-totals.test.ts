@@ -14,11 +14,13 @@ import {
 import { computePnlRow } from "../pnl-formula";
 import {
   adsChargedRowsOf,
+  emptyChannelTotals,
   overviewTotalsFromLedger,
   overviewTotalsFromRows,
   type LedgerOverviewBreakdown,
   type OverviewTotals,
 } from "../overview-totals";
+import { countsAsRevenue, salesSourceOf, type SalesSource } from "../finance-definitions";
 import { FIXTURE_ORDERS } from "./ledger-order-fixture";
 
 /** Bảng bóc GROUP BY như services/order-ledger.ts làm trong database, cộng trong RAM từ dòng sổ. */
@@ -27,10 +29,22 @@ function breakdownInMemory(rows: OrderLedgerRow[]): LedgerOverviewBreakdown {
   const byDay: LedgerOverviewBreakdown["byDay"] = new Map();
   for (const r of rows) {
     if (!r.countsAsRevenue) continue;
-    const ch = byChannelId.get(r.channelId) ?? { count: 0, revenueGross: 0, adsCharged: 0 };
+    const ch = byChannelId.get(r.channelId) ?? emptyChannelTotals();
     ch.count += 1;
     ch.revenueGross += r.revenueGross;
     ch.adsCharged += r.feeGmvMax - r.feeGmvMaxVoucher - r.adWalletTopup; // như câu SQL của sổ
+    // Như câu SQL của sổ: FILTER (WHERE "feeAffiliate" <> 0) và FILTER (WHERE "feeAffiliate" = 0 AND NOT "isSettled").
+    ch.profit += r.profitAfterTax;
+    if (r.feeAffiliate !== 0) {
+      ch.affiliateCount += 1;
+      ch.affiliateRevenue += r.revenueGross;
+      ch.affiliateProfit += r.profitAfterTax;
+    } else if (!r.isSettled) {
+      ch.pendingCount += 1;
+      ch.pendingRevenue += r.revenueGross;
+      ch.pendingProfit += r.profitAfterTax;
+    }
+    ch.affiliateFee += r.feeAffiliate;
     byChannelId.set(r.channelId, ch);
     const d = byDay.get(r.createdDate) ?? { count: 0, revenueGross: 0, costSnapshot: 0, platformDeduction: 0 };
     d.count += 1;
@@ -98,6 +112,33 @@ describe("overviewTotals — đường sổ cái = đường kéo đơn từng �
     expect(rows.map((r) => r.channelId).sort()).toEqual(["c1", "c2"]);
     // c1 không bị thu; đơn g của c2 có 5.000 đ nạp ví quảng cáo trích từ đơn (âm = sàn đã thu).
     expect(Object.fromEntries(rows.map((r) => [r.channelId, r.adsCharged]))).toEqual({ c1: 0, c2: -5000 });
+  });
+
+  it("nguồn bán: liên kết + chờ quyết toán + shop tự bán = tổng của gian; Σ phí liên kết theo gian = tổng phí của kỳ", () => {
+    // Bộ mẫu có đủ ba nhóm thì phép so mới có nghĩa.
+    const all = [...fromLedger.byChannelId.values()];
+    expect(all.reduce((s, c) => s + c.affiliateCount, 0)).toBeGreaterThan(0);
+    expect(all.reduce((s, c) => s + c.pendingCount, 0)).toBeGreaterThan(0);
+    for (const [channelId, c] of fromLedger.byChannelId) {
+      const rows = pnlRows.filter((r) => r.channelId === channelId && countsAsRevenue(r));
+      const of = (src: SalesSource) => rows.filter((r) => salesSourceOf(r) === src);
+      expect(c.affiliateCount, `${channelId} đơn liên kết`).toBe(of("AFFILIATE").length);
+      expect(c.pendingCount, `${channelId} đơn chờ quyết toán`).toBe(of("PENDING").length);
+      expect(c.count - c.affiliateCount - c.pendingCount, `${channelId} đơn tự bán`).toBe(of("OWN").length);
+      const rev = (src: SalesSource) => of(src).reduce((s, r) => s + r.revenueGross, 0);
+      expect(c.affiliateRevenue).toBeCloseTo(rev("AFFILIATE"), 6);
+      expect(c.pendingRevenue).toBeCloseTo(rev("PENDING"), 6);
+      expect(c.revenueGross - c.affiliateRevenue - c.pendingRevenue).toBeCloseTo(rev("OWN"), 6);
+      // Lãi đơn hàng: ba nhóm cộng lại = Σ profitAfterTax của gian (cùng số với Lãi/Lỗ thực hiện).
+      const prof = (src: SalesSource) => of(src).reduce((s, r) => s + r.profitAfterTax, 0);
+      expect(c.affiliateProfit).toBeCloseTo(prof("AFFILIATE"), 6);
+      expect(c.pendingProfit).toBeCloseTo(prof("PENDING"), 6);
+      expect(c.profit - c.affiliateProfit - c.pendingProfit).toBeCloseTo(prof("OWN"), 6);
+      expect(c.profit).toBeCloseTo(rows.reduce((s, r) => s + r.profitAfterTax, 0), 6);
+    }
+    // Hoa hồng của thẻ nguồn = lát "Phí tiếp thị liên kết" ở Cơ cấu chi phí (cùng cột sổ).
+    expect(all.reduce((s, c) => s + c.affiliateFee, 0)).toBeCloseTo(fromLedger.active.feeAffiliate, 6);
+    expect(fromLedger.active.feeAffiliate).not.toBe(0);
   });
 
   it("tập rỗng → mọi số 0", () => {

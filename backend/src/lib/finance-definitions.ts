@@ -93,6 +93,28 @@ export function adsChargedInOrder(r: { feeGmvMax: number; feeGmvMaxVoucher: numb
 export const ADS_CHARGED_IN_ORDER_SQL = `("feeGmvMax" - "feeGmvMaxVoucher" - "adWalletTopup")`;
 
 /**
+ * NGUỒN BÁN CỦA MỘT ĐƠN — thẻ "Doanh số theo nguồn" ở Tổng quan (19/12/2026,
+ * docs/TONG-QUAN-DOANH-SO-THEO-NGUON-KHAO-SAT.md mục 8.4). Chỉ dựa vào phí tiếp
+ * thị liên kết sàn đã báo trên chính đơn đó, không gọi thêm sàn:
+ *   · AFFILIATE — đơn có phí tiếp thị liên kết khác 0;
+ *   · OWN       — đơn sàn ĐÃ quyết toán mà không có phí đó → shop tự bán;
+ *   · PENDING   — chưa quyết toán và chưa có phí → chưa biết nguồn (đo prod
+ *     19/12: phí về cùng nhịp quyết toán, đủ sau khoảng 9–12 ngày).
+ * Ba nhóm phủ kín mọi đơn tính doanh thu nên cộng lại luôn bằng tổng của kỳ.
+ * So trên số đã làm tròn 2 chữ số lẻ để đường tính từ dòng khớp cột DECIMAL của sổ.
+ */
+export type SalesSource = "AFFILIATE" | "OWN" | "PENDING";
+
+export function salesSourceOf(r: { feeAffiliate: number; isSettled: boolean }): SalesSource {
+  if (Math.round(r.feeAffiliate * 100) !== 0) return "AFFILIATE";
+  return r.isSettled ? "OWN" : "PENDING";
+}
+
+/** Cùng luật, dạng điều kiện SQL cho câu cộng trên sổ cái (nhóm OWN = phần còn lại). */
+export const SALES_SOURCE_AFFILIATE_SQL = `"feeAffiliate" <> 0`;
+export const SALES_SOURCE_PENDING_SQL = `("feeAffiliate" = 0 AND NOT "isSettled")`;
+
+/**
  * ĐƠN TÍNH DOANH THU (anh Trung chốt 30/09/2026): không hủy VÀ không đang
  * hoàn/trả. Áp cho Tổng quan, Báo cáo dòng tiền, Trợ lý hỏi đáp, báo cáo tuần.
  */

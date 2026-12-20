@@ -530,6 +530,22 @@ router.get("/", async (req: AuthRequest, res, next) => {
           shopName: c?.shopName ?? "Gian hàng đã xoá",
           count: g.count,
           revenue: g.revenueGross,
+          // NGUỒN BÁN (19/12/2026, lib/finance-definitions.ts salesSourceOf) — cùng dòng với count / revenue ở trên nên
+          // ba nhóm (liên kết + chờ quyết toán + shop tự bán = phần còn lại) luôn cộng ra đúng tổng của thẻ Tỷ trọng
+          // kênh bán; Σ affiliateFee = platformFeeBreakdown.affiliate. Có phí + lãi nên chỉ trả cho người xem được tài chính.
+          // profit* = lãi đơn hàng (Σ profitAfterTax — cùng số với trang Lãi/Lỗ thực hiện, CHƯA trừ quảng cáo và chi phí vận hành).
+          ...(seesFinancials
+            ? {
+                profit: g.profit,
+                affiliateCount: g.affiliateCount,
+                affiliateRevenue: g.affiliateRevenue,
+                affiliateFee: g.affiliateFee,
+                affiliateProfit: g.affiliateProfit,
+                pendingCount: g.pendingCount,
+                pendingRevenue: g.pendingRevenue,
+                pendingProfit: g.pendingProfit,
+              }
+            : {}),
         };
       })
       .sort((a, b) => b.count - a.count);

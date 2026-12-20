@@ -1456,6 +1456,20 @@ export interface AnalyticsResponse {
     shopName: string;
     count: number;
     revenue: number;
+    /**
+     * NGUỒN BÁN (19/12/2026, lib/sales-source.ts): phần của đơn có phí tiếp thị liên kết và của đơn chờ quyết toán
+     * trong count / revenue ở trên; shop tự bán = phần còn lại. Chỉ có khi tài khoản xem được tài chính và máy chủ
+     * đã lên bản có thẻ "Doanh số theo nguồn".
+     */
+    /** Σ lãi đơn hàng của dòng (sau giá vốn + phí sàn, CHƯA trừ quảng cáo và chi phí vận hành — cùng số với Lãi/Lỗ thực hiện). */
+    profit?: number;
+    affiliateCount?: number;
+    affiliateRevenue?: number;
+    affiliateFee?: number;
+    affiliateProfit?: number;
+    pendingCount?: number;
+    pendingRevenue?: number;
+    pendingProfit?: number;
   }[];
   /** Tổng số đơn phát sinh trong kỳ (mọi trạng thái). */
   orderCount: number;
@@ -11736,6 +11750,11 @@ export interface PrintTemplatePlatform {
   legacy: boolean;
   /** Chỉ đơn của các hãng vận chuyển này in được chú thích; null / thiếu = mọi hãng. */
   carriers?: string[] | null;
+  /**
+   * Như `carriers` nhưng THEO KIỂU MẪU đang chọn (máy chủ từ 20/12/2026): mẫu có bảng sản phẩm (hai mẫu ô ghi chú, Rút
+   * gọn) in được với mọi hãng đã có khuôn, mẫu Chuẩn của Shopee chỉ với hãng có chỗ ở đuôi tem. Thiếu = máy chủ bản cũ.
+   */
+  printCarriers?: Partial<Record<PrintLayout, string[] | null>> | null;
   /** Kiểu mẫu in ra được thật với sàn này; kiểu không có ở đây thì in theo "inside". */
   layouts?: PrintLayout[];
   /** Kiểu mẫu chỉ in được với đơn của các hãng này trên sàn (null / thiếu = mọi hãng sàn in được chú thích). */
@@ -11750,11 +11769,6 @@ export interface PrintTemplatePlatform {
    * shop ở đuôi vận đơn; bảng sản phẩm, các dấu, giờ in không in ở mẫu Chuẩn.
    */
   tailOnlyInside?: boolean;
-  /**
-   * Như `carriers` nhưng THEO KIỂU MẪU đang chọn (máy chủ từ 20/12/2026): mẫu có bảng sản phẩm (hai mẫu ô ghi chú, Rút
-   * gọn) in được với mọi hãng đã có khuôn, mẫu Chuẩn của Shopee chỉ với hãng có chỗ ở đuôi tem. Thiếu = máy chủ bản cũ.
-   */
-  printCarriers?: Partial<Record<PrintLayout, string[] | null>> | null;
 }
 
 export interface PrintTemplateState {

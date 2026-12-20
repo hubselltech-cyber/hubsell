@@ -41,7 +41,7 @@ import {
   type WaterfallStep,
 } from "@/components/dashboard/pnl-waterfall";
 import { ChannelShareCard } from "@/components/dashboard/channel-share-card";
-import { RevenueCostChart } from "@/components/dashboard/revenue-cost-chart";
+import { RevenueSourceCard } from "@/components/dashboard/revenue-source-card";
 import { CommandCenter } from "@/components/dashboard/command-center";
 import { Button } from "@/components/ui/button";
 import {
@@ -67,7 +67,7 @@ import {
   ChannelFilter,
   type ChannelFilterValue,
 } from "@/components/shared/channel-filter";
-import { formatVND, formatNumber } from "@/lib/format";
+import { formatCompactVND, formatVND, formatNumber } from "@/lib/format";
 import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
@@ -383,73 +383,103 @@ function CostStructure({ analytics }: { analytics: AnalyticsResponse }) {
             Chưa ghi nhận khoản chi nào trong kỳ này.
           </p>
         ) : (
-          /* Donut TRÁI — chú thích PHẢI: 6 khoản xếp dọc dưới donut sẽ đè bẹp
-             biểu đồ, đặt cạnh nhau thì donut giữ nguyên cỡ dù thêm khoản mới.
-             Màn hẹp (mobile) tự gãy về xếp dọc, donut căn giữa. */
-          <div className="flex w-full flex-col items-center gap-4 sm:flex-row sm:gap-5">
-            <div className="relative size-44 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={slices}
-                    dataKey="amount"
-                    nameKey="label"
-                    innerRadius="62%"
-                    outerRadius="92%"
-                    paddingAngle={2}
-                    strokeWidth={0}
-                  >
-                    {slices.map((s) => (
-                      <Cell key={s.key} fill={s.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value, name) => [formatVND(Number(value)), name]}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              {/* Tâm donut: tổng chi của kỳ — đỡ phải cộng nhẩm các mảnh */}
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <span className={TEXT_SUB}>Tổng chi</span>
-                <Money
-                  value={total}
-                  className="text-sm font-semibold text-slate-900"
-                />
-              </div>
-            </div>
-
-            {/* Chú thích: số tiền + tỷ trọng từng khoản */}
-            <div className="w-full min-w-0 flex-1">
-              {segments.map((s) => {
-                const pct = Math.round((s.amount / total) * 1000) / 10;
-                return (
+          /* BỐ CỤC THEO BỀ RỘNG THẺ, không theo bề rộng màn (20/12/2026). Thẻ này chỉ
+             chiếm 5/12 hàng nên ở màn 1280–1440 nó hẹp hơn màn nhiều: bố cục cũ gãy theo
+             `sm:` luôn xếp vòng tròn TRÁI — chú thích PHẢI, tên khoản bị cắt còn "Phí …"
+             (1440) hoặc mất hẳn (1280).
+             · Thẻ HẸP (< 36rem): vòng tròn thu nhỏ nằm cạnh dòng "Tổng chi", chú thích
+               trải hết bề ngang bên dưới — tên khoản hiện đủ mà thẻ không cao lên đáng kể.
+             · Thẻ RỘNG: như cũ, vòng tròn size-44 trái (giữ size-44, nới to làm cụt
+               chú thích) — tổng ở tâm.
+             Tên khoản KHÔNG cắt "…" nữa: thiếu chỗ thì xuống dòng; con số giữ nguyên. */
+          <div className="@container w-full">
+            <div className="flex w-full flex-col gap-2 @xl:flex-row @xl:items-center @xl:gap-5">
+              <div className="flex items-center gap-3">
+                <div className="relative size-18 shrink-0 @xl:size-44">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={slices}
+                        dataKey="amount"
+                        nameKey="label"
+                        innerRadius="62%"
+                        outerRadius="92%"
+                        paddingAngle={2}
+                        strokeWidth={0}
+                      >
+                        {slices.map((s) => (
+                          <Cell key={s.key} fill={s.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(value, name) => [formatVND(Number(value)), name]}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  {/* Tâm vòng (chỉ thẻ rộng): tổng chi của kỳ. Từ 1 tỷ trở lên viết gọn
+                      ("81,63 tỷ") — số đủ 11 chữ số tràn khỏi lỗ vòng; số đầy đủ ở title. */}
                   <div
-                    key={s.key}
-                    className="flex items-center gap-2.5 border-b border-slate-100 py-2 last:border-b-0"
+                    className="pointer-events-none absolute inset-0 hidden flex-col items-center justify-center @xl:flex"
+                    title={formatVND(total)}
                   >
-                    <span
-                      className="size-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: s.color }}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-sm text-slate-900">
-                      {s.label}
-                      {s.amount < 0 && (
-                        <span className={cn(TEXT_SUB, "ml-1")}>(sàn bù lại)</span>
-                      )}
-                    </span>
-                    <Money
-                      value={s.amount}
-                      className={cn(
-                        "shrink-0 text-right text-sm",
-                        s.amount < 0 ? "text-emerald-600" : "text-slate-600"
-                      )}
-                    />
-                    <span className="w-12 shrink-0 text-right text-sm font-semibold text-slate-900">
-                      {pct}%
-                    </span>
+                    <span className={TEXT_SUB}>Tổng chi</span>
+                    {Math.abs(total) >= 1_000_000_000 ? (
+                      <span className="text-sm font-semibold text-slate-900 tabular-nums">
+                        {formatCompactVND(total)}
+                      </span>
+                    ) : (
+                      <Money
+                        value={total}
+                        className="text-sm font-semibold text-slate-900"
+                      />
+                    )}
                   </div>
-                );
-              })}
+                </div>
+                {/* Thẻ hẹp: tổng chi đứng cạnh vòng tròn nhỏ, luôn đủ chữ số. */}
+                <div className="min-w-0 @xl:hidden">
+                  <p className={TEXT_SUB}>Tổng chi</p>
+                  <Money
+                    value={total}
+                    className="text-lg font-semibold text-slate-900 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              {/* Chú thích: số tiền + tỷ trọng từng khoản */}
+              <div className="w-full min-w-0 flex-1">
+                {segments.map((s) => {
+                  const pct = Math.round((s.amount / total) * 1000) / 10;
+                  return (
+                    <div
+                      key={s.key}
+                      className="flex flex-wrap items-baseline gap-x-2.5 border-b border-slate-100 py-1.5 last:border-b-0 @xl:py-2"
+                    >
+                      <span
+                        className="size-2.5 shrink-0 self-start rounded-full mt-[5px]"
+                        style={{ backgroundColor: s.color }}
+                      />
+                      {/* Thẻ rất hẹp (< 20rem, điện thoại): tên chiếm trọn dòng đầu, số rớt xuống dòng dưới.
+                          Ngưỡng `xs` chứ không `sm`: ở màn 1280–1366 thẻ rộng 344–370 px, dùng `sm` thì dòng nào cũng hai tầng, thẻ cao 559 px. */}
+                      <span className="min-w-0 flex-1 text-sm text-slate-900 @max-xs:basis-[calc(100%-1.25rem)]">
+                        {s.label}
+                        {s.amount < 0 && (
+                          <span className={cn(TEXT_SUB, "ml-1")}>(sàn bù lại)</span>
+                        )}
+                      </span>
+                      <Money
+                        value={s.amount}
+                        className={cn(
+                          "ml-auto shrink-0 text-right text-sm tabular-nums",
+                          s.amount < 0 ? "text-emerald-600" : "text-slate-600"
+                        )}
+                      />
+                      <span className="w-12 shrink-0 text-right text-sm font-semibold text-slate-900 tabular-nums">
+                        {pct}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -845,31 +875,13 @@ export default function DashboardPage() {
             Mobile xếp dọc 1 cột; SALES không thấy chart tròn nên chart cột
             giãn đủ 12 cột. */}
         <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
-          <Card
-            className={cn(
-              "h-full",
-              seesFinancials ? "lg:col-span-7" : "lg:col-span-12"
-            )}
-          >
-            <CardHeader>
-              <CardTitle>
-                {seesFinancials ? "Doanh thu vs Chi phí" : "Doanh thu theo ngày"}
-              </CardTitle>
-              <CardDescription>
-                {seesFinancials
-                  ? "Chi phí/ngày = giá vốn + sàn khấu trừ + vận hành trong ngày."
-                  : "Giá trị đơn phát sinh theo từng ngày (không tính đơn hủy)."}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {analytics && (
-                <RevenueCostChart
-                  data={analytics.revenueByDay}
-                  showCost={seesFinancials}
-                />
-              )}
-            </CardContent>
-          </Card>
+          {/* Một ô, hai chế độ (19/12/2026): "Theo ngày" = biểu đồ như cũ,
+              "Theo nguồn" = shop tự bán / qua tiếp thị liên kết / chờ quyết toán. */}
+          <RevenueSourceCard
+            analytics={analytics}
+            seesFinancials={seesFinancials}
+            className={seesFinancials ? "lg:col-span-7" : "lg:col-span-12"}
+          />
 
           {seesFinancials && analytics && (
             <CostStructure analytics={analytics} />

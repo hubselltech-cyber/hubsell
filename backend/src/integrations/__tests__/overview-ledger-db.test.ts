@@ -44,6 +44,15 @@ function expectSameTotals(a: OverviewTotals, b: OverviewTotals, label: string, d
     expect(v.count, `${label} gian ${k} count`).toBe(w.count);
     expect(near(v.revenueGross, w.revenueGross), `${label} gian ${k} revenue`).toBe(true);
     expect(near(v.adsCharged, w.adsCharged), `${label} gian ${k} ads thu trong đơn`).toBe(true);
+    // Nguồn bán (thẻ "Doanh số theo nguồn"): câu gom trên sổ = cộng từ dòng đơn, từng nhóm.
+    expect(v.affiliateCount, `${label} gian ${k} đơn liên kết`).toBe(w.affiliateCount);
+    expect(v.pendingCount, `${label} gian ${k} đơn chờ quyết toán`).toBe(w.pendingCount);
+    expect(near(v.affiliateRevenue, w.affiliateRevenue), `${label} gian ${k} doanh thu liên kết`).toBe(true);
+    expect(near(v.affiliateFee, w.affiliateFee), `${label} gian ${k} phí liên kết`).toBe(true);
+    expect(near(v.pendingRevenue, w.pendingRevenue), `${label} gian ${k} doanh thu chờ quyết toán`).toBe(true);
+    expect(near(v.profit, w.profit), `${label} gian ${k} lãi đơn hàng`).toBe(true);
+    expect(near(v.affiliateProfit, w.affiliateProfit), `${label} gian ${k} lãi đơn liên kết`).toBe(true);
+    expect(near(v.pendingProfit, w.pendingProfit), `${label} gian ${k} lãi đơn chờ quyết toán`).toBe(true);
   }
   // Chuỗi ngày: đường sổ chỉ trả từ mốc daySince → so trên các ngày ≥ mốc của cả hai phía.
   const days = new Set([...a.byDay.keys(), ...[...b.byDay.keys()].filter((d) => !daySince || d >= daySince)]);
