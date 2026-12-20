@@ -24,7 +24,7 @@ Kiểu mẫu khách chọn được: **Chuẩn** (`inside`), **Chèn đuôi phi�
 
 ## 2. Đơn nào in được gì
 
-> Bảng dưới theo bản push 20/12/2026 (nhật ký 10.52): thêm khuôn SPX Instant + mẫu có bảng sản phẩm in ở mọi hãng đã có khuôn.
+> Bảng dưới theo bản LIVE 10:05 20/12 `9213f984` (máy chủ web `/health` đúng bản 10:05:49; gói JS của app.hubsell.vn có `printCarriers` lúc 10:08:57; worker chưa kiểm) — nhật ký 10.52: thêm khuôn SPX Instant + mẫu có bảng sản phẩm in ở mọi hãng đã có khuôn.
 
 | Sàn · hãng | Chuẩn | Chèn đuôi phiếu | Rút gọn | Thêm ô ghi chú / Ô ghi chú lớn |
 |---|---|---|---|---|
@@ -122,7 +122,7 @@ hubsell-mobile/src/lib/label-template.ts           phần thuần của app + te
 - In thử ra giấy các mẫu đang bật (kể cả Chèn đuôi phiếu / Rút gọn bật 10/12 — nhật ký 10.46); tem thật theo luật Shopee
   mẫu Chuẩn chỉ chèn chân tem (10.43) chưa vẽ thử.
 - Ghi chú người bán Shopee gõ sau khi đơn về: lúc in đã lấy lại (10.49), nhưng BẢNG ĐƠN vẫn chưa thấy cho tới khi đơn đổi trạng thái / được in.
-- SPX Instant (hỏa tốc): ĐÃ CÓ KHUÔN, push 20/12 (nhật ký 10.52). Kết luận 17/12 "đuôi tem không còn chỗ"
+- SPX Instant (hỏa tốc): ĐÃ CÓ KHUÔN, LIVE 20/12 `9213f984` (nhật ký 10.52). Kết luận 17/12 "đuôi tem không còn chỗ"
   chỉ đúng với một dải ngang trọn bề rộng; góc dưới-trái (135 × 43 pt) trống ở cả 12 tem / 4 gian → làm chân tem.
   Chưa có Chèn đuôi phiếu / Rút gọn riêng cho tem này.
 - Shop có đặt dòng nhắn → mọi đơn SPX tải tem riêng khi in gộp; chưa đo tệp gộp Shopee để khỏi tải riêng (10.42).

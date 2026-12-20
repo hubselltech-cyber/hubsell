@@ -2332,7 +2332,7 @@ phân loại). Làm đúng một việc: thêm một ô tích.
 - **Khi lên production, báo khách hai điều:** gian Shopee thứ hai phải điền ô "SKU sản phẩm" trên Seller Center; gian TikTok vẫn in SKU
   phân loại.
 
-### 10.52 "Đơn hỏa tốc và các đơn vị vận chuyển khác không dùng được" (20/12) — VẼ THỬ TRÊN TEM THẬT ĐẠT, PUSH 20/12 (anh Trung: "Commit và push") — PRODUCTION ĐỔI HÀNH VI
+### 10.52 "Đơn hỏa tốc và các đơn vị vận chuyển khác không dùng được" (20/12) — VẼ THỬ TRÊN TEM THẬT ĐẠT, LIVE 10:05 20/12 `9213f984` (máy chủ web `/health` đúng bản 10:05:49; gói JS của app.hubsell.vn có `printCarriers` lúc 10:08:57; worker chưa kiểm) (anh Trung: "Commit và push") — PRODUCTION ĐỔI HÀNH VI
 
 Anh Trung 20/12 (kèm ảnh tem Shopee · SPX Hỏa Tốc in nguyên phiếu sàn): "khách hàng dùng tùy chỉnh phiếu in nói đơn hỏa tốc và các đơn
 vị vận chuyển khác không dùng được. Hôm nay hoàn thiện nốt phần này. Khảo sát kỹ, làm chuẩn".
@@ -2398,7 +2398,7 @@ không (mẫu đó cam kết giữ ô hàng hóa của sàn); (2) chân tem SPX 
 **Đã kiểm:** vitest `label-print` + `fulfillment` + `label-overlay` + `label-archive` 220 ca (thêm 4 ca: đường in thật của 4 hãng, SPX
 Instant trên tem mẫu số đo thật — chân tem phủ 0 mẩu chữ, khung bảng phủ trọn 17 dòng hàng, mảnh tiền thu trọn); test web 18, app 15; `tsc`
 ba phía; `npm run build` backend; eslint tệp web. Soi màn web ở máy (cấu hình `backend-http`, 1440): câu chữ đổi đúng theo mẫu chọn.
-`npm run build` web đạt (bản ở máy, có lẫn thay đổi chưa commit của việc khác). **Chưa:** in ra giấy; quét mã QR sau khi in; tem SPX Instant có dòng "Chỉ dẫn giao hàng" dài hai dòng (chưa gặp trong 13 tem);
+`npm run build` web đạt (bản ở máy, có lẫn thay đổi chưa commit của việc khác). **Chưa:** một lượt in thật trên production sau khi lên bản (không tự bấm — in là thao tác trên đơn thật của shop); worker đã lên bản mới chưa; in ra giấy; quét mã QR sau khi in; tem SPX Instant có dòng "Chỉ dẫn giao hàng" dài hai dòng (chưa gặp trong 13 tem);
 tệp gộp nhiều đơn hỏa tốc trên production; màn app; OTA app. Sáu hãng còn lại (≈ 1,7 % đơn) chưa đủ tem để đo: J&T Express, Green SM, VTP -
 Hàng Cồng Kềnh, SPX - Hàng Cồng Kềnh không có đơn nào còn in được lúc đo; VNPost Nhanh 2 tem / 1 gian, Viettel Smartbox 2 tem / 2 gian,
 AhaMove 1 tem (đã có số đo lẻ, chưa dựng khuôn).

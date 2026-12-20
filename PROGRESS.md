@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 20/12 — Thiết lập phiếu in: đơn hỏa tốc + hãng vận chuyển khác in nguyên phiếu sàn — anh: "khách hàng dùng tùy chỉnh phiếu in nói đơn hỏa tốc và các đơn vị vận chuyển khác không dùng được. Hôm nay hoàn thiện nốt phần này. Khảo sát kỹ, làm chuẩn" — vẽ thử trên tem thật đạt, PUSH 20/12 (anh: "Commit và push")
+## Phiên 20/12 — Thiết lập phiếu in: đơn hỏa tốc + hãng vận chuyển khác in nguyên phiếu sàn — anh: "khách hàng dùng tùy chỉnh phiếu in nói đơn hỏa tốc và các đơn vị vận chuyển khác không dùng được. Hôm nay hoàn thiện nốt phần này. Khảo sát kỹ, làm chuẩn" — vẽ thử trên tem thật đạt, LIVE 10:05 20/12 `9213f984` (máy chủ web `/health` đúng bản 10:05:49; gói JS của app.hubsell.vn có `printCarriers` lúc 10:08:57; worker chưa kiểm) (anh: "Commit và push")
 
 - **Gốc (đọc mã + đo production chỉ đọc):** shop báo lỗi dùng mẫu "Thêm ô ghi chú" (bảng SKU + ô ghi chú). Ô ghi chú riêng mới đo trên tem SPX Express; hãng khác bị trả về "Chuẩn" rồi dính luật Chuẩn-chỉ-chèn-chân-tem (10/12) → in nguyên phiếu sàn, mất cả bảng SKU. SPX Instant (hỏa tốc, 330 đơn / 39 gian trong 5 ngày) chưa có khuôn nào.
 - **Sửa:** (1) luật `writesGoodsBox` ở [backend/src/services/label-print/molds/resolve.ts](backend/src/services/label-print/molds/resolve.ts) — shop chọn mẫu có bảng sản phẩm (Thêm ô ghi chú, Ô ghi chú lớn, Rút gọn) thì hãng nào đã có khuôn cũng in bảng vào ô hàng hóa; Chuẩn + Chèn đuôi phiếu không đổi. (2) khuôn `shopee-spx-instant` ở [backend/src/config/label-molds.ts](backend/src/config/label-molds.ts): ô hàng hóa, chân tem (góc dưới-trái), hai mẫu ô ghi chú; dịch vụ "Hỏa Tốc - Ưu Tiên" chung khuôn. (3) màn web + app nói rõ hãng in được theo mẫu đang chọn (`printCarriers`).
@@ -14,7 +14,7 @@
 - **Phủ đơn Shopee 5 ngày (đơn đã có hãng):** mẫu có bảng ≈ 98,3 %, mẫu Chuẩn ≈ 87 %. Còn ≈ 1,7 % (J&T Express, Green SM, VTP - Hàng Cồng Kềnh, VNPost Nhanh, Smartbox, SPX - Hàng Cồng Kềnh, AhaMove) chưa đủ tem để đo.
 - **Công cụ:** `label-shape-probe.ts` thêm `PROBE_SAVED=1` (đọc tem đã in từ kho lưu vận đơn, không gọi sàn); tem mẫu hỏa tốc vẽ theo số đo thật (`FAKE_INSTANT`).
 - **Kiểm:** vitest 220 ca (label-print, fulfillment, label-overlay, label-archive), web 18, app 15, `tsc` ba phía, build backend + build web, eslint web; soi màn web ở máy.
-- **Chưa:** in ra giấy, quét QR, màn app + OTA, tệp gộp nhiều đơn hỏa tốc trên production.
+- **Chưa:** lượt in thật trên production sau khi lên bản, worker đã lên bản mới chưa, in ra giấy, quét QR, màn app + OTA, tệp gộp nhiều đơn hỏa tốc trên production.
 - Chi tiết: [docs/CHU-THICH-VAN-DON-KHAO-SAT.md](docs/CHU-THICH-VAN-DON-KHAO-SAT.md) mục 10.52; hiện trạng: [docs/CHU-THICH-VAN-DON.md](docs/CHU-THICH-VAN-DON.md) mục 2.
 
 ---
