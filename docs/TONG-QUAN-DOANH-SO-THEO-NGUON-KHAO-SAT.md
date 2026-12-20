@@ -4,7 +4,7 @@
 > (Tổng doanh số = Thẻ sản phẩm + Live + Video + Tiếp thị liên kết) và hỏi: đưa dạng thống kê này vào trang Tổng quan
 > được không; **điều kiện: phải làm được ở các sàn thì mới làm**; nếu làm thì đẹp, dễ nhìn, mới hơn bản của sàn.
 >
-> **Trạng thái 20/12: thẻ một ô hai chế độ (mục 9) + sửa thẻ Cơ cấu Chi phí (9.6–9.7) ĐÃ COMMIT + PUSH theo lệnh anh ("Dọn dẹp, commit và push phần này trước").** Kết quả soi production ghi ở mục 9.8. Chưa gọi sàn lần nào; đã đo production (mục 8). Ba chỗ em làm khác bản phác ở mục 9.2 — anh chưa nói lại.
+> **Trạng thái 20/12: thẻ một ô hai chế độ (mục 9) + sửa thẻ Cơ cấu Chi phí (9.6–9.7) ĐÃ COMMIT + PUSH theo lệnh anh ("Dọn dẹp, commit và push phần này trước").** **LIVE 10:31 20/12 `d415359e`**, kết quả soi production ở mục 9.8. Chưa gọi sàn lần nào; đã đo production (mục 8). Ba chỗ em làm khác bản phác ở mục 9.2 — anh chưa nói lại.
 
 ## 1. Kết luận ngắn
 
@@ -226,6 +226,14 @@ Anh chốt: "Em làm trên local theo phương án một. và anh muốn để �
 - Hai thẻ của hàng luôn cao bằng nhau. Ở 1280 thẻ bên trái bị kéo cao thêm 33–49 px (số thường) — đây là cái giá của việc hiện đủ tên. Shop thật có 8–11 khoản thì thẻ này vốn đã cao hơn biểu đồ từ trước.
 - Bản tối 1440: tên, số, % đọc rõ.
 - Chưa kiểm: shop thật nhiều khoản (10–13 dòng, có khoản âm "sàn bù lại"), Safari / Firefox, tài khoản SALES (không thấy thẻ này).
+
+### 9.8 LIVE 20/12/2026 — commit `d415359e`
+
+- Push 10:29:22; máy chủ web `/health` đúng bản lúc 10:31:10; gói JS của app.hubsell.vn có mã thẻ mới lúc kiểm 10:31:30. Không migration, không đổi sổ cái.
+- Cả bộ vitest backend trước push: 4.167 xanh / 10 đỏ ở 7 tệp — 9 ca ở 6 tệp đã ghi là đỏ sẵn từ 19/12; 1 ca `pos-shift-db` đỏ khi chạy cả bộ, chạy riêng tệp 4 / 4 xanh. Không tệp nào import mã vừa sửa.
+- **Soi production ~10:35 (Chrome, màn 1920, tài khoản shop có số thật, kỳ 30 ngày):** nút Theo ngày / Theo nguồn có mặt; "Tổng giá trị SP" của thẻ nguồn = của thẻ Tỷ trọng kênh bán; ba nhóm cộng lại = tổng; "Hoa hồng đã trả" = lát "Phí tiếp thị liên kết" ở Cơ cấu Chi phí; tỷ trọng shop tự bán 44,1 % · liên kết 42,4 % · chờ quyết toán 13,5 %; không ô nào bị cắt; không lỗi trên console; `GET /api/analytics` 428 và 764 ms. Chế độ Theo ngày: biểu đồ như cũ. Soi xong đã trả lựa chọn chế độ của trình duyệt về như trước.
+- Thấy trên shop thật: Cơ cấu Chi phí có 13 khoản nên ở 1920 thẻ cao 592 px (bố cục rộng, như trước bản này) và kéo thẻ bên trái cao theo — biểu đồ theo ngày cao 288 px trong thẻ 592 px, thẻ nguồn cũng hở đáy tương tự. Hở này CÓ SẴN (do số khoản chi), không do bản này; chưa xử lý.
+- Chưa kiểm trên production: màn 1280–1440 (bố cục hẹp của Cơ cấu Chi phí) với shop 13 khoản, tài khoản SALES, Safari / Firefox, `EXPLAIN` câu gom.
 
 ## 7. Chưa kiểm
 
