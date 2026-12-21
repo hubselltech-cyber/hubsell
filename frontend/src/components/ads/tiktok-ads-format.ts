@@ -27,3 +27,16 @@ export function formatPct(v: number): string {
 export function tiktokVideoUrl(videoId: string, author?: string | null): string {
   return `https://www.tiktok.com/@${author ?? ""}/video/${videoId}`;
 }
+
+/** Chiến dịch chạy bằng tài khoản quảng cáo ngoại tệ? (vắng / "VND" = tiền Việt) */
+export function isForeignCurrency(currency: string | null | undefined): currency is string {
+  return !!currency && currency !== "VND";
+}
+
+/**
+ * Số nguyên tệ kèm mã tiền: 907.84 USD → "907,84 USD". Dùng mã ba chữ, không dùng ký hiệu ($ dùng chung nhiều nước).
+ * `minDecimals` 2 cho số tiền đã tiêu (cột thẳng hàng); 0 cho ngân sách khách tự đặt ("600 USD", không phải "600,00 USD").
+ */
+export function formatForeign(amount: number, currency: string, minDecimals: 0 | 2 = 2): string {
+  return `${amount.toLocaleString("vi-VN", { minimumFractionDigits: minDecimals, maximumFractionDigits: 2 })} ${currency}`;
+}

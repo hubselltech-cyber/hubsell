@@ -26,7 +26,7 @@ import { ArrowRight, Link2, Megaphone, RefreshCw, ShoppingBag, Target, TrendingU
 import { Area, AreaChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { toast } from "sonner";
 
-import { formatRoi } from "@/components/ads/tiktok-ads-format";
+import { formatForeign, formatRoi, isForeignCurrency } from "@/components/ads/tiktok-ads-format";
 import { TiktokAdviceBadge } from "@/components/ads/tiktok-advice-body";
 import { TiktokBreakevenValue } from "@/components/ads/tiktok-breakeven";
 import {
@@ -40,6 +40,7 @@ import {
   type TiktokCampaignStatusFilter,
 } from "@/components/ads/tiktok-campaign-status";
 import { AUTO_MODE_BADGE } from "@/components/ads/tiktok-campaign-page";
+import { TiktokFxSettingsTab } from "@/components/ads/tiktok-fx-settings-tab";
 import { TiktokProductBreakevenTab } from "@/components/ads/tiktok-product-breakeven-tab";
 import { HintIcon } from "@/components/finance/hint-icon";
 import { AccessDenied } from "@/components/shared/access-denied";
@@ -129,6 +130,17 @@ function TiktokProfitFloorField({ channelId, value, onSaved }: { channelId: stri
   );
 }
 
+/** Ô tiền của bảng chiến dịch: số đồng là chính; chiến dịch ngoại tệ kèm một dòng nhỏ số nguyên tệ sàn báo. */
+function CampaignMoney({ value, orig, currency }: { value: number; orig?: number; currency?: string }) {
+  if (!isForeignCurrency(currency) || orig == null) return <Money value={value} className="text-slate-700" />;
+  return (
+    <span className="inline-flex flex-col items-end">
+      <Money value={value} className="text-slate-700" />
+      <span className="whitespace-nowrap text-xs tabular-nums text-slate-500">{formatForeign(orig, currency)}</span>
+    </span>
+  );
+}
+
 const CAMPAIGN_COLUMNS: ColumnDef<TiktokAdsCampaignRow>[] = [
   {
     id: "name",
@@ -146,7 +158,9 @@ const CAMPAIGN_COLUMNS: ColumnDef<TiktokAdsCampaignRow>[] = [
               ` · phân phối tối đa${c.maxDeliverySince ? ` từ ${new Date(c.maxDeliverySince).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" })}` : ""}`}
             {c.biddingMethod === "target_roi" && " · ROI mục tiêu"}
             {c.perOrderBilling && " · phí trừ trong đơn"}
-            {c.budget > 0 && ` · ngân sách ${formatVND(c.budget)}/ngày`}
+            {/* Ngân sách của chiến dịch ngoại tệ in bằng NGUYÊN TỆ: đó là con số khách gõ vào Ads Manager. */}
+            {c.budget > 0 &&
+              ` · ngân sách ${isForeignCurrency(c.currency) && c.budgetOrig != null ? formatForeign(c.budgetOrig, c.currency, 0) : formatVND(c.budget)}/ngày`}
           </p>
         </>
       );
@@ -182,7 +196,7 @@ const CAMPAIGN_COLUMNS: ColumnDef<TiktokAdsCampaignRow>[] = [
     size: 130,
     meta: { label: "Chi phí", align: "right" },
     header: "Chi phí",
-    cell: ({ row }) => <Money value={row.original.spend} className="text-slate-700" />,
+    cell: ({ row }) => <CampaignMoney value={row.original.spend} orig={row.original.spendOrig} currency={row.original.currency} />,
   },
   {
     id: "orders",
@@ -196,7 +210,7 @@ const CAMPAIGN_COLUMNS: ColumnDef<TiktokAdsCampaignRow>[] = [
     size: 140,
     meta: { label: "Doanh thu", align: "right" },
     header: "Doanh thu",
-    cell: ({ row }) => <Money value={row.original.gmv} className="text-slate-700" />,
+    cell: ({ row }) => <CampaignMoney value={row.original.gmv} orig={row.original.gmvOrig} currency={row.original.currency} />,
   },
   {
     id: "cpo",
@@ -311,7 +325,7 @@ export function TiktokAdsPage() {
   const [unlinkId, setUnlinkId] = useState<string | null>(null);
   const [unlinking, setUnlinking] = useState(false);
   // null = chưa tự chọn tab → mặc định theo tình trạng kết nối (xem `tab` bên dưới).
-  const [tabPick, setTabPick] = useState<"overview" | "breakeven" | "connect" | null>(null);
+  const [tabPick, setTabPick] = useState<"overview" | "breakeven" | "connect" | "fx" | null>(null);
   // Lọc bảng chiến dịch theo trạng thái — chỉ lọc, không đụng thứ tự (đang chạy luôn trên cùng).
   const [statusFilter, setStatusFilter] = useState<TiktokCampaignStatusFilter>("all");
 
@@ -405,7 +419,10 @@ export function TiktokAdsPage() {
   const adsChannels = (data?.channels ?? []).filter((c) => c.ads != null);
   // Gian còn phải làm gì đó ở tab Kết nối: chưa nối hoặc kết nối hỏng.
   const pendingCount = (data?.channels ?? []).filter((c) => c.ads?.status !== "ACTIVE").length;
-  const tab = tabPick ?? (adsChannels.length > 0 ? "overview" : "connect");
+  // Tài khoản quảng cáo ngoại tệ của gian đang chọn — có thì mới có tab "Cài đặt tỷ giá" (đổi sang gian chỉ tiêu tiền Việt thì về Tổng quan).
+  const fxAccounts = data?.fx ?? [];
+  const picked = tabPick === "fx" && data && fxAccounts.length === 0 ? "overview" : tabPick;
+  const tab = picked ?? (adsChannels.length > 0 ? "overview" : "connect");
 
   const summary = data?.summary ?? null;
   const campaigns = data?.campaigns ?? [];
@@ -477,7 +494,8 @@ export function TiktokAdsPage() {
                     countTone: "attention",
                     countTitle: "Số gian chưa kết nối quảng cáo hoặc cần kết nối lại",
                   },
-                ] as const
+                  ...(fxAccounts.length > 0 ? [{ key: "fx" as const, label: "Cài đặt tỷ giá" }] : []),
+                ]
               }
               value={tab}
               onChange={setTabPick}
@@ -616,6 +634,17 @@ export function TiktokAdsPage() {
 
         {/* ===== HÒA VỐN TỪNG SẢN PHẨM — từ Lãi/Lỗ thực hiện, không cần nối quảng cáo (anh Trung 18/09) ===== */}
         {data?.configured && !noChannel && tab === "breakeven" && <TiktokProductBreakevenTab initialChannelId={selectedId} />}
+
+        {/* ===== CÀI ĐẶT TỶ GIÁ — chỉ với gian chạy quảng cáo bằng tài khoản ngoại tệ ===== */}
+        {data?.configured && !noChannel && tab === "fx" && selectedId && (
+          <TiktokFxSettingsTab
+            channelId={selectedId}
+            shopName={data.channels.find((c) => c.id === selectedId)?.shopName ?? ""}
+            accounts={fxAccounts}
+            rangeLabel={rangeLabel}
+            onSaved={() => void queryClient.invalidateQueries({ queryKey: ["tiktok-ads"] })}
+          />
+        )}
 
         {data?.configured && !noChannel && tab === "overview" && !linked && (
           <Card>
@@ -762,6 +791,21 @@ export function TiktokAdsPage() {
                     onSaved={() => void queryClient.invalidateQueries({ queryKey: ["tiktok-ads"] })}
                   />
                 )}
+                {/* Gian tiêu ngoại tệ: MỘT dòng nói số đã đổi theo tỷ giá nào; chỉnh ở tab riêng (anh Trung 21/12). */}
+                {fxAccounts.map((a) => (
+                  <p key={a.currency} className="mt-3 text-sm text-muted-foreground">
+                    Tài khoản quảng cáo tiêu bằng {a.currency}. Số tiền trong trang đã đổi sang đồng, 1 {a.currency} ={" "}
+                    {formatVND(a.effectiveRate)}
+                    {a.feePct > 0 ? " (đã gồm phí nạp)" : ""}.{" "}
+                    <button
+                      type="button"
+                      onClick={() => setTabPick("fx")}
+                      className="font-medium text-slate-900 underline underline-offset-2 hover:text-slate-700"
+                    >
+                      Cài đặt tỷ giá
+                    </button>
+                  </p>
+                ))}
               </CardHeader>
               <CardContent>
                 {campaigns.length === 0 ? (

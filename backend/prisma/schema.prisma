@@ -548,6 +548,7 @@ model Channel {
   deliveryTrackingTasks DeliveryTrackingTask[] // hàng đợi hỏi tracking cứu đơn giao thất bại
   appAuths              ChannelAppAuth[] // ủy quyền cho app phụ của Hubsell trên cùng gian (Hubsell Ads)
   tiktokAdsStoreLink    TiktokAdsStoreLink? // TKQC TikTok (Marketing API) đang chạy GMV Max cho gian này
+  tiktokAdsFxConfigs    TiktokAdsFxConfig[] // cài đặt tỷ giá cho tài khoản quảng cáo TikTok ngoại tệ của gian
   tiktokWalletTxns      TiktokWalletTxn[] // sổ cái ví TikTok (SETTLE/WITHDRAW/PAYMENT…) → Số dư Ví sàn (23/10)
   orderReturnCodes      OrderReturnCode[] // mã yêu cầu trả hàng / hoàn tiền của sàn → mã đơn (16/12/2026)
 
@@ -704,6 +705,12 @@ model AdsCampaign {
   /// TikTok GMV Max mục tiêu "Doanh số thuần" (Net Sales): phí trừ thẳng trong đơn lúc quyết toán, không trừ số dư quảng
   /// cáo. Đồng bộ tự nhận diện bằng số (integrations/tiktok-ads/per-order-billing.ts) — API không có trường nào cho biết.
   perOrderBilling     Boolean   @default(false)
+  /// LOẠI TIỀN của tài khoản quảng cáo chạy chiến dịch (21/12/2026, docs/ADS-TIKTOK-TAI-KHOAN-NGOAI-TE-KHAO-SAT.md): TikTok trả
+  /// trong báo cáo GMV Max ("USD", "GBP"…). "VND" = tiền Việt (mọi chiến dịch Shopee / Lazada). Chiến dịch ngoại tệ: `budget` và
+  /// mọi cột tiền của AdsCampaignDailyPerf ĐÃ đổi sang đồng; số sàn báo giữ ở budgetOrig / expenseOrig / gmvOrig.
+  currency            String    @default("VND")
+  /// Ngân sách NGUYÊN TỆ sàn trả (con số khách gõ trong Ads Manager); NULL với chiến dịch tiền Việt.
+  budgetOrig          Decimal?  @db.Decimal(14, 2)
   startTime           DateTime? // campaign_duration.start_time
   endTime             DateTime? // campaign_duration.end_time; NULL = không hẹn ngày tắt
   /// item_id_list của campaign, nối bằng dấu phẩy ("8027...,8031...") — dùng để
@@ -787,6 +794,13 @@ model AdsCampaignDailyPerf {
   /// Lazada không có → 0. Dòng cũ hơn cửa sổ lịch sử 30 ngày còn 0 tới khi được kéo lại.
   broadOrderAmount  Int      @default(0)
   directOrderAmount Int      @default(0)
+  /// CHIẾN DỊCH NGOẠI TỆ (AdsCampaign.currency ≠ "VND", 21/12/2026): chi phí + doanh thu NGUYÊN TỆ sàn báo và tỷ giá đã dùng
+  /// (đồng cho 1 đơn vị, CHƯA gồm phí nạp). expense = expenseOrig × fxRate, broadGmv = directGmv = gmvOrig × fxRate.
+  /// NULL = dòng tiền Việt. Dòng của chiến dịch ngoại tệ mà expenseOrig còn NULL = dòng ghi TRƯỚC khi có quy đổi (cột expense
+  /// đang chứa số nguyên tệ) — tiktok-ads/fx.ts nhận lại và đổi một lần.
+  expenseOrig       Decimal? @db.Decimal(14, 2)
+  gmvOrig           Decimal? @db.Decimal(14, 2)
+  fxRate            Decimal? @db.Decimal(14, 4)
   updatedAt         DateTime @updatedAt
 
   adsCampaign AdsCampaign @relation(fields: [adsCampaignId], references: [id], onDelete: Cascade)
@@ -4349,6 +4363,8 @@ model TiktokAdsStoreLink {
   lastSyncError    String    @default("")
   /// "YYYY-MM-DD" (VN) lượt THEO DÕI VIDEO + xét luật tự động gần nhất — mỗi ngày một lượt, sau 12h trưa.
   lastVideoTrackOn String    @default("")
+  /// Loại tiền của tài khoản quảng cáo ĐANG NỐI (báo cáo GMV Max trả) — số tầng sản phẩm / video đọc sống từ sàn theo tiền này.
+  currency         String    @default("VND")
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -4358,6 +4374,41 @@ model TiktokAdsStoreLink {
   @@index([authId])
   @@index([status, lastSyncedAt])
   @@map("tiktok_ads_store_links")
+}
+
+/// CÀI ĐẶT TỶ GIÁ cho tài khoản quảng cáo TikTok NGOẠI TỆ của một gian (21/12/2026) — mỗi (gian, loại tiền) một dòng; chưa có
+/// dòng = mặc định (theo Vietcombank, phí nạp 0). Luật quy đổi ở integrations/tiktok-ads/fx.ts.
+model TiktokAdsFxConfig {
+  id        String   @id @default(cuid())
+  channelId String
+  /// Mã tiền ISO ("USD", "GBP"…).
+  currency  String
+  /// auto = giá bán Vietcombank của từng ngày tiêu tiền · fixed = một tỷ giá khách tự nhập cho mọi ngày.
+  mode      String   @default("auto")
+  /// Đồng cho 1 đơn vị ngoại tệ khi mode = fixed.
+  fixedRate Decimal? @db.Decimal(14, 4)
+  /// Phí nạp (%) khách tự khai: phí đại lý / phí chuyển đổi của thẻ. Chỉ cộng vào tiền quảng cáo thật trả (AdSpend + cột Chi phí).
+  feePct    Decimal  @default(0) @db.Decimal(4, 1)
+  updatedAt DateTime @updatedAt
+
+  channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, currency])
+  @@map("tiktok_ads_fx_configs")
+}
+
+/// TỶ GIÁ THEO NGÀY dùng chung cả hệ thống (21/12/2026): đồng cho 1 đơn vị ngoại tệ, giá BÁN của Vietcombank (loại tiền
+/// Vietcombank không niêm yết → giá tham khảo open.er-api). Mỗi (ngày, loại tiền) một dòng; services/fx-rates.ts ghi.
+model FxRate {
+  date      DateTime @db.Date
+  currency  String
+  rate      Decimal  @db.Decimal(14, 4)
+  /// "vietcombank-sell" | "er-api"
+  source    String
+  fetchedAt DateTime @default(now())
+
+  @@id([date, currency])
+  @@map("fx_rates")
 }
 
 /// LOẠI VIDEO TỰ ĐỘNG cho một chiến dịch GMV Max — cấu hình THEO TỪNG CHIẾN DỊCH

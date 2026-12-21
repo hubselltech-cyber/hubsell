@@ -47,15 +47,51 @@ import {
 import { TiktokAdsApiError, getGmvMaxCampaigns, getGmvMaxStores, type GmvMaxCampaignListItem, type GmvMaxStore } from "./client";
 import { fetchGmvMaxCampaignDaily, type GmvMaxCampaignDay } from "./report";
 import { upsertAdsPerfBatch, type AdsPerfRow } from "../ads-perf-batch";
+import {
+  BASE_CURRENCY,
+  DEFAULT_FX_CONFIG,
+  budgetToVnd,
+  clearFxPerfOrig,
+  fxRateLookup,
+  isForeignCurrency,
+  liveReportFxRate,
+  loadFxConfigs,
+  normalizeCurrency,
+  rebuildTiktokAdSpend,
+  recomputeTiktokFx,
+  tiktokFxDisabled,
+  tiktokPerfTotalsByDay,
+  toVnd,
+  writeFxPerfOrig,
+  type FxPerfOrig,
+} from "./fx";
 
 /** 40105 = access token sai hoặc đã bị thu hồi (docs Appendix - Return codes). */
 const TOKEN_DEAD_CODES = new Set([40105]);
 
 export interface TiktokAdsScope {
   linkId: string;
+  channelId: string;
   accessToken: string;
   advertiserId: string;
   storeId: string;
+  /** Loại tiền của tài khoản quảng cáo đang nối ("VND" = tiền Việt) — số đọc sống từ sàn theo tiền này (./fx.ts). */
+  currency: string;
+}
+
+/**
+ * Khoảng báo cáo tầng sản phẩm / video cho một gian: token + khoảng ngày + hệ số đổi sang đồng (tài khoản ngoại tệ).
+ * MỌI nơi đọc sống tầng sản phẩm / video phải dựng khoảng qua hàm này để số tiền luôn là đồng.
+ */
+export async function tiktokReportRange(scope: TiktokAdsScope, startDate: string, endDate: string) {
+  return {
+    accessToken: scope.accessToken,
+    advertiserId: scope.advertiserId,
+    storeId: scope.storeId,
+    startDate,
+    endDate,
+    fx: await liveReportFxRate(scope.channelId, scope.currency, startDate, endDate),
+  };
 }
 
 /** Link quảng cáo còn dùng được của gian, hoặc null (chưa nối / token chết / mất quyền). */
@@ -67,15 +103,18 @@ export async function getTiktokAdsScope(channelId: string): Promise<TiktokAdsSco
       status: true,
       advertiserId: true,
       storeId: true,
+      currency: true,
       auth: { select: { accessToken: true, status: true } },
     },
   });
   if (!link || link.status !== "ACTIVE" || link.auth.status !== "ACTIVE") return null;
   return {
     linkId: link.id,
+    channelId,
     accessToken: link.auth.accessToken,
     advertiserId: link.advertiserId,
     storeId: link.storeId,
+    currency: link.currency,
   };
 }
 
@@ -281,18 +320,34 @@ export async function syncTiktokAdsCampaigns(
     startDate: vnDateKey(daysBack - 1),
     endDate: vnDateKey(0),
   };
+  // TÀI KHOẢN NGOẠI TỆ (21/12/2026, ./fx.ts): xin kèm loại tiền; đang tắt gấp thì đọc như trước (mọi số coi là đồng).
+  const fxOn = !tiktokFxDisabled();
+  const pull = async (range: typeof reportScope): Promise<GmvMaxCampaignDay[]> => {
+    let list = await fetchGmvMaxCampaignDaily(range, "PRODUCT", { withCurrency: fxOn });
+    // LIVE GMV Max: cùng call, lọc LIVE. Hỏng thì chỉ thiếu LIVE lượt này (log), Product không bị ảnh hưởng.
+    try {
+      list = list.concat(await fetchGmvMaxCampaignDaily(range, "LIVE", { withCurrency: fxOn }));
+    } catch (err) {
+      console.warn(`[TikTok Ads] Không đọc được báo cáo LIVE GMV Max của link ${scope.linkId} (chỉ ghi Product lượt này): ${(err as Error).message}`);
+    }
+    return list;
+  };
   let rows: GmvMaxCampaignDay[];
   try {
-    rows = await fetchGmvMaxCampaignDaily(reportScope, "PRODUCT");
+    rows = await pull(reportScope);
+    // Lần ĐẦU thấy tài khoản đang nối là ngoại tệ: kéo lại trọn 30 ngày để các chiến dịch vừa dừng cũng được gắn loại tiền
+    // (số cũ của chúng đang nằm sai đơn vị). Chỉ một lần cho mỗi kết nối.
+    const linkCurrency = fxOn ? normalizeCurrency(rows.find((r) => r.currency)?.currency) : scope.currency;
+    if (fxOn && isForeignCurrency(linkCurrency) && linkCurrency !== scope.currency && daysBack < 30) {
+      reportScope.startDate = vnDateKey(29);
+      rows = await pull(reportScope);
+    }
+    if (fxOn && rows.some((r) => r.currency) && linkCurrency !== scope.currency) {
+      await prisma.tiktokAdsStoreLink.update({ where: { id: scope.linkId }, data: { currency: linkCurrency } });
+    }
   } catch (err) {
     await recordTiktokAdsFailure(scope.linkId, err);
     throw err;
-  }
-  // LIVE GMV Max: cùng call, lọc LIVE. Hỏng thì chỉ thiếu LIVE lượt này (log), Product không bị ảnh hưởng.
-  try {
-    rows = rows.concat(await fetchGmvMaxCampaignDaily(reportScope, "LIVE"));
-  } catch (err) {
-    console.warn(`[TikTok Ads] Không đọc được báo cáo LIVE GMV Max của link ${scope.linkId} (chỉ ghi Product lượt này): ${(err as Error).message}`);
   }
 
   // Thuộc tính campaign lặp lại trên mọi dòng ngày — lấy dòng MỚI NHẤT làm chuẩn.
@@ -307,14 +362,16 @@ export async function syncTiktokAdsCampaigns(
   // được GMV Max qua API) và ghi mốc roasTargetChangedAt: gợi ý hạ mục tiêu khóa 48 giờ sau mỗi lần đổi (cùng luật Shopee).
   const prevTargetOf = new Map<string, number | null>();
   const prevModeOf = new Map<string, MaxDeliveryPrev>();
+  const prevCurrencyOf = new Map<string, { rowId: string; currency: string }>();
   /** Chiến dịch cần xét "thu phí theo đơn" ở lượt này: ngân sách không giới hạn, hoặc đang được đánh dấu. */
   const billingCandidates = new Set<string>();
   if (latest.size > 0) {
     const prevRows = await prisma.adsCampaign.findMany({
       where: { channelId: channel.id, campaignId: { in: [...latest.keys()] } },
-      select: { campaignId: true, roasTarget: true, biddingMethod: true, maxDeliverySince: true, perOrderBilling: true },
+      select: { id: true, campaignId: true, roasTarget: true, biddingMethod: true, maxDeliverySince: true, perOrderBilling: true, currency: true },
     });
     for (const r of prevRows) {
+      prevCurrencyOf.set(r.campaignId, { rowId: r.id, currency: r.currency });
       if (r.perOrderBilling) billingCandidates.add(r.campaignId);
       prevTargetOf.set(r.campaignId, r.roasTarget != null ? Number(r.roasTarget) : null);
       prevModeOf.set(r.campaignId, { biddingMethod: r.biddingMethod, maxDeliverySince: r.maxDeliverySince });
@@ -327,6 +384,28 @@ export async function syncTiktokAdsCampaigns(
     const cur = firstNoBidDay.get(r.campaignId);
     if (!cur || r.date < cur) firstNoBidDay.set(r.campaignId, r.date);
   }
+  // Loại tiền của từng chiến dịch (dòng mới nhất) + hàm tra tỷ giá theo ngày cho từng loại tiền ngoại tệ của lượt này.
+  // Đang tắt gấp: mọi chiến dịch coi là tiền Việt (ghi số như trước), loại tiền đã lưu giữ nguyên.
+  const currencyOf = new Map<string, string>();
+  // Sàn không trả loại tiền cho một dòng: giữ loại tiền ĐÃ BIẾT của chiến dịch (không lật chiến dịch ngoại tệ về đồng); chưa biết → đồng.
+  for (const [campaignId, c] of latest) {
+    const known = prevCurrencyOf.get(campaignId)?.currency ?? BASE_CURRENCY;
+    currencyOf.set(campaignId, !fxOn ? BASE_CURRENCY : c.currency ? normalizeCurrency(c.currency) : known);
+  }
+  const rateOf = new Map<string, (day: string) => number | null>();
+  const foreignCurrencies = [...new Set(currencyOf.values())].filter(isForeignCurrency);
+  if (foreignCurrencies.length > 0) {
+    const configs = await loadFxConfigs(channel.id);
+    for (const cur of foreignCurrencies) {
+      const days = rows.filter((r) => currencyOf.get(r.campaignId) === cur && r.date).map((r) => r.date);
+      rateOf.set(cur, await fxRateLookup(configs.get(cur) ?? DEFAULT_FX_CONFIG, cur, [...days, vnDateKey(0)]));
+    }
+  }
+  /** Tỷ giá (chưa phí) của một dòng; 1 = tiền Việt; null = ngoại tệ mà chưa có tỷ giá nào → bỏ dòng lượt này, không ghi sai đơn vị. */
+  const rateFor = (campaignId: string, day: string): number | null => {
+    const cur = currencyOf.get(campaignId) ?? BASE_CURRENCY;
+    return isForeignCurrency(cur) ? (rateOf.get(cur)?.(day) ?? null) : 1;
+  };
   const now = new Date();
   const switchedToMaxDelivery: { rowId: string; name: string; budget: number; prevTarget: number | null }[] = [];
   const rowIdByCampaignId = new Map<string, string>();
@@ -335,14 +414,21 @@ export async function syncTiktokAdsCampaigns(
     // PHÂN PHỐI TỐI ĐA (08/11/2026): giữ mốc chuyển để campaign-advice đếm ngày trọn; khách bấm "Chuyển sang Phân phối tối đa" trong
     // Seller Center / Ads Manager → lượt đồng bộ kế thấy bid_type NO_BID → chuông ngay (không đợi lượt chấm ngày).
     const md = maxDeliverySinceOf(prevModeOf.get(campaignId) ?? null, biddingMethod, now, firstNoBidDay.get(campaignId));
+    const currency = currencyOf.get(campaignId) ?? BASE_CURRENCY;
+    const foreign = isForeignCurrency(currency);
+    const budgetRate = foreign ? rateFor(campaignId, vnDateKey(0)) : 1;
+    // Ngân sách (đồng). Ngoại tệ chưa có tỷ giá → không đụng cột budget lượt này (giữ số đang lưu).
+    const budgetVnd = foreign ? (budgetRate != null ? budgetToVnd(c.budget, budgetRate) : null) : c.budget;
     const data = {
       name: c.name,
       adType: tiktokAdTypeOf(c.promotionType),
       status: tiktokCampaignStatusOf(c),
       biddingMethod,
-      budget: c.budget,
+      ...(budgetVnd != null ? { budget: budgetVnd } : {}),
       roasTarget: c.roasBid,
       maxDeliverySince: md.since,
+      // Loại tiền chỉ ghi khi đang bật quy đổi (tắt gấp không được xóa dấu "chiến dịch ngoại tệ" đã biết).
+      ...(fxOn ? { currency, budgetOrig: foreign ? c.budget : null } : {}),
     };
     // Chiến dịch thấy lần đầu không tính là "đổi".
     const targetChanged = prevTargetOf.has(campaignId) && prevTargetOf.get(campaignId) !== (c.roasBid ?? null);
@@ -354,11 +440,11 @@ export async function syncTiktokAdsCampaigns(
       create: { channelId: channel.id, campaignId, ...data },
     });
     rowIdByCampaignId.set(campaignId, row.id);
-    if (c.budget >= TIKTOK_UNLIMITED_BUDGET_MIN) billingCandidates.add(campaignId);
+    if ((budgetVnd ?? 0) >= TIKTOK_UNLIMITED_BUDGET_MIN) billingCandidates.add(campaignId);
     result.campaignsUpserted++;
     if (data.status === "ongoing") result.liveCampaigns++;
     if (md.switched && data.status === "ongoing") {
-      switchedToMaxDelivery.push({ rowId: row.id, name: c.name, budget: c.budget, prevTarget: prevTargetOf.get(campaignId) ?? null });
+      switchedToMaxDelivery.push({ rowId: row.id, name: c.name, budget: budgetVnd ?? 0, prevTarget: prevTargetOf.get(campaignId) ?? null });
     }
   }
   if (switchedToMaxDelivery.length > 0) await notifyMaxDeliverySwitch(channel.id, switchedToMaxDelivery);
@@ -373,23 +459,61 @@ export async function syncTiktokAdsCampaigns(
   // Chỉ 5 cột TikTok có số: impression/clicks/*OrderAmount không bị đè (như update: data cũ).
   const recentFrom = vnDateKey(1);
   const perfRows: AdsPerfRow[] = [];
+  /** Dòng của chiến dịch ngoại tệ: số nguyên tệ + tỷ giá đã dùng, ghi cùng giao dịch với số đồng. */
+  const origRows: FxPerfOrig[] = [];
+  let skippedNoRate = 0;
   for (const r of rows) {
     const rowId = rowIdByCampaignId.get(r.campaignId);
     if (!rowId || !r.date) continue;
     if (r.cost <= 0 && r.orders <= 0 && r.gmv <= 0) continue; // dòng 0 không mang thông tin
+    const rate = rateFor(r.campaignId, r.date);
+    if (rate == null) {
+      skippedNoRate++;
+      continue;
+    }
+    const foreign = isForeignCurrency(currencyOf.get(r.campaignId));
     const orders = Math.trunc(r.orders);
+    const expense = foreign ? toVnd(r.cost, rate) : r.cost;
+    const gmv = foreign ? toVnd(r.gmv, rate) : r.gmv;
     perfRows.push({
       adsCampaignId: rowId,
       date: dateKeyToDbDate(r.date),
-      expense: r.cost,
+      expense,
       broadOrder: orders,
-      broadGmv: r.gmv,
+      broadGmv: gmv,
       directOrder: orders,
-      directGmv: r.gmv,
+      directGmv: gmv,
     });
+    if (foreign) origRows.push({ adsCampaignId: rowId, date: r.date, expenseOrig: r.cost, gmvOrig: r.gmv, fxRate: rate });
     if (r.cost > 0 && r.date >= recentFrom) result.spentRecently = true;
   }
-  result.perfDaysUpserted += await upsertAdsPerfBatch(perfRows, ["expense", "broadOrder", "broadGmv", "directOrder", "directGmv"]);
+  if (skippedNoRate > 0) {
+    console.warn(`[TikTok Ads] Gian ${channel.id}: ${skippedNoRate} dòng ngoại tệ chưa có tỷ giá, bỏ qua lượt này (không ghi sai đơn vị).`);
+  }
+  const perfColumns = ["expense", "broadOrder", "broadGmv", "directOrder", "directGmv"] as const;
+  if (origRows.length > 0) {
+    // Số đồng và số nguyên tệ phải vào cùng lúc: dòng có số đồng mà thiếu dấu nguyên tệ sẽ bị coi là "dòng cũ chưa đổi".
+    result.perfDaysUpserted += await prisma.$transaction(async (tx) => {
+      const n = await upsertAdsPerfBatch(perfRows, perfColumns, tx);
+      await writeFxPerfOrig(origRows, tx);
+      return n;
+    });
+  } else {
+    result.perfDaysUpserted += await upsertAdsPerfBatch(perfRows, perfColumns);
+  }
+  // Chiến dịch ĐÃ BIẾT là ngoại tệ của gian (kể cả cái không có trong báo cáo lượt này).
+  const knownForeign = [...prevCurrencyOf.values()].filter((p) => isForeignCurrency(p.currency)).map((p) => p.rowId);
+  let fxAdopted = 0;
+  if (!fxOn) {
+    // Đang tắt gấp: các dòng vừa ghi của chiến dịch ngoại tệ là số nguyên tệ → xóa dấu để lúc bật lại được đổi.
+    await clearFxPerfOrig(knownForeign, reportScope.startDate, reportScope.endDate);
+  } else if (foreignCurrencies.length > 0 || knownForeign.length > 0) {
+    // Dòng ghi TRƯỚC khi có quy đổi (cũ hơn cửa sổ lượt này, hoặc ghi lúc tắt gấp) → nhận lại và đổi một lần.
+    fxAdopted = await recomputeTiktokFx(channel.id, { onlyPending: true }).catch((err) => {
+      console.warn(`[TikTok Ads] Gian ${channel.id}: chưa đổi được dòng ngoại tệ cũ: ${(err as Error).message}`);
+      return 0;
+    });
+  }
 
   // Chi phí ads cấp gian theo ngày = Σ AdsCampaignDailyPerf của gian trong DB, KHÔNG phải Σ dòng báo cáo lượt này:
   // chiến dịch khách XÓA biến khỏi MỌI tầng báo cáo của sàn (kể cả tổng tài khoản) nhưng tiền vẫn đã tiêu —
@@ -397,16 +521,10 @@ export async function syncTiktokAdsCampaigns(
   // chiến dịch đã xóa về 0 (khách 69Minh Đương: 13–18/10 mất 5,3tr, dòng tiền 3,75tr vs màn quảng cáo 9,75tr).
   // Ngày sàn có trả dòng (dù 0₫) hoặc DB có số thì ghi; ngày khác để nguyên.
   const billingChanged = await refreshPerOrderBilling([...billingCandidates].flatMap((id) => rowIdByCampaignId.get(id) ?? []));
-  const perfByDay = await prisma.$queryRaw<{ date: Date; total: unknown; inOrder: unknown }[]>`
-    SELECT p."date", SUM(p."expense") AS total, COALESCE(SUM(p."expense") FILTER (WHERE c."perOrderBilling"), 0) AS "inOrder"
-    FROM "AdsCampaign" c
-    JOIN "AdsCampaignDailyPerf" p ON p."adsCampaignId" = c."id"
-    WHERE c."channelId" = ${channel.id}
-      AND p."date" >= ${dateKeyToDbDate(reportScope.startDate)}::date AND p."date" <= ${dateKeyToDbDate(reportScope.endDate)}::date
-    GROUP BY p."date"`;
-  const dayKeyOf = (p: { date: Date }) => p.date.toISOString().slice(0, 10);
-  const dbTotals = new Map(perfByDay.map((p) => [dayKeyOf(p), Number(p.total ?? 0)]));
-  const inOrderOf = new Map(perfByDay.map((p) => [dayKeyOf(p), Number(p.inOrder ?? 0)]));
+  // Chiến dịch ngoại tệ: tổng ĐÃ cộng phí nạp khách khai (./fx.ts) — AdSpend là tiền thật rời túi.
+  const perfByDay = await tiktokPerfTotalsByDay(channel.id, reportScope.startDate, reportScope.endDate);
+  const dbTotals = new Map(perfByDay.map((p) => [p.date, p.total]));
+  const inOrderOf = new Map(perfByDay.map((p) => [p.date, p.inOrder]));
   for (const [date, amount] of tiktokAdSpendByDay(rows, dbTotals)) {
     const inOrderAmount = inOrderOf.get(date) ?? 0;
     await prisma.adSpend.upsert({
@@ -418,6 +536,8 @@ export async function syncTiktokAdsCampaigns(
   }
   // Vừa đổi kết luận về cách thu tiền → sửa luôn những ngày cũ hơn cửa sổ đồng bộ, để kỳ báo cáo cũ không lệch với kỳ mới.
   if (billingChanged) await rebuildInOrderAmount(channel.id);
+  // Vừa đổi được dòng ngoại tệ cũ → tiền quảng cáo của các ngày ngoài cửa sổ lượt này cũng phải theo.
+  if (fxAdopted > 0) await rebuildTiktokAdSpend(channel.id);
 
   await prisma.tiktokAdsStoreLink.update({
     where: { id: scope.linkId },

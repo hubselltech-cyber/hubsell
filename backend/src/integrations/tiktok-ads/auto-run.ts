@@ -70,7 +70,7 @@ import {
   fetchGmvMaxCampaignVideos,
   type GmvMaxVideoRow,
 } from "./report";
-import { getTiktokAdsScope, recordTiktokAdsFailure, verifyTiktokAdsLink, type TiktokAdsScope } from "./sync";
+import { getTiktokAdsScope, recordTiktokAdsFailure, tiktokReportRange, verifyTiktokAdsLink, type TiktokAdsScope } from "./sync";
 import { computeTiktokAdsBreakeven, saveCampaignProductIds } from "./breakeven";
 import { hasCommandsToCheck, reconcileSendingCommands, sendVideoCommand, soakCheckCommands } from "./send-command";
 
@@ -148,13 +148,8 @@ export interface WatchLite {
  */
 export async function trackCampaignVideos(scope: TiktokAdsScope, campaign: CampaignLite, today: string): Promise<TrackResult> {
   const yesterday = vnDateKey(1);
-  const range30 = {
-    accessToken: scope.accessToken,
-    advertiserId: scope.advertiserId,
-    storeId: scope.storeId,
-    startDate: vnDateKey(GRACE_LOOKBACK_DAYS),
-    endDate: yesterday,
-  };
+  // Dựng khoảng qua tiktokReportRange: tài khoản quảng cáo ngoại tệ → chi phí / doanh thu video đã đổi sang đồng (./fx.ts).
+  const range30 = await tiktokReportRange(scope, vnDateKey(GRACE_LOOKBACK_DAYS), yesterday);
   const products = await fetchGmvMaxCampaignProducts(range30, campaign.campaignId);
   const spuIds = products.map((p) => p.spuId).filter(Boolean);
   // Tiện lượt: ghi lại sản phẩm của chiến dịch cho phép tính ROI hòa vốn (không tốn call nào thêm).
@@ -310,12 +305,10 @@ export async function buildAutoPlan(
 ): Promise<AutoPlanBundle> {
   const windowTo = vnDateKey(1);
   const windowFrom = vnDateKey(cfg.windowDays);
-  const base = { accessToken: scope.accessToken, advertiserId: scope.advertiserId, storeId: scope.storeId };
-
   const rowsWindow =
     track.spuIds.length > 0
       ? await fetchGmvMaxCampaignVideos(
-          { ...base, startDate: windowFrom, endDate: windowTo },
+          await tiktokReportRange(scope, windowFrom, windowTo),
           campaign.campaignId,
           track.spuIds,
           GMV_MAX_LIVE_VIDEO_STATUSES
@@ -343,7 +336,7 @@ export async function buildAutoPlan(
   }
   for (const [g, ids] of byGraduation) {
     const rows = await fetchGmvMaxCampaignVideos(
-      { ...base, startDate: g, endDate: windowTo },
+      await tiktokReportRange(scope, g, windowTo),
       campaign.campaignId,
       track.spuIds,
       GMV_MAX_LIVE_VIDEO_STATUSES
@@ -468,7 +461,7 @@ export async function runTiktokAdsDaily(channel: { id: string; shopName: string;
       // thêm MỘT lần và lấy HỢP hai lần đọc: video chỉ được coi là "không còn phân phối" khi vắng ở cả hai.
       if (track.spuIds.length > 0 && (await hasCommandsToCheck(c.id).catch(() => false))) {
         const again = await fetchGmvMaxCampaignVideos(
-          { accessToken: scope.accessToken, advertiserId: scope.advertiserId, storeId: scope.storeId, startDate: vnDateKey(GRACE_LOOKBACK_DAYS), endDate: vnDateKey(1) },
+          await tiktokReportRange(scope, vnDateKey(GRACE_LOOKBACK_DAYS), vnDateKey(1)),
           c.campaignId,
           track.spuIds,
           GMV_MAX_LIVE_VIDEO_STATUSES

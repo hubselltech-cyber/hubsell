@@ -58,7 +58,15 @@ interface Scope {
   /** YYYY-MM-DD, tối đa 30 ngày. */
   startDate: string;
   endDate: string;
+  /**
+   * Tài khoản quảng cáo NGOẠI TỆ (21/12/2026, ./fx.ts): hệ số đổi chi phí / doanh thu sàn trả sang đồng cho tầng sản phẩm /
+   * video. Vắng = 1 (tiền Việt). Tầng chiến dịch × ngày KHÔNG dùng — lượt đồng bộ tự đổi theo tỷ giá từng ngày.
+   */
+  fx?: number;
 }
+
+/** Số tiền sàn trả (chuỗi) → đồng theo hệ số của khoảng xem. */
+const money = (v: string | undefined, s: Scope): number => num(v) * (s.fx ?? 1);
 
 async function fetchAllPages(
   s: Scope,
@@ -96,6 +104,11 @@ export interface GmvMaxCampaignDay {
   gmv: number;
   /** PRODUCT = Product GMV Max; LIVE = LIVE GMV Max (sync ghi adType theo đây). */
   promotionType: GmvMaxPromotionType;
+  /**
+   * Loại tiền của tài khoản quảng cáo — cost / gmv / budget ở trên là số NGUYÊN TỆ theo tiền này. "" = không xin (đang tắt
+   * quy đổi) hoặc sàn không trả → nơi dùng coi là tiền Việt.
+   */
+  currency: string;
 }
 
 /**
@@ -105,13 +118,16 @@ export interface GmvMaxCampaignDay {
  */
 export async function fetchGmvMaxCampaignDaily(
   s: Scope,
-  promotionType: GmvMaxPromotionType = "PRODUCT"
+  promotionType: GmvMaxPromotionType = "PRODUCT",
+  /** Xin thêm metric `currency` (đo 21/12/2026: sàn trả cùng bộ metric này ở cả PRODUCT lẫn LIVE, không tốn thêm lượt gọi). */
+  opts: { withCurrency?: boolean } = {}
 ): Promise<GmvMaxCampaignDay[]> {
   const rows = await fetchAllPages(s, {
     dimensions: ["campaign_id", "stat_time_day"],
     metrics: [
       "campaign_id", "campaign_name", "operation_status", "bid_type", "roas_bid",
       "target_roi_budget", "max_delivery_budget", "cost", "orders", "gross_revenue",
+      ...(opts.withCurrency ? ["currency"] : []),
     ],
     filtering: { gmv_max_promotion_types: [promotionType] },
   });
@@ -130,6 +146,7 @@ export async function fetchGmvMaxCampaignDaily(
       cost: num(m.cost),
       orders: num(m.orders),
       gmv: num(m.gross_revenue),
+      currency: (m.currency ?? "").trim().toUpperCase(),
     };
   });
 }
@@ -152,9 +169,9 @@ export async function fetchGmvMaxCampaignProducts(s: Scope, campaignId: string):
   return rows.map((r) => ({
     spuId: r.dimensions.item_group_id ?? "",
     name: r.metrics.product_name ?? "",
-    cost: num(r.metrics.cost),
+    cost: money(r.metrics.cost, s),
     orders: num(r.metrics.orders),
-    gmv: num(r.metrics.gross_revenue),
+    gmv: money(r.metrics.gross_revenue, s),
   }));
 }
 
@@ -210,9 +227,9 @@ export async function fetchGmvMaxCampaignVideos(
         spuId: r.dimensions.item_group_id ?? "",
         videoId: r.dimensions.item_id ?? "",
         deliveryStatus: r.metrics.creative_delivery_status ?? "",
-        cost: num(r.metrics.cost),
+        cost: money(r.metrics.cost, s),
         orders: num(r.metrics.orders),
-        gmv: num(r.metrics.gross_revenue),
+        gmv: money(r.metrics.gross_revenue, s),
         impressions: num(r.metrics.product_impressions),
         clicks: num(r.metrics.product_clicks),
         // Probe 17/09: sàn trả SẴN phần trăm dạng số trần ("1.92" = 1,92% — khớp 279 bấm / 14.518 lượt xem).
@@ -266,9 +283,9 @@ export async function fetchGmvMaxCampaignVideoDays(
         videoId: r.dimensions.item_id ?? "",
         date: (r.dimensions.stat_time_day ?? "").slice(0, 10),
         deliveryStatus: r.metrics.creative_delivery_status ?? "",
-        cost: num(r.metrics.cost),
+        cost: money(r.metrics.cost, s),
         orders: num(r.metrics.orders),
-        gmv: num(r.metrics.gross_revenue),
+        gmv: money(r.metrics.gross_revenue, s),
       });
     }
   }

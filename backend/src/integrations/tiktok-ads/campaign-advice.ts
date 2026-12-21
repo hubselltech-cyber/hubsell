@@ -111,6 +111,12 @@ export type CampaignAdviceKind =
   | "healthy";
 
 export interface CampaignAdviceInput {
+  /**
+   * Chiến dịch chạy bằng tài khoản quảng cáo NGOẠI TỆ (21/12/2026, ./fx.ts): loại tiền + ngân sách nguyên tệ. Có hai trường này
+   * thì mọi câu nhắc tới ngân sách nói bằng nguyên tệ — đó là con số khách gõ vào Ads Manager. `budget` vẫn là số đồng để tính.
+   */
+  currency?: string;
+  budgetOrig?: number | null;
   status: string;
   roasTarget: number | null;
   /** Ngân sách ngày như sàn trả; 0 hoặc số "không giới hạn" của TikTok = không có trần để so. */
@@ -209,6 +215,16 @@ const vnd = (n: number) => `${Math.round(n).toLocaleString("vi-VN")}đ`;
 export function campaignAdvice(input: CampaignAdviceInput): CampaignAdvice {
   const i = { ...input, budget: tiktokDailyBudget(input.budget) };
   const budgetUsedPct = i.avgDailySpend != null && i.budget > 0 ? Math.round((i.avgDailySpend / i.budget) * 100) : null;
+  // Ngân sách bằng NGUYÊN TỆ cho chiến dịch ngoại tệ: nấc tăng làm tròn theo đơn vị của tiền đó (không phải 10.000đ).
+  const fxBudget =
+    i.currency && i.currency !== "VND" && i.budgetOrig != null && i.budgetOrig > 0 && i.budget > 0 ? { currency: i.currency, orig: i.budgetOrig } : null;
+  const origText = (v: number) => `${v.toLocaleString("vi-VN", { maximumFractionDigits: v < 10 ? 1 : 0 })} ${fxBudget?.currency ?? ""}`;
+  const budgetLabel = fxBudget ? origText(fxBudget.orig) : vnd(i.budget);
+  const nextOrigBudget = fxBudget ? Math.max(Math.round(fxBudget.orig * (1 + BUDGET_STEP_PCT)), Math.floor(fxBudget.orig) + 1) : null;
+  /** Ngân sách (đồng) sau một nấc tăng. */
+  const nextBudgetOf = (): number | null =>
+    fxBudget && nextOrigBudget != null ? Math.round(nextOrigBudget * (i.budget / fxBudget.orig)) : nextBudgetStep(i.budget);
+  const nextBudgetLabel = (next: number) => (fxBudget && nextOrigBudget != null ? origText(nextOrigBudget) : vnd(next));
   const minKeepPer100 = i.minKeepPer100 ?? DEFAULT_MIN_KEEP_PER_100;
   const make = (
     kind: CampaignAdviceKind,
@@ -265,7 +281,7 @@ export function campaignAdvice(input: CampaignAdviceInput): CampaignAdvice {
       );
     }
     const spendLine =
-      budgetUsedPct != null ? `Mỗi ngày tiêu khoảng ${budgetUsedPct}% ngân sách (${vnd(i.budget)}).` : i.spend > 0 ? `Đã tiêu ${vnd(i.spend)}.` : "Chưa tiêu tiền trong khoảng xem.";
+      budgetUsedPct != null ? `Mỗi ngày tiêu khoảng ${budgetUsedPct}% ngân sách (${budgetLabel}).` : i.spend > 0 ? `Đã tiêu ${vnd(i.spend)}.` : "Chưa tiêu tiền trong khoảng xem.";
     const lowDelivery = budgetUsedPct != null ? budgetUsedPct < NO_DELIVERY_BUDGET_PCT : i.spend < TIKTOK_MIN_DAILY_BUDGET;
     if (!lowDelivery && i.spend >= TIKTOK_MIN_DAILY_BUDGET) {
       return make(
@@ -318,7 +334,7 @@ export function campaignAdvice(input: CampaignAdviceInput): CampaignAdvice {
   if (!(i.spend > 0)) return make("no_spend", "Chưa tiêu tiền", "muted", [], "Chiến dịch chưa tiêu tiền trong khoảng ngày đang xem.");
 
   const roi = i.gmv / i.spend;
-  const budgetPoint = budgetUsedPct != null ? `Mỗi ngày tiêu khoảng ${budgetUsedPct}% ngân sách (${vnd(i.budget)}).` : "";
+  const budgetPoint = budgetUsedPct != null ? `Mỗi ngày tiêu khoảng ${budgetUsedPct}% ngân sách (${budgetLabel}).` : "";
   // "Đã đạt" chỉ khi ROI thực ≥ mục tiêu; từ 90% tới dưới mục tiêu nói "gần đạt" (13,84 so với 15 mà ghi "đã đạt" gây hiểu lầm — 08/10).
   const targetPoint = () => {
     if (i.roasTarget == null) return "Chiến dịch chạy phân phối tối đa (không đặt ROI mục tiêu).";
@@ -329,7 +345,7 @@ export function campaignAdvice(input: CampaignAdviceInput): CampaignAdvice {
   // PHÂN PHỐI TỐI ĐA (08/11/2026): có mốc chuyển + không còn ROI mục tiêu → dòng dữ kiện riêng, dùng ở mọi kết luận bên dưới.
   const md = i.maxDeliverySince && i.roasTarget == null ? { days: maxDeliveryFullDays(i.maxDeliverySince, i.now ?? new Date()), since: vnShortDate(i.maxDeliverySince) } : null;
   const mdLine = md
-    ? `Phân phối tối đa từ ${md.since} (${md.days} ngày trọn): TikTok tiêu trọn ${i.budget > 0 ? vnd(i.budget) + "/ngày" : "ngân sách"} để đẩy doanh thu, không có ROI mục tiêu chặn, không được bảo vệ ROI.`
+    ? `Phân phối tối đa từ ${md.since} (${md.days} ngày trọn): TikTok tiêu trọn ${i.budget > 0 ? budgetLabel + "/ngày" : "ngân sách"} để đẩy doanh thu, không có ROI mục tiêu chặn, không được bảo vệ ROI.`
     : "";
 
   const why = i.breakevenProblem ?? breakevenUnusableReason(i.breakeven);
@@ -409,14 +425,14 @@ export function campaignAdvice(input: CampaignAdviceInput): CampaignAdvice {
       );
     }
     if (md.days >= MAX_DELIVERY_REVIEW_DAYS) {
-      const nextBudget = nextBudgetStep(i.budget);
+      const nextBudget = nextBudgetOf();
       return make(
         "max_delivery_review",
         "Phân phối tối đa — đến lúc đánh giá",
         "info",
         mdFacts(budgetPoint),
         `Đã chạy ${md.days} ngày trọn và vẫn lãi — TikTok khuyên đánh giá sau 5–7 ngày. Muốn ổn định: quay về ROI mục tiêu, đặt ${num(backTarget)}${backNote}. Muốn đẩy tiếp: giữ Phân phối tối đa, tăng ngân sách tối đa ${Math.round(BUDGET_STEP_PCT * 100)}%/ngày` +
-          (nextBudget != null ? ` (${vnd(i.budget)} → ${vnd(nextBudget)})` : "") +
+          (nextBudget != null ? ` (${budgetLabel} → ${nextBudgetLabel(nextBudget)})` : "") +
           ` và không quá ${TIKTOK_MAX_DELIVERY_BUDGET_MAX_MULT} lần mức chi tiêu lúc còn ROI mục tiêu. ${MAX_DELIVERY_END_DATE_NOTE}`,
         { keepPer100: keep, editInSellerCenter: true, safeTarget, nextTarget: backTarget, nextBudget }
       );
@@ -456,7 +472,7 @@ export function campaignAdvice(input: CampaignAdviceInput): CampaignAdvice {
   if (budgetUsedPct != null && budgetUsedPct >= BUDGET_USED_PCT && reached) {
     // Nấc tăng 30% (TikTok Max delivery: "tăng dần thêm 30% mỗi ngày"); tăng rồi giữ 3 ngày trọn như nấc ROI. Hoặc bật "tự tăng ngân sách"
     // của TikTok (+50%/bước, tối đa 10 lần/ngày, về lại hôm sau) — khách chọn.
-    const nextBudget = nextBudgetStep(i.budget);
+    const nextBudget = nextBudgetOf();
     return make(
       "budget_capped",
       "Ngân sách đang chặn",
@@ -464,7 +480,7 @@ export function campaignAdvice(input: CampaignAdviceInput): CampaignAdvice {
       facts(targetPoint(), budgetPoint),
       "Chiến dịch đang lãi và gần tiêu hết ngân sách — ngân sách đang là thứ chặn đơn. " +
         (nextBudget != null
-          ? `Tăng ngân sách ngày một nấc ${Math.round(BUDGET_STEP_PCT * 100)}%, từ ${vnd(i.budget)} lên ${vnd(nextBudget)}, rồi giữ ${TARGET_STEP_WAIT_HOURS / 24} ngày trọn mới tăng tiếp; hoặc bật "Tự tăng ngân sách" của TikTok trong chiến dịch.`
+          ? `Tăng ngân sách ngày một nấc ${Math.round(BUDGET_STEP_PCT * 100)}%, từ ${budgetLabel} lên ${nextBudgetLabel(nextBudget)}, rồi giữ ${TARGET_STEP_WAIT_HOURS / 24} ngày trọn mới tăng tiếp; hoặc bật "Tự tăng ngân sách" của TikTok trong chiến dịch.`
           : "Tăng ngân sách ngày thì có thêm đơn ở cùng mức lãi."),
       { keepPer100: keep, editInSellerCenter: true, safeTarget, nextBudget }
     );

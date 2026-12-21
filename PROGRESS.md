@@ -6,6 +6,20 @@
 
 ---
 
+## Phiên 21/12 (3) — KHẢO SÁT tài khoản quảng cáo TikTok tiêu ngoại tệ — khách hỏi tài khoản Mỹ; anh: "Phần quy đổi này còn phụ thuộc vào tỉ giá nữa? Cái này phải khảo sát kỹ" — sổ khảo sát + giao diện + máy chủ đã có mã, chạy thật trên local, chưa commit
+
+- Sổ: [docs/ADS-TIKTOK-TAI-KHOAN-NGOAI-TE-KHAO-SAT.md](docs/ADS-TIKTOK-TAI-KHOAN-NGOAI-TE-KHAO-SAT.md).
+- Hubsell không đọc loại tiền: gian Trọng Nghĩa Bánh Tráng tiêu 979,83 USD trong 7 ngày bị ghi thành 980đ. ROI và hòa vốn vẫn đúng (tỷ lệ); chi phí, lãi lỗ, gợi ý ngân sách, ngưỡng tự loại video sai.
+- Đo production (Shell worker, chỉ đọc, xong đã dọn): 7 / 142 gian có tiêu tiền mang dấu hiệu ngoại tệ; TikTok xác nhận 2 tài khoản USD + 1 tài khoản GBP, múi giờ cả ba là giờ Việt Nam; 4 gian còn lại kết nối đã chết. Gian HESMAN ngày 15/12 có cả chiến dịch đồng lẫn chiến dịch đô → loại tiền phải lưu theo chiến dịch.
+- TikTok trả `currency` ngay trong báo cáo GMV Max đang gọi, không tốn thêm lượt gọi.
+- Tỷ giá: Vietcombank bán 26.300, giá giữa 26.057 (21/12); chọn nguồn lệch khoảng 1 %, phí thuê tài khoản của đại lý lệch thêm 2–4 % và Hubsell không tự đọc được.
+- Đề xuất: giữ cả số nguyên tệ lẫn số đồng, bảng tỷ giá theo ngày dùng chung, khách nhập được phần trăm phí cộng thêm; 4 lát (mục 5.4).
+- **Bản xem thử giao diện trên local (anh: "Làm thành một tab, cài đặt tỉ giá cho anh")** — chưa commit: tab "Cài đặt tỷ giá" ([frontend/src/components/ads/tiktok-fx-settings-tab.tsx](frontend/src/components/ads/tiktok-fx-settings-tab.tsx)): theo Vietcombank / tự nhập, phí nạp %, bảng chi phí từng ngày; bảng chiến dịch hiện số đồng kèm nguyên tệ. Lúc đó số do một lớp giả lập cấp (đã gỡ khi có máy chủ). Đã đo 320 → 1920 + bản tối, kiểm kiểu + lint sạch.
+- **Máy chủ (anh: "Ok em. vậy làm nốt máy chủ")** — chưa commit: migration `20261221150000_tiktok_ads_foreign_currency` (6 cột + `tiktok_ads_fx_configs` + `fx_rates`, có RLS), [backend/src/services/fx-rates.ts](backend/src/services/fx-rates.ts), [backend/src/integrations/tiktok-ads/fx.ts](backend/src/integrations/tiktok-ads/fx.ts); đồng bộ xin `currency`, đổi khi ghi, nhận lại dòng cũ; `PUT /api/quang-cao/tiktok/fx-config`; phí nạp chỉ cộng vào `AdSpend` + cột tiền của Trợ lý; tắt gấp `ADS_TIKTOK_FX_OFF=1` (web + worker). Chạy thật trên database local với TikTok giả lập: 20 phép kiểm đạt; giao diện đã đọc máy chủ thật. Sổ mục 10.
+- Chưa: commit / push; mô phỏng trước-sau trên production; chạy với tài khoản USD thật; đọc loại tiền của cả 191 kết nối; tỷ giá TikTok dùng để đổi doanh thu; thuế GTGT 10 % với tài khoản nước ngoài. Còn mở: thuế GTGT với tài khoản ngoại tệ (mục 8 điểm 3) + giới hạn ở mục 10.5. Tin báo khách em đã soạn, chưa gửi.
+
+---
+
 ## Phiên 21/12 (2) — KHẢO SÁT "Tạo Flash Sale tự động" 3 sàn — anh: "kiểm tra một cách nghiêm túc, kỹ xem có các API hỗ trợ không? Và Hubsell có thể làm gì để hiệu quả hơn không?" — sổ khảo sát + script đo chỉ đọc, chưa có mã tính năng; commit `9710f94b` (anh: "Commit đi em"), CHƯA push, script CHƯA chạy trên gian thật
 
 - Sổ: [docs/FLASH-SALE-TU-DONG-KHAO-SAT.md](docs/FLASH-SALE-TU-DONG-KHAO-SAT.md). Cả 3 sàn có API tạo Flash Sale của shop: Shopee `ShopFlashSale` (11 lệnh, tài liệu ghi app ERP System gọi được), TikTok `activity_type = FLASHSALE` + Republish (cần bật scope Promotion Modify, gian phải Kết nối lại), Lazada `Store Flash Sale` (6 lệnh, tài liệu mỏng, chưa rõ quyền).

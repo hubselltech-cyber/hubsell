@@ -4262,6 +4262,38 @@ export interface TiktokAdsCampaignRow {
   advice?: TiktokAdsCampaignAdvice | null;
   /** Lãi/lỗ ước tính kỳ xem = doanh thu × biên lãi trước quảng cáo − chi phí; null = chưa có biên lãi. Vắng = backend cũ. */
   estProfit?: number | null;
+  /**
+   * Loại tiền của tài khoản quảng cáo chạy chiến dịch ("USD", "GBP"…). Vắng hoặc "VND" = tiền Việt. Chiến dịch ngoại tệ:
+   * `spend` / `gmv` / `budget` ở trên ĐÃ đổi sang đồng, ba trường *Orig giữ số nguyên tệ sàn báo để khách đối chiếu Ads Manager.
+   */
+  currency?: string;
+  spendOrig?: number;
+  gmvOrig?: number;
+  budgetOrig?: number;
+}
+
+/** auto = giá bán Vietcombank của từng ngày tiêu tiền; fixed = một tỷ giá khách tự nhập, dùng cho mọi ngày. */
+export type TiktokAdsFxMode = "auto" | "fixed";
+
+/** Một tài khoản quảng cáo ngoại tệ của gian + cài đặt tỷ giá Hubsell đang dùng để đổi sang đồng. */
+export interface TiktokAdsFxAccount {
+  advertiserName: string;
+  currency: string;
+  mode: TiktokAdsFxMode;
+  /** Tỷ giá khách tự nhập (đồng cho 1 đơn vị ngoại tệ); null khi chưa từng nhập. */
+  fixedRate: number | null;
+  /** Giá bán Vietcombank của ngày `rateDate` (đồng cho 1 đơn vị ngoại tệ, chưa cộng phí nạp). */
+  rate: number;
+  /** YYYY-MM-DD — ngày gần nhất có tỷ giá. */
+  rateDate: string;
+  /** Phí nạp khách tự khai (%), chỉ cộng vào chi phí. */
+  feePct: number;
+  /** Tỷ giá đang áp dụng cho ngày gần nhất, ĐÃ gồm phí nạp. */
+  effectiveRate: number;
+  /** Tổng chi phí nguyên tệ của kỳ đang xem. */
+  spendOrig: number;
+  /** Từng ngày của kỳ đang xem: nguyên tệ sàn báo, tỷ giá + phí đã dùng, chi phí sau quy đổi (đồng). */
+  days?: { date: string; spendOrig: number; rate: number; feePct: number; spend: number }[];
 }
 
 export type TiktokAdsAutoMode = "off" | "dry_run" | "live";
@@ -4343,6 +4375,8 @@ export interface TiktokAdsDashboard {
     estProfit?: number | null;
   } | null;
   campaigns: TiktokAdsCampaignRow[];
+  /** Tài khoản quảng cáo ngoại tệ của gian. Vắng / rỗng = gian chỉ tiêu tiền Việt. */
+  fx?: TiktokAdsFxAccount[];
   series: { date: string; spend: number; gmv: number; orders: number }[];
   adsRefreshing: boolean;
   adsSyncedAt: string | null;
@@ -4355,6 +4389,18 @@ export function saveTiktokAdsProfitConfig(channelId: string, minKeepPer100: numb
   return apiFetch<{ message: string; minKeepPer100: number }>(`/api/quang-cao/tiktok/profit-config`, {
     method: "PUT",
     body: JSON.stringify({ channelId, minKeepPer100 }),
+  });
+}
+
+/** Lưu cài đặt tỷ giá của tài khoản quảng cáo ngoại tệ của gian: cách lấy tỷ giá + phí nạp (0 ≤ x ≤ 30 %). */
+export function saveTiktokAdsFxConfig(
+  channelId: string,
+  currency: string,
+  config: { mode: TiktokAdsFxMode; fixedRate: number | null; feePct: number }
+) {
+  return apiFetch<{ message: string }>(`/api/quang-cao/tiktok/fx-config`, {
+    method: "PUT",
+    body: JSON.stringify({ channelId, currency, ...config }),
   });
 }
 

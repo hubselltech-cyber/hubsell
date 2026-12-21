@@ -44,7 +44,19 @@ import {
   updateGmvMaxCreatives,
 } from "../integrations/tiktok-ads";
 import { TIKTOK_AD_TYPE_LIVE, compareTiktokCampaigns, isTiktokLiveCampaign } from "../integrations/tiktok-ads/campaign-status";
-import { getTiktokAdsScope, recordTiktokAdsFailure, verifyTiktokAdsLink } from "../integrations/tiktok-ads/sync";
+import { getTiktokAdsScope, recordTiktokAdsFailure, tiktokReportRange, verifyTiktokAdsLink } from "../integrations/tiktok-ads/sync";
+import {
+  DEFAULT_FX_CONFIG,
+  feeFactorOf,
+  isForeignCurrency,
+  loadFxConfigs,
+  rebuildTiktokAdSpend,
+  recomputeTiktokFx,
+  sanitizeFxConfig,
+  tiktokFxDisabled,
+  type FxConfig,
+} from "../integrations/tiktok-ads/fx";
+import { ensureFxRates, latestFxRate } from "../services/fx-rates";
 import {
   VIDEO_ACTIONS,
   VIDEO_ACTION_EXCLUDE,
@@ -211,7 +223,7 @@ adsTiktokRouter.get("/product-breakeven/ads", async (req: AuthRequest, res, next
       take: PRODUCT_ADS_MAX_CAMPAIGNS,
       select: { id: true, campaignId: true, itemIds: true, name: true, roasTarget: true, budget: true, perOrderBilling: true, roasTargetChangedAt: true, roasTargetPrev: true, maxDeliverySince: true },
     });
-    const range = { accessToken: scope.accessToken, advertiserId: scope.advertiserId, storeId: scope.storeId, startDate: from, endDate: to };
+    const range = await tiktokReportRange(scope, from, to);
     const products: Record<string, { cost: number; orders: number; gmv: number; roi: number | null; advice: CampaignAdvice | null; adviceCampaign: string }> = {};
     /** Chiến dịch tiêu nhiều nhất cho từng sản phẩm — mục tiêu + ngân sách của nó là thứ đem ra chẩn đoán. */
     const mainCampaignOf = new Map<string, { campaign: (typeof campaigns)[number]; cost: number }>();
@@ -389,23 +401,53 @@ adsTiktokRouter.get("/", async (req: AuthRequest, res, next) => {
     const selLink = selected ? linkOf.get(selected.id) : undefined;
     const noOrdersOk = !!selLink && selLink.auth.status === "ACTIVE" && selLink.status === "ACTIVE" && noOrdersWindowOk(period.startDate, period.endDate, vnDateKey(0));
     const seriesMap = new Map<string, { spend: number; gmv: number; orders: number }>();
+    // TÀI KHOẢN QUẢNG CÁO NGOẠI TỆ (21/12/2026, integrations/tiktok-ads/fx.ts): cột expense / broadGmv đã là đồng (chưa phí nạp).
+    // Phí nạp khách khai chỉ cộng vào SỐ TIỀN hiển thị (Chi phí, Chi phí / đơn, Lãi-lỗ ước tính, chuỗi theo ngày); ROI thực + nhận
+    // định giữ đúng tỷ lệ TikTok báo. Đang tắt gấp → không trả trường ngoại tệ nào, trang hiện như trước.
+    const fxOn = !tiktokFxDisabled();
+    const foreignOf = (c: { currency: string }) => fxOn && isForeignCurrency(c.currency);
+    const fxConfigs = rows.some(foreignOf) ? await loadFxConfigs(selected.id) : new Map<string, FxConfig>();
+    const fxConfigOf = (currency: string) => fxConfigs.get(currency) ?? DEFAULT_FX_CONFIG;
+    /** Theo loại tiền → theo ngày: nguyên tệ sàn báo, tỷ giá đã dùng, chi phí quy đổi (có phí nạp) — bảng của tab Cài đặt tỷ giá. */
+    const fxDays = new Map<string, Map<string, { spendOrig: number; rate: number; spend: number }>>();
+    let spendBeforeFee = 0;
     const campaigns = rows.map((c) => {
       const live = isTiktokLiveCampaign(c);
+      const foreign = foreignOf(c);
+      const fee = foreign ? feeFactorOf(fxConfigOf(c.currency)) : 1;
+      /** Chi phí đồng CHƯA phí nạp — mẫu số của ROI thực và đầu vào của nhận định. */
       let spend = 0;
       let orders = 0;
       let gmv = 0;
+      let spendOrig = 0;
+      let gmvOrig = 0;
       for (const p of c.dailyPerf) {
         spend += Number(p.expense);
         orders += p.broadOrder;
         gmv += Number(p.broadGmv);
         const key = dateKey(p.date);
         const point = seriesMap.get(key) ?? { spend: 0, gmv: 0, orders: 0 };
-        point.spend += Number(p.expense);
+        point.spend += Number(p.expense) * fee;
         point.gmv += Number(p.broadGmv);
         point.orders += p.broadOrder;
         seriesMap.set(key, point);
+        if (foreign && p.expenseOrig != null) {
+          spendOrig += Number(p.expenseOrig);
+          gmvOrig += Number(p.gmvOrig ?? 0);
+          const byDay = fxDays.get(c.currency) ?? new Map<string, { spendOrig: number; rate: number; spend: number }>();
+          const d = byDay.get(key) ?? { spendOrig: 0, rate: 0, spend: 0 };
+          d.spendOrig += Number(p.expenseOrig);
+          d.rate = Math.max(d.rate, Number(p.fxRate ?? 0));
+          d.spend += Number(p.expense) * fee;
+          byDay.set(key, d);
+          fxDays.set(c.currency, byDay);
+        }
       }
-      const roi = spend > 0 ? gmv / spend : null;
+      spendBeforeFee += spend;
+      // Chiến dịch ngoại tệ: ROI lấy thẳng từ số nguyên tệ (tỷ giá mỗi ngày một khác nên tỷ lệ của số đồng lệch vài phần nghìn).
+      const roi = foreign && spendOrig > 0 ? gmvOrig / spendOrig : spend > 0 ? gmv / spend : null;
+      /** Tiền quảng cáo thật trả trong kỳ (có phí nạp) — số khách nhìn ở cột Chi phí. */
+      const spendPaid = spend * fee;
       const roasTarget = c.roasTarget != null ? Number(c.roasTarget) : null;
       return {
         id: c.id,
@@ -422,16 +464,20 @@ adsTiktokRouter.get("/", async (req: AuthRequest, res, next) => {
         budget: tiktokDailyBudget(Number(c.budget)),
         /** true = chiến dịch Doanh số thuần: TikTok trừ phí thẳng vào đơn, không trừ số dư quảng cáo (per-order-billing.ts). */
         perOrderBilling: c.perOrderBilling,
-        spend,
+        spend: spendPaid,
         orders,
         gmv,
         roi,
-        costPerOrder: orders > 0 ? spend / orders : null,
+        costPerOrder: orders > 0 ? spendPaid / orders : null,
+        // Chiến dịch ngoại tệ: loại tiền + số NGUYÊN TỆ sàn báo (khách đối chiếu Ads Manager; ngân sách là số khách tự gõ).
+        ...(foreign
+          ? { currency: c.currency, spendOrig, gmvOrig, budgetOrig: c.budgetOrig != null ? Number(c.budgetOrig) : null }
+          : {}),
         /** Đang chạy, có tiêu tiền, mà ROI thực thấp hơn ROI mục tiêu đã đặt (thu phí theo đơn thì ROI luôn bằng mục tiêu, chỉ lệch do làm tròn). */
         belowTarget: c.status === "ongoing" && !c.perOrderBilling && roasTarget != null && roi != null && roi < roasTarget,
         breakeven: breakevenForUi(breakeven?.byCampaignRowId.get(c.id), c.perOrderBilling),
         /** Lãi/lỗ ước tính trong kỳ xem = doanh thu × biên lãi trước quảng cáo − chi phí (lib/tiktok-breakeven.ts). null = chưa có biên lãi. */
-        estProfit: campaignEstProfit(c.perOrderBilling, gmv, spend, breakeven?.byCampaignRowId.get(c.id)),
+        estProfit: campaignEstProfit(c.perOrderBilling, gmv, spendPaid, breakeven?.byCampaignRowId.get(c.id)),
         /** Loại video tự động: chế độ + lượt xét gần nhất (null = chưa cấu hình = Tắt). */
         auto: c.tiktokAutoRule ? autoStatusOf(c.tiktokAutoRule) : null,
         /** Nhận định (campaign-advice.ts) — cùng bộ chẩn đoán với trang chiến dịch và tab Hòa vốn sản phẩm (anh Trung 08/10:
@@ -441,6 +487,7 @@ adsTiktokRouter.get("/", async (req: AuthRequest, res, next) => {
           status: c.status,
           roasTarget,
           budget: Number(c.budget),
+          ...(foreign ? { currency: c.currency, budgetOrig: c.budgetOrig != null ? Number(c.budgetOrig) : null } : {}),
           perOrderBilling: c.perOrderBilling,
           breakeven: breakeven?.byCampaignRowId.get(c.id) ?? null,
           spend,
@@ -467,6 +514,34 @@ adsTiktokRouter.get("/", async (req: AuthRequest, res, next) => {
     const spend = campaigns.reduce((s, c) => s + c.spend, 0);
     const orders = campaigns.reduce((s, c) => s + c.orders, 0);
     const gmv = campaigns.reduce((s, c) => s + c.gmv, 0);
+
+    // Tab "Cài đặt tỷ giá": mỗi loại tiền ngoại tệ của gian một mục (kể cả kỳ đang xem không tiêu đồng nào).
+    const fx = [];
+    for (const currency of [...new Set(rows.filter(foreignOf).map((c) => c.currency))].sort()) {
+      const cfg = fxConfigOf(currency);
+      let latest = await latestFxRate(currency);
+      if (!latest) {
+        await ensureFxRates([currency], [vnDateKey(0)]);
+        latest = await latestFxRate(currency);
+      }
+      const base = cfg.mode === "fixed" && cfg.fixedRate ? cfg.fixedRate : (latest?.rate ?? 0);
+      const days = [...(fxDays.get(currency) ?? new Map<string, { spendOrig: number; rate: number; spend: number }>()).entries()]
+        .map(([date, d]) => ({ date, spendOrig: Math.round(d.spendOrig * 100) / 100, rate: d.rate, feePct: cfg.feePct, spend: Math.round(d.spend) }))
+        .sort((a, b) => a.date.localeCompare(b.date));
+      fx.push({
+        advertiserName: link.advertiserName ?? "",
+        currency,
+        mode: cfg.mode,
+        fixedRate: cfg.fixedRate,
+        /** Giá bán Vietcombank gần nhất (chưa phí) — chưa lấy được thì bằng tỷ giá tự nhập. */
+        rate: latest?.rate ?? cfg.fixedRate ?? 0,
+        rateDate: latest?.date ?? vnDateKey(0),
+        feePct: cfg.feePct,
+        effectiveRate: Math.round(base * feeFactorOf(cfg)),
+        spendOrig: Math.round(days.reduce((s, d) => s + d.spendOrig, 0) * 100) / 100,
+        days,
+      });
+    }
     // Tổng lãi/lỗ ước tính: chỉ cộng chiến dịch đã có biên lãi; cả gian chưa có thì null (thẻ số hiện "—").
     const withProfit = campaigns.filter((c) => c.estProfit != null);
     const estProfit = withProfit.length ? withProfit.reduce((s, c) => s + (c.estProfit as number), 0) : null;
@@ -482,13 +557,16 @@ adsTiktokRouter.get("/", async (req: AuthRequest, res, next) => {
         spend,
         orders,
         gmv,
-        roi: spend > 0 ? gmv / spend : null,
+        // ROI toàn gian theo đúng tỷ lệ TikTok báo: mẫu số là chi phí CHƯA phí nạp (gian tiền Việt: hai số bằng nhau).
+        roi: spendBeforeFee > 0 ? gmv / spendBeforeFee : null,
         costPerOrder: orders > 0 ? spend / orders : null,
         liveCampaigns: campaigns.filter((c) => c.status === "ongoing").length,
         belowTargetCount: campaigns.filter((c) => c.belowTarget).length,
         estProfit,
       },
       campaigns,
+      /** Tài khoản quảng cáo ngoại tệ của gian + cài đặt tỷ giá đang dùng; [] = gian chỉ tiêu tiền Việt. */
+      fx,
       series: [...seriesMap.entries()]
         .map(([date, v]) => ({ date, ...v }))
         .sort((a, b) => a.date.localeCompare(b.date)),
@@ -565,7 +643,7 @@ adsTiktokRouter.get("/campaigns/:id/videos/outside", async (req: AuthRequest, re
       { from: req.query.from, to: req.query.to, fallbackDays: parseDays(req.query.days) },
       vnDateKey(0)
     );
-    const range = { accessToken: scope.accessToken, advertiserId: scope.advertiserId, storeId: scope.storeId, ...period };
+    const range = await tiktokReportRange(scope, period.startDate, period.endDate);
     try {
       // Sản phẩm của chiến dịch đã được lượt ngày / trang soi video lưu sẵn → khỏi tốn thêm một call.
       const spuIds = campaign.itemIds
@@ -666,12 +744,7 @@ adsTiktokRouter.get("/campaigns/:id/videos", async (req: AuthRequest, res, next)
       { from: req.query.from, to: req.query.to, fallbackDays: parseDays(req.query.days) },
       vnDateKey(0)
     );
-    const range = {
-      accessToken: scope.accessToken,
-      advertiserId: scope.advertiserId,
-      storeId: scope.storeId,
-      ...period,
-    };
+    const range = await tiktokReportRange(scope, period.startDate, period.endDate);
 
     try {
       const products = await fetchGmvMaxCampaignProducts(range, campaign.campaignId);
@@ -1295,7 +1368,7 @@ adsTiktokRouter.get("/campaigns/:id/auto-rule/backtest", async (req: AuthRequest
     // Sàn chỉ cho 30 ngày khi có chiều ngày → diễn tập lâu hơn thì phần đầu bị cắt (FE nói rõ).
     const floor = clampGmvMaxRange({ fallbackDays: GMV_MAX_DAILY_MAX_RANGE_DAYS }, today).startDate;
     const from = wanted < floor ? floor : wanted;
-    const range = { accessToken: scope.accessToken, advertiserId: scope.advertiserId, storeId: scope.storeId, startDate: from, endDate: today };
+    const range = await tiktokReportRange(scope, from, today);
     try {
       const products = await fetchGmvMaxCampaignProducts(range, campaign.campaignId);
       const spuIds = products.map((p) => p.spuId).filter(Boolean);
@@ -1352,6 +1425,48 @@ adsTiktokRouter.post("/campaigns/:id/auto-rule/copy", requireAdmin, async (req: 
 
 // Ảnh bìa + kênh + caption cho các video của TRANG ĐANG XEM (≤24 id/lượt).
 // Không gắn với gian nào: dữ liệu công khai của TikTok, chỉ cần đã qua cổng quyền ads.tiktok.
+// PUT /api/quang-cao/tiktok/fx-config — cài đặt tỷ giá cho tài khoản quảng cáo NGOẠI TỆ của một gian (21/12/2026,
+// integrations/tiktok-ads/fx.ts). Body: { channelId, currency, mode: "auto" | "fixed", fixedRate, feePct }. Lưu xong tính lại
+// mọi ngày của các chiến dịch ngoại tệ từ số nguyên tệ đã lưu + ghi lại tiền quảng cáo theo ngày của gian; không gọi TikTok.
+adsTiktokRouter.put("/fx-config", requireAdmin, async (req: AuthRequest, res, next) => {
+  try {
+    const body = req.body as { channelId?: unknown; currency?: unknown; mode?: unknown; fixedRate?: unknown; feePct?: unknown };
+    const channelId = String(body.channelId ?? "");
+    const currency = String(body.currency ?? "").trim().toUpperCase();
+    const cfg = sanitizeFxConfig(body);
+    if (typeof cfg === "string") {
+      res.status(400).json({ error: cfg });
+      return;
+    }
+    const channel = await prisma.channel.findFirst({
+      where: { id: channelId, userId: req.ownerId!, channelName: ChannelName.TIKTOK },
+      select: { id: true },
+    });
+    if (!channel) {
+      res.status(404).json({ error: "Không tìm thấy gian TikTok" });
+      return;
+    }
+    // Chỉ nhận loại tiền mà gian thật sự có chiến dịch — không cho tạo cấu hình mồ côi.
+    const used = isForeignCurrency(currency)
+      ? await prisma.adsCampaign.findFirst({ where: { channelId: channel.id, currency }, select: { id: true } })
+      : null;
+    if (!used) {
+      res.status(400).json({ error: "Gian không có tài khoản quảng cáo dùng loại tiền này" });
+      return;
+    }
+    await prisma.tiktokAdsFxConfig.upsert({
+      where: { channelId_currency: { channelId: channel.id, currency } },
+      update: { mode: cfg.mode, fixedRate: cfg.fixedRate, feePct: cfg.feePct },
+      create: { channelId: channel.id, currency, mode: cfg.mode, fixedRate: cfg.fixedRate, feePct: cfg.feePct },
+    });
+    await recomputeTiktokFx(channel.id);
+    await rebuildTiktokAdSpend(channel.id);
+    res.json({ message: "Đã lưu cài đặt tỷ giá. Số quảng cáo đã được tính lại." });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // PUT /api/quang-cao/tiktok/profit-config — lãi tối thiểu muốn giữ sau quảng cáo (đ/100đ doanh thu) của một gian: sàn để gợi
 // ý hạ ROI mục tiêu dừng lại (profitFloorRoas). Body: { channelId, minKeepPer100 }. Lưu vào AdsAssistantConfig.config.profit.
 adsTiktokRouter.put("/profit-config", requireAdmin, async (req: AuthRequest, res, next) => {
