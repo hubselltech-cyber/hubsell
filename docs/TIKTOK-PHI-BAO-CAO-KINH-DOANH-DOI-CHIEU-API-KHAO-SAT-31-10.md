@@ -194,7 +194,7 @@ Tổng phí, Doanh thu ước tính và lãi KHÔNG sai; sai nhóm: "Phí nền 
 Mã cũ thấy CÓ trường `before_pit` ở bất kỳ dòng nào của đơn là dùng nó, không so với 0 → `feeAffiliate` = 0, số thật rơi vào chốt chặn `feeOther`.
 
 **Đã kiểm lại 21/12 chiều (Shell worker, chỉ đọc, đã dọn):**
-- Gian khách: 11 bản kê rải từ 25/09 → 21/12 đều đọc lại được; MỌI dòng ORDER có khóa `before_pit`, 0 dòng có số khác 0, 22–46 / 100 dòng có `affiliate_commission_amount` khác 0 → cả gian bị từ ngày nối.
+- Gian khách: 11 bản kê rải từ 25/09 → 21/12 đều đọc lại được; MỌI dòng ORDER có khóa `before_pit`, 0 dòng có số khác 0, 22–46 / 100 dòng có `affiliate_commission_amount` khác 0 → mọi đơn Hubsell đang có của gian đều bị. (Đính chính 21/12 tối: gian mới nối 12:34 21/12, đơn từ 22/09 do nạp lịch sử 90 ngày kéo về — docs/DONG-BO-GIAI-DOAN-3.md mục 9.)
 - Hai gian khác có dấu hiệu giống (đuôi mã gian `nm8bf`, `mgjj2`): dòng bản kê y hệt.
 - 12 gian có `feeOther` âm nhiều nhất (đơn tạo 1–5/12, bản kê theo đơn, 48 lượt gọi): 4 gian là ca hoa hồng này, phép sửa giải thích trọn `feeOther` (dư 0).
   4 gian còn lại là khóa khác: `buyer_fault_return_shipping_fee` (phí ship hoàn do lỗi người mua, nằm trong khối phí, chưa có cột — mục 3) → KHÔNG thuộc lỗi này, chưa đụng.

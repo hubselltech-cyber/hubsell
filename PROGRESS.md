@@ -6,10 +6,19 @@
 
 ---
 
+## Phiên 21/12 (5) — LỖI nạp lịch sử gian mới sót đơn TikTok (khách Trọng Nghĩa Bánh Tráng gửi video "không hiện data") — bản sửa ở máy, CHƯA push, CHƯA nạp lại gian khách
+
+- Khách lọc Báo cáo dòng tiền TikTok ngày 07 → 10/12 thấy 0 đơn. Báo cáo không sai: bảng đơn của gian thiếu đơn 06 → 13/12 và 25 → 28/11.
+- Gian mới nối 12:34 21/12; lượt nạp lịch sử 90 ngày cắt lát 15 ngày, mỗi lát trần 2.500 đơn, chạm trần là bỏ phần cũ của lát và vẫn hạ cờ. Cộng lùi từ mép lát ra đúng 2.502 đơn.
+- Sửa [backend/src/integrations/tiktok/service.ts](backend/src/integrations/tiktok/service.ts): chạm trần thì neo lại ở đơn cũ nhất đã đọc và đọc tiếp; 11 test mới, tệp 20 / 20 qua, kiểm kiểu sạch. Chưa chạy trên gian thật.
+- Shopee / Lazada có cùng kiểu trần (10.000 đơn cho cả lượt), chưa sửa, chưa đo. Gian Shopee của khách không hổng.
+- Chờ anh: push; rồi bật `historyBackfillPending` cho gian TikTok của khách (ước 1.100–1.400 lượt gọi). Chi tiết: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) mục 9.
+- Đính chính phiên (4): gian khách KHÔNG "bị từ ngày nối 9/2026" — gian nối hôm nay, đơn từ 22/09 là do nạp lịch sử.
+
 ## Phiên 21/12 (4) — LỖI phí tiếp thị liên kết TikTok hiện thiếu (khách Trọng Nghĩa Bánh Tráng) — LIVE 18:04 21/12 `f3188dfd` (anh: "Em test xong thì commit và push nhé"; push 18:01:59, máy chủ web `/health` đúng bản 18:04:09, worker "Deploy live" 18:03); gian khách ĐÃ dựng lại sao kê xong 19:47 21/12 (anh: "Bật cho gian này"); gian khác CHƯA bật, CHƯA lập danh sách
 
 - Ngày 1/12 hiện 269.130đ, đúng phải 1.035.140đ: 766.010đ hoa hồng liên kết thường bị xếp vào "Phí nền tảng" (Phí khác). Tổng phí và lãi không sai.
-- Gốc: TikTok trả `affiliate_commission_amount_before_pit = "0"` còn `affiliate_commission_amount` có số; mã thấy có trường đầu là dùng, không so với 0. Đã thấy trên dòng bản kê thật của 3 gian; gian khách bị từ ngày nối (bản kê 25/09 → 21/12 đều vậy).
+- Gốc: TikTok trả `affiliate_commission_amount_before_pit = "0"` còn `affiliate_commission_amount` có số; mã thấy có trường đầu là dùng, không so với 0. Đã thấy trên dòng bản kê thật của 3 gian; mọi bản kê 25/09 → 21/12 của gian khách đều vậy (đính chính: gian mới nối 12:34 21/12, đơn cũ do nạp lịch sử 90 ngày).
 - Sửa: [backend/src/integrations/tiktok/settlements.ts](backend/src/integrations/tiktok/settlements.ts) xét từng dòng, `before_pit` ≠ 0 mới dùng; 4 test mới. Lãi đơn và hòa vốn quảng cáo không đổi (tiền chỉ chuyển nhóm).
 - Đơn cũ: 7 ngày gần nhất tự lành sau khi lên bản; cũ hơn bật cờ `settlementRebuildPending` từng gian — gian khác chờ anh. Chi tiết + điểm chưa giải thích được: [docs/TIKTOK-PHI-BAO-CAO-KINH-DOANH-DOI-CHIEU-API-KHAO-SAT-31-10.md](docs/TIKTOK-PHI-BAO-CAO-KINH-DOANH-DOI-CHIEU-API-KHAO-SAT-31-10.md) mục 10.
 - Gian khách đã dựng lại (bật cờ 19:14, worker xong + tự hạ cờ 19:47, không lỗi): ngày 1/12 dòng Phí tiếp thị liên kết 269.130 → 1.035.140đ, Phí nền tảng giảm đúng 766.010đ, lãi 3.983.317đ giữ nguyên. Tháng 9–11 hoa hồng liên kết thường từ 0 thành 3,25 / 11,59 / 13,03 triệu.

@@ -1062,3 +1062,28 @@ Anh đúng: sửa 2 middleware (8.8) chỉ chặn web tự thoát, không làm n
 - **`[Đo request]` 23:15 → 23:45 (30 phút):** 10 dòng (lúc nghẽn ~25 dòng / phút). Còn chậm: `admin/stats` 18,1 s, `admin/health` 14,2 s,
   `admin/investor-report` 13,9 s (trang HQ — 4 câu đếm toàn bảng ở 8.12), `finance/cash-flow/refresh` 6,5–16,1 s (3 lượt),
   `quang-cao/shopee` +25…+39 MB / lượt (đã qua lớp 2a).
+
+## 9. Lỗi 21/12/2026 — nạp lịch sử gian mới SÓT ĐƠN khi một lát 15 ngày có hơn 2.500 đơn (TikTok đã sửa ở máy, CHƯA push; Shopee / Lazada cùng kiểu trần, CHƯA sửa)
+
+**Triệu chứng.** Khách Trọng Nghĩa Bánh Tráng gửi video Báo cáo dòng tiền, lọc TikTok từng ngày 07 → 10/12: Tổng giá trị SP 0đ / 0 đơn (ngày 08/12 có 1 đơn 92.150đ) trong khi chi phí quảng cáo vẫn 2,4–3,8 triệu / ngày.
+
+**Đo production (Shell worker, chỉ đọc, 20:03 21/12):**
+- Sổ cái khớp bảng đơn từng ngày (28/11 → 21/12) → báo cáo hiện đúng thứ Hubsell đang có; thiếu ở bảng `Order`.
+- Gian TikTok của khách mới NỐI 12:34 21/12 (gian Shopee 14:48 21/12). Đơn từ 22/09 là do lượt nạp lịch sử 90 ngày kéo về, không phải gian dùng từ tháng 9.
+- Số đơn TikTok theo ngày tạo: … 22/11 172 · 23/11 186 · 24/11 184 · **25/11 2 · 26/11 0 · 27/11 2 · 28/11 71** · 29/11 746 · 30/11 618 · 01/12 235 · 02/12 227 · 03/12 195 · 04/12 224 · 05/12 157 · **06/12 29 · 07/12 0 · 08/12 0 · 09/12 1 · 10/12 0 · 11/12 2 · 12/12 5 · 13/12 97** · 14/12 326 · 15/12 324 · 16/12 248 · 17/12 393 · 18/12 348 · 19/12 374 · 20/12 281.
+- Cộng lùi từ mép lát: 06/12 → 28/11 = 29 + 157 + 224 + 195 + 227 + 235 + 618 + 746 + 71 = **2.502**; lát mới nhất (21/12 → 13/12) cũng xấp xỉ 2.500. Đúng bằng trần 50 trang × 50 đơn.
+- Gian Shopee của khách: 5.954 đơn, khoảng 60 đơn / ngày, liền mạch, không hổng.
+- CHƯA xác nhận được dòng cảnh báo "CHƯA ĐỦ" trong nhật ký worker (trang tìm nhật ký 24 giờ không tải xong). CHƯA biết vì sao 22 → 24/11 có đơn dù nằm trong đoạn lẽ ra bị cắt của lát 21/11 → 06/12; CHƯA biết tổng số đơn sàn thật để so.
+
+**Gốc.** `syncTiktokOrders` (`backend/src/integrations/tiktok/service.ts`) quét theo `create_time`, cắt lát 15 ngày, đọc MỚI → CŨ, mỗi lát trần `MAX_PAGES` 50 × `PAGE_SIZE` 50 = 2.500 đơn. Chạm trần thì đặt `truncated`, ghi cảnh báo rồi SANG LÁT KẾ: phần cũ của lát mất hẳn. Worker (`order-auto-sync.ts`) hạ cờ `historyBackfillPending` khi `ordersOk && settlementsOk`, không xét `truncated` → không lượt nào đọc lại. Gian trên khoảng 167 đơn / ngày là dính. Nút "Đồng bộ đơn" tay (`routes/channels.ts`) đi cùng hàm nên cũng dính.
+
+**Bản sửa TikTok (ở máy, CHƯA push).** Thêm `readTiktokOrderSlice` + `tiktokDescResumeBefore`: trục `create_time` chạm trần thì neo lại ở giây của đơn cũ nhất đã đọc (+1 vì mốc mở, đơn cùng giây đọc lại, upsert không đổi) và đọc tiếp tới khi sàn hết trang. Mỗi chuỗi trang vẫn ≤ 50 trang; KHÔNG thêm trần tổng. Dừng + báo `truncated` khi: sàn không trả đúng thứ tự giảm dần, hoặc mốc không lùi (cả chuỗi trang cùng một giây). Trục `update_time` (mốc nước worker) giữ nguyên. Có dòng nhật ký `neo lại N lần`.
+Test 11 ca mới trong `tiktok-order-search-sort.test.ts` (sàn giả, không DB): lát dưới trần; 3.300 đơn một lát → đủ 3.300 (bản cũ 2.500); đơn cùng giây ở chỗ neo; 12.000 đơn; update_time giữ hành vi cũ; sàn trả tăng dần → `truncated`; toàn đơn cùng giây → `truncated` và có dừng. Tệp 20 / 20 qua, `tsc --noEmit` sạch. CHƯA chạy trên gian thật.
+
+**Shopee / Lazada (đọc mã, CHƯA sửa, CHƯA đo gian nào):** Shopee trần 100 trang × 100 đơn cho CẢ lượt 90 ngày (`MAX_PAGES` trong `shopee/service.ts`, cửa sổ đi lùi từ hôm nay) → gian trên khoảng 111 đơn / ngày mất phần cũ nhất. Lazada trần 100 trang × 100 đơn một lượt, gom cả vào RAM rồi mới ghi. Cùng lỗi thiết kế: chạm trần là bỏ, cờ nạp lịch sử vẫn hạ.
+
+**Việc tiếp (chờ anh):**
+1. Push bản sửa TikTok.
+2. Sau khi lên bản: bật `historyBackfillPending` cho gian TikTok của khách (kéo lại 90 ngày đơn + bản kê; đơn đã có không đổi thì không ghi). Ước khoảng 1.100–1.400 lượt gọi TikTok (đơn ~400–500 trang + bản kê ~700–900 trang theo số dòng đã đo 21/12; em suy ra, không đếm trực tiếp), 30–40 phút. ⛔ em không tự bật.
+3. Lập danh sách gian TikTok khác bị hổng (gian có ngày 0 đơn kẹp giữa hai đoạn đông) — chưa làm.
+4. Shopee / Lazada: sửa cùng hướng (đọc tiếp thay vì bỏ) + worker không hạ cờ khi `truncated` — chưa làm, cần đo trước.

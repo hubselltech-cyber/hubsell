@@ -345,6 +345,71 @@ export function tiktokAscCoveredUpTo(updateTimes: number[], truncated: boolean):
 }
 
 /**
+ * Lượt đọc theo create_time MỚI → CŨ chạm trần trang: trả mốc `create_time_lt` để
+ * đọc TIẾP phần cũ hơn (= giây của đơn cũ nhất đã đọc + 1; +1 vì mốc mở, đơn cùng
+ * giây đọc lại một lần, upsert không đổi gì). Trả undefined = KHÔNG đọc tiếp được:
+ * chưa thấy create_time nào, sàn không trả đúng thứ tự giảm dần (không biết phần
+ * nào đã trọn), hoặc mốc không lùi (cả chuỗi trang cùng một giây).
+ * Thuần, không DB — test integrations/__tests__/tiktok-order-search-sort.test.ts.
+ */
+export function tiktokDescResumeBefore(createTimes: number[], currentTo: number): number | undefined {
+  if (createTimes.length === 0) return undefined;
+  for (let i = 1; i < createTimes.length; i++) {
+    if (createTimes[i] > createTimes[i - 1]) return undefined;
+  }
+  const next = createTimes[createTimes.length - 1] + 1;
+  return next < currentTo ? next : undefined;
+}
+
+/**
+ * Đọc TRỌN một lát thời gian của orders/search.
+ *
+ * 21/12/2026 — gian mới nối có hơn 2.500 đơn trong một lát 15 ngày (trần 50 trang
+ * × 50): bản cũ dừng ở trần rồi sang lát kế, PHẦN CŨ của lát mất hẳn, cờ nạp lịch
+ * sử vẫn hạ → báo cáo trống cả tuần (gian khách: hổng 6 → 13/12 và 25 → 28/11).
+ * Nay trục create_time (`resumable`) chạm trần thì neo lại ở đơn cũ nhất đã đọc và
+ * đọc tiếp tới khi sàn hết trang; mỗi chuỗi trang vẫn không quá `maxPages`. Không
+ * có trần tổng: dừng khi hết đơn hoặc khi mốc không lùi được (`truncated`).
+ * Trục update_time (mốc nước của worker) giữ nguyên: chạm trần là `truncated`,
+ * lượt sau đọc tiếp theo mốc.
+ * Không DB — `fetchPage` / `onPage` do nơi gọi đưa vào, test bằng trang giả.
+ */
+export async function readTiktokOrderSlice<T extends { create_time?: number }>(p: {
+  from: number;
+  to: number;
+  maxPages: number;
+  resumable: boolean;
+  fetchPage: (
+    win: { from: number; to: number },
+    pageToken: string | undefined
+  ) => Promise<{ orders?: T[]; next_page_token?: string }>;
+  onPage: (orders: T[]) => Promise<void>;
+}): Promise<{ pages: number; truncated: boolean; resumes: number }> {
+  let to = p.to;
+  let pages = 0;
+  let resumes = 0;
+  for (;;) {
+    let chainPages = 0;
+    let pageToken: string | undefined;
+    const createTimes: number[] = [];
+    do {
+      const data = await p.fetchPage({ from: p.from, to }, pageToken);
+      pages++;
+      chainPages++;
+      const orders = data.orders ?? [];
+      for (const o of orders) if (o.create_time) createTimes.push(o.create_time);
+      await p.onPage(orders);
+      pageToken = data.next_page_token || undefined;
+    } while (pageToken && chainPages < p.maxPages);
+    if (!pageToken) return { pages, truncated: false, resumes };
+    const next = p.resumable ? tiktokDescResumeBefore(createTimes, to) : undefined;
+    if (next === undefined) return { pages, truncated: true, resumes };
+    to = next;
+    resumes++;
+  }
+}
+
+/**
  * Ghi log HÌNH DẠNG payload thật (tên trường, không giá trị khách) — một lần
  * mỗi lượt đồng bộ, để đối chiếu parser với dữ liệu thật khi nối shop
  * (kế hoạch 16/09/2026). Tắt bằng TIKTOK_SHAPE_LOG=0 khi đã chốt.
@@ -411,7 +476,8 @@ export async function syncTiktokOrders(
   // Quét theo create_time (đồng bộ tay 90 ngày) CẮT LÁT 15 ngày, mỗi lát có trần
   // trang riêng — shop and.not.or 90 ngày = 2.719 đơn vượt trần 50 trang × 50
   // (16/09: lượt đầu dừng ở 2.500, ~200 đơn cũ nhất giữ trạng thái sai). Quét
-  // update_time (worker 2 ngày) giữ một lát.
+  // update_time (worker 2 ngày) giữ một lát. Lát 15 ngày tự nó vẫn có thể vượt
+  // trần (gian > 167 đơn/ngày) → readTiktokOrderSlice neo lại đọc tiếp (21/12).
   const SLICE_SEC = 15 * 24 * 60 * 60;
   const slices: { from: number; to: number }[] = [];
   if (opts.byUpdateTime || toSec - fromSec <= SLICE_SEC) {
@@ -444,26 +510,25 @@ export async function syncTiktokOrders(
   };
 
   for (const slice of slices) {
-  const timeFilter = opts.byUpdateTime
-    ? { updateTimeGe: slice.from, updateTimeLt: slice.to }
-    : { createTimeGe: slice.from, createTimeLt: slice.to };
-  let slicePages = 0;
-  let pageToken: string | undefined;
-  do {
-    const data = await fetchOrders({
-      accessToken,
-      shopCipher,
-      ...timeFilter,
-      ...tiktokOrderSearchSort(Boolean(opts.byUpdateTime), byWatermark),
-      pageSize: PAGE_SIZE,
-      pageToken,
-    });
-    result.pages++;
-    slicePages++;
-
+  const read = await readTiktokOrderSlice({
+    from: slice.from,
+    to: slice.to,
+    maxPages,
+    resumable: !opts.byUpdateTime,
+    fetchPage: (win, pageToken) =>
+      fetchOrders({
+        accessToken,
+        shopCipher,
+        ...(opts.byUpdateTime
+          ? { updateTimeGe: win.from, updateTimeLt: win.to }
+          : { createTimeGe: win.from, createTimeLt: win.to }),
+        ...tiktokOrderSearchSort(Boolean(opts.byUpdateTime), byWatermark),
+        pageSize: PAGE_SIZE,
+        pageToken,
+      }),
+    onPage: async (pageOrders) => {
     // Đơn đã có đọc MỘT câu cho cả trang rồi so trong RAM — đơn không khác thì
     // không mở giao dịch (12/10/2026, order-sync-write.ts).
-    const pageOrders = data.orders ?? [];
     const existingByCode = await fetchExistingOrdersByCode(
       prisma,
       channel.id,
@@ -503,10 +568,15 @@ export async function syncTiktokOrders(
         result.unchanged++; // chỉ điền bù ảnh dòng hàng, Order không đổi
       }
     }
-
-    pageToken = data.next_page_token || undefined;
-  } while (pageToken && slicePages < maxPages);
-  if (pageToken) result.truncated = true; // lát này còn trang chưa đọc
+    },
+  });
+  result.pages += read.pages;
+  if (read.truncated) result.truncated = true; // lát này còn trang chưa đọc
+  if (read.resumes > 0) {
+    console.log(
+      `[TikTok] "${channel.shopName}": lát create_time ${new Date(slice.from * 1000).toISOString()} → ${new Date(slice.to * 1000).toISOString()} vượt ${maxPages} trang — neo lại ${read.resumes} lần, ${read.truncated ? "VẪN CHƯA ĐỦ" : "đã đọc trọn"} (${read.pages} trang)`
+    );
+  }
   }
 
   // KIỂM CỬA SỔ (16/09): lượt quét update_time 2 ngày trả về 261/262 đơn — nghi

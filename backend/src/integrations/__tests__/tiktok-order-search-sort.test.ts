@@ -13,7 +13,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchOrders } from "../tiktok/client";
 import type { TikTokConfig } from "../tiktok/config";
 import { resetTiktokRateLimitLanes } from "../tiktok/rate-limit";
-import { tiktokAscCoveredUpTo, tiktokOrderSearchSort } from "../tiktok/service";
+import {
+  readTiktokOrderSlice,
+  tiktokAscCoveredUpTo,
+  tiktokDescResumeBefore,
+  tiktokOrderSearchSort,
+} from "../tiktok/service";
 
 const cfg: TikTokConfig = { appKey: "k", appSecret: "s", serviceId: "1", redirectUri: "https://x/cb" };
 const fetchSpy = vi.fn();
@@ -78,5 +83,134 @@ describe("fetchOrders — sort_field / sort_order nằm trên query", () => {
     const url = calledUrl();
     expect(url.searchParams.has("sort_field")).toBe(false);
     expect(url.searchParams.has("sort_order")).toBe(false);
+  });
+});
+
+// ============================================================
+// LÁT create_time VƯỢT TRẦN TRANG — 21/12/2026
+// Gian khách mới nối, hơn 2.500 đơn trong một lát 15 ngày: bản cũ dừng ở trần 50
+// trang × 50 rồi sang lát kế → phần CŨ của lát mất hẳn (hổng 6 → 13/12), cờ nạp
+// lịch sử vẫn hạ. Hợp đồng mới: trục create_time chạm trần thì neo lại ở đơn cũ
+// nhất đã đọc và đọc tiếp tới khi sàn hết trang; không tiến được thì báo
+// `truncated`, KHÔNG BAO GIỜ lặng lẽ coi là đủ. Sàn giả, không DB.
+// ============================================================
+type FakeOrder = { id: string; create_time: number };
+
+/** Sàn giả: lọc [from, to), trả theo create_time giảm dần (hoặc tăng dần), phân trang bằng token. */
+function fakeShop(orders: FakeOrder[], pageSize: number, sort: "DESC" | "ASC" = "DESC") {
+  const calls: { from: number; to: number; token: string | undefined }[] = [];
+  const fetchPage = async (win: { from: number; to: number }, token: string | undefined) => {
+    calls.push({ ...win, token });
+    const rows = orders
+      .filter((o) => o.create_time >= win.from && o.create_time < win.to)
+      .sort((a, b) => (sort === "DESC" ? b.create_time - a.create_time : a.create_time - b.create_time));
+    const start = token ? Number(token) : 0;
+    const end = start + pageSize;
+    return { orders: rows.slice(start, end), next_page_token: end < rows.length ? String(end) : "" };
+  };
+  return { fetchPage, calls };
+}
+
+/** N đơn rải đều từ `newest` lùi dần, mỗi đơn cách nhau `stepSec` giây. */
+const spread = (n: number, newest: number, stepSec: number): FakeOrder[] =>
+  Array.from({ length: n }, (_, i) => ({ id: `o${i}`, create_time: newest - i * stepSec }));
+
+async function readAll(shop: ReturnType<typeof fakeShop>, from: number, to: number, maxPages: number, resumable = true) {
+  const seen = new Set<string>();
+  let rowsRead = 0;
+  const r = await readTiktokOrderSlice<FakeOrder>({
+    from,
+    to,
+    maxPages,
+    resumable,
+    fetchPage: shop.fetchPage,
+    onPage: async (page) => {
+      rowsRead += page.length;
+      for (const o of page) seen.add(o.id);
+    },
+  });
+  return { ...r, seen, rowsRead };
+}
+
+describe("tiktokDescResumeBefore — mốc đọc tiếp khi lát create_time chạm trần", () => {
+  it("dãy giảm dần → giây của đơn cũ nhất + 1 (mốc mở, đọc lại đơn cùng giây)", () => {
+    expect(tiktokDescResumeBefore([900, 800, 800, 650], 1000)).toBe(651);
+  });
+  it("chưa thấy create_time nào → undefined", () => {
+    expect(tiktokDescResumeBefore([], 1000)).toBeUndefined();
+  });
+  it("sàn trả không giảm dần → undefined (không biết phần nào đã trọn)", () => {
+    expect(tiktokDescResumeBefore([900, 650, 700], 1000)).toBeUndefined();
+  });
+  it("mốc không lùi (cả chuỗi trang cùng giây với mốc cũ) → undefined, không lặp vô hạn", () => {
+    expect(tiktokDescResumeBefore([999, 999, 999], 1000)).toBeUndefined();
+  });
+});
+
+describe("readTiktokOrderSlice — đọc trọn một lát", () => {
+  const FROM = 1_000_000;
+  const TO = FROM + 15 * 86_400;
+
+  it("lát dưới trần → một chuỗi trang, không neo lại", async () => {
+    const shop = fakeShop(spread(120, TO - 1, 60), 50);
+    const r = await readAll(shop, FROM, TO, 50);
+    expect(r).toMatchObject({ truncated: false, resumes: 0, pages: 3 });
+    expect(r.seen.size).toBe(120);
+  });
+
+  it("ca gian khách: 3.300 đơn trong một lát, trần 50 trang × 50 → đọc đủ 3.300, không báo cắt", async () => {
+    const shop = fakeShop(spread(3300, TO - 1, 300), 50);
+    const r = await readAll(shop, FROM, TO, 50);
+    expect(r.truncated).toBe(false);
+    expect(r.resumes).toBe(1);
+    expect(r.seen.size).toBe(3300); // bản cũ dừng ở 2.500
+    // Chuỗi trang nào cũng không quá trần; lần neo lại mở cửa sổ mới, không mang token cũ.
+    const chains = shop.calls.filter((c) => c.token === undefined);
+    expect(chains).toHaveLength(2);
+    expect(chains[1].from).toBe(FROM);
+    expect(chains[1].to).toBeLessThan(TO);
+  });
+
+  it("nhiều đơn cùng một giây ngay chỗ neo → không sót đơn nào (đọc lại đơn cùng giây)", async () => {
+    // 2.498 đơn rải đều, rồi 10 đơn CÙNG giây vắt qua mép trang thứ 50, rồi 200 đơn cũ hơn.
+    const head = spread(2498, TO - 1, 100);
+    const sameSec = TO - 1 - 2498 * 100;
+    const mid: FakeOrder[] = Array.from({ length: 10 }, (_, i) => ({ id: `s${i}`, create_time: sameSec }));
+    const tail = spread(200, sameSec - 100, 100).map((o) => ({ ...o, id: `t${o.id}` }));
+    const shop = fakeShop([...head, ...mid, ...tail], 50);
+    const r = await readAll(shop, FROM, TO, 50);
+    expect(r.truncated).toBe(false);
+    expect(r.seen.size).toBe(2498 + 10 + 200);
+    expect(r.rowsRead).toBeGreaterThan(r.seen.size); // có đọc lại đơn cùng giây
+  });
+
+  it("gian rất lớn: 12.000 đơn trong lát → neo lại nhiều lần, vẫn đủ", async () => {
+    const shop = fakeShop(spread(12_000, TO - 1, 100), 50);
+    const r = await readAll(shop, FROM, TO, 50);
+    expect(r.truncated).toBe(false);
+    expect(r.seen.size).toBe(12_000);
+    expect(r.resumes).toBeGreaterThanOrEqual(4);
+  });
+
+  it("trục update_time (mốc nước) giữ hành vi cũ: chạm trần là truncated, không neo lại", async () => {
+    const shop = fakeShop(spread(3300, TO - 1, 300), 50);
+    const r = await readAll(shop, FROM, TO, 50, false);
+    expect(r).toMatchObject({ truncated: true, resumes: 0, pages: 50 });
+    expect(r.seen.size).toBe(2500);
+  });
+
+  it("sàn trả TĂNG dần dù xin giảm dần → truncated (không lặng lẽ coi là đủ)", async () => {
+    const shop = fakeShop(spread(3300, TO - 1, 300), 50, "ASC");
+    const r = await readAll(shop, FROM, TO, 50);
+    expect(r.truncated).toBe(true);
+    expect(r.resumes).toBe(0);
+  });
+
+  it("hơn một chuỗi trang toàn đơn cùng một giây → truncated, có dừng", async () => {
+    const same: FakeOrder[] = Array.from({ length: 300 }, (_, i) => ({ id: `x${i}`, create_time: TO - 10 }));
+    const shop = fakeShop(same, 50);
+    const r = await readAll(shop, FROM, TO, 2);
+    expect(r.truncated).toBe(true);
+    expect(r.pages).toBeLessThanOrEqual(4);
   });
 });
