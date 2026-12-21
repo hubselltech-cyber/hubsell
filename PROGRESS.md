@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 21/12 (2) — KHẢO SÁT "Tạo Flash Sale tự động" 3 sàn — anh: "kiểm tra một cách nghiêm túc, kỹ xem có các API hỗ trợ không? Và Hubsell có thể làm gì để hiệu quả hơn không?" — CHỈ TÀI LIỆU, chưa code, chưa commit
+## Phiên 21/12 (2) — KHẢO SÁT "Tạo Flash Sale tự động" 3 sàn — anh: "kiểm tra một cách nghiêm túc, kỹ xem có các API hỗ trợ không? Và Hubsell có thể làm gì để hiệu quả hơn không?" — sổ khảo sát + script đo chỉ đọc, chưa có mã tính năng; commit `9710f94b` (anh: "Commit đi em"), CHƯA push, script CHƯA chạy trên gian thật
 
 - Sổ: [docs/FLASH-SALE-TU-DONG-KHAO-SAT.md](docs/FLASH-SALE-TU-DONG-KHAO-SAT.md). Cả 3 sàn có API tạo Flash Sale của shop: Shopee `ShopFlashSale` (11 lệnh, tài liệu ghi app ERP System gọi được), TikTok `activity_type = FLASHSALE` + Republish (cần bật scope Promotion Modify, gian phải Kết nối lại), Lazada `Store Flash Sale` (6 lệnh, tài liệu mỏng, chưa rõ quyền).
 - ShipXanh công khai chỉ ghi Shopee + TikTok (không Lazada); BigSeller cũng vậy, khóa ở gói VIP.
