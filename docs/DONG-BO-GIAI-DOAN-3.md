@@ -1064,7 +1064,7 @@ Anh đúng: sửa 2 middleware (8.8) chỉ chặn web tự thoát, không làm n
   `admin/investor-report` 13,9 s (trang HQ — 4 câu đếm toàn bảng ở 8.12), `finance/cash-flow/refresh` 6,5–16,1 s (3 lượt),
   `quang-cao/shopee` +25…+39 MB / lượt (đã qua lớp 2a).
 
-## 9. Lỗi 21/12/2026 — nạp lịch sử gian mới SÓT ĐƠN khi một lát 15 ngày có hơn 2.500 đơn (TikTok LIVE 20:17 21/12 `9d11b7b9`; gian khách ĐÃ nạp lại xong 20:49, 90 ngày không còn ngày hổng; Shopee / Lazada cùng kiểu trần, CHƯA sửa)
+## 9. Lỗi 21/12/2026 — nạp lịch sử gian mới SÓT ĐƠN khi một lát 15 ngày có hơn 2.500 đơn (TikTok LIVE 20:17 21/12 `9d11b7b9`; gian khách ĐÃ nạp lại xong 20:49, 90 ngày không còn ngày hổng; Shopee / Lazada + worker: ĐÃ sửa ở máy 21/12 tối, commit CHƯA push, CHƯA chạy gian thật — xem cuối mục)
 
 **Triệu chứng.** Khách Trọng Nghĩa Bánh Tráng gửi video Báo cáo dòng tiền, lọc TikTok từng ngày 07 → 10/12: Tổng giá trị SP 0đ / 0 đơn (ngày 08/12 có 1 đơn 92.150đ) trong khi chi phí quảng cáo vẫn 2,4–3,8 triệu / ngày.
 
@@ -1081,13 +1081,13 @@ Anh đúng: sửa 2 middleware (8.8) chỉ chặn web tự thoát, không làm n
 **Bản sửa TikTok (LIVE 20:17 21/12 `9d11b7b9`).** Thêm `readTiktokOrderSlice` + `tiktokDescResumeBefore`: trục `create_time` chạm trần thì neo lại ở giây của đơn cũ nhất đã đọc (+1 vì mốc mở, đơn cùng giây đọc lại, upsert không đổi) và đọc tiếp tới khi sàn hết trang. Mỗi chuỗi trang vẫn ≤ 50 trang; KHÔNG thêm trần tổng. Dừng + báo `truncated` khi: sàn không trả đúng thứ tự giảm dần, hoặc mốc không lùi (cả chuỗi trang cùng một giây). Trục `update_time` (mốc nước worker) giữ nguyên. Có dòng nhật ký `neo lại N lần`.
 Test 11 ca mới trong `tiktok-order-search-sort.test.ts` (sàn giả, không DB): lát dưới trần; 3.300 đơn một lát → đủ 3.300 (bản cũ 2.500); đơn cùng giây ở chỗ neo; 12.000 đơn; update_time giữ hành vi cũ; sàn trả tăng dần → `truncated`; toàn đơn cùng giây → `truncated` và có dừng. Tệp 20 / 20 qua, `tsc --noEmit` sạch. CHƯA chạy trên gian thật.
 
-**Shopee / Lazada (đọc mã, CHƯA sửa, CHƯA đo gian nào):** Shopee trần 100 trang × 100 đơn cho CẢ lượt 90 ngày (`MAX_PAGES` trong `shopee/service.ts`, cửa sổ đi lùi từ hôm nay) → gian trên khoảng 111 đơn / ngày mất phần cũ nhất. Lazada trần 100 trang × 100 đơn một lượt, gom cả vào RAM rồi mới ghi. Cùng lỗi thiết kế: chạm trần là bỏ, cờ nạp lịch sử vẫn hạ.
+**Shopee / Lazada (hiện trạng lúc phát hiện — ĐÃ sửa ở máy, xem "Bản sửa Shopee + Lazada + worker" cuối mục; CHƯA đo gian nào):** Shopee trần 100 trang × 100 đơn cho CẢ lượt 90 ngày (`MAX_PAGES` trong `shopee/service.ts`, cửa sổ đi lùi từ hôm nay) → gian trên khoảng 111 đơn / ngày mất phần cũ nhất. Lazada trần 100 trang × 100 đơn một lượt, gom cả vào RAM rồi mới ghi. Cùng lỗi thiết kế: chạm trần là bỏ, cờ nạp lịch sử vẫn hạ.
 
 **Việc tiếp (chờ anh):**
 1. ~~Push bản sửa TikTok~~ — xong, xem "Lên bản + nạp lại" bên dưới.
 2. ~~Bật cờ nạp lại~~ — xong 20:49, kết quả bên dưới. Ước tính lúc trước: bật `historyBackfillPending` cho gian TikTok của khách (kéo lại 90 ngày đơn + bản kê; đơn đã có không đổi thì không ghi). Ước khoảng 1.100–1.400 lượt gọi TikTok (đơn ~400–500 trang + bản kê ~700–900 trang theo số dòng đã đo 21/12; em suy ra, không đếm trực tiếp), 30–40 phút. ⛔ em không tự bật.
 3. Lập danh sách gian TikTok khác bị hổng (gian có ngày 0 đơn kẹp giữa hai đoạn đông) — chưa làm.
-4. Shopee / Lazada: sửa cùng hướng (đọc tiếp thay vì bỏ) + worker không hạ cờ khi `truncated` — chưa làm, cần đo trước.
+4. ~~Shopee / Lazada: sửa cùng hướng (đọc tiếp thay vì bỏ) + worker không hạ cờ khi `truncated`~~ — mã + test xong ở máy 21/12 tối, CHƯA push, CHƯA đo gian thật; xem cuối mục.
 
 **Lên bản + nạp lại gian khách (anh: "Push và nạp lại", 21/12 tối).**
 - Trước khi push: `npm run build` sạch; bộ `src/integrations/__tests__` + `src/workers` (bỏ tệp `-db`) 1.685 qua, 1 đỏ: `no-module-state.test.ts` báo `health-watch.ts:25 let lastAttemptAt` chưa có trong danh sách cho phép — có từ commit `0f481ca9` (đã ở origin từ trước), không thuộc việc này, CHƯA sửa.
@@ -1104,6 +1104,48 @@ Test 11 ca mới trong `tiktok-order-search-sort.test.ts` (sàn giả, không DB
   - Sổ cái 07 → 10/12 (đơn / đã quyết toán / Tổng giá trị SP / hoa hồng liên kết): 221 / 220 / 16.179.925 / 813.789 · 250 / 250 / 18.671.891 / 847.810 · 360 / 358 / 22.216.517 / 1.016.882 · 377 / 373 / 30.116.571 / 1.293.388.
   - **Còn hổng, NGOÀI 90 ngày:** 08 → 15/09 không có đơn nào, trước 01/09 cũng không — phần này do lượt kéo 120 ngày bằng bản cũ lúc 20:05 → 20:20 đưa về dở. Bấm "Đồng bộ đơn" tay bây giờ (bản mới) sẽ lấp; em CHƯA bấm.
   - CHƯA mở Báo cáo dòng tiền bằng tài khoản khách để nhìn; số trên đọc từ sổ cái mà báo cáo dùng.
+
+**Bản sửa Shopee + Lazada + worker (21/12 tối, phiên riêng; commit ở máy, CHƯA push, CHƯA chạy trên gian thật nào, KHÔNG đụng production).**
+
+Gốc chung của ba sàn: lấy trần KHỐI LƯỢNG (số trang) làm chốt chặn VÒNG LẶP, chạm là bỏ; và worker coi "không lỗi" là "đủ". Sửa thiết kế, không nâng số trần (hai hằng `MAX_PAGES` = 100 giữ nguyên).
+
+Tài liệu sàn đọc 21/12 (đường JSON công khai, chỉ đọc tài liệu, không gọi API gian nào):
+- Shopee `v2.order.get_order_list`: KHÔNG ghi thứ tự trả đơn; phân trang bằng `cursor` / `next_cursor` (ví dụ trong tài liệu là `"20"`), không ghi giới hạn độ sâu; cửa sổ ≤ 15 ngày. Danh sách chỉ có `order_sn`, không có thời điểm tạo.
+- Lazada `/orders/get`: có `created_before` ("before or on"), `sort_by` (`created_at` / `updated_at`), `sort_direction`; `offset` không ghi trần (có mã lỗi "E014 Invalid Offset"); phản hồi có `countTotal` (tổng đơn theo bộ lọc) — mới đọc tài liệu, CHƯA soi payload thật.
+
+Thiết kế (mỗi sàn theo đúng thứ sàn cam kết trong tài liệu):
+
+| | Shopee | Lazada |
+|---|---|---|
+| Hàm thuần mới | `readShopeeOrderRange` (`shopee/service.ts`) | `readLazadaOrderList` + `lazadaDescResumeBefore` (`lazada/service.ts`) |
+| Trục ngày tạo (nạp lịch sử, "Đồng bộ đơn" tay) | Đi theo con trỏ tới khi sàn báo hết trang, cửa sổ 15 ngày nào cũng đọc. KHÔNG dựa vào thứ tự sàn trả (chưa đo, tài liệu không ghi) | Chạm 100 trang thì neo `created_before` = giây của đơn cũ nhất đã đọc + 1, đọc tiếp từ offset 0 (như TikTok). Offset không sâu hơn mức bản cũ đã dùng (9.900) |
+| Không có trần tổng; dừng + `truncated` khi | Sàn báo còn trang mà không đưa con trỏ · con trỏ lặp · 100 trang LIÊN TIẾP không có mã đơn nào mới. Cửa sổ hỏng thì các cửa sổ cũ hơn VẪN đọc | Sàn trả không giảm dần · mốc không lùi (cả chuỗi 100 trang cùng một giây) · không đọc được ngày tạo |
+| Bộ nhớ | Mã đơn đã thấy giữ theo TỪNG cửa sổ 15 ngày (bỏ khi sang cửa sổ kế); mã lặp không lấy chi tiết lần hai; không còn gom `changedOrderCodes` ở trục ngày tạo | Trang nào đọc xong ghi ngay (trước: gom cả lượt vào RAM) |
+| Trục biến động (mốc nước worker, `routes/orders.ts`, `routes/warehouse.ts`) | GIỮ NGUYÊN: trần 100 trang cả lượt, chạm là `truncated` | GIỮ NGUYÊN: trần 100 trang, chạm là `truncated`; vẫn đọc hết danh sách rồi mới ghi (đơn đổi giữa lượt rời khỏi cửa sổ `update_before` làm trang sau dồn lên — đọc nhanh thì ít hụt dòng ở biên trang) |
+
+Vì sao Shopee không neo theo thời gian như TikTok / Lazada: neo cần biết sàn trả giảm dần, mà Shopee không cam kết và chưa đo; đi theo con trỏ thì đúng với mọi thứ tự (H2 18/10: "đọc hết trang là đủ, không cần thứ tự"). Con số 100 ở Shopee nay chỉ đếm trang KHÔNG TIẾN — dùng lại hằng có sẵn, không thêm ngưỡng mới.
+
+Worker (`order-auto-sync.ts` + hàm thuần `historyBackfillVerdict` ở `services/sync-schedule.ts`): lượt nạp lịch sử đọc đơn `truncated` thì GIỮ cờ `historyBackfillPending` (áp cho cả ba sàn, gồm TikTok). Chống lặp vô hạn bằng bộ đếm có sẵn `historyBackfillAttempts`: lượt chưa đủ không đưa bộ đếm về 0, nên đếm chung với lượt sập; quá `HISTORY_BACKFILL_MAX_ATTEMPTS` (3, số có từ 21/10) lần liên tiếp thì hạ cờ kèm dòng cảnh báo có mã gian + từ khóa "CHƯA ĐỦ". Lượt lỗi (token, sàn chập chờn) như cũ: giữ cờ, bộ đếm về 0. Đường mốc nước `update_time` không đổi dòng nào. Đây vẫn là cách tạm cho tới lát 3.10 (mục 10.3: chế độ mốc bỏ nhánh "quá 3 lần thì hạ cờ").
+
+Số lượt gọi sàn (tính trước, chưa đo):
+- Gian dưới trần cũ (≤ 10.000 đơn / 90 ngày): dãy lượt gọi Y NGUYÊN trước đây, không thêm lượt nào.
+- Gian lớn hơn: chỉ thêm đúng phần trước đây bị bỏ. Mỗi 100 đơn = 1 lượt danh sách + 2 lượt chi tiết / dòng hàng (cả hai sàn). Ví dụ 300 đơn / ngày × 90 ngày = 27.000 đơn → khoảng 810 lượt (bản cũ 300 lượt và mất 17.000 đơn). Gian 12.000 đơn / ngày = 1,08 triệu đơn → khoảng 32.400 lượt trong MỘT lượt worker (điểm yếu mục 10.1, lát 3.10 xử lý).
+- Lazada mỗi lần neo đọc lại vài đơn cùng giây ở chỗ nối. Lượt nạp lịch sử `truncated` bị nạp lại tối đa 2 lần nữa (chỉ khi sàn trả bất thường).
+- Không thêm lượt gọi định kỳ nào.
+
+Test (sàn giả, không DB, không gọi sàn): `shopee-order-read.test.ts` 12 ca — 27.000 đơn / 90 ngày đủ 27.000 (bản cũ 10.000); một cửa sổ 25.005 đơn; sàn trả cũ trước / lộn xộn vẫn đủ; mã lặp chỉ xử lý một lần; ba kiểu vòng lặp đều dừng + `truncated`; cửa sổ hỏng không làm bỏ cửa sổ cũ hơn; trục update_time y như cũ. `lazada-order-read.test.ts` 18 ca — 27.000 và 120.000 đơn đủ; đơn cùng giây ở chỗ neo không sót dù sàn hiểu `created_before` đóng hay mở; onPage không bao giờ nhận quá một trang; sàn trả tăng dần / toàn đơn cùng giây / không có ngày tạo → `truncated`; trục biến động y như cũ; `created_before` có mặt trên yêu cầu. `order-auto-sync-schedule.test.ts` thêm 7 ca cho `historyBackfillVerdict` (chưa đủ thì giữ cờ; sàn trả chưa đủ mãi thì nạp lại đúng 3 lượt rồi dừng). `npx tsc --noEmit` + `npm run build` (backend) sạch.
+
+CHƯA đo / CHƯA kiểm (phải nói rõ trước khi push):
+1. Chưa chạy trên gian Shopee / Lazada thật nào; chưa biết gian nào đang hổng (chưa lập danh sách, chưa đo production).
+2. Shopee: con trỏ đi sâu hơn 100 trang trong MỘT cửa sổ — tài liệu không cấm, chưa thấy trên gian thật. Sàn từ chối thì lượt báo LỖI (không im lặng), cờ giữ.
+3. Shopee: thứ tự `get_order_list` trả về — vẫn chưa đo (bản sửa không cần).
+4. Lazada: `created_before` chưa gọi thật lần nào (định dạng thời gian dùng cùng kiểu `update_before` đang chạy ở đường mốc nước); sàn có trả đúng giảm dần theo ngày tạo qua nhiều trang offset không — sai thì bộ đọc báo `truncated`, không coi là đủ.
+5. Thời gian một lượt với gian lớn, tải ghi DB, và khóa `syncLockedAt` quá 15 phút (`LOCK_STALE_MS`) khi có hơn một tiến trình worker — chưa kiểm số tiến trình worker đang chạy.
+6. Nút "Đồng bộ đơn" tay của Shopee / Lazada nay cũng đọc tới hết trong request web (như TikTok sau bản vá; mục 10.1, 10.7).
+7. Lazada: đồng bộ lô có tác động tồn kho cho đơn TẠO MỚI (có từ trước, `applyLazadaStockTx`); lượt nạp lịch sử nay tạo được nhiều đơn cũ hơn ở gian lớn — chưa soi ảnh hưởng với gian đã nối kho.
+8. Bộ test rộng có 1 ca đỏ CÓ SẴN (`no-module-state` báo `health-watch.ts`), không thuộc việc này, chưa sửa.
+
+Cho lát 3.10 (mục 10.6, 10.13): Lazada neo giữa lượt được bằng `created_before`; Shopee KHÔNG có mốc thời gian để dừng giữa cửa sổ (danh sách không có ngày tạo, thứ tự chưa biết) → dừng giữa cửa sổ Shopee phải theo luật chia đôi cửa sổ, hoặc phải đo thứ tự trước. Lazada có `countTotal` trong tài liệu (chưa soi payload).
 
 ## 10. Lát 3.10 — Mốc nạp lịch sử (ĐỀ XUẤT 21/12/2026 — anh Trung duyệt HƯỚNG 21/12 tối: "Viết thiết kế"; CHƯA viết mã; các con số là mặc định tự chọn, chờ anh chốt ở 10.12)
 
@@ -1173,7 +1215,7 @@ Lượt nạp là MỘT TẦNG THÊM trong `processChannel`, chạy sau tầng n
 |---|---|---|---|
 | Trục / trang | `create_time`, 50 đơn | `create_time`, 100 đơn, cửa sổ ≤ 15 ngày | ngày tạo, 100 đơn, phân trang offset |
 | Thứ tự sàn trả | Giảm dần khi gửi sort (đo 24 / 24 gian 18/10) | **Chưa đo** | Đã đổi sang mới → cũ ở lát 3.1; **chưa đo lại cho trục ngày tạo** |
-| Neo giữa cửa sổ | Có sẵn (`tiktokDescResumeBefore`) | Theo kết quả phiên Shopee + Lazada 21/12; không chắc thứ tự thì dùng luật chia đôi cửa sổ | Như Shopee; bỏ việc gom cả lượt vào RAM |
+| Neo giữa cửa sổ | Có sẵn (`tiktokDescResumeBefore`) | Phiên Shopee + Lazada 21/12 (cuối mục 9): chưa có cách neo theo thời gian, bản vá đi theo con trỏ tới hết cửa sổ → lát này dùng luật chia đôi cửa sổ | Có `lazadaDescResumeBefore` (cuối mục 9, chưa chạy gian thật); đã bỏ gom cả lượt vào RAM ở trục ngày tạo |
 | Sàn có trả tổng số đơn | Có trường `total_count` | Không | Chưa xác nhận |
 
 Vòng đọc "tới hết" của bản vá mục 9 (và của phiên Shopee + Lazada) KHÔNG bỏ: nhận thêm tham số ngân sách trang và trả mốc dừng — thành vòng trong của một lượt.
@@ -1228,7 +1270,7 @@ Ghi đơn theo lô (thay mỗi đơn một giao dịch) là việc RIÊNG, chỉ
 
 ### 10.13 Chưa chắc — phải đo / đọc trước khi viết mã
 
-- Thứ tự Shopee `get_order_list` trả về theo `create_time` (chờ kết quả phiên Shopee + Lazada).
+- Thứ tự Shopee `get_order_list` trả về theo `create_time` — phiên Shopee + Lazada 21/12: tài liệu không ghi, vẫn CHƯA đo (cuối mục 9).
 - Lazada theo ngày tạo có trả mới → cũ ổn định qua các trang offset không.
 - `total_count` của TikTok có theo bộ lọc thời gian không.
 - Dòng bản kê Shopee / Lazada có thời điểm tạo đơn để lọc "đơn lạ trong phạm vi đích" không.

@@ -243,6 +243,12 @@ export interface LazadaOrderListParams {
   /** Mốc ISO 8601 — chỉ lấy đơn TẠO sau thời điểm này. */
   createdAfter?: string;
   /**
+   * Mốc ISO 8601 trên của trục ngày tạo (đi cùng createdAfter; tài liệu: "before or
+   * on") — lượt nạp lịch sử chạm trần trang thì neo lại ở đây để đọc tiếp phần cũ
+   * hơn (readLazadaOrderList, 21/12/2026). Bỏ trống = tới hiện tại.
+   */
+  createdBefore?: string;
+  /**
    * Mốc ISO 8601 — lấy đơn có BIẾN ĐỘNG (đổi trạng thái, kể cả sàn báo hoàn)
    * sau thời điểm này. Ưu tiên hơn createdAfter khi truyền cả hai: worker nền
    * quét trục update để bắt đơn cũ vừa chuyển "đang hoàn".
@@ -271,7 +277,10 @@ export async function getOrders(
             update_after: params.updatedAfter!,
             ...(params.updatedBefore ? { update_before: params.updatedBefore } : {}),
           }
-        : { created_after: params.createdAfter! }),
+        : {
+            created_after: params.createdAfter!,
+            ...(params.createdBefore ? { created_before: params.createdBefore } : {}),
+          }),
       offset: String(params.offset ?? 0),
       limit: String(params.limit ?? 100),
       sort_by: byUpdate ? "updated_at" : "created_at",

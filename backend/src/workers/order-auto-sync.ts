@@ -89,6 +89,7 @@ import {
   ADS_SYNC_DAYS_BACK,
   HISTORY_BACKFILL_DAYS,
   HISTORY_BACKFILL_MAX_ATTEMPTS,
+  historyBackfillVerdict,
 } from "../services/sync-schedule";
 import { runAdsHistory, runAdsPulse, type AdsPulseResult } from "./ads-tiers";
 import { ADS_CADENCE } from "../config/ads-cadence";
@@ -316,14 +317,17 @@ async function processChannel(channel: Channel): Promise<void> {
   // Gian VỪA NỐI API (historyBackfillPending, đặt lúc tạo Channel): lượt đầu kéo
   // trọn HISTORY_BACKFILL_DAYS ngày đơn + đối soát phí thật — ép tầng giờ chạy
   // ngay, không đợi hạn. Hạ cờ CHỈ khi cả hai lượt xong không lỗi (token hỏng,
-  // sàn chập chờn → lượt sau thử lại). Sự cố 23/09: ANO Official nối xong, đơn
+  // sàn chập chờn → lượt sau thử lại) VÀ lượt đọc đơn không dừng non (21/12/2026,
+  // historyBackfillVerdict). Sự cố 23/09: ANO Official nối xong, đơn
   // T7 sàn đã trả nhưng bản kê chỉ quét 7 ngày → Kiểm toán báo oan 44 đơn.
   let backfill = channel.historyBackfillPending;
   // ĐẾM LẦN SẬP (21/10/2026): tiến trình chết giữa lượt backfill (OOM) thì khối
   // finally không chạy, cờ không hạ, lượt sau làm lại y hệt → vòng lặp sập. Tăng
   // bộ đếm TRƯỚC khi chạy (ghi bền), về 0 trong finally (lượt kết thúc êm, xong hay
-  // lỗi đều về 0 — lỗi token/sàn vẫn thử lại mãi như cũ). Số > 0 lúc nhặt gian =
-  // các lượt trước sập; quá trần thì hạ cờ, chạy nhịp thường.
+  // lỗi đều về 0 — lỗi token/sàn vẫn thử lại mãi như cũ). Lượt đọc đơn CHƯA ĐỦ
+  // (truncated) cũng không về 0 (21/12/2026): giữ cờ để nạp lại, nhưng đếm chung
+  // với lượt sập để không lặp vô hạn. Số > 0 lúc nhặt gian = các lượt trước sập
+  // hoặc chưa đủ; quá trần thì hạ cờ, chạy nhịp thường.
   let backfillGaveUp = false;
   if (backfill) {
     const attempt = channel.historyBackfillAttempts + 1;
@@ -331,7 +335,7 @@ async function processChannel(channel: Channel): Promise<void> {
       backfill = false;
       backfillGaveUp = true;
       console.warn(
-        `[Auto-sync] Gian mới "${channel.shopName}": lượt nạp lịch sử ${HISTORY_BACKFILL_DAYS} ngày sập giữa chừng ${channel.historyBackfillAttempts} lần liên tiếp — HẠ CỜ, chuyển nhịp thường; phần lịch sử thiếu bù bằng mốc nước hoặc nút Đồng bộ tay`
+        `[Auto-sync] Gian mới "${channel.shopName}" (${channel.id}): lượt nạp lịch sử ${HISTORY_BACKFILL_DAYS} ngày sập giữa chừng hoặc đọc đơn CHƯA ĐỦ ${channel.historyBackfillAttempts} lần liên tiếp — HẠ CỜ, chuyển nhịp thường; lịch sử CÒN THIẾU, phải soi nhật ký "CHƯA ĐỦ" của gian rồi nạp lại bằng nút Đồng bộ tay`
       );
     } else {
       // Best-effort: ghi hỏng thì vẫn chạy lượt (ngoài try/finally — không được
@@ -354,6 +358,7 @@ async function processChannel(channel: Channel): Promise<void> {
   if (backfill || rebuild) tiers.hourly = true;
   let changed = false;
   let ordersOk = false;
+  let ordersTruncated = false;
   let settlementsOk = false;
   let adsSynced = false;
   let pulse: AdsPulseResult | null = null;
@@ -369,6 +374,7 @@ async function processChannel(channel: Channel): Promise<void> {
     const fast = await runFastTier(channel, { deep: tiers.hourly, backfill });
     changed = fast.changed;
     ordersOk = fast.ordersOk;
+    ordersTruncated = fast.ordersTruncated;
     watermark = fast.watermark;
     // Hai tầng ads: chỉ khi đường lui ADS_LANE=0 (dueTiers đã trả false khi làn Ads riêng đang chạy).
     // XUNG ads trước tầng giờ: cảnh báo tiền là thứ cần sớm nhất trong lượt.
@@ -381,7 +387,8 @@ async function processChannel(channel: Channel): Promise<void> {
     const now = Date.now();
     const fast = nextFastSchedule(channel.syncBackoffLevel, changed, cadence);
     const adsFresh = adsSynced || pulse?.synced === true;
-    const backfillDone = backfill && ordersOk && settlementsOk;
+    const verdict = historyBackfillVerdict({ ordersOk, settlementsOk, ordersTruncated });
+    const backfillDone = backfill && verdict.done;
     const rebuildDone = rebuild && settlementsOk;
     if (rebuildDone) {
       console.log(`[Auto-sync] Gian "${channel.shopName}": đã dựng lại sao kê từ toàn bộ bản kê, hạ cờ`);
@@ -389,6 +396,10 @@ async function processChannel(channel: Channel): Promise<void> {
     if (backfillDone) {
       console.log(
         `[Auto-sync] Gian mới "${channel.shopName}": đã kéo trọn ${HISTORY_BACKFILL_DAYS} ngày đơn + đối soát, hạ cờ backfill`
+      );
+    } else if (backfill && !verdict.resetAttempts) {
+      console.warn(
+        `[Auto-sync] Gian mới "${channel.shopName}" (${channel.id}): lượt nạp lịch sử đọc đơn CHƯA ĐỦ — GIỮ cờ backfill, lượt sau nạp lại (lần ${channel.historyBackfillAttempts + 1}/${HISTORY_BACKFILL_MAX_ATTEMPTS})`
       );
     }
     await prisma.channel
@@ -411,8 +422,9 @@ async function processChannel(channel: Channel): Promise<void> {
           ...(adsSynced ? { adsBackfillPending: false } : {}),
           ...(backfillDone ? { historyBackfillPending: false } : {}),
           ...(backfillGaveUp ? { historyBackfillPending: false } : {}),
-          // Lượt backfill kết thúc êm (xong hay lỗi) → bộ đếm sập về 0.
-          ...(backfill || backfillGaveUp ? { historyBackfillAttempts: 0 } : {}),
+          // Lượt backfill kết thúc êm (xong hay lỗi) → bộ đếm sập về 0. Lượt đọc đơn
+          // CHƯA ĐỦ giữ nguyên số đã tăng lúc nhặt → quá trần thì nhánh trên hạ cờ.
+          ...((backfill && verdict.resetAttempts) || backfillGaveUp ? { historyBackfillAttempts: 0 } : {}),
           ...(rebuildDone ? { settlementRebuildPending: false } : {}),
           // Mốc nước (lát 3.2) ghi cùng câu UPDATE lịch — không thêm câu lệnh nào.
           ...(watermark ?? {}),
@@ -430,8 +442,10 @@ async function processChannel(channel: Channel): Promise<void> {
  * im lặng; nay mọi lượt đọc (đơn, yêu cầu hoàn) đều báo một dòng cùng từ khóa
  * "CHƯA ĐỦ". Nạp tiếp phần còn thiếu là việc của mốc nước từng gian (lát 3.2):
  * mốc không tiến khi chưa đủ, lượt sau đọc tiếp. Lượt nạp lịch sử gian mới chưa
- * đủ vẫn hạ cờ backfill (giữ hành vi cũ) — giữ cờ thì mỗi lượt lại nạp 90 ngày
- * và lại chạm cùng một chốt; phần thiếu cũng do lát 3.2 bù.
+ * đủ thì GIỮ cờ backfill, tối đa HISTORY_BACKFILL_MAX_ATTEMPTS lượt liên tiếp
+ * (21/12/2026, services/sync-schedule.ts historyBackfillVerdict) — trước đó hạ cờ
+ * luôn với lý do "lát 3.2 bù", nhưng mốc nước chỉ quét trục update_time từ lúc
+ * nối gian, KHÔNG bù được đơn cũ chưa từng đọc.
  */
 function warnIfIncomplete(
   channel: Channel,
@@ -450,9 +464,11 @@ function warnIfIncomplete(
 async function runFastTier(
   channel: Channel,
   opts: { deep: boolean; backfill?: boolean }
-): Promise<{ changed: boolean; ordersOk: boolean; watermark: WatermarkWrite | null }> {
+): Promise<{ changed: boolean; ordersOk: boolean; ordersTruncated: boolean; watermark: WatermarkWrite | null }> {
   let changed = false;
   let ordersOk = false;
+  /** Lượt đọc đơn dừng non (còn đơn chưa đọc) — lượt nạp lịch sử dựa vào đây để giữ cờ. */
+  let ordersTruncated = false;
   /** Hai cột mốc nước cần ghi sau lượt đơn (null = không ghi: backfill / lỗi / đường lui). */
   let watermark: WatermarkWrite | null = null;
   // Cửa sổ đọc của lượt — tính TRƯỚC khi gọi sàn (now0 là lúc bắt đầu, không phải lúc xong).
@@ -470,6 +486,7 @@ async function runFastTier(
         ? await syncShopeeOrders(channel, window)
         : await syncShopeeOrders(channel, { daysBack: HISTORY_BACKFILL_DAYS });
       changed = r.created > 0 || r.updated > 0;
+      ordersTruncated = r.truncated;
       escrowCodes.push(...r.changedOrderCodes);
       warnIfIncomplete(channel, "đơn", r, opts.backfill);
       if (plan) watermark = nextWatermark(plan, r);
@@ -485,6 +502,7 @@ async function runFastTier(
         ? await syncTiktokOrders(channel, window)
         : await syncTiktokOrders(channel, { daysBack: HISTORY_BACKFILL_DAYS });
       changed = r.created > 0 || r.updated > 0;
+      ordersTruncated = r.truncated;
       warnIfIncomplete(channel, "đơn", r, opts.backfill);
       if (plan) watermark = nextWatermark(plan, r);
       if (r.created > 0) {
@@ -497,6 +515,7 @@ async function runFastTier(
         ? await syncLazadaOrders(channel, window)
         : await syncLazadaOrders(channel, { daysBack: HISTORY_BACKFILL_DAYS });
       changed = r.created > 0 || r.updated > 0;
+      ordersTruncated = r.truncated;
       warnIfIncomplete(channel, "đơn", r, opts.backfill);
       if (plan) watermark = nextWatermark(plan, r);
       if (r.created > 0) {
@@ -601,7 +620,7 @@ async function runFastTier(
     }
     // Các khối dưới (phí ước tính escrow, tracking backfill, hóa đơn người mua)
     // là API riêng của Shopee — TikTok dừng ở đây.
-    return { changed, ordersOk, watermark };
+    return { changed, ordersOk, ordersTruncated, watermark };
   }
 
   if (channel.channelName === ChannelName.LAZADA) {
@@ -623,7 +642,7 @@ async function runFastTier(
         (err as Error).message
       );
     }
-    return { changed, ordersOk, watermark };
+    return { changed, ordersOk, ordersTruncated, watermark };
   }
 
   // ---------- Shopee ----------
@@ -716,7 +735,7 @@ async function runFastTier(
       (err as Error).message
     );
   }
-  return { changed, ordersOk, watermark };
+  return { changed, ordersOk, ordersTruncated, watermark };
 }
 
 // ============================================================

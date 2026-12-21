@@ -418,7 +418,11 @@ function toResult(c: Channel, isNew: boolean): ShopeeConnectResult {
 const ORDER_LIST_PAGE_SIZE = 100;
 const ORDER_DETAIL_BATCH = 50; // Shopee cho tối đa 50 order_sn/lần lấy chi tiết
 const WINDOW_SEC = 15 * 24 * 60 * 60; // Shopee giới hạn ≤15 ngày mỗi lần get_order_list
-const MAX_PAGES = 100; // chốt chặn phân trang vô tận
+// Chốt chặn phân trang vô tận. Trục update_time (mốc nước của worker): trần số trang
+// của CẢ lượt, chạm là `truncated`, lượt sau vét tiếp theo mốc. Trục create_time
+// (nạp lịch sử / "Đồng bộ đơn" tay): KHÔNG phải trần khối lượng — chỉ là số trang
+// LIÊN TIẾP không có đơn mới nào thì coi là sàn lặp (readShopeeOrderRange, 21/12/2026).
+const MAX_PAGES = 100;
 
 /**
  * Ánh xạ trạng thái đơn Shopee → vòng đời của Hubsell.
@@ -576,6 +580,9 @@ export interface SyncShopeeOrdersResult extends SyncCompleteness {
   /**
    * Mã đơn vừa tạo hoặc vừa đổi shippingStatus / returnStatus trong lượt này —
    * tầng ước tính phí escrow hỏi lại đúng các đơn này (lát B, 12/10/2026).
+   * CHỈ gom ở trục update_time. Trục create_time (nạp lịch sử, "Đồng bộ đơn" tay)
+   * để rỗng: lượt nạp lịch sử vét phí ước tính kiểu "all" nên không dùng danh sách
+   * này, mà từ 21/12/2026 lượt ấy đọc trọn 90 ngày — gom thì mảng lớn theo cả gian.
    */
   changedOrderCodes: string[];
   itemsCreated: number;
@@ -584,12 +591,117 @@ export interface SyncShopeeOrdersResult extends SyncCompleteness {
   truncated: boolean;
 }
 
+/** Một trang get_order_list đã rút gọn cho bộ đọc. */
+export interface ShopeeOrderListPage {
+  sns: string[];
+  more: boolean;
+  nextCursor?: string;
+}
+
+/** Vì sao một cửa sổ trục create_time dừng non (ghi vào nhật ký, không phải số liệu). */
+export type ShopeeReadStop = "không có con trỏ trang kế" | "con trỏ lặp" | "nhiều trang liền không có đơn mới";
+
+/**
+ * Đọc danh sách mã đơn Shopee trong [startFrom, endSec], cắt cửa sổ ≤ 15 ngày, đi
+ * lùi từ mốc trên.
+ *
+ * 21/12/2026 — bản cũ dùng MỘT trần `maxPages` (100 trang × 100 đơn) cho CẢ lượt:
+ * gian trên khoảng 111 đơn / ngày nạp lịch sử 90 ngày thì chạm trần giữa chừng,
+ * các cửa sổ cũ hơn không được đụng tới, cờ nạp lịch sử vẫn hạ → mất đơn lặng lẽ
+ * (cùng kiểu lỗi TikTok, docs/DONG-BO-GIAI-DOAN-3.md mục 9). Gốc sai: lấy trần
+ * KHỐI LƯỢNG làm chốt chặn VÒNG LẶP.
+ *
+ * `readToEnd` (trục create_time): đi theo con trỏ tới khi sàn báo hết trang, cửa sổ
+ * nào cũng đọc. Không có trần tổng. Chốt chặn chỉ bắt dấu hiệu KHÔNG TIẾN:
+ *   · sàn báo còn trang mà không đưa con trỏ;
+ *   · con trỏ trang kế trùng một con trỏ đã dùng trong cửa sổ;
+ *   · `maxPages` trang LIÊN TIẾP không có mã đơn nào mới (trang rỗng / toàn mã đã đọc).
+ * Gặp một trong ba → cửa sổ ấy `truncated`, các cửa sổ cũ hơn VẪN đọc tiếp.
+ * Không dựa vào thứ tự sàn trả (tài liệu get_order_list không ghi thứ tự; đo
+ * 18/10 "đọc hết trang là đủ", docs/CUNG-HOA-LOP-GOI-SAN.md H2). Mã đã thấy trong
+ * cửa sổ không đưa lại cho `onPage` (khỏi tốn lượt lấy chi tiết lần hai).
+ *
+ * Không `readToEnd` (trục update_time, mốc nước): GIỮ NGUYÊN hành vi cũ — trần
+ * `maxPages` cho cả lượt, chạm là dừng + `truncated`.
+ * Không DB — `fetchPage` / `onPage` do nơi gọi đưa vào, test bằng sàn giả
+ * (integrations/__tests__/shopee-order-read.test.ts).
+ */
+export async function readShopeeOrderRange(p: {
+  startFrom: number;
+  endSec: number;
+  maxPages: number;
+  readToEnd: boolean;
+  fetchPage: (win: { from: number; to: number }, cursor: string | undefined) => Promise<ShopeeOrderListPage>;
+  onPage: (sns: string[]) => Promise<void>;
+  /** Gọi khi một cửa sổ trục create_time dừng non — nơi gọi ghi nhật ký. */
+  onStop?: (win: { from: number; to: number }, why: ShopeeReadStop, windowPages: number) => void;
+}): Promise<{ pages: number; truncated: boolean }> {
+  let pages = 0;
+  let truncated = false;
+  for (let winTo = p.endSec; winTo > p.startFrom; winTo -= WINDOW_SEC) {
+    const win = { from: Math.max(winTo - WINDOW_SEC, p.startFrom), to: winTo };
+    let cursor: string | undefined;
+
+    if (!p.readToEnd) {
+      if (pages >= p.maxPages) {
+        truncated = true; // còn cửa sổ chưa đụng tới
+        break;
+      }
+      do {
+        const page = await p.fetchPage(win, cursor);
+        pages++;
+        await p.onPage(page.sns);
+        cursor = page.more ? page.nextCursor || undefined : undefined;
+      } while (cursor && pages < p.maxPages);
+      if (cursor) {
+        truncated = true; // cửa sổ này còn trang chưa đọc
+        break;
+      }
+      continue;
+    }
+
+    // Mã đơn + con trỏ đã thấy CỦA CỬA SỔ NÀY — bỏ khi sang cửa sổ kế, nên bộ nhớ
+    // chỉ theo số đơn của 15 ngày (không theo cả lượt 90 ngày).
+    const seenSns = new Set<string>();
+    const seenCursors = new Set<string>();
+    let windowPages = 0;
+    let stalePages = 0;
+    let stop: ShopeeReadStop | null = null;
+    for (;;) {
+      const page = await p.fetchPage(win, cursor);
+      pages++;
+      windowPages++;
+      const fresh: string[] = [];
+      for (const sn of page.sns) {
+        if (seenSns.has(sn)) continue;
+        seenSns.add(sn);
+        fresh.push(sn);
+      }
+      if (fresh.length > 0) await p.onPage(fresh);
+      if (!page.more) break; // sàn báo hết trang: cửa sổ đọc trọn
+      stalePages = fresh.length > 0 ? 0 : stalePages + 1;
+      const next = page.nextCursor || undefined;
+      if (!next) stop = "không có con trỏ trang kế";
+      else if (next === cursor || seenCursors.has(next)) stop = "con trỏ lặp";
+      else if (stalePages >= p.maxPages) stop = "nhiều trang liền không có đơn mới";
+      if (stop) break;
+      seenCursors.add(next!);
+      cursor = next;
+    }
+    if (stop) {
+      truncated = true;
+      p.onStop?.(win, stop, windowPages);
+    }
+  }
+  return { pages, truncated };
+}
+
 /**
  * Kéo đơn hàng thật từ Shopee và upsert vào DB (idempotent theo (channelId,
  * order_sn)). Shopee giới hạn get_order_list ≤15 ngày/lần nên phải chia cửa sổ.
- * Cửa sổ chạy MỚI NHẤT TRƯỚC: chốt chặn số trang dùng chung cho cả lượt, nên nếu
- * chạm chốt thì phần bị bỏ là đơn cũ nhất (trước 29/09/2026 chạy cũ nhất trước —
- * shop lớn nạp lịch sử 90 ngày mất đúng các cửa sổ gần đây nhất).
+ * Cửa sổ chạy MỚI NHẤT TRƯỚC. Trục create_time (nạp lịch sử, "Đồng bộ đơn" tay)
+ * đọc trọn mọi cửa sổ; trục update_time giữ trần trang cả lượt, chạm thì phần bị
+ * bỏ là đơn cũ nhất và mốc nước vét tiếp (readShopeeOrderRange).
  */
 export async function syncShopeeOrders(
   channel: Channel,
@@ -621,28 +733,35 @@ export async function syncShopeeOrders(
     truncated: false,
   };
 
-  // Chia [startFrom, endSec] thành các cửa sổ ≤15 ngày, đi lùi từ mốc trên.
-  for (let winTo = endSec; winTo > startFrom; winTo -= WINDOW_SEC) {
-    if (result.pages >= maxPages) {
-      result.truncated = true; // còn cửa sổ chưa đụng tới
-      break;
-    }
-    const winFrom = Math.max(winTo - WINDOW_SEC, startFrom);
-    let cursor: string | undefined;
-
-    do {
+  // Chia [startFrom, endSec] thành các cửa sổ ≤15 ngày, đi lùi từ mốc trên. Trục
+  // create_time đọc trọn mọi cửa sổ; trục update_time giữ trần trang cả lượt.
+  const byUpdateAxis = timeRangeField === "update_time";
+  const read = await readShopeeOrderRange({
+    startFrom,
+    endSec,
+    maxPages,
+    readToEnd: !byUpdateAxis,
+    fetchPage: async (win, cursor) => {
       const list = await getOrderList({
         accessToken,
         shopId,
-        timeFrom: winFrom,
-        timeTo: winTo,
+        timeFrom: win.from,
+        timeTo: win.to,
         pageSize: ORDER_LIST_PAGE_SIZE,
         cursor,
         timeRangeField,
       });
-      result.pages++;
-
-      const sns = (list.response?.order_list ?? []).map((o) => o.order_sn);
+      return {
+        sns: (list.response?.order_list ?? []).map((o) => o.order_sn),
+        more: Boolean(list.response?.more),
+        nextCursor: list.response?.next_cursor || undefined,
+      };
+    },
+    onStop: (win, why, windowPages) =>
+      console.warn(
+        `[Shopee] "${channel.shopName}": cửa sổ create_time ${new Date(win.from * 1000).toISOString()} → ${new Date(win.to * 1000).toISOString()} CHƯA ĐỦ — dừng ở trang ${windowPages} vì ${why}; các cửa sổ cũ hơn vẫn đọc tiếp`
+      ),
+    onPage: async (sns) => {
       // Lấy chi tiết theo lô ≤50; đơn đã có đọc MỘT câu cho cả lô rồi so trong
       // RAM — đơn không khác thì không mở giao dịch (12/10/2026, order-sync-write.ts).
       for (let i = 0; i < sns.length; i += ORDER_DETAIL_BATCH) {
@@ -669,7 +788,7 @@ export async function syncShopeeOrders(
             upsertShopeeOrderTx(tx, channel, d, feeRate, existing)
           );
           // Đơn mới hoặc đổi trạng thái giao / hoàn → tầng ước tính escrow hỏi lại.
-          if (outcome.created || plan?.shippingStatus !== undefined || plan?.returnStatus !== undefined) {
+          if (byUpdateAxis && (outcome.created || plan?.shippingStatus !== undefined || plan?.returnStatus !== undefined)) {
             result.changedOrderCodes.push(d.order_sn);
           }
           if (outcome.created) {
@@ -682,14 +801,10 @@ export async function syncShopeeOrders(
           }
         }
       }
-
-      cursor = list.response?.more ? list.response?.next_cursor || undefined : undefined;
-    } while (cursor && result.pages < maxPages);
-    if (cursor) {
-      result.truncated = true; // cửa sổ này còn trang chưa đọc
-      break;
-    }
-  }
+    },
+  });
+  result.pages = read.pages;
+  result.truncated = read.truncated;
 
   return result;
 }

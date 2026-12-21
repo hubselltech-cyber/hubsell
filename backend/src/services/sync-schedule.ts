@@ -39,8 +39,37 @@ export const HISTORY_BACKFILL_DAYS = 90;
  * tiếp (Channel.historyBackfillAttempts, tăng trước khi chạy, về 0 khi lượt kết
  * thúc êm). Quá trần → worker hạ cờ, gian chạy nhịp thường; phần lịch sử thiếu bù
  * bằng mốc nước / nút "Đồng bộ đơn" + "?full" tay, kèm log [Auto-sync] để soi.
+ * Từ 21/12/2026 lượt đọc đơn CHƯA ĐỦ (truncated) cũng đếm vào đây — xem
+ * historyBackfillVerdict bên dưới. 3 là số có sẵn từ 21/10, không đổi.
  */
 export const HISTORY_BACKFILL_MAX_ATTEMPTS = 3;
+
+/**
+ * Lượt nạp lịch sử vừa kết thúc ÊM (không sập): hạ cờ chưa, bộ đếm về 0 chưa.
+ *
+ * 21/12/2026 — trước đó `xong = đơn không lỗi + đối soát không lỗi`, KHÔNG xét
+ * `truncated`: lượt đọc đơn dừng non (còn đơn chưa đọc) vẫn hạ cờ, không lượt nào
+ * đọc lại → gian mới nối thiếu đơn lặng lẽ (docs/DONG-BO-GIAI-DOAN-3.md mục 9).
+ * Nay đọc đơn chưa đủ thì GIỮ cờ để lượt sau nạp lại. Để không lặp vô hạn (mỗi
+ * lượt đọc lại 90 ngày), lượt chưa đủ KHÔNG đưa bộ đếm `historyBackfillAttempts`
+ * về 0 — nó đếm chung với lượt sập, quá HISTORY_BACKFILL_MAX_ATTEMPTS lần liên
+ * tiếp thì worker hạ cờ kèm cảnh báo (nhánh có sẵn từ 21/10).
+ * Lượt LỖI (token hỏng, sàn chập chờn) như cũ: giữ cờ, bộ đếm về 0, thử lại mãi.
+ * Thuần, không DB — test workers/__tests__/order-auto-sync-schedule.test.ts.
+ */
+export function historyBackfillVerdict(r: {
+  ordersOk: boolean;
+  settlementsOk: boolean;
+  /** Lượt đọc đơn dừng non — còn đơn CHƯA đọc (integrations/sync-contract.ts). */
+  ordersTruncated: boolean;
+}): { done: boolean; resetAttempts: boolean } {
+  const incomplete = r.ordersOk && r.ordersTruncated;
+  return {
+    done: r.ordersOk && r.settlementsOk && !incomplete,
+    resetAttempts: !incomplete,
+  };
+}
+
 export const HISTORY_BACKFILL_NOTICE =
   "Hubsell đang kéo danh mục sản phẩm, đơn hàng và số đối soát của 3 tháng gần nhất (90 ngày) về, thường xong trong vài phút. Đơn cũ hơn 3 tháng không được kéo về.";
 

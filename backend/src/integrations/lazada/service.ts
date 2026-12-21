@@ -566,9 +566,88 @@ export interface SyncLazadaOrdersResult extends SyncCompleteness {
   sample?: { order: unknown; item: unknown };
 }
 
+/** Giây Unix của một mốc thời gian Lazada trả (chuỗi kèm múi giờ); không đọc được → undefined. */
+function lazadaTimeSec(v: string | undefined): number | undefined {
+  if (!v) return undefined;
+  const ms = Date.parse(v);
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
+}
+
+/**
+ * Lượt đọc theo ngày tạo MỚI → CŨ chạm trần trang: trả mốc `created_before` (giây)
+ * để đọc TIẾP phần cũ hơn = giây của đơn cũ nhất đã đọc + 1. Tài liệu ghi
+ * created_before là "before or on"; +1 để dù sàn hiểu mốc đóng hay mở thì đơn cùng
+ * giây ở chỗ neo vẫn được đọc lại (upsert không đổi gì), không sót.
+ * Trả undefined = KHÔNG đọc tiếp được: chưa thấy ngày tạo nào, sàn không trả đúng
+ * thứ tự giảm dần (không biết phần nào đã trọn), hoặc mốc không lùi (cả chuỗi
+ * trang cùng một giây). `currentBefore` undefined = chuỗi đầu, chưa có mốc trên.
+ * Thuần, không DB — test integrations/__tests__/lazada-order-read.test.ts.
+ */
+export function lazadaDescResumeBefore(createdSecs: number[], currentBefore: number | undefined): number | undefined {
+  if (createdSecs.length === 0) return undefined;
+  for (let i = 1; i < createdSecs.length; i++) {
+    if (createdSecs[i] > createdSecs[i - 1]) return undefined;
+  }
+  const next = createdSecs[createdSecs.length - 1] + 1;
+  return currentBefore === undefined || next < currentBefore ? next : undefined;
+}
+
+/**
+ * Đọc TRỌN danh sách đơn Lazada của một lượt, ghi TỪNG TRANG.
+ *
+ * 21/12/2026 — bản cũ đọc tối đa 100 trang × 100 đơn cho cả lượt, chạm trần là bỏ
+ * phần cũ hơn, cờ nạp lịch sử vẫn hạ (cùng kiểu lỗi TikTok, docs/DONG-BO-GIAI-DOAN-3.md
+ * mục 9); và gom hết đơn vào RAM rồi mới lấy dòng hàng + ghi. Nay:
+ *   · mỗi trang đọc xong đưa ngay cho `onPage` — nơi gọi ghi luôn ở trục ngày tạo
+ *     (bộ nhớ chỉ giữ một trang, không theo số đơn của cả 90 ngày);
+ *   · trục ngày tạo (`resumable`) chạm trần thì neo `created_before` ở đơn cũ nhất
+ *     đã đọc rồi đọc tiếp từ offset 0 — offset không bao giờ sâu hơn mức bản cũ đã
+ *     dùng. Không có trần tổng: dừng khi sàn hết đơn, hoặc khi mốc không lùi được /
+ *     sàn trả sai thứ tự (`truncated`, không lặng lẽ coi là đủ).
+ * Trục biến động (mốc nước của worker) giữ nguyên: chạm trần là `truncated`, lượt
+ * sau vét tiếp theo mốc.
+ * Không DB — `fetchPage` / `onPage` do nơi gọi đưa vào, test bằng sàn giả.
+ */
+export async function readLazadaOrderList<T extends { created_at?: string }>(p: {
+  maxPages: number;
+  pageSize: number;
+  resumable: boolean;
+  /** `createdBeforeSec` undefined = không gửi mốc trên (chuỗi trang đầu). */
+  fetchPage: (createdBeforeSec: number | undefined, offset: number) => Promise<T[]>;
+  onPage: (orders: T[]) => Promise<void>;
+}): Promise<{ pages: number; truncated: boolean; resumes: number }> {
+  let before: number | undefined;
+  let pages = 0;
+  let resumes = 0;
+  for (;;) {
+    let chainPages = 0;
+    let offset = 0;
+    const createdSecs: number[] = [];
+    for (;;) {
+      const rows = await p.fetchPage(before, offset);
+      pages++;
+      chainPages++;
+      for (const o of rows) {
+        const t = lazadaTimeSec(o.created_at);
+        if (t !== undefined) createdSecs.push(t);
+      }
+      await p.onPage(rows);
+      offset += rows.length;
+      if (rows.length < p.pageSize) return { pages, truncated: false, resumes };
+      if (chainPages >= p.maxPages) break;
+    }
+    const next = p.resumable ? lazadaDescResumeBefore(createdSecs, before) : undefined;
+    if (next === undefined) return { pages, truncated: true, resumes };
+    before = next;
+    resumes++;
+  }
+}
+
 /**
  * Kéo đơn hàng thật từ Lazada và upsert vào DB (idempotent theo (channelId,
  * order_number)). orders/get phân trang offset; dòng hàng lấy theo lô ≤50 đơn.
+ * Trục ngày tạo (nạp lịch sử, "Đồng bộ đơn" tay): đọc trang nào ghi trang ấy, đọc
+ * trọn dù vượt trần trang (readLazadaOrderList). Trục biến động: như cũ.
  */
 export async function syncLazadaOrders(
   channel: Channel,
@@ -582,6 +661,7 @@ export async function syncLazadaOrders(
   const since = byWatermark
     ? new Date(opts.updateTimeFrom! * 1000).toISOString()
     : new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString();
+  const byUpdateAxis = byWatermark || Boolean(opts.byUpdateTime);
   const timeFilter = byWatermark
     ? { updatedAfter: since, updatedBefore: new Date(opts.updateTimeTo! * 1000).toISOString() }
     : opts.byUpdateTime
@@ -598,80 +678,102 @@ export async function syncLazadaOrders(
     truncated: false,
   };
 
-  // (1) Gom toàn bộ đơn qua phân trang offset.
-  const orders: LazadaOrder[] = [];
-  let offset = 0;
-  for (;;) {
-    const page = await getOrders({ accessToken, ...timeFilter, offset, limit: ORDER_LIST_PAGE_SIZE });
-    result.pages++;
-    for (const o of page.orders) {
-      const t = o.updated_at ? Math.floor(Date.parse(o.updated_at) / 1000) : NaN;
-      if (Number.isFinite(t) && (result.oldestUpdateTime === undefined || t < result.oldestUpdateTime)) {
+  // Lấy dòng hàng + ghi cho MỘT mẻ đơn (một trang ở trục ngày tạo; cả lượt ở trục biến động).
+  const writeOrders = async (pageOrders: LazadaOrder[]): Promise<void> => {
+    for (const o of pageOrders) {
+      const t = lazadaTimeSec(o.updated_at);
+      if (t !== undefined && (result.oldestUpdateTime === undefined || t < result.oldestUpdateTime)) {
         result.oldestUpdateTime = t;
       }
     }
-    orders.push(...page.orders);
-    offset += page.orders.length;
-    if (page.orders.length < ORDER_LIST_PAGE_SIZE) break;
-    if (result.pages >= maxPages) {
-      result.truncated = true;
-      break;
+    // Lấy dòng hàng theo lô ≤50 order_id rồi upsert từng đơn.
+    const withId = pageOrders.filter((o) => o.order_id != null);
+    for (let i = 0; i < withId.length; i += ORDER_ITEMS_BATCH) {
+      const batch = withId.slice(i, i + ORDER_ITEMS_BATCH);
+      const itemsByOrder = await getMultipleOrderItems(
+        accessToken,
+        batch.map((o) => o.order_id!)
+      );
+      // Đơn đã có đọc MỘT câu cho cả lô rồi so trong RAM — đơn không khác (kể cả
+      // chi tiết ship) thì không mở giao dịch (12/10/2026, order-sync-write.ts).
+      const existingByCode = await fetchExistingOrdersByCode(
+        prisma,
+        channel.id,
+        batch.map((o) => String(o.order_number ?? o.order_id)),
+        LAZADA_EXISTING_SELECT
+      );
+      for (const order of batch) {
+        result.fetched++;
+        const items = itemsByOrder.get(String(order.order_id)) ?? [];
+        if (!result.sample) {
+          result.sample = { order, item: items[0] ?? null };
+        }
+        const existing = existingByCode.get(String(order.order_number ?? order.order_id)) ?? null;
+        if (existing && !lazadaOrderNeedsWrite(existing, order, items)) {
+          result.unchanged++;
+          continue;
+        }
+        // Kho biến động → dòng "tồn chờ đẩy" + việc stock.channel ghi CHUNG giao
+        // dịch đơn (giai đoạn 2 bước 4); chốt phiếu sau commit ở dưới.
+        const { outcome, stockTicket } = await prisma.$transaction(async (tx) => {
+          const r = await upsertLazadaOrderTx(tx, channel, order, items, existing);
+          const ticket = r.stockSync
+            ? await stageStockPush(tx, r.stockSync.productIds, {
+                source: `đồng bộ Lazada đơn ${order.order_number ?? order.order_id}`,
+                oldAvailable: r.stockSync.oldAvailable,
+              })
+            : null;
+          return { outcome: r, stockTicket: ticket };
+        });
+        if (outcome.created) {
+          result.created++;
+          result.itemsCreated += outcome.itemsCreated;
+        } else if (outcome.changed) {
+          result.updated++;
+        } else {
+          result.unchanged++; // chỉ điền bù ảnh dòng hàng, Order không đổi
+        }
+        // Chốt phiếu đẩy tồn SAU commit (chỉ ghi DB, không gọi API sàn — không chậm vòng quét).
+        await finishStockPush(stockTicket);
+        // Sàn báo giao không thành công → chuông Cứu đơn giao thất bại (SAU
+        // commit; check thuần trước nên đơn thường không tốn query, tự nuốt lỗi).
+        await noticeLazadaDeliveryFail(channel, order);
+      }
     }
-  }
+  };
 
-  // (2) Lấy dòng hàng theo lô ≤50 order_id rồi upsert từng đơn.
-  const withId = orders.filter((o) => o.order_id != null);
-  for (let i = 0; i < withId.length; i += ORDER_ITEMS_BATCH) {
-    const batch = withId.slice(i, i + ORDER_ITEMS_BATCH);
-    const itemsByOrder = await getMultipleOrderItems(
-      accessToken,
-      batch.map((o) => o.order_id!)
-    );
-    // Đơn đã có đọc MỘT câu cho cả lô rồi so trong RAM — đơn không khác (kể cả
-    // chi tiết ship) thì không mở giao dịch (12/10/2026, order-sync-write.ts).
-    const existingByCode = await fetchExistingOrdersByCode(
-      prisma,
-      channel.id,
-      batch.map((o) => String(o.order_number ?? o.order_id)),
-      LAZADA_EXISTING_SELECT
-    );
-    for (const order of batch) {
-      result.fetched++;
-      const items = itemsByOrder.get(String(order.order_id)) ?? [];
-      if (!result.sample) {
-        result.sample = { order, item: items[0] ?? null };
-      }
-      const existing = existingByCode.get(String(order.order_number ?? order.order_id)) ?? null;
-      if (existing && !lazadaOrderNeedsWrite(existing, order, items)) {
-        result.unchanged++;
-        continue;
-      }
-      // Kho biến động → dòng "tồn chờ đẩy" + việc stock.channel ghi CHUNG giao
-      // dịch đơn (giai đoạn 2 bước 4); chốt phiếu sau commit ở dưới.
-      const { outcome, stockTicket } = await prisma.$transaction(async (tx) => {
-        const r = await upsertLazadaOrderTx(tx, channel, order, items, existing);
-        const ticket = r.stockSync
-          ? await stageStockPush(tx, r.stockSync.productIds, {
-              source: `đồng bộ Lazada đơn ${order.order_number ?? order.order_id}`,
-              oldAvailable: r.stockSync.oldAvailable,
-            })
-          : null;
-        return { outcome: r, stockTicket: ticket };
+  // Trục ngày tạo: trang nào đọc xong ghi ngay — tập đơn [since, mốc neo] không đổi
+  // trong lúc đọc (ngày tạo không đổi; đơn mới chỉ chen lên đầu, trang sau đọc trùng).
+  // Trục biến động (mốc nước): GIỮ cách cũ, đọc hết danh sách rồi mới ghi — đơn đổi
+  // giữa lượt rời khỏi cửa sổ update_before làm các trang sau dồn lên, đọc danh sách
+  // càng nhanh càng ít hụt dòng ở biên trang; bộ nhớ ở trục này đã bị trần trang chặn.
+  const gathered: LazadaOrder[] = [];
+  const read = await readLazadaOrderList<LazadaOrder>({
+    maxPages,
+    pageSize: ORDER_LIST_PAGE_SIZE,
+    resumable: !byUpdateAxis,
+    fetchPage: async (createdBeforeSec, offset) => {
+      const page = await getOrders({
+        accessToken,
+        ...timeFilter,
+        ...(createdBeforeSec !== undefined ? { createdBefore: new Date(createdBeforeSec * 1000).toISOString() } : {}),
+        offset,
+        limit: ORDER_LIST_PAGE_SIZE,
       });
-      if (outcome.created) {
-        result.created++;
-        result.itemsCreated += outcome.itemsCreated;
-      } else if (outcome.changed) {
-        result.updated++;
-      } else {
-        result.unchanged++; // chỉ điền bù ảnh dòng hàng, Order không đổi
-      }
-      // Chốt phiếu đẩy tồn SAU commit (chỉ ghi DB, không gọi API sàn — không chậm vòng quét).
-      await finishStockPush(stockTicket);
-      // Sàn báo giao không thành công → chuông Cứu đơn giao thất bại (SAU
-      // commit; check thuần trước nên đơn thường không tốn query, tự nuốt lỗi).
-      await noticeLazadaDeliveryFail(channel, order);
-    }
+      return page.orders;
+    },
+    onPage: async (pageOrders) => {
+      if (byUpdateAxis) gathered.push(...pageOrders);
+      else await writeOrders(pageOrders);
+    },
+  });
+  if (byUpdateAxis) await writeOrders(gathered);
+  result.pages = read.pages;
+  result.truncated = read.truncated;
+  if (read.resumes > 0) {
+    console.log(
+      `[Lazada] "${channel.shopName}": lượt ngày tạo từ ${since} vượt ${maxPages} trang — neo lại ${read.resumes} lần, ${read.truncated ? "VẪN CHƯA ĐỦ" : "đã đọc trọn"} (${read.pages} trang)`
+    );
   }
 
   return result;

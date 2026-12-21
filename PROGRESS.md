@@ -6,6 +6,17 @@
 
 ---
 
+## Phiên 21/12 (7) — Nạp lịch sử đơn Shopee + Lazada không còn lặng lẽ mất đơn khi vượt trần trang; worker không hạ cờ khi đọc chưa đủ — mã + test xong, commit ở máy, CHƯA push, CHƯA chạy gian thật, không đụng production
+
+- Cùng gốc với lỗi TikTok phiên (5): lấy trần số trang làm chốt chặn vòng lặp, chạm là bỏ; worker coi "không lỗi" là "đủ". Shopee trần 100 trang × 100 đơn cho cả lượt 90 ngày (gian trên khoảng 111 đơn / ngày mất phần cũ nhất); Lazada 100 × 100 một lượt và gom hết vào RAM.
+- Shopee [backend/src/integrations/shopee/service.ts](backend/src/integrations/shopee/service.ts) `readShopeeOrderRange`: trục ngày tạo đi theo con trỏ tới khi sàn báo hết trang, cửa sổ 15 ngày nào cũng đọc, không dựa vào thứ tự sàn trả (tài liệu không ghi, chưa đo). Chốt chặn chỉ bắt KHÔNG TIẾN: không có con trỏ, con trỏ lặp, 100 trang liền không có đơn mới.
+- Lazada [backend/src/integrations/lazada/service.ts](backend/src/integrations/lazada/service.ts) `readLazadaOrderList`: chạm 100 trang thì neo `created_before` ở đơn cũ nhất đã đọc rồi đọc tiếp (như TikTok); trục ngày tạo ghi từng trang, không gom cả lượt.
+- Worker: lượt nạp lịch sử đọc đơn chưa đủ thì giữ cờ `historyBackfillPending` (cả ba sàn); bộ đếm `historyBackfillAttempts` có sẵn chặn lặp vô hạn (3 lượt liên tiếp rồi hạ cờ kèm cảnh báo "CHƯA ĐỦ"). Hàm thuần `historyBackfillVerdict`.
+- Không nâng số trần nào. Đường mốc nước `update_time` của worker giữ nguyên ở cả hai sàn.
+- Lượt gọi sàn: gian dưới trần cũ không thêm lượt nào; gian lớn hơn chỉ thêm phần trước đây bị bỏ (mỗi 100 đơn = 1 lượt danh sách + 2 lượt chi tiết).
+- Test sàn giả, không DB: Shopee 12 ca, Lazada 18 ca, worker 7 ca. `npx tsc --noEmit` + `npm run build` backend sạch. Bộ rộng còn 1 ca đỏ có sẵn (`no-module-state` báo `health-watch.ts`), không thuộc việc này.
+- CHƯA đo: chưa chạy gian Shopee / Lazada thật nào; con trỏ Shopee sâu hơn 100 trang một cửa sổ; `created_before` của Lazada chưa gọi thật; thời gian một lượt với gian lớn + khóa 15 phút khi có hơn một worker; nút "Đồng bộ đơn" tay nay cũng đọc tới hết trong request web; chưa lập danh sách gian đang hổng. Chi tiết + 8 điểm chưa kiểm: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) cuối mục 9.
+
 ## Phiên 21/12 (6) — ĐỀ XUẤT lát 3.10 "Mốc nạp lịch sử" (anh: "Có phương án nào để khắc phục triệt để không? Chú ý mô hình lớn để không làm lỗi app" → "Viết thiết kế") — chỉ tài liệu, CHƯA viết mã, 7 điểm chờ anh chốt
 
 - Bản vá phiên (5) đọc tới hết trong một lượt: gian 12.000 đơn / ngày sẽ là một lượt khoảng 8 giờ, đứt là làm lại, sập 3 lần thì tự hạ cờ; nút "Đồng bộ đơn" tay còn chạy trong request web.

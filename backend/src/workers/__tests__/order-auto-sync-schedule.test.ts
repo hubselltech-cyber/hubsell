@@ -6,6 +6,7 @@ import { adsInOrderSync, dueTiers, nextFastSchedule, withJitter } from "../order
 import { nextPulseDelayMin } from "../ads-tiers";
 import { ADS_CADENCE } from "../../config/ads-cadence";
 import { resolveHubsellRole } from "../index";
+import { HISTORY_BACKFILL_MAX_ATTEMPTS, historyBackfillVerdict } from "../../services/sync-schedule";
 
 const cadence = { baseMin: 10, maxMin: 60 };
 const noJitter = () => 0.5; // rand=0.5 → factor 1.0
@@ -116,5 +117,73 @@ describe("nextPulseDelayMin — hạn xung ads (tầng A)", () => {
     expect(
       nextPulseDelayMin({ ...base, liveCampaigns: 0, spentRecently: false, hubsellPaused: true })
     ).toBe(ADS_CADENCE.PULSE_MIN);
+  });
+});
+
+// 21/12/2026 — lượt nạp lịch sử gian mới đọc đơn CHƯA ĐỦ mà vẫn hạ cờ → không lượt
+// nào đọc lại, gian thiếu đơn lặng lẽ (docs/DONG-BO-GIAI-DOAN-3.md mục 9).
+describe("historyBackfillVerdict — lượt nạp lịch sử: hạ cờ chưa, bộ đếm về 0 chưa", () => {
+  it("đơn + đối soát không lỗi, đọc đủ → xong, hạ cờ, bộ đếm về 0", () => {
+    expect(historyBackfillVerdict({ ordersOk: true, settlementsOk: true, ordersTruncated: false })).toEqual({
+      done: true,
+      resetAttempts: true,
+    });
+  });
+  it("đọc đơn CHƯA ĐỦ → KHÔNG hạ cờ dù không lỗi gì, bộ đếm KHÔNG về 0", () => {
+    expect(historyBackfillVerdict({ ordersOk: true, settlementsOk: true, ordersTruncated: true })).toEqual({
+      done: false,
+      resetAttempts: false,
+    });
+  });
+  it("lỗi đơn hoặc lỗi đối soát (token hỏng, sàn chập chờn) → như cũ: giữ cờ, bộ đếm về 0, thử lại mãi", () => {
+    expect(historyBackfillVerdict({ ordersOk: false, settlementsOk: true, ordersTruncated: false })).toEqual({
+      done: false,
+      resetAttempts: true,
+    });
+    expect(historyBackfillVerdict({ ordersOk: true, settlementsOk: false, ordersTruncated: false })).toEqual({
+      done: false,
+      resetAttempts: true,
+    });
+  });
+  it("chưa đủ + đối soát lỗi → vẫn tính là lượt chưa đủ (bộ đếm không về 0)", () => {
+    expect(historyBackfillVerdict({ ordersOk: true, settlementsOk: false, ordersTruncated: true })).toEqual({
+      done: false,
+      resetAttempts: false,
+    });
+  });
+
+  // Mô phỏng đúng hai câu của processChannel: lúc nhặt gian tăng bộ đếm (quá trần
+  // thì bỏ cuộc, hạ cờ); lúc xong lượt đưa về 0 nếu verdict cho phép.
+  function runs(outcomes: { ordersOk: boolean; settlementsOk: boolean; ordersTruncated: boolean }[]) {
+    let attempts = 0;
+    let pending = true;
+    let ran = 0;
+    let gaveUp = false;
+    for (let pick = 0; pending && pick < 50; pick++) {
+      const attempt = attempts + 1;
+      if (attempt > HISTORY_BACKFILL_MAX_ATTEMPTS) {
+        pending = false;
+        gaveUp = true;
+        break;
+      }
+      attempts = attempt;
+      const v = historyBackfillVerdict(outcomes[Math.min(ran, outcomes.length - 1)]);
+      ran++;
+      if (v.done) pending = false;
+      if (v.resetAttempts) attempts = 0;
+    }
+    return { ran, gaveUp, pending };
+  }
+  const full = { ordersOk: true, settlementsOk: true, ordersTruncated: false };
+  const cut = { ordersOk: true, settlementsOk: true, ordersTruncated: true };
+
+  it("sàn cứ trả chưa đủ mãi → nạp lại đúng HISTORY_BACKFILL_MAX_ATTEMPTS lượt rồi bỏ cuộc, KHÔNG lặp vô hạn", () => {
+    expect(runs([cut])).toEqual({ ran: HISTORY_BACKFILL_MAX_ATTEMPTS, gaveUp: true, pending: false });
+  });
+  it("lượt đầu chưa đủ, lượt hai đủ → hạ cờ ở lượt hai, không bỏ cuộc", () => {
+    expect(runs([cut, full])).toEqual({ ran: 2, gaveUp: false, pending: false });
+  });
+  it("đủ ngay lượt đầu → một lượt", () => {
+    expect(runs([full])).toEqual({ ran: 1, gaveUp: false, pending: false });
   });
 });
