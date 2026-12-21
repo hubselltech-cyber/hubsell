@@ -17,6 +17,16 @@
 - Test sàn giả, không DB: Shopee 12 ca, Lazada 18 ca, worker 7 ca. `npx tsc --noEmit` + `npm run build` backend sạch. Bộ rộng còn 1 ca đỏ có sẵn (`no-module-state` báo `health-watch.ts`), không thuộc việc này.
 - CHƯA đo: chưa chạy gian Shopee / Lazada thật nào; con trỏ Shopee sâu hơn 100 trang một cửa sổ; `created_before` của Lazada chưa gọi thật; thời gian một lượt với gian lớn + khóa 15 phút khi có hơn một worker; nút "Đồng bộ đơn" tay nay cũng đọc tới hết trong request web; chưa lập danh sách gian đang hổng. Chi tiết + 8 điểm chưa kiểm: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) cuối mục 9.
 
+## Phiên 21/12 (7) — THI CÔNG lát 3.10 "Mốc nạp lịch sử": lát a, b, c, d (riêng TikTok) đã viết + test, commit ở máy, CHƯA push, CHƯA chạy trên gian thật (anh: "Chốt. và em làm hết luôn các lát")
+
+- Mọi thứ sau công tắc, mặc định TẮT: `HISTORY_BACKFILL_MODE=cursor` hoặc `HISTORY_CURSOR_CHANNELS=<mã gian>`. Không đặt = hành vi như bản đang chạy.
+- a: 2 migration (9 cột NULL + 1 chỉ mục), luật thuần [backend/src/services/history-cursor.ts](backend/src/services/history-cursor.ts), tầng nạp [backend/src/workers/history-tier.ts](backend/src/workers/history-tier.ts), worker nhặt riêng tối đa 1 gian nạp cùng lúc, ba sàn đọc một cửa sổ với ngân sách 40 trang.
+- b: ghi lúc mốc lùi + số đơn lạ trên bản kê; tín hiệu HQ "Nạp lịch sử gian mới" (chạy bóng, chưa tự mở lại mốc).
+- c: nút "Đồng bộ đơn" chỉ xin kéo; Kênh bán hiện tiến độ; một dòng báo trên Tổng quan, Báo cáo dòng tiền, Lãi lỗ. Đã soi máy dev (sáng + tối, 1280–1700, 390); ảnh ở `.claude-tmp/lat-3-10c/`.
+- d: pha phí theo cửa sổ bản kê cho TikTok. Shopee / Lazada giữ một lượt kiểu cũ: đối soát hai sàn còn trần trang riêng, Shopee gọi sàn một lượt mỗi đơn — phải đo trước.
+- Chưa làm: lát e; so `total_count`; phí theo cửa sổ Shopee / Lazada; app mobile. Tìm thêm 3 trần im lặng ở đối soát (TikTok đã có cảnh báo, chưa sửa cách đọc).
+- 2.245 ca test qua (bỏ `-db`), build backend + frontend sạch. Chi tiết, chỗ làm khác thiết kế, cách thử trên DarkMan: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) mục 10.15.
+
 ## Phiên 21/12 (6) — ĐỀ XUẤT lát 3.10 "Mốc nạp lịch sử" (anh: "Có phương án nào để khắc phục triệt để không? Chú ý mô hình lớn để không làm lỗi app" → "Viết thiết kế") — chỉ tài liệu, CHƯA viết mã, 7 điểm chờ anh chốt
 
 - Bản vá phiên (5) đọc tới hết trong một lượt: gian 12.000 đơn / ngày sẽ là một lượt khoảng 8 giờ, đứt là làm lại, sập 3 lần thì tự hạ cờ; nút "Đồng bộ đơn" tay còn chạy trong request web.

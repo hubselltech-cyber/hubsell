@@ -16,7 +16,7 @@ Ngày lập: 14/10/2026. Người lập: Claude (Lead Dev). Thiết kế gốc: 
 | 3.7 | Nút "Đồng bộ từ sàn" / "Lấy sản phẩm mới từ sàn" / Nối nhanh → web chỉ XIN kéo, worker kéo (web không kéo danh mục trong request nữa) | Có: 1 cột NULL `Channel.productSyncRequestedAt` (migration `20261103150000_channel_product_sync_requested`) | ✅ 03/11 — mục 5 (anh chốt làm trước 3.3 sau sự cố web OOM 7 lần); commit chưa push, chưa kiểm prod |
 | 3.8 | Trang Giá vốn chia trang ở DB cho gian vượt 5.000 mã; lưu giá chỉ đọc đúng các mã liên quan | Không | ✅ 03/11 — mục 6; chưa kiểm trên dữ liệu thật của khách lớn |
 | 3.9 | Kéo danh mục TĂNG DẦN (chỉ sản phẩm sàn báo đổi từ mốc) + chỉ ghi dòng khác biệt; lượt toàn bộ thưa 7–9 ngày mới được gỡ sản phẩm vắng mặt. **Anh bổ sung 03/11, không có trong kế hoạch 7 lát ban đầu** | Có: 2 cột NULL `Channel.productSyncWatermark`, `productFullSyncAt` (migration `20261105200000_channel_product_sync_watermark`) | ✅ code + test 05/11 — mục 7; mặc định CHẠY BÓNG; commit chưa push, chưa chạy gian thật |
-| 3.10 | Mốc nạp lịch sử: nạp đơn cũ của gian mới theo từng phần có giới hạn, đứt thì chạy tiếp, tự phát hiện hổng, nút "Đồng bộ đơn" chuyển sang worker. **Thêm 21/12 sau lỗi mục 9, không có trong kế hoạch 7 lát** | Có: 4 cột NULL trên `Channel` | ĐỀ XUẤT 21/12 — anh duyệt HƯỚNG ("Viết thiết kế"), chưa viết mã, 7 điểm chờ anh chốt ở mục 10.12 |
+| 3.10 | Mốc nạp lịch sử: nạp đơn cũ của gian mới theo từng phần có giới hạn, đứt thì chạy tiếp, tự phát hiện hổng, nút "Đồng bộ đơn" chuyển sang worker. **Thêm 21/12 sau lỗi mục 9, không có trong kế hoạch 7 lát** | Có: 4 cột NULL trên `Channel` | 21/12 anh chốt 7 điểm + "làm hết luôn các lát". Lát a, b, c, d (riêng TikTok) ĐÃ VIẾT + test, commit ở máy, CHƯA push, CHƯA chạy trên gian thật; lát e chờ chạy thật — hiện trạng ở mục 10.15 |
 
 Mỗi lát một lần đẩy (hai lần nếu có công tắc), đường lui = revert commit trừ khi ghi khác.
 
@@ -1147,7 +1147,7 @@ CHƯA đo / CHƯA kiểm (phải nói rõ trước khi push):
 
 Cho lát 3.10 (mục 10.6, 10.13): Lazada neo giữa lượt được bằng `created_before`; Shopee KHÔNG có mốc thời gian để dừng giữa cửa sổ (danh sách không có ngày tạo, thứ tự chưa biết) → dừng giữa cửa sổ Shopee phải theo luật chia đôi cửa sổ, hoặc phải đo thứ tự trước. Lazada có `countTotal` trong tài liệu (chưa soi payload).
 
-## 10. Lát 3.10 — Mốc nạp lịch sử (ĐỀ XUẤT 21/12/2026 — anh Trung duyệt HƯỚNG 21/12 tối: "Viết thiết kế"; CHƯA viết mã; các con số là mặc định tự chọn, chờ anh chốt ở 10.12)
+## 10. Lát 3.10 — Mốc nạp lịch sử (anh Trung chốt 7 điểm 21/12 tối: "Chốt. và em làm hết luôn các lát" — lát a → d đã viết, CHƯA push, CHƯA chạy trên gian thật; HIỆN TRẠNG THI CÔNG ở 10.15)
 
 ### 10.1 Vì sao bản vá mục 9 chưa đủ
 
@@ -1258,7 +1258,7 @@ Vòng đọc "tới hết" của bản vá mục 9 (và của phiên Shopee + La
 
 Ghi đơn theo lô (thay mỗi đơn một giao dịch) là việc RIÊNG, chỉ cần trước khi gian cỡ dòng cuối nối vào, phải đo trước — không nằm trong lát này.
 
-### 10.12 Bảy điểm chờ anh chốt
+### 10.12 Bảy điểm — anh Trung CHỐT theo đề xuất 21/12 tối
 
 1. Ngân sách B = 40 trang / lượt (TikTok 2.000 đơn, Shopee / Lazada 4.000 đơn; khoảng 1 phút / lượt theo số đo 21/12).
 2. H = 1 gian nạp lịch sử cùng lúc trên 3 chỗ của worker.
@@ -1288,3 +1288,50 @@ Ghi đơn theo lô (thay mỗi đơn một giao dịch) là việc RIÊNG, chỉ
 | e | Bật mặc định cho gian mới; sau 2 tuần gỡ nhánh cũ + bộ đếm `historyBackfillAttempts`; cho phép tự mở lại mốc ở lát b | Không còn gian nào đi nhánh cũ | — |
 
 Mỗi lát một lần đẩy. Trước lát a KHÔNG cần đổi gì trên production.
+
+### 10.15 Hiện trạng thi công (21/12/2026 đêm) — mọi thứ SAU CÔNG TẮC, mặc định TẮT
+
+**Công tắc.** `HISTORY_BACKFILL_MODE=cursor` bật cho mọi gian; chưa đặt thì chỉ các mã gian trong `HISTORY_CURSOR_CHANNELS` (phẩy ngăn cách) đi nhánh mốc. Không đặt gì = hành vi như bản `9dad242a` (đọc tới hết một lượt). Đường lui pha phí: `HISTORY_FEES_ONESHOT=1`.
+
+| Lát | Commit (ở máy) | Đã làm | Kiểm bằng gì |
+|---|---|---|---|
+| a nền | `664d1eca` | Migration `20261221230000_channel_history_cursor` (6 cột + 1 chỉ mục); `services/history-cursor.ts` (luật thuần); TikTok đọc theo ngân sách trang | test thuần |
+| a | `dc384090` | `workers/history-tier.ts` (điều phối một lượt, không tự ghi DB); `order-auto-sync.ts` nhặt gian đến hạn nạp bằng câu riêng theo chỉ mục, tối đa 1 gian nạp cùng lúc, không đổi lịch quét thường; Shopee / Lazada nhận một cửa sổ + ngân sách trang | sàn giả, không DB |
+| b | `cd19636f` | Migration `20261221231000_channel_history_health` (3 cột); ghi lúc mốc lùi; tầng giờ ghi số đơn lạ trên bản kê của lượt đối soát thường; tín hiệu HQ "Nạp lịch sử gian mới" | test thuần + chạy câu đếm trên database máy dev |
+| c | `a1d3c4b0` | Nút "Đồng bộ đơn" chỉ xin kéo (202); API gian trả `history`; Kênh bán hiện tiến độ + tự hỏi lại 30 giây; `HistoryLoadingNotice` ở Tổng quan, Báo cáo dòng tiền, Lãi lỗ thực hiện | máy dev với gian demo: 1280 / 1440 / 1700 / 390, sáng + tối; ảnh ở `.claude-tmp/lat-3-10c/` |
+| d | `23bdaf14` | Pha phí theo cửa sổ bản kê cho TikTok; Shopee / Lazada giữ một lượt 90 ngày kiểu cũ | test thuần + sàn giả |
+
+Bộ test `integrations` + `services` + `workers` (bỏ tệp `-db`): 2.245 ca qua; `tsc --noEmit` + `npm run build` backend sạch; `next build` frontend sạch. Hai migration đã áp lên database MÁY DEV (localhost) để test đọc bảng `Channel` chạy được; production CHƯA áp (áp khi deploy).
+
+**Làm KHÁC thiết kế 10.3 → 10.9 (và vì sao):**
+1. 9 cột thay vì 4. Thêm `historyStartedAt` (mép trên cố định: tập đơn của mỗi cửa sổ không đổi giữa các lượt), `historyWindowSec` (bề rộng cửa sổ phải lưu thì luật "hẹp một nửa" mới chạy tiếp được sau khi đứt), `historyAdvancedAt` (đo "đứng mốc 2 giờ" cần biết lúc mốc lùi gần nhất), `settleUnknownOrders` + `settleUnknownAt` (số đơn lạ phải lưu thì HQ mới đọc được).
+2. Shopee bắt đầu ở cửa sổ 1 ngày rồi nới gấp đôi khi dư nửa ngân sách (không phải 15 ngày rồi hẹp dần): `get_order_list` chỉ trả mã đơn, không có thời điểm tạo → không xác nhận được điểm dừng giữa cửa sổ, mỗi lần hẹp là phí cả số trang đã đọc.
+3. Lazada báo được điểm dừng (neo `created_before`, dãy ngày tạo giảm dần đã kiểm) → như TikTok.
+4. Pha phí chỉ TikTok đọc theo cửa sổ, chiều mới → cũ. Shopee / Lazada vẫn một lượt (lý do ở mục "Trần im lặng còn lại").
+5. Bộ đọc phí không dừng giữa một bản kê, nên luật thêm: đọc hết mà vượt ngân sách thì cửa sổ kế hẹp một nửa, không dưới 1 ngày.
+6. Dòng báo có thêm một câu cho pha phí ("Đơn cũ của gian … đã tải xong, đang cập nhật phí thật của sàn — phí và lợi nhuận các ngày cũ có thể còn thay đổi.") — anh CHƯA duyệt câu này.
+7. Ở Báo cáo dòng tiền, dòng báo đặt TRÊN bốn thẻ số (hai dòng báo cũ nằm dưới).
+8. Lát b chỉ đếm đơn lạ ở lượt đối soát THƯỜNG (7 ngày), chưa lọc theo thời điểm tạo đơn ≥ đích (chưa biết dòng bản kê từng sàn có trường đó không).
+
+**CHƯA làm:**
+- Lát e (bật mặc định, gỡ nhánh cũ + `historyBackfillAttempts`, cho tự mở lại mốc) — cần lát a chạy thật trước, và lát b một tuần số liệu.
+- Điểm chốt 6: so `total_count` của TikTok — cần lượt thử chỉ đọc trên DarkMan.
+- Pha phí theo cửa sổ cho Shopee / Lazada.
+- App mobile (dòng báo + tiến độ) — đi bản build sau.
+- Chưa đo điều nào trong 10.13 trên gian thật. Phiên Shopee + Lazada cũng CHƯA đo thứ tự sàn trả (8 điểm chưa kiểm ở cuối mục 9).
+
+**Trần im lặng còn lại (tìm thấy khi làm lát d, CHƯA sửa):**
+- TikTok: mỗi bản kê đọc tối đa 50 trang × 100 dòng giao dịch; vượt thì phần còn lại không đọc. Nay có đếm `statementsTruncated` + cảnh báo "CHƯA ĐỦ", cách đọc chưa đổi. Gian trên khoảng 5.000 dòng bản kê / ngày là dính.
+- Shopee `syncShopeeSettlements`: `MAX_PAGES` trang `get_escrow_list` cho CẢ lượt, kết quả không mang cờ `truncated`; mỗi đơn còn tốn một lượt `get_escrow_detail`.
+- Lazada `syncLazadaSettlements`: `SETTLE_MAX_PAGES = 200` cho cả lượt.
+
+**Cách thử lát a trên DarkMan (cần anh cho push + đặt biến môi trường — em chưa làm):**
+1. Push; deploy tự áp hai migration (chỉ thêm cột NULL).
+2. Đặt `HISTORY_CURSOR_CHANNELS=<mã gian DarkMan>` trên worker VÀ web (web cần để nút "Đồng bộ đơn" đi nhánh mốc).
+3. Chụp số đơn theo ngày của gian (SQL chỉ đọc) → bấm "Đồng bộ đơn" → theo dõi nhật ký `[Nạp lịch sử]`: số trang / lượt, giây / lượt, số lượt.
+4. Xong: số đơn theo ngày trước / sau phải bằng nhau (gian đã đủ đơn); phí thật các đơn không đổi; cờ `historyBackfillPending` tự hạ.
+5. Thử đứt: restart worker giữa chừng → lượt sau phải đọc tiếp đúng cửa sổ kế, không làm lại từ đầu.
+
+**Thấy trong lúc soi giao diện, KHÔNG thuộc lát này, chưa sửa:**
+- Báo cáo dòng tiền ở bề ngang 1440: số lớn ở thẻ Doanh thu / Chi phí chồng lên nhãn tỷ lệ bên phải (ảnh 4, 6 trong `.claude-tmp/lat-3-10c/`).
+- 5 chỗ khác dùng lớp `dark:text-…-300` (thang màu đã tự đảo trong `.dark` nên lớp này làm chữ tối đi): `orders/page.tsx`, `tiktok-fx-settings-tab.tsx`, `print-options.tsx`, `mobile-app-launch-notice.tsx`, `plan-quota-guard.tsx` — chưa soi từng chỗ.
