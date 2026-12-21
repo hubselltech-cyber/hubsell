@@ -40,6 +40,14 @@ export interface SyncCompleteness {
    * đọc lại đúng 2.500 đơn ấy, mốc chỉ tiến 6–13 phút, không bao giờ đuổi kịp.
    */
   coveredUpToSec?: number;
+  /**
+   * Lượt NẠP LỊCH SỬ theo trục create_time, đọc MỚI → CŨ với ngân sách trang (lát
+   * 3.10, services/history-cursor.ts) dừng giữa cửa sổ: mọi đơn có create_time ≥
+   * mốc này trong cửa sổ ĐÃ đọc trọn, phần chưa đọc là phần CŨ HƠN → mốc nạp lịch
+   * sử lùi tới đây. Chỉ đặt khi adapter kiểm được dãy đã đọc giảm dần; undefined =
+   * không xác nhận được gì (mốc đứng yên, cửa sổ hẹp lại).
+   */
+  createCoveredFromSec?: number;
 }
 
 /** Kết quả một lượt đọc thuần: đã đọc hết hay dừng non. */

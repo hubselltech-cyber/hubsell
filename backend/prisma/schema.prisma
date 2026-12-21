@@ -577,6 +577,22 @@ model Channel {
   /// Bella Look sập 8 lần/đêm, cờ không hạ nên lượt sau làm lại y hệt. Quá HISTORY_BACKFILL_MAX_ATTEMPTS
   /// → hạ cờ, chuyển nhịp thường (mốc nước + nút Đồng bộ tay bù phần thiếu).
   historyBackfillAttempts  Int       @default(0)
+  /// MỐC NẠP LỊCH SỬ (lát 3.10, 21/12/2026 — docs/DONG-BO-GIAI-DOAN-3.md mục 10; logic thuần ở
+  /// services/history-cursor.ts). Thay cờ đúng / sai: mỗi lượt worker đọc một phần có giới hạn rồi
+  /// ghi mốc, đứt thì lượt sau đọc tiếp. Cả sáu cột NULL = gian không có việc nạp theo mốc.
+  /// ĐÍCH: mọi đơn tạo từ mốc này về sau phải có trong Hubsell.
+  historyTargetAt          DateTime?
+  /// Lúc bắt đầu nạp = mép trên CỐ ĐỊNH của vùng nạp (đơn tạo sau đó do webhook + mốc nước lo).
+  historyStartedAt         DateTime?
+  /// ĐÃ PHỦ: mọi đơn có create_time trong [mốc này, historyStartedAt) đã đọc trọn. Lùi dần về đích.
+  historyCoveredFromAt     DateTime?
+  /// Như historyCoveredFromAt cho phần phí thật (bản kê / escrow / sao kê); chạy sau phần đơn.
+  historySettledFromAt     DateTime?
+  /// Bề rộng cửa sổ đọc hiện tại (giây); NULL = mặc định. Hẹp một nửa khi lượt hết ngân sách trang
+  /// mà không xác nhận được điểm dừng; nới lại khi cửa sổ đọc xong dư ngân sách.
+  historyWindowSec         Int?
+  /// Hạn lượt nạp kế tiếp; NULL = không còn việc nạp lịch sử.
+  nextHistorySyncAt        DateTime?
   /// DANH MỤC SẢN PHẨM TỰ KÉO (anh Trung 28/09/2026: nối gian xong vào Giá vốn trống, phải bấm
   /// "Đồng bộ từ sàn"): gian vừa nối đặt = now → worker product-catalog-sync kéo ngay; xong → đêm
   /// sau (03:00–05:00 VN, rải ngẫu nhiên); lỗi → +30'. null = không tự kéo (gian Offline/mock).
@@ -652,6 +668,7 @@ model Channel {
   @@index([status, nextAdsPulseAt])
   @@index([status, nextAdsSyncAt])
   @@index([status, nextProductSyncAt])
+  @@index([status, nextHistorySyncAt])
 }
 
 /// CHI PHÍ QUẢNG CÁO SÀN theo NGÀY của một gian hàng — sync READ-ONLY từ Ads

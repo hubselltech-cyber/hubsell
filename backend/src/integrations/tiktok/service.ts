@@ -299,6 +299,12 @@ export interface SyncOrdersOptions {
   updateTimeFrom?: number;
   updateTimeTo?: number;
   maxPages?: number;
+  /**
+   * Ngân sách trang cho lượt NẠP LỊCH SỬ theo mốc (lát 3.10): chỉ dùng với MỘT cửa
+   * sổ create_time tường minh (createTimeGe + createTimeLt, không quá 15 ngày).
+   * Hết ngân sách → `truncated` + `createCoveredFromSec` (integrations/sync-contract.ts).
+   */
+  pageBudget?: number;
 }
 
 /**
@@ -372,6 +378,11 @@ export function tiktokDescResumeBefore(createTimes: number[], currentTo: number)
  * có trần tổng: dừng khi hết đơn hoặc khi mốc không lùi được (`truncated`).
  * Trục update_time (mốc nước của worker) giữ nguyên: chạm trần là `truncated`,
  * lượt sau đọc tiếp theo mốc.
+ *
+ * `pageBudget` (lát 3.10, nạp lịch sử theo mốc): tổng số trang tối đa của CẢ lượt
+ * đọc này. Hết ngân sách mà sàn còn trang → dừng, `truncated`, kèm `coveredFromSec`
+ * = mọi đơn có create_time ≥ mốc đó trong cửa sổ đã đọc trọn (undefined nếu không
+ * xác nhận được) — nơi gọi lùi mốc nạp lịch sử tới đó, lượt sau đọc tiếp phần cũ hơn.
  * Không DB — `fetchPage` / `onPage` do nơi gọi đưa vào, test bằng trang giả.
  */
 export async function readTiktokOrderSlice<T extends { create_time?: number }>(p: {
@@ -379,12 +390,15 @@ export async function readTiktokOrderSlice<T extends { create_time?: number }>(p
   to: number;
   maxPages: number;
   resumable: boolean;
+  /** Trần tổng số trang của lượt đọc (vắng = đọc tới hết như bản 21/12). */
+  pageBudget?: number;
   fetchPage: (
     win: { from: number; to: number },
     pageToken: string | undefined
   ) => Promise<{ orders?: T[]; next_page_token?: string }>;
   onPage: (orders: T[]) => Promise<void>;
-}): Promise<{ pages: number; truncated: boolean; resumes: number }> {
+}): Promise<{ pages: number; truncated: boolean; resumes: number; coveredFromSec?: number }> {
+  const budget = p.pageBudget === undefined ? undefined : Math.max(1, Math.trunc(p.pageBudget));
   let to = p.to;
   let pages = 0;
   let resumes = 0;
@@ -400,9 +414,15 @@ export async function readTiktokOrderSlice<T extends { create_time?: number }>(p
       for (const o of orders) if (o.create_time) createTimes.push(o.create_time);
       await p.onPage(orders);
       pageToken = data.next_page_token || undefined;
-    } while (pageToken && chainPages < p.maxPages);
+    } while (pageToken && chainPages < p.maxPages && (budget === undefined || pages < budget));
     if (!pageToken) return { pages, truncated: false, resumes };
     const next = p.resumable ? tiktokDescResumeBefore(createTimes, to) : undefined;
+    if (budget !== undefined && pages >= budget) {
+      // Hết ngân sách. Chuỗi đang đọc xác nhận được điểm dừng thì lấy điểm đó; không
+      // thì phần chắc chắn đã trọn là mọi thứ từ đầu chuỗi này trở lên (các chuỗi
+      // trước đã đọc hết phần mới hơn `to`) — chỉ có khi đã neo lại ít nhất một lần.
+      return { pages, truncated: true, resumes, coveredFromSec: next ?? (resumes > 0 ? to : undefined) };
+    }
     if (next === undefined) return { pages, truncated: true, resumes };
     to = next;
     resumes++;
@@ -487,6 +507,10 @@ export async function syncTiktokOrders(
       slices.push({ from: Math.max(fromSec, to - SLICE_SEC), to });
     }
   }
+  if (opts.pageBudget !== undefined && (opts.byUpdateTime || slices.length !== 1)) {
+    // Ngân sách chia cho nhiều lát thì không còn biết phần nào đã trọn — lỗi lập trình, không im lặng.
+    throw new Error("syncTiktokOrders: pageBudget chỉ dùng với MỘT cửa sổ create_time không quá 15 ngày");
+  }
   let shapeLogged = false;
   let windowMinUpdate = 0;
   let windowMaxUpdate = 0;
@@ -515,6 +539,7 @@ export async function syncTiktokOrders(
     to: slice.to,
     maxPages,
     resumable: !opts.byUpdateTime,
+    pageBudget: opts.pageBudget,
     fetchPage: (win, pageToken) =>
       fetchOrders({
         accessToken,
@@ -572,7 +597,8 @@ export async function syncTiktokOrders(
   });
   result.pages += read.pages;
   if (read.truncated) result.truncated = true; // lát này còn trang chưa đọc
-  if (read.resumes > 0) {
+  if (read.coveredFromSec !== undefined) result.createCoveredFromSec = read.coveredFromSec;
+  if (read.resumes > 0 && opts.pageBudget === undefined) {
     console.log(
       `[TikTok] "${channel.shopName}": lát create_time ${new Date(slice.from * 1000).toISOString()} → ${new Date(slice.to * 1000).toISOString()} vượt ${maxPages} trang — neo lại ${read.resumes} lần, ${read.truncated ? "VẪN CHƯA ĐỦ" : "đã đọc trọn"} (${read.pages} trang)`
     );

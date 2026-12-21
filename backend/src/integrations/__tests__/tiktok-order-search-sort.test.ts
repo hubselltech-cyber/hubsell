@@ -214,3 +214,89 @@ describe("readTiktokOrderSlice — đọc trọn một lát", () => {
     expect(r.pages).toBeLessThanOrEqual(4);
   });
 });
+
+// ============================================================
+// NGÂN SÁCH TRANG — nạp lịch sử theo mốc (lát 3.10, services/history-cursor.ts)
+// Một lượt chỉ đọc tối đa N trang rồi dừng và báo "đã đọc trọn từ giây nào" để
+// lượt sau đọc tiếp phần cũ hơn. Không xác nhận được thì KHÔNG báo gì (mốc đứng yên).
+// ============================================================
+describe("readTiktokOrderSlice — ngân sách trang", () => {
+  const FROM = 1_000_000;
+  const TO = FROM + 15 * 86_400;
+
+  async function readBudget(shop: ReturnType<typeof fakeShop>, to: number, pageBudget: number, maxPages = 50) {
+    const seen: FakeOrder[] = [];
+    const r = await readTiktokOrderSlice<FakeOrder>({
+      from: FROM,
+      to,
+      maxPages,
+      resumable: true,
+      pageBudget,
+      fetchPage: shop.fetchPage,
+      onPage: async (page) => void seen.push(...page),
+    });
+    return { ...r, seen };
+  }
+
+  it("hết ngân sách giữa cửa sổ → dừng đúng số trang, báo mốc = giây của đơn cũ nhất đã đọc + 1", async () => {
+    const shop = fakeShop(spread(3300, TO - 1, 300), 50);
+    const r = await readBudget(shop, TO, 40);
+    expect(r.pages).toBe(40);
+    expect(r.truncated).toBe(true);
+    expect(r.seen).toHaveLength(2000);
+    expect(r.coveredFromSec).toBe(Math.min(...r.seen.map((o) => o.create_time)) + 1);
+  });
+
+  it("nhiều lượt nối nhau theo mốc → đủ mọi đơn, lượt nào cũng không quá ngân sách", async () => {
+    const all = spread(7300, TO - 1, 150);
+    const shop = fakeShop(all, 50);
+    const ids = new Set<string>();
+    let to = TO;
+    let runs = 0;
+    for (; runs < 20; runs++) {
+      const r = await readBudget(shop, to, 40);
+      expect(r.pages).toBeLessThanOrEqual(40);
+      for (const o of r.seen) ids.add(o.id);
+      if (!r.truncated) break;
+      expect(r.coveredFromSec).toBeDefined();
+      expect(r.coveredFromSec!).toBeLessThan(to); // mốc luôn lùi
+      to = r.coveredFromSec!;
+    }
+    expect(ids.size).toBe(7300);
+    expect(runs).toBe(3); // 4 lượt: 2.000 × 3 + phần còn lại
+  });
+
+  it("đọc hết cửa sổ trong ngân sách → không cắt, không báo mốc", async () => {
+    const shop = fakeShop(spread(100, TO - 1, 60), 50);
+    const r = await readBudget(shop, TO, 40);
+    expect(r).toMatchObject({ truncated: false, pages: 2 });
+    expect(r.coveredFromSec).toBeUndefined();
+  });
+
+  it("trang cuối của ngân sách cũng là trang cuối của sàn → coi là đọc hết", async () => {
+    const shop = fakeShop(spread(2000, TO - 1, 60), 50);
+    const r = await readBudget(shop, TO, 40);
+    expect(r).toMatchObject({ truncated: false, pages: 40 });
+  });
+
+  it("sàn trả TĂNG dần → hết ngân sách nhưng KHÔNG báo mốc (không biết phần nào đã trọn)", async () => {
+    const shop = fakeShop(spread(3300, TO - 1, 300), 50, "ASC");
+    const r = await readBudget(shop, TO, 40);
+    expect(r.truncated).toBe(true);
+    expect(r.coveredFromSec).toBeUndefined();
+  });
+
+  it("ngân sách lớn hơn trần một chuỗi trang → neo lại trong lượt rồi mới dừng, mốc vẫn đúng", async () => {
+    const shop = fakeShop(spread(3300, TO - 1, 300), 50);
+    const r = await readBudget(shop, TO, 25, 10);
+    expect(r.pages).toBe(25);
+    expect(r.resumes).toBe(2);
+    expect(r.truncated).toBe(true);
+    const oldest = Math.min(...r.seen.map((o) => o.create_time));
+    expect(r.coveredFromSec).toBe(oldest + 1);
+    // Không sót đơn nào mới hơn mốc: mọi đơn ≥ mốc đều đã thấy.
+    const seenIds = new Set(r.seen.map((o) => o.id));
+    const all = spread(3300, TO - 1, 300);
+    expect(all.filter((o) => o.create_time >= r.coveredFromSec! && !seenIds.has(o.id))).toHaveLength(0);
+  });
+});
