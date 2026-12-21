@@ -16,7 +16,7 @@ Ngày lập: 14/10/2026. Người lập: Claude (Lead Dev). Thiết kế gốc: 
 | 3.7 | Nút "Đồng bộ từ sàn" / "Lấy sản phẩm mới từ sàn" / Nối nhanh → web chỉ XIN kéo, worker kéo (web không kéo danh mục trong request nữa) | Có: 1 cột NULL `Channel.productSyncRequestedAt` (migration `20261103150000_channel_product_sync_requested`) | ✅ 03/11 — mục 5 (anh chốt làm trước 3.3 sau sự cố web OOM 7 lần); commit chưa push, chưa kiểm prod |
 | 3.8 | Trang Giá vốn chia trang ở DB cho gian vượt 5.000 mã; lưu giá chỉ đọc đúng các mã liên quan | Không | ✅ 03/11 — mục 6; chưa kiểm trên dữ liệu thật của khách lớn |
 | 3.9 | Kéo danh mục TĂNG DẦN (chỉ sản phẩm sàn báo đổi từ mốc) + chỉ ghi dòng khác biệt; lượt toàn bộ thưa 7–9 ngày mới được gỡ sản phẩm vắng mặt. **Anh bổ sung 03/11, không có trong kế hoạch 7 lát ban đầu** | Có: 2 cột NULL `Channel.productSyncWatermark`, `productFullSyncAt` (migration `20261105200000_channel_product_sync_watermark`) | ✅ code + test 05/11 — mục 7; mặc định CHẠY BÓNG; commit chưa push, chưa chạy gian thật |
-| 3.10 | Mốc nạp lịch sử: nạp đơn cũ của gian mới theo từng phần có giới hạn, đứt thì chạy tiếp, tự phát hiện hổng, nút "Đồng bộ đơn" chuyển sang worker. **Thêm 21/12 sau lỗi mục 9, không có trong kế hoạch 7 lát** | Có: 4 cột NULL trên `Channel` | 21/12 anh chốt 7 điểm + "làm hết luôn các lát". Lát a, b, c, d (riêng TikTok) LIVE 22:19 21/12 `8aa2f490`, sau công tắc; chỉ bật cho 2 gian DarkMan, thử đạt (mục 10.16); CHƯA bật chung, CHƯA thử gian lớn; lát e chưa làm |
+| 3.10 | Mốc nạp lịch sử: nạp đơn cũ của gian mới theo từng phần có giới hạn, đứt thì chạy tiếp, tự phát hiện hổng, nút "Đồng bộ đơn" chuyển sang worker. **Thêm 21/12 sau lỗi mục 9, không có trong kế hoạch 7 lát** | Có: 4 cột NULL trên `Channel` | 21/12 anh chốt 7 điểm + "làm hết luôn các lát". Lát a, b, c, d (riêng TikTok) LIVE 22:19 21/12 `8aa2f490`, sau công tắc; bật cho 2 gian DarkMan + gian TikTok Trọng Nghĩa Bánh Tráng, thử đạt cả gian nhỏ lẫn gian lớn (mục 10.16, 10.17); CHƯA bật chung; lát e chưa làm |
 
 Mỗi lát một lần đẩy (hai lần nếu có công tắc), đường lui = revert commit trừ khi ghi khác.
 
@@ -1147,7 +1147,7 @@ CHƯA đo / CHƯA kiểm (phải nói rõ trước khi push):
 
 Cho lát 3.10 (mục 10.6, 10.13): Lazada neo giữa lượt được bằng `created_before`; Shopee KHÔNG có mốc thời gian để dừng giữa cửa sổ (danh sách không có ngày tạo, thứ tự chưa biết) → dừng giữa cửa sổ Shopee phải theo luật chia đôi cửa sổ, hoặc phải đo thứ tự trước. Lazada có `countTotal` trong tài liệu (chưa soi payload).
 
-## 10. Lát 3.10 — Mốc nạp lịch sử (anh Trung chốt 7 điểm 21/12 tối: "Chốt. và em làm hết luôn các lát" — lát a → d LIVE 22:19 21/12 `8aa2f490` sau công tắc; đã thử trên 2 gian DarkMan (10.16), CHƯA bật chung; HIỆN TRẠNG ở 10.15)
+## 10. Lát 3.10 — Mốc nạp lịch sử (anh Trung chốt 7 điểm 21/12 tối: "Chốt. và em làm hết luôn các lát" — lát a → d LIVE 22:19 21/12 `8aa2f490` sau công tắc; đã thử trên 2 gian DarkMan (10.16) + 1 gian TikTok lớn của khách (10.17), CHƯA bật chung; HIỆN TRẠNG ở 10.15)
 
 ### 10.1 Vì sao bản vá mục 9 chưa đủ
 
@@ -1365,3 +1365,36 @@ Bộ test `integrations` + `services` + `workers` (bỏ tệp `-db`): 2.245 ca q
 - Pha phí TikTok trên gian có nhiều bản kê / ngày.
 
 **Trạng thái để lại:** biến `HISTORY_CURSOR_CHANNELS` vẫn đặt cho hai gian DarkMan (gian DarkMan từ nay đi nhánh mốc, kể cả khi bấm "Đồng bộ đơn"). Muốn về nhánh cũ: xóa biến ở worker + web.
+
+### 10.17 Thử gian LỚN — TikTok Trọng Nghĩa Bánh Tráng, 21/12/2026 22:38 → 23:41 (anh: "Thử gian lớn")
+
+**Cách làm.** Chụp số 22:38; thêm mã gian vào `HISTORY_CURSOR_CHANNELS` trên worker (22:40) và web (22:41); 22:42:43 gọi `requestManualHistory` (lùi 120 ngày, đích 23/08) từ Shell worker. Trước đó gian đã có 38.361 đơn (sau 20:50 có người bấm "Đồng bộ đơn" bằng bản đọc-tới-hết nên phần 23/08 → 23/09 đã là 13.451 đơn).
+
+**Pha đơn — 22:42:43 → 23:12:01 (29 phút), 20 lượt.**
+- 19 lượt ĐÚNG 40 trang / 2.000 đơn rồi dừng, ghi mốc "đã phủ từ …" và lượt sau đọc tiếp từ mốc đó; lượt cuối 6 trang / 269 đơn → `orders-done`. Đây là đường hết ngân sách mà hai gian DarkMan không chạm tới.
+- Mỗi lượt 34–55 giây; nhịp giữa hai lượt khoảng 80 giây (30 giây nghỉ + chờ nhặt). Một quãng 3,7 phút lúc 22:58 → 23:02: gian đang được quét thường giữ khóa, làn nạp chờ.
+- 0 đơn mới ở cả 20 lượt. Tổng đọc 38.269 = 38.250 đơn Hubsell có trong vùng nạp + 19 đơn đọc lặp ở 19 chỗ nối (đúng thiết kế: đơn cùng giây ở chỗ nối đọc lại).
+
+**Pha phí — 23:12:18 → 23:40:19 (28 phút), 17 cửa sổ, 477 lượt gọi.**
+- Bề rộng (ngày) / lượt gọi: 1 / 4 · 2 / 9 · 4 / 19 · 8 / 24 · 8 / **60** · 4 / 15 · 8 / 28 · 8 / 28 · 8 / 19 · 15 / 34 · 15 / 34 · 15 / **64** · 7,5 / 33 · 7,5 / **46** · 3,75 / 25 · 3,75 / 19 · còn lại / 16.
+- Ba lần vượt ngân sách 40 (đợt sale 28/11 → 06/12; hai kỳ tháng 9) đều làm cửa sổ kế hẹp một nửa; cửa sổ nhẹ (≤ 20 lượt) thì nới gấp đôi — đúng luật 10.15 điểm 5. Lượt lâu nhất 152 giây.
+- "all-done — HẾT VIỆC, hạ cờ" 23:40:19; đọc lại 23:41: cờ tắt, hạn rỗng, mốc phí = đích.
+
+**So trước (22:38) / sau (23:41), SQL chỉ đọc:**
+
+| | Trước | Sau |
+|---|---|---|
+| Số đơn theo ngày 23/09 → 18/12 (87 ngày) | 23.594, băm `589253bf68` | 23.594, băm `589253bf68` |
+| Đơn tạo 23/08 → 23/09 | 13.451 | 13.451 |
+| Sổ cái đơn tạo 24/09 → 21/11: số đơn / đã quyết toán | 12.268 / 12.173 | 12.268 / 12.173 |
+| … Tổng giá trị SP / phí cố định / phí dịch vụ | 1.052.462.673 / 180.777.756 / 8.700.164 | giống hệt |
+| … phí liên kết / thuế sàn / tiền về / lãi | 44.978.727 / 13.543.185 / 620.183.481 / 176.313.181 | giống hệt |
+| Tổng đơn | 38.361 | 38.372 (11 đơn mới trong 1 giờ thử) |
+
+Sổ cái của đơn tạo 23/08 → 23/09 KHÔNG chụp trước: các đơn này mới về tối nay (nút tay bản cũ chỉ kéo đơn, không kéo bản kê) nên pha phí lần này mới ghi phí thật cho chúng — số của đoạn đó có đổi, đúng chủ ý.
+
+**Tổng chi phí:** khoảng 766 trang đơn + 477 lượt gọi phí ≈ 1.240 lượt gọi TikTok, 57,5 phút cho 120 ngày / 38.250 đơn. Không lượt nào quá 40 trang đơn; lượt phí dài nhất 64 lượt gọi (bộ đọc phí không dừng giữa một bản kê).
+
+**Còn CHƯA kiểm sau ba gian:** Lazada; Shopee gian lớn (luật hẹp cửa sổ khi `get_order_list` vượt ngân sách); sập GIỮA một lượt; nút "Đồng bộ đơn" bấm qua giao diện production; tín hiệu HQ chưa mở xem; so `total_count`.
+
+**Trạng thái để lại:** `HISTORY_CURSOR_CHANNELS` = 2 gian DarkMan + gian TikTok này, trên worker và web. `HISTORY_BACKFILL_MODE` chưa đặt → gian MỚI nối vẫn đi nhánh cũ (đọc tới hết một lượt).
