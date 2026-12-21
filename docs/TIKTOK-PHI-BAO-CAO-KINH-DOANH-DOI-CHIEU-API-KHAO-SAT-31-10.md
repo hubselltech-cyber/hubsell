@@ -183,7 +183,7 @@ nhãn dài nhất xuống 4 dòng ở header (các cột khác 3 dòng), cuộn 
 - Giới hạn: bản kê TikTok KHÔNG có "cước báo ban đầu theo cân khai" (Shopee có estimated vs actual) → Hubsell không tách được "cân lại" khỏi "hàng nặng hơn trần trợ"; chỉ nhìn được qua nhóm OVER_PLATFORM_SUBSIDY.
 - Lỗ hổng cảnh báo: chuông finance_alert `detectShippingFeeDiff` chỉ đếm đơn CHO_KHIEU_NAI, mà service TikTok tự đánh DA_DOI_SOAT khi shippingFeeDiff > 0 → **TikTok không bao giờ có chuông chênh phí ship**, kể cả ca vượt trợ giá. Shopee (FEE_MISMATCH khiếu nại được) vẫn có chuông. Chưa sửa, chờ anh.
 
-## 10. 21/12/2026 — LỖI: hoa hồng liên kết thường rơi vào "Phí khác" (khách Trọng Nghĩa Bánh Tráng báo) — LIVE 18:04 21/12 `f3188dfd` (web + worker), chưa soi số production sau khi lên bản, chưa bật cờ dựng lại gian nào
+## 10. 21/12/2026 — LỖI: hoa hồng liên kết thường rơi vào "Phí khác" (khách Trọng Nghĩa Bánh Tráng báo) — LIVE 18:04 21/12 `f3188dfd` (web + worker), gian khách ĐÃ dựng lại sao kê xong 19:47 21/12 (anh: "Bật cho gian này"); gian khác chưa bật, chưa lập danh sách
 
 **Triệu chứng.** Khách: tiền liên kết ngày 1/12 hơn 1 triệu, Báo cáo dòng tiền chỉ hiện 269.130đ. Đo production (chỉ đọc), gian TikTok, đơn tạo 1/12,
 207 đơn đều đã quyết toán: 269.130 (hoa hồng quảng cáo liên kết, đọc đúng) + **766.010 nằm ở `feeOther`** = **1.035.140đ**.
@@ -210,3 +210,22 @@ CHƯA mô phỏng từng chiến dịch trên production (lãi từng đơn khô
 1. Tự lành: lượt đối soát giờ đọc lại bản kê 7 ngày, số khác dòng đang lưu thì ghi lại → đơn nằm trong bản kê 7 ngày gần nhất của MỌI gian tự về đúng nhóm, không cần làm gì.
 2. Cũ hơn: bật cờ có sẵn `Channel.settlementRebuildPending` cho từng gian bị (docs/DON-HOAN-VA-SAO-KE.md mục cờ dựng lại) → worker đọc lại toàn bộ bản kê, chỉ ghi dòng có số đổi, xong tự hạ cờ.
    Gian khách: khoảng 100 bản kê × 2–7 trang ≈ 300–400 lượt gọi một lần. Danh sách gian bị = gian có đơn đổi `feeAffiliate` sau bước 1 (đo sau khi lên bản).
+
+**Dựng lại gian khách — XONG 19:47 21/12 (anh: "Bật cho gian này").**
+- Trước khi bật (19:14): cờ tắt, gian không bị khóa. Bật 19:14:37 qua Shell worker (`updateMany` điều kiện mã kênh + TIKTOK, đúng 1 dòng). Worker nhặt 19:16:21, nhật ký "đã dựng lại sao kê từ toàn bộ bản kê, hạ cờ" 19:46:19, không dòng lỗi. Đọc lại 19:47: cờ tắt, khóa nhả. Shell không để lại tệp (`git status --short | wc -l` = 0).
+- Nhật ký worker: 190 bản kê / 7 cửa sổ, 74.132 dòng bản kê; 5.423 đơn ghi số thật, 8.783 giữ nguyên; 58.526 mã đơn trên bản kê chưa có trong Hubsell (gian bán từ trước khi nối); 3 dòng cấp shop không gắn đơn.
+- **Ước tính lượt gọi ở trên SAI THẤP:** 74.132 dòng ÷ 100 dòng / trang ≈ 740 trang + danh sách bản kê → khoảng 750–950 lượt (em suy từ số dòng, không đếm trực tiếp), hơn gấp đôi con số 300–400. Lý do: bản kê có cả đơn sàn mà Hubsell không có. Gian khác phải ước theo số đơn SÀN từ đơn cũ nhất, không theo số đơn trong Hubsell. Cả lượt mất 30 phút.
+- Ngày 1/12 (207 đơn, sổ cái `order_ledger`, trước 19:15 → sau 19:47): `feeAffiliate` 269.130 → **1.035.140**; `feeService` 766.010 → 0; `feeFixedPayment` 3.739.101 giữ; `revenueGross` 19.106.353 giữ; `profit` 3.983.317 giữ. Bảng bản kê: `feeAffiliate` 0 → −766.010, `feeOther` −766.010 → 0. Khớp con số dự đoán ở phần Triệu chứng.
+- Theo tháng đơn tạo (bảng bản kê, trước 19:20 → sau 19:47):
+
+  | Tháng | Số đơn có dòng | `feeAffiliate` | `feeOther` |
+  |---|---|---|---|
+  | 6 | 0 → 40 | → −117.508 | → 0 |
+  | 9 | 1.395 | 0 → −3.250.508 | −3.250.508 → 0 |
+  | 10 | 5.073 | 0 → −11.592.896 | −11.670.003 → −77.107 |
+  | 11 | 4.874 → 5.489 | 0 → −13.034.425 | −11.175.424 → −3.962 |
+  | 12 | 3.619 → 3.658 | −4.223.317 → −7.547.354 | −3.438.351 → −221.045 |
+
+  Tháng 12 trước khi bật đã có `feeAffiliate` −4.223.317 (buổi chiều là 0) → bước tự lành 7 ngày của lượt đối soát giờ CÓ chạy trên production sau khi lên bản (thấy trên gian này; chưa soi gian khác).
+- **Chưa tìm hiểu:** (a) `feeOther` còn lại tháng 10–12 tổng −302.114 là khóa nào (nghi `buyer_fault_return_shipping_fee`, chưa xem dòng); (b) vì sao 694 đơn (40 + 615 + 39) trước lượt này chưa có dòng bản kê — phí các đơn đó có thể vừa đổi từ ước tính sang số thật, CHƯA đo lãi tháng 11 trước / sau; (c) chưa mở Báo cáo dòng tiền bằng tài khoản khách để nhìn — số trên đọc từ sổ cái mà báo cáo dùng.
+- Gian khác: CHƯA bật gian nào, chưa lập danh sách. ⛔ em không tự bật.
