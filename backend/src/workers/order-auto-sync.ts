@@ -289,6 +289,42 @@ async function tick(): Promise<void> {
   try {
     const now = new Date();
     const stale = new Date(now.getTime() - LOCK_STALE_MS);
+    let freeLeft = free;
+
+    // LÀN NẠP LỊCH SỬ THEO MỐC (lát 3.10) — nhặt TRƯỚC, bằng câu riêng theo chỉ mục
+    // (status, nextHistorySyncAt), tối đa HISTORY_MAX_CONCURRENT gian nạp cùng lúc.
+    // Vì sao trước: thử trên DarkMan 21/12 22:12, worker kín 6 / 6 chỗ sau hai lượt triển khai
+    // và còn 8 gian thường chờ; bản đầu chỉ nhặt làn nạp khi CÒN chỗ thừa nên làn nạp bị bỏ đói
+    // hẳn chừng nào quét thường còn hàng chờ. Anh Trung chốt "1 chỗ cho nạp lịch sử, phần còn lại
+    // cho quét thường" = làn nạp có một chỗ RIÊNG: hễ có chỗ trống và làn nạp chưa đủ số thì gian
+    // nạp chờ lâu nhất được lấy chỗ đó. Quét thường mất tối đa HISTORY_MAX_CONCURRENT chỗ, và chỉ
+    // khi thật sự có gian đang nạp. Không gian nào đi nhánh mốc (công tắc tắt) → bỏ hẳn câu này.
+    const scope = historyCursorScope();
+    const historyFree = Math.min(freeLeft, HISTORY_MAX_CONCURRENT - historyInFlight);
+    if (scope && historyFree > 0) {
+      const dueHistory = await prisma.channel.findMany({
+        where: {
+          channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
+          status: "ACTIVE",
+          refreshToken: { not: null },
+          hibernatedAt: null,
+          nextHistorySyncAt: { lte: now },
+          AND: [
+            { OR: [{ syncLockedAt: null }, { syncLockedAt: { lt: stale } }] },
+            ...(inFlight.size > 0 ? [{ id: { notIn: [...inFlight] } }] : []),
+            ...(scope === "all" ? [] : [{ id: { in: scope } }]),
+          ],
+        },
+        // Gian chờ lâu nhất đi trước → nhiều gian mới nối cùng ngày xoay vòng nhau.
+        orderBy: { nextHistorySyncAt: "asc" },
+        take: historyFree,
+      });
+      for (const c of dueHistory) {
+        if (await claimAndRun(c, now, { history: true, historyOnly: true })) freeLeft--;
+      }
+    }
+    if (freeLeft <= 0) return;
+
     const candidates = await prisma.channel.findMany({
       where: {
         channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
@@ -315,40 +351,13 @@ async function tick(): Promise<void> {
       },
       // Gian chưa từng chạy (null) lên trước, rồi gian trễ hạn lâu nhất.
       orderBy: { nextFastSyncAt: { sort: "asc", nulls: "first" } },
-      take: free,
+      take: freeLeft,
     });
 
     for (const c of candidates) {
       // Gian đến hạn quét thường mà cũng đến hạn nạp lịch sử: chạy luôn tầng nạp nếu còn chỗ nạp.
       const history = historyDue(c, now.getTime()) && historyInFlight < HISTORY_MAX_CONCURRENT;
       await claimAndRun(c, now, { history, historyOnly: false });
-    }
-
-    // TẦNG NẠP LỊCH SỬ THEO MỐC (lát 3.10): gian CHỈ đến hạn tầng này được nhặt bằng câu
-    // riêng, tối đa HISTORY_MAX_CONCURRENT gian nạp cùng lúc — gian đang nạp không chiếm chỗ
-    // quét thường, và khi hết chỗ nạp thì không bị nhặt đi nhặt lại mỗi nhịp. Không gian nào
-    // đi nhánh mốc (công tắc tắt) → bỏ hẳn câu này.
-    const scope = historyCursorScope();
-    const historyFree = Math.min(concurrency - inFlight.size, HISTORY_MAX_CONCURRENT - historyInFlight);
-    if (scope && historyFree > 0) {
-      const dueHistory = await prisma.channel.findMany({
-        where: {
-          channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
-          status: "ACTIVE",
-          refreshToken: { not: null },
-          hibernatedAt: null,
-          nextHistorySyncAt: { lte: now },
-          AND: [
-            { OR: [{ syncLockedAt: null }, { syncLockedAt: { lt: stale } }] },
-            ...(inFlight.size > 0 ? [{ id: { notIn: [...inFlight] } }] : []),
-            ...(scope === "all" ? [] : [{ id: { in: scope } }]),
-          ],
-        },
-        // Gian chờ lâu nhất đi trước → nhiều gian mới nối cùng ngày xoay vòng nhau.
-        orderBy: { nextHistorySyncAt: "asc" },
-        take: historyFree,
-      });
-      for (const c of dueHistory) await claimAndRun(c, now, { history: true, historyOnly: true });
     }
   } catch (err) {
     console.error("[Auto-sync] Lỗi nhặt vé:", (err as Error).message);
@@ -357,20 +366,21 @@ async function tick(): Promise<void> {
 
 /**
  * CLAIM rồi chạy nền: chỉ thành công nếu syncLockedAt còn đúng như lúc đọc — worker
- * khác vừa cầm thì count = 0, bỏ qua êm.
+ * khác vừa cầm thì count = 0, bỏ qua êm. Trả true khi đã cầm được gian (chiếm một chỗ).
  */
-async function claimAndRun(c: Channel, now: Date, run: ChannelRun): Promise<void> {
+async function claimAndRun(c: Channel, now: Date, run: ChannelRun): Promise<boolean> {
   const claimed = await prisma.channel.updateMany({
     where: { id: c.id, syncLockedAt: c.syncLockedAt },
     data: { syncLockedAt: now },
   });
-  if (claimed.count === 0) return;
+  if (claimed.count === 0) return false;
   inFlight.add(c.id);
   if (run.history) historyInFlight++;
   void processChannel({ ...c, syncLockedAt: now }, run).finally(() => {
     inFlight.delete(c.id);
     if (run.history) historyInFlight--;
   });
+  return true;
 }
 
 /** Kết quả tầng giờ mà processChannel cần. */
