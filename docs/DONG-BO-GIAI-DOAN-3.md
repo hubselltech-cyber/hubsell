@@ -1063,7 +1063,7 @@ Anh đúng: sửa 2 middleware (8.8) chỉ chặn web tự thoát, không làm n
   `admin/investor-report` 13,9 s (trang HQ — 4 câu đếm toàn bảng ở 8.12), `finance/cash-flow/refresh` 6,5–16,1 s (3 lượt),
   `quang-cao/shopee` +25…+39 MB / lượt (đã qua lớp 2a).
 
-## 9. Lỗi 21/12/2026 — nạp lịch sử gian mới SÓT ĐƠN khi một lát 15 ngày có hơn 2.500 đơn (TikTok LIVE 20:17 21/12 `9d11b7b9`; gian khách đang nạp lại từ 20:24, lát đầu đã đủ đơn, CHƯA kiểm xong cả lượt; Shopee / Lazada cùng kiểu trần, CHƯA sửa)
+## 9. Lỗi 21/12/2026 — nạp lịch sử gian mới SÓT ĐƠN khi một lát 15 ngày có hơn 2.500 đơn (TikTok LIVE 20:17 21/12 `9d11b7b9`; gian khách ĐÃ nạp lại xong 20:49, 90 ngày không còn ngày hổng; Shopee / Lazada cùng kiểu trần, CHƯA sửa)
 
 **Triệu chứng.** Khách Trọng Nghĩa Bánh Tráng gửi video Báo cáo dòng tiền, lọc TikTok từng ngày 07 → 10/12: Tổng giá trị SP 0đ / 0 đơn (ngày 08/12 có 1 đơn 92.150đ) trong khi chi phí quảng cáo vẫn 2,4–3,8 triệu / ngày.
 
@@ -1084,7 +1084,7 @@ Test 11 ca mới trong `tiktok-order-search-sort.test.ts` (sàn giả, không DB
 
 **Việc tiếp (chờ anh):**
 1. ~~Push bản sửa TikTok~~ — xong, xem "Lên bản + nạp lại" bên dưới.
-2. ~~Bật cờ nạp lại~~ — đã bật 20:18, CÒN kiểm kết quả cả lượt. Ước tính lúc trước: bật `historyBackfillPending` cho gian TikTok của khách (kéo lại 90 ngày đơn + bản kê; đơn đã có không đổi thì không ghi). Ước khoảng 1.100–1.400 lượt gọi TikTok (đơn ~400–500 trang + bản kê ~700–900 trang theo số dòng đã đo 21/12; em suy ra, không đếm trực tiếp), 30–40 phút. ⛔ em không tự bật.
+2. ~~Bật cờ nạp lại~~ — xong 20:49, kết quả bên dưới. Ước tính lúc trước: bật `historyBackfillPending` cho gian TikTok của khách (kéo lại 90 ngày đơn + bản kê; đơn đã có không đổi thì không ghi). Ước khoảng 1.100–1.400 lượt gọi TikTok (đơn ~400–500 trang + bản kê ~700–900 trang theo số dòng đã đo 21/12; em suy ra, không đếm trực tiếp), 30–40 phút. ⛔ em không tự bật.
 3. Lập danh sách gian TikTok khác bị hổng (gian có ngày 0 đơn kẹp giữa hai đoạn đông) — chưa làm.
 4. Shopee / Lazada: sửa cùng hướng (đọc tiếp thay vì bỏ) + worker không hạ cờ khi `truncated` — chưa làm, cần đo trước.
 
@@ -1094,4 +1094,12 @@ Test 11 ca mới trong `tiktok-order-search-sort.test.ts` (sàn giả, không DB
 - 20:20, TRƯỚC khi worker nhặt cờ: tổng đơn của gian đã là 21.198 (20:05 là 15.814), 21/11 151 → 214, 06/12 29 → 105, hai đoạn hổng còn nguyên. Khớp một lượt kéo `create_time` 120 ngày bằng bản CŨ với mốc lát khác (nghi nút "Đồng bộ đơn" tay); em không xác nhận được ai bấm.
 - Bật `historyBackfillPending` 20:18:46 (Shell worker, `updateMany` điều kiện mã kênh + TIKTOK + cờ đang tắt + không khóa, đúng 1 dòng). Worker nhặt 20:24:40 (`historyBackfillAttempts` = 1).
 - 20:27:25 (lượt đang chạy): tổng 23.242; **06/12 161 · 07/12 221 · 08/12 250 · 09/12 360 · 10/12 377** (trước: 29 · 0 · 0 · 1 · 0) → bản sửa đọc tiếp đúng trên gian thật. Đoạn 25 → 27/11 lúc đó chưa đổi (lát kế chưa tới).
-- **CHƯA kiểm** (kết nối Chrome tới Render rớt từ 20:28, trình duyệt trong app chưa đăng nhập Render): lát 21/11 → 06/12 và các lát cũ hơn; cờ đã hạ chưa; phần bản kê 90 ngày; sổ cái / Báo cáo dòng tiền ngày 07 → 10/12; dòng nhật ký `neo lại N lần`.
+- **Kết quả cả lượt (kiểm 20:36 → 20:50 sau khi Chrome nối lại; nhật ký worker + Shell chỉ đọc, Shell không để lại tệp):**
+  - Nhật ký `neo lại`: CẢ 6 lát đều vượt 50 trang — 06/12 → 21/12: 1 lần, 95 trang · 21/11 → 06/12: 2 lần, 146 trang · 06/11 → 21/11: 1 lần, 86 trang · 22/10 → 06/11: 1 lần, 53 trang · 07/10 → 22/10: 1 lần, 55 trang · 22/09 → 07/10: 1 lần, 68 trang; lát nào cũng "đã đọc trọn". Tức lượt nạp đầu trưa 21/12 mất đơn ở MỌI lát, không riêng hai đoạn nhìn thấy.
+  - Đơn: +8.773 đơn mới, 0 cập nhật, 16.167 không đổi (20:35:37). Tổng đơn gian 21.200 → 29.983.
+  - Bản kê: 91 bản kê / 3 cửa sổ, 25.635 dòng; 10.728 đơn ghi số thật, 14.167 giữ nguyên; còn 31 mã đơn trên bản kê chưa có trong Hubsell (20:46:45).
+  - "đã kéo trọn 90 ngày đơn + đối soát, hạ cờ backfill" 20:48:49; đọc lại 20:49:40 cờ tắt, khóa nhả. Cả lượt 24 phút; khoảng 503 trang đơn + bản kê ≈ 800 lượt gọi (ước 1.100–1.400 của em là cao).
+  - Số đơn theo ngày tạo sau lượt: 22/11 235 · 23/11 274 · 24/11 615 · 25/11 1.356 · 26/11 932 · 27/11 836 · 28/11 476 · … · 06/12 161 · 07/12 221 · 08/12 250 · 09/12 360 · 10/12 377 · 11/12 341 · 12/12 319 · 13/12 222. Từ 16/09 → 21/12 không ngày nào dưới 126 đơn.
+  - Sổ cái 07 → 10/12 (đơn / đã quyết toán / Tổng giá trị SP / hoa hồng liên kết): 221 / 220 / 16.179.925 / 813.789 · 250 / 250 / 18.671.891 / 847.810 · 360 / 358 / 22.216.517 / 1.016.882 · 377 / 373 / 30.116.571 / 1.293.388.
+  - **Còn hổng, NGOÀI 90 ngày:** 08 → 15/09 không có đơn nào, trước 01/09 cũng không — phần này do lượt kéo 120 ngày bằng bản cũ lúc 20:05 → 20:20 đưa về dở. Bấm "Đồng bộ đơn" tay bây giờ (bản mới) sẽ lấp; em CHƯA bấm.
+  - CHƯA mở Báo cáo dòng tiền bằng tài khoản khách để nhìn; số trên đọc từ sổ cái mà báo cáo dùng.

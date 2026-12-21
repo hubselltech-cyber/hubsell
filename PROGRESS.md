@@ -6,14 +6,15 @@
 
 ---
 
-## Phiên 21/12 (5) — LỖI nạp lịch sử gian mới sót đơn TikTok (khách Trọng Nghĩa Bánh Tráng gửi video "không hiện data") — LIVE 20:17 21/12 `9d11b7b9` (anh: "Push và nạp lại"); gian khách đang nạp lại từ 20:24, lát đầu đã đủ đơn, CHƯA kiểm xong cả lượt
+## Phiên 21/12 (5) — LỖI nạp lịch sử gian mới sót đơn TikTok (khách Trọng Nghĩa Bánh Tráng gửi video "không hiện data") — LIVE 20:17 21/12 `9d11b7b9` (anh: "Push và nạp lại"); gian khách ĐÃ nạp lại xong 20:49: +8.773 đơn, 90 ngày không còn ngày hổng
 
 - Khách lọc Báo cáo dòng tiền TikTok ngày 07 → 10/12 thấy 0 đơn. Báo cáo không sai: bảng đơn của gian thiếu đơn 06 → 13/12 và 25 → 28/11.
 - Gian mới nối 12:34 21/12; lượt nạp lịch sử 90 ngày cắt lát 15 ngày, mỗi lát trần 2.500 đơn, chạm trần là bỏ phần cũ của lát và vẫn hạ cờ. Cộng lùi từ mép lát ra đúng 2.502 đơn.
 - Sửa [backend/src/integrations/tiktok/service.ts](backend/src/integrations/tiktok/service.ts): chạm trần thì neo lại ở đơn cũ nhất đã đọc và đọc tiếp; 11 test mới, tệp 20 / 20 qua, kiểm kiểu sạch. Chưa chạy trên gian thật.
 - Shopee / Lazada có cùng kiểu trần (10.000 đơn cho cả lượt), chưa sửa, chưa đo. Gian Shopee của khách không hổng.
 - Push 20:16, web + worker lên bản 20:17. Bật `historyBackfillPending` 20:18:46, worker nhặt 20:24:40. Lúc 20:27: 07 → 10/12 đã có 221 / 250 / 360 / 377 đơn (trước là 0 / 0 / 1 / 0).
-- CHƯA kiểm: các lát cũ hơn (25 → 27/11), cờ đã hạ chưa, bản kê, báo cáo ngày 07 → 10/12 — Chrome mất kết nối tới Render từ 20:28.
+- Lượt nạp lại xong 20:48:49, cờ tự hạ, không lỗi: cả 6 lát 15 ngày đều vượt trần (lượt đầu mất đơn ở mọi lát), +8.773 đơn (21.200 → 29.983), 10.728 đơn nhận phí thật. 07 → 10/12 giờ 221 / 250 / 360 / 377 đơn, gần hết đã có bản kê.
+- Còn hổng ngoài 90 ngày (08 → 15/09) do một lượt "Đồng bộ đơn" tay 120 ngày bằng bản cũ; bấm lại bằng bản mới sẽ lấp, em chưa bấm. Chưa mở báo cáo bằng tài khoản khách.
 - Trước push: build sạch; 1 ca test đỏ có sẵn (`no-module-state` báo `health-watch.ts`), không thuộc việc này, chưa sửa. Chi tiết: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) mục 9.
 - Đính chính phiên (4): gian khách KHÔNG "bị từ ngày nối 9/2026" — gian nối hôm nay, đơn từ 22/09 là do nạp lịch sử.
 
