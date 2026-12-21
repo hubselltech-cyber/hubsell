@@ -373,13 +373,21 @@ async function claimAndRun(c: Channel, now: Date, run: ChannelRun): Promise<void
   });
 }
 
+/** Kết quả tầng giờ mà processChannel cần. */
+interface HourlyTierResult {
+  /** Lượt đối soát phí thật không lỗi. */
+  ok: boolean;
+  /** Số mã đơn trên bản kê mà Hubsell không có (lượt thường); null = không đo ở lượt này. */
+  unknownOrders: number | null;
+}
+
 /** Việc gọi sàn / DB của tầng nạp lịch sử (workers/history-tier.ts) — dựng mỗi lượt, không giữ gì. */
 function historyTierDeps(): HistoryTierDeps {
   return {
     now: () => Date.now(),
     readOrders: readHistoryOrders,
     // Lát a: pha phí = một lượt tầng giờ kiểu "gian mới" (đối soát HISTORY_BACKFILL_DAYS ngày).
-    settleAll: (c) => runHourlyTier(c, { backfill: true }),
+    settleAll: async (c) => (await runHourlyTier(c, { backfill: true })).ok,
     bumpAttempts: async (channelId, attempts) => {
       // Best-effort: ghi hỏng thì vẫn chạy lượt.
       await prisma.channel
@@ -448,6 +456,7 @@ async function processChannel(channel: Channel, run: ChannelRun = NORMAL_RUN): P
   let ordersOk = false;
   let ordersTruncated = false;
   let settlementsOk = false;
+  let unknownOrders: number | null = null;
   let adsSynced = false;
   let pulse: AdsPulseResult | null = null;
   let watermark: WatermarkWrite | null = null;
@@ -468,7 +477,11 @@ async function processChannel(channel: Channel, run: ChannelRun = NORMAL_RUN): P
       // Hai tầng ads: chỉ khi đường lui ADS_LANE=0 (dueTiers đã trả false khi làn Ads riêng đang chạy).
       // XUNG ads trước tầng giờ: cảnh báo tiền là thứ cần sớm nhất trong lượt.
       if (tiers.pulse) pulse = await runAdsPulse(channel);
-      if (tiers.hourly) settlementsOk = await runHourlyTier(channel, { backfill, rebuild });
+      if (tiers.hourly) {
+        const hourly = await runHourlyTier(channel, { backfill, rebuild });
+        settlementsOk = hourly.ok;
+        unknownOrders = hourly.unknownOrders;
+      }
       if (tiers.ads) adsSynced = (await runAdsHistory(channel)).synced;
     }
     // Tầng nạp lịch sử theo mốc: SAU các tầng thường — gian đang nạp vẫn nhận đơn mới đúng nhịp.
@@ -530,6 +543,8 @@ async function processChannel(channel: Channel, run: ChannelRun = NORMAL_RUN): P
           ...(rebuildDone ? { settlementRebuildPending: false } : {}),
           // Mốc nước (lát 3.2) ghi cùng câu UPDATE lịch — không thêm câu lệnh nào.
           ...(watermark ?? {}),
+          // Phát hiện hổng (lát 3.10b, chạy bóng): số đơn lạ trên bản kê của lượt đối soát thường.
+          ...(unknownOrders !== null ? { settleUnknownOrders: unknownOrders, settleUnknownAt: new Date(now) } : {}),
           // Mốc nạp lịch sử (lát 3.10) cũng vậy. Nhánh cũ và nhánh mốc không bao giờ cùng ghi cờ
           // historyBackfillPending / bộ đếm: gian đi nhánh mốc thì `backfill` ở trên luôn false.
           ...(historyWrite ?? {}),
@@ -849,16 +864,21 @@ async function runFastTier(
 async function runHourlyTier(
   channel: Channel,
   opts: { backfill?: boolean; rebuild?: boolean } = {}
-): Promise<boolean> {
+): Promise<HourlyTierResult> {
   // Cửa sổ đối soát: gian mới = HISTORY_BACKFILL_DAYS, nhịp thường = SETTLE_DAYS_BACK.
-  // Trả true khi lượt đối soát phí thật KHÔNG lỗi (processChannel dùng để hạ cờ backfill).
+  // `ok` = lượt đối soát phí thật KHÔNG lỗi (processChannel dùng để hạ cờ backfill).
   const settleDays = opts.backfill ? HISTORY_BACKFILL_DAYS : SETTLE_DAYS_BACK;
   let settlementsOk = false;
+  // Số mã đơn có trên bản kê mà Hubsell không có — chỉ lấy ở lượt THƯỜNG (cửa sổ gần đây): lượt
+  // nạp lịch sử / dựng lại đọc cả bản kê trước ngày nối gian nên con số ở đó không nói lên hổng.
+  let unknownOrders: number | null = null;
+  const regular = !opts.backfill && !opts.rebuild;
   if (channel.channelName === ChannelName.LAZADA) {
     // Bọc try riêng (25/08): đối soát lỗi không được nuốt payout đứng sau.
     try {
       const s = await syncLazadaSettlements(channel, { daysBack: settleDays });
       settlementsOk = true;
+      if (regular) unknownOrders = s.ordersNotFound;
       if (s.ordersUpdated > 0) {
         console.log(
           `[Auto-sync] Đối soát Lazada "${channel.shopName}": ${s.ordersUpdated} đơn nhận số phí thật (${s.transactions} dòng sao kê)`
@@ -891,6 +911,7 @@ async function runHourlyTier(
             })
           : await syncTiktokSettlements(channel, { daysBack: SETTLE_DAYS_BACK });
       settlementsOk = true;
+      if (regular) unknownOrders = s.ordersNotFound;
       if (s.ordersUpdated > 0 || s.ordersUnchanged > 0) {
         console.log(
           `[Auto-sync] Đối soát TikTok "${channel.shopName}": ${s.ordersUpdated} đơn nhận số phí thật, ${s.ordersUnchanged} giữ nguyên (${s.transactions} dòng bản kê)`
@@ -959,6 +980,7 @@ async function runHourlyTier(
     try {
       const s = await syncShopeeSettlements(channel, { daysBack: settleDays });
       settlementsOk = true;
+      if (regular) unknownOrders = s.ordersNotFound;
       if (s.ordersUpdated > 0) {
         console.log(
           `[Auto-sync] Đối soát Shopee "${channel.shopName}": ${s.ordersUpdated} đơn nhận số phí thật (${s.transactions} đơn giải ngân)`
@@ -1008,5 +1030,5 @@ async function runHourlyTier(
   // cần chạy cả khi không ai mở Dashboard thì chuông mới chủ động. scanOpsAlerts
   // tự throttle 10'/chủ shop + notify chống trùng 24h; hàm không bao giờ ném lỗi.
   await scanOpsAlerts(channel.userId);
-  return settlementsOk;
+  return { ok: settlementsOk, unknownOrders };
 }

@@ -116,6 +116,12 @@ export const HEALTH_THRESHOLDS = {
    */
   watermarkLagWarnMin: 90,
   watermarkLagCritMin: 360,
+  /**
+   * Nạp lịch sử theo mốc (lát 3.10): gian CÒN việc nạp mà mốc không lùi quá chừng này giờ = đứng
+   * mốc. Anh Trung chốt 2 giờ (21/12/2026). Một lượt bình thường khoảng 1 phút và quay lại sau 30
+   * giây; lượt lỗi thử lại sau 10 phút — 2 giờ là đã hơn chục lượt liền không tiến.
+   */
+  historyStallWarnHours: 2,
   /** Dự báo chạm mốc trong ≤ N ngày → nhắc trước. */
   etaWarnDays: 14,
 } as const;

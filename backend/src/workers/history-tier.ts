@@ -176,6 +176,7 @@ export async function runHistoryTier<C extends HistoryTierChannel>(
     return {
       ...pending,
       historySettledFromAt: new Date(plan.targetSec * 1000),
+      historyAdvancedAt: new Date(deps.now()),
       historyWindowSec: null,
       nextHistorySyncAt: null,
       historyBackfillPending: false,

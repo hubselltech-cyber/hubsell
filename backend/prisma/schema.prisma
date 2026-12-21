@@ -593,6 +593,13 @@ model Channel {
   historyWindowSec         Int?
   /// Hạn lượt nạp kế tiếp; NULL = không còn việc nạp lịch sử.
   nextHistorySyncAt        DateTime?
+  /// Lần gần nhất mốc nạp lịch sử LÙI được (lát 3.10b) — còn việc mà đứng yên quá ngưỡng thì HQ báo.
+  historyAdvancedAt        DateTime?
+  /// Số mã đơn có trên bản kê / sao kê / escrow của lượt đối soát THƯỜNG gần nhất mà Hubsell không
+  /// có đơn (lát 3.10b, chạy bóng). Khác 0 ở gian đã nạp xong lịch sử = thiếu đơn.
+  settleUnknownOrders      Int?
+  /// Lúc đo settleUnknownOrders.
+  settleUnknownAt          DateTime?
   /// DANH MỤC SẢN PHẨM TỰ KÉO (anh Trung 28/09/2026: nối gian xong vào Giá vốn trống, phải bấm
   /// "Đồng bộ từ sàn"): gian vừa nối đặt = now → worker product-catalog-sync kéo ngay; xong → đêm
   /// sau (03:00–05:00 VN, rải ngẫu nhiên); lỗi → +30'. null = không tự kéo (gian Offline/mock).

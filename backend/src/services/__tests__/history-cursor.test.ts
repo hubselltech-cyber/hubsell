@@ -338,3 +338,24 @@ describe("cửa sổ đầu theo sàn + historyDue", () => {
     expect(historyDue({ ...base, nextHistorySyncAt: new Date(NOW - 1) }, NOW, { HISTORY_CURSOR_CHANNELS: "c1" })).toBe(true);
   });
 });
+
+describe("historyAdvancedAt — HQ bắt gian đứng mốc (lát 3.10b)", () => {
+  const plan0 = planHistoryChunk(armed())!;
+  const later = NOW + 5 * 60_000;
+
+  it("đặt mốc tính là một lần lùi", () => {
+    expect(armHistory(NOW).historyAdvancedAt!.getTime()).toBe(NOW);
+  });
+  it("mốc lùi (đọc hết cửa sổ / tới điểm dừng) → ghi lúc lùi", () => {
+    expect(nextHistoryState(plan0, { complete: true, pages: 30 }, later).write.historyAdvancedAt!.getTime()).toBe(later);
+    const adv = nextHistoryState(plan0, { complete: false, coveredFromSec: plan0.toSec - 3600, pages: 40 }, later);
+    expect(adv.write.historyAdvancedAt!.getTime()).toBe(later);
+  });
+  it("mốc KHÔNG lùi (hẹp cửa sổ, đứng mốc, lỗi, sập) → không đụng, để HQ đếm thời gian đứng", () => {
+    expect(nextHistoryState(plan0, { complete: false, pages: 40 }, later).write.historyAdvancedAt).toBeUndefined();
+    const min = planHistoryChunk({ ...armed(), historyWindowSec: HISTORY_WINDOW_MIN_SEC })!;
+    expect(nextHistoryState(min, { complete: false, pages: 40 }, later).write.historyAdvancedAt).toBeUndefined();
+    expect(historyAfterError(later).historyAdvancedAt).toBeUndefined();
+    expect(narrowAfterCrashes(armed(), HISTORY_CRASH_NARROW_AFTER)!.historyAdvancedAt).toBeUndefined();
+  });
+});

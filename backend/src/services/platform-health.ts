@@ -152,6 +152,28 @@ export interface WatermarkHealth {
   maxLagShop: string | null;
 }
 
+/**
+ * Nạp lịch sử gian mới theo mốc + phát hiện hổng (lát 3.10, docs/DONG-BO-GIAI-DOAN-3.md
+ * mục 10) — đếm trên các gian đang quét (ACTIVE, có token, 3 sàn, không ngủ đông).
+ */
+export interface HistoryHealth {
+  /** Gian còn việc nạp lịch sử (nextHistorySyncAt khác NULL). */
+  loading: number;
+  /** Trong số đó: mốc không lùi quá T.historyStallWarnHours giờ. */
+  stuck: number;
+  /** Gian đứng mốc lâu nhất (tên) — để HQ biết soi gian nào. */
+  stuckShop: string | null;
+  /** Gian nạp lâu nhất tính từ lúc bắt đầu (giờ). null = không gian nào đang nạp. */
+  longestHours: number | null;
+  /**
+   * Gian ĐÃ nạp xong (không còn việc nạp, cờ cũ tắt) mà lượt đối soát thường gần nhất vẫn
+   * thấy mã đơn trên bản kê không có trong Hubsell — dấu hiệu thiếu đơn. Chạy bóng: chỉ báo.
+   */
+  unknownChannels: number;
+  unknownOrders: number;
+  unknownWorstShop: string | null;
+}
+
 export interface WorkerLayer {
   overdueFast15: number;
   overdueFast60: number;
@@ -190,6 +212,8 @@ export interface WorkerLayer {
   invoice?: InvoiceHealth | null;
   /** Mốc nước quét đơn (lát 3.6). null = không đọc được; vắng mặt ở ảnh chụp trước 15/10/2026. */
   watermark?: WatermarkHealth | null;
+  /** Nạp lịch sử theo mốc + phát hiện hổng (lát 3.10). null = không đọc được; vắng mặt ở ảnh chụp trước 21/12/2026. */
+  history?: HistoryHealth | null;
   /** Bộ đếm "đang giữ" của kho (26/11/2026). null = không đọc được; vắng mặt ở ảnh chụp trước ngày này. */
   stockCounter?: StockCounterHealth | null;
 }
@@ -425,6 +449,52 @@ export async function collectWatermarkHealth(): Promise<WatermarkHealth> {
   };
 }
 
+/**
+ * Nạp lịch sử theo mốc + đơn lạ trên bản kê: một câu đếm trên Channel, thêm tối đa hai câu lấy
+ * TÊN gian khi có gì để báo (bảng gian nhỏ, cùng phạm vi với mốc nước).
+ */
+export async function collectHistoryHealth(): Promise<HistoryHealth> {
+  const scope = Prisma.sql`"status" = 'ACTIVE' AND "refreshToken" IS NOT NULL AND "channelName" IN ('SHOPEE', 'LAZADA', 'TIKTOK') AND "hibernatedAt" IS NULL`;
+  const loading = Prisma.sql`"nextHistorySyncAt" IS NOT NULL`;
+  const stuck = Prisma.sql`${loading} AND COALESCE("historyAdvancedAt", "historyStartedAt") < now() - make_interval(hours => ${T.historyStallWarnHours}::int)`;
+  // "Đã nạp xong": không còn việc nạp theo mốc VÀ cờ cũ đã hạ (gian đi nhánh cũ đang nạp thì chưa tính).
+  const unknown = Prisma.sql`"nextHistorySyncAt" IS NULL AND NOT "historyBackfillPending" AND COALESCE("settleUnknownOrders", 0) > 0`;
+  const [agg] = await prisma.$queryRaw<
+    { loading: number; stuck: number; longestSec: number | null; unknownChannels: number; unknownOrders: number }[]
+  >`
+    SELECT COUNT(*) FILTER (WHERE ${loading})::int AS "loading",
+           COUNT(*) FILTER (WHERE ${stuck})::int AS "stuck",
+           MAX(EXTRACT(EPOCH FROM (now() - "historyStartedAt"))) FILTER (WHERE ${loading})::float AS "longestSec",
+           COUNT(*) FILTER (WHERE ${unknown})::int AS "unknownChannels",
+           COALESCE(SUM("settleUnknownOrders") FILTER (WHERE ${unknown}), 0)::int AS "unknownOrders"
+    FROM "Channel" WHERE ${scope}`;
+  const name = (r: { shopName: string; channelName: string }[]) =>
+    r[0] ? `${r[0].channelName} · ${r[0].shopName}` : null;
+  const stuckShop = agg?.stuck
+    ? name(
+        await prisma.$queryRaw<{ shopName: string; channelName: string }[]>`
+          SELECT "shopName", "channelName" FROM "Channel" WHERE ${scope} AND ${stuck}
+          ORDER BY COALESCE("historyAdvancedAt", "historyStartedAt") ASC LIMIT 1`
+      )
+    : null;
+  const unknownWorstShop = agg?.unknownChannels
+    ? name(
+        await prisma.$queryRaw<{ shopName: string; channelName: string }[]>`
+          SELECT "shopName", "channelName" FROM "Channel" WHERE ${scope} AND ${unknown}
+          ORDER BY "settleUnknownOrders" DESC LIMIT 1`
+      )
+    : null;
+  return {
+    loading: agg?.loading ?? 0,
+    stuck: agg?.stuck ?? 0,
+    stuckShop,
+    longestHours: agg?.longestSec != null ? Math.round((agg.longestSec / 3600) * 10) / 10 : null,
+    unknownChannels: agg?.unknownChannels ?? 0,
+    unknownOrders: agg?.unknownOrders ?? 0,
+    unknownWorstShop,
+  };
+}
+
 export async function collectWorker(): Promise<WorkerLayer> {
   const now = Date.now();
   const t15 = new Date(now - T.fastOverdueMin * 60 * 1000);
@@ -438,7 +508,7 @@ export async function collectWorker(): Promise<WorkerLayer> {
     hibernatedAt: null, // gian ngủ đông (hết gói quá ân hạn) không tính là "trễ quét"
     channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
   };
-  const [overdueFast15, overdueFast60, overduePulse, lockedStale, webhookPending, oldest, misaPending, stockPushPending, deliveryOverdue, breakers, syncStalled, adsAuthDisconnected, adsAuthDisconnected24h, tiktokPending, tiktokOldest, durableQueues, stockVerifyOldest, inbox, invoice, watermark, adsBackingOff, stockCounter] =
+  const [overdueFast15, overdueFast60, overduePulse, lockedStale, webhookPending, oldest, misaPending, stockPushPending, deliveryOverdue, breakers, syncStalled, adsAuthDisconnected, adsAuthDisconnected24h, tiktokPending, tiktokOldest, durableQueues, stockVerifyOldest, inbox, invoice, watermark, adsBackingOff, stockCounter, history] =
     // LẦN LƯỢT như collectGrowth (lib/in-sequence.ts).
     await inSequence([
       () => safe("channel.count", prisma.channel.count({ where: { ...syncable, syncLockedAt: null, nextFastSyncAt: { lt: t15 } } }), 0),
@@ -500,6 +570,7 @@ export async function collectWorker(): Promise<WorkerLayer> {
       () => safe<WatermarkHealth | null>("channel.watermark", collectWatermarkHealth(), null),
       () => safe("channel.count", prisma.channel.count({ where: { ...syncable, adsBackoffUntil: { gt: new Date(now) } } }), 0),
       () => safe<StockCounterHealth | null>("stock.counter", collectStockCounterHealth(new Date(now)), null),
+      () => safe<HistoryHealth | null>("channel.history", collectHistoryHealth(), null),
     ]);
   const d24 = now - DAY_MS;
   // Hàng đợi webhook sàn = Shopee + TikTok gộp (cùng khuôn, cùng SLA).
@@ -547,6 +618,7 @@ export async function collectWorker(): Promise<WorkerLayer> {
     invoice,
     watermark,
     stockCounter,
+    history,
   };
 }
 
@@ -783,6 +855,8 @@ export function evaluateSignals(m: HealthMetrics): HealthSignal[] {
     "Worker không kịp nhặt vé → thêm AUTO_SYNC_CONCURRENCY hoặc tách worker riêng"
   );
   push("worker.watermark", "Mốc nước quét đơn", ...watermarkSignal(w.watermark ?? null));
+  // Ảnh chụp trước 21/12/2026 không có trường này → bỏ dòng, không báo vàng oan khi xem lại ảnh cũ.
+  if (w.history !== undefined) push("worker.history", "Nạp lịch sử gian mới", ...historySignal(w.history));
   push(
     "worker.webhook",
     "Hàng đợi webhook Shopee",
@@ -878,6 +952,34 @@ export function watermarkSignal(wm: WatermarkHealth | null): [value: string, lev
     wm.catchingUp > 0
       ? "Gian chạm trần trang mỗi lượt — lọc log worker theo \"vét tiếp\": lặp mãi ở một gian = sàn trả dòng ngoài cửa sổ (TikTok?) hoặc gian quá lớn, xem docs/DONG-BO-GIAI-DOAN-3.md"
       : "Mốc cũ = gian bị bỏ lượt (lỗi token / sàn / worker quá tải) — xem lastSyncError gian trễ nhất; cột trống = vừa deploy hoặc gian mới";
+  return [value, level, hint];
+}
+
+/**
+ * Dấu hiệu NẠP LỊCH SỬ gian mới (lát 3.10): gian còn việc nạp mà mốc không lùi quá
+ * T.historyStallWarnHours giờ = đứng mốc; gian đã nạp xong mà bản kê vẫn có mã đơn
+ * Hubsell không có = thiếu đơn. Cả hai mức vàng — lát b chạy BÓNG, chưa tự mở lại mốc,
+ * và chưa có số đo thật để đặt mức đỏ.
+ */
+export function historySignal(h: HistoryHealth | null): [value: string, level: SignalLevel, hint: string] {
+  if (!h) {
+    return ["không đọc được", "warn", "Cột nextHistorySyncAt / settleUnknownOrders chưa có? — migration 20261221230000 và 20261221231000 đã áp chưa"];
+  }
+  const value =
+    (h.loading > 0
+      ? `${h.loading} gian đang nạp${h.longestHours != null ? `, lâu nhất ${h.longestHours} giờ` : ""}`
+      : "không gian nào đang nạp") +
+    (h.stuck > 0 ? ` · ${h.stuck} gian đứng mốc quá ${T.historyStallWarnHours} giờ${h.stuckShop ? ` (${h.stuckShop})` : ""}` : "") +
+    (h.unknownChannels > 0
+      ? ` · ${h.unknownChannels} gian có đơn trên bản kê mà Hubsell thiếu (${h.unknownOrders} mã${h.unknownWorstShop ? `, nhiều nhất ${h.unknownWorstShop}` : ""})`
+      : "");
+  const level: SignalLevel = h.stuck > 0 || h.unknownChannels > 0 ? "warn" : "ok";
+  const hint =
+    h.stuck > 0
+      ? "Lọc log worker theo \"[Nạp lịch sử]\" + tên gian: \"lượt nạp lỗi\" lặp = token / sàn; \"ĐỨNG MỐC\" = cửa sổ đã hẹp nhất mà sàn không cho xác nhận điểm dừng; không có dòng nào = worker không nhặt (hết chỗ nạp), xem docs/DONG-BO-GIAI-DOAN-3.md mục 10"
+      : h.unknownChannels > 0
+        ? "Bản kê 7 ngày gần nhất nhắc tới đơn không có trong Hubsell — gian thiếu đơn. Chạy bóng: chưa tự nạp lại; bấm \"Đồng bộ đơn\" của gian đó rồi xem số có về 0 ở lượt đối soát kế"
+        : "Gian mới nối nạp 90 ngày theo từng phần; số gian đang nạp tăng dồn = hết chỗ nạp (HISTORY_MAX_CONCURRENT)";
   return [value, level, hint];
 }
 

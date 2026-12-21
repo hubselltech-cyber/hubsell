@@ -142,6 +142,8 @@ export interface HistoryWrite {
   historySettledFromAt?: Date;
   historyWindowSec?: number | null;
   nextHistorySyncAt?: Date | null;
+  /** Lần gần nhất mốc lùi được (kể cả lúc đặt mốc) — HQ dùng để bắt gian đứng mốc. */
+  historyAdvancedAt?: Date;
   /** Cờ cũ giữ làm giá trị DẪN XUẤT: true khi còn việc nạp, false khi cả hai pha chạm đích. */
   historyBackfillPending?: boolean;
   /** Bộ đếm lượt sập — về 0 khi một lượt kết thúc êm. */
@@ -166,6 +168,7 @@ export function armHistory(
     historySettledFromAt: now,
     historyWindowSec: initialWindowSec,
     nextHistorySyncAt: now,
+    historyAdvancedAt: now,
     historyBackfillPending: true,
     historyBackfillAttempts: 0,
   };
@@ -283,9 +286,11 @@ export interface HistoryStep {
  * `historyAfterError`, mốc không đụng.
  */
 export function nextHistoryState(plan: HistoryChunkPlan, read: HistoryChunkRead, nowMs: number): HistoryStep {
-  /** Cột mốc của pha đang chạy. */
+  /** Cột mốc của pha đang chạy — mốc lùi thì ghi luôn lúc lùi (HQ bắt gian đứng mốc). */
   const at = (d: Date): HistoryWrite =>
-    plan.phase === "orders" ? { historyCoveredFromAt: d } : { historySettledFromAt: d };
+    plan.phase === "orders"
+      ? { historyCoveredFromAt: d, historyAdvancedAt: new Date(nowMs) }
+      : { historySettledFromAt: d, historyAdvancedAt: new Date(nowMs) };
   const soon = new Date(nowMs + HISTORY_NEXT_DELAY_MS);
 
   if (read.complete) {
