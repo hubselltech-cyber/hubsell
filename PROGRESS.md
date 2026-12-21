@@ -6,6 +6,14 @@
 
 ---
 
+## Phiên 21/12 — Tổng quan: nhóm "Chờ quyết toán" đổi màu xanh ngọc — anh: "cần một màu khác cho seller dễ nhìn thấy và cũng phải hài hòa" — trên máy, CHƯA commit / push
+
+- [frontend/src/components/dashboard/revenue-source-card.tsx](frontend/src/components/dashboard/revenue-source-card.tsx): xám → `teal-500` (chấm + đoạn thanh), dòng Chờ quyết toán có nền `teal-50`, câu chú thích rút còn một dòng để thẻ không cao thêm. Chỉ giao diện web, số không đổi.
+- Đã soi trên máy 320 → 1920, số 12 chữ số, bản tối. Chưa: production, Safari / Firefox.
+- Chi tiết: [docs/TONG-QUAN-DOANH-SO-THEO-NGUON-KHAO-SAT.md](docs/TONG-QUAN-DOANH-SO-THEO-NGUON-KHAO-SAT.md) mục 9.9.
+
+---
+
 ## Phiên 20/12 — Thiết lập phiếu in: đơn hỏa tốc + hãng vận chuyển khác in nguyên phiếu sàn — anh: "khách hàng dùng tùy chỉnh phiếu in nói đơn hỏa tốc và các đơn vị vận chuyển khác không dùng được. Hôm nay hoàn thiện nốt phần này. Khảo sát kỹ, làm chuẩn" — vẽ thử trên tem thật đạt, LIVE 10:05 20/12 `9213f984` (máy chủ web `/health` đúng bản 10:05:49; gói JS của app.hubsell.vn có `printCarriers` lúc 10:08:57; worker chưa kiểm) (anh: "Commit và push")
 
 - **Gốc (đọc mã + đo production chỉ đọc):** shop báo lỗi dùng mẫu "Thêm ô ghi chú" (bảng SKU + ô ghi chú). Ô ghi chú riêng mới đo trên tem SPX Express; hãng khác bị trả về "Chuẩn" rồi dính luật Chuẩn-chỉ-chèn-chân-tem (10/12) → in nguyên phiếu sàn, mất cả bảng SKU. SPX Instant (hỏa tốc, 330 đơn / 39 gian trong 5 ngày) chưa có khuôn nào.

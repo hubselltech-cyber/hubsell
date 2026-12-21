@@ -235,6 +235,15 @@ Anh chốt: "Em làm trên local theo phương án một. và anh muốn để �
 - Thấy trên shop thật: Cơ cấu Chi phí có 13 khoản nên ở 1920 thẻ cao 592 px (bố cục rộng, như trước bản này) và kéo thẻ bên trái cao theo — biểu đồ theo ngày cao 288 px trong thẻ 592 px, thẻ nguồn cũng hở đáy tương tự. Hở này CÓ SẴN (do số khoản chi), không do bản này; chưa xử lý.
 - Chưa kiểm trên production: màn 1280–1440 (bố cục hẹp của Cơ cấu Chi phí) với shop 13 khoản, tài khoản SALES, Safari / Firefox, `EXPLAIN` câu gom.
 
+### 9.9 Nhóm "Chờ quyết toán" đổi màu xanh ngọc (21/12/2026) — trên máy, CHƯA commit / push
+
+- Anh Trung: "phần chờ quyết toán này anh cần một màu khác cho seller dễ nhìn thấy và cũng phải hài hòa". Màu cũ `slate-300` chìm vào nền, kỳ Hôm nay cả thanh xám nhìn như thanh trống.
+- Sửa ở `revenue-source-card.tsx`: chấm + đoạn thanh `bg-teal-500`; dòng Chờ quyết toán thành khối nền `bg-teal-50` bo góc, cùng dạng hai ô phía trên (bản tối tự lật ở `globals.css`).
+- Vì sao xanh ngọc: đo độ tách màu với xanh dương + vàng (ΔE OKLab, cả mắt mù màu): xanh ngọc 21,6 thường / 14,1 mù màu — đạt; tím `violet-500` 12,0 / 1,3 — trượt, lẫn với xanh dương "Shop tự bán". Lưu ý: xanh ngọc cũng là màu lát "Chênh lệch phí vận chuyển" ở Cơ cấu Chi phí (13 khoản đã dùng gần hết bảng màu), hai thứ không liên quan nhau.
+- Câu chú thích rút còn "… đơn · chưa rõ nguồn; sàn quyết toán xong (khoảng 10 ngày) tự về đúng nhóm." để khối nền không làm thẻ cao lên (câu cũ hai dòng ở 1440 → thẻ 450 px).
+- Chiều cao thẻ nguồn / biểu đồ theo ngày: 1280 = 446 / 446; 1440 = 430 / 425 (như trước khi đổi màu); 1920 = 409 / 425.
+- Đo 320 · 375 · 1280 · 1440 · 1920 số thường, 320 · 768 · 1000 · 1280 · 1700 số 11–12 chữ số, bản tối 1440: không tràn, không cắt, không cuộn ngang. Màn 320 số chục tỷ: con số rớt xuống dòng dưới, tên nhóm giữ một dòng.
+
 ## 7. Chưa kiểm
 
 - Chưa gọi thật API nào (TikTok 202609, Shopee AMS bằng app ERP, Lazada SA).

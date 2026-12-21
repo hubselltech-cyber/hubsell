@@ -34,12 +34,14 @@ const MODE_KEY = "hubsell:dashboard:revenue-card-mode";
 /**
  * Ba nhóm nguồn — màu lấy từ thang Tailwind chuẩn (globals.css tự lật cho bản
  * tối). Liên kết dùng amber-500: cùng màu lát "Phí tiếp thị liên kết" ở thẻ Cơ
- * cấu Chi phí bên cạnh, để mắt nối được hai thẻ.
+ * cấu Chi phí bên cạnh, để mắt nối được hai thẻ. Chờ quyết toán dùng teal-500
+ * (21/12/2026, trước là xám slate-300 — chìm vào nền, nhìn như thanh trống):
+ * tách rõ khỏi xanh dương và vàng cả với mắt mù màu; tím thì KHÔNG, lẫn với xanh dương.
  */
 const GROUPS = [
   { key: "own", label: "Shop tự bán", color: "bg-blue-500" },
   { key: "affiliate", label: "Qua tiếp thị liên kết", color: "bg-amber-500" },
-  { key: "pending", label: "Chờ quyết toán", color: "bg-slate-300" },
+  { key: "pending", label: "Chờ quyết toán", color: "bg-teal-500" },
 ] as const;
 
 /** Thanh chia ba đoạn theo doanh số; đoạn 0 đồng không vẽ. */
@@ -182,14 +184,14 @@ function SourceView({ summary }: { summary: SalesSourceSummary }) {
       <SplitBar split={summary} className="mt-3 h-2.5" />
 
       {pending.count > 0 && (
-        <div className="mt-2.5">
-          {/* Thẻ hẹp (điện thoại): cột % dời xuống dòng phụ, tên nhóm xuống dòng thay vì cắt "…". */}
-          <div className="flex items-baseline gap-2.5">
+        <div className="mt-2.5 rounded-lg bg-teal-50 px-3.5 py-2">
+          {/* Thẻ hẹp (điện thoại): cột % dời xuống dòng phụ; số quá dài thì con số rớt xuống dòng dưới, tên nhóm giữ một dòng. */}
+          <div className="flex flex-wrap items-baseline gap-x-2.5">
             <span className={cn("size-2.5 shrink-0 self-center rounded-[3px]", GROUPS[2].color)} />
-            <span className="min-w-0 flex-1 text-sm text-slate-900">{GROUPS[2].label}</span>
+            <span className="flex-1 text-sm whitespace-nowrap text-slate-900">{GROUPS[2].label}</span>
             <Money
               value={pending.revenue}
-              className="shrink-0 text-sm font-semibold text-slate-900 tabular-nums"
+              className="ml-auto shrink-0 text-sm font-semibold text-slate-900 tabular-nums"
             />
             <span className="hidden w-14 shrink-0 text-right text-sm text-slate-500 tabular-nums @sm:block">
               {formatPct(pendingPct)}%
@@ -197,8 +199,8 @@ function SourceView({ summary }: { summary: SalesSourceSummary }) {
           </div>
           <p className={cn(TEXT_SUB, "mt-0.5 pl-5 tabular-nums")}>
             <span className="@sm:hidden">{formatPct(pendingPct)}% · </span>
-            {formatNumber(pending.count)} đơn · sàn chưa quyết toán nên chưa biết thuộc nhóm nào; tự
-            về đúng nhóm khi sàn quyết toán, thường sau khoảng 10 ngày.
+            {formatNumber(pending.count)} đơn · chưa rõ nguồn; sàn quyết toán xong (khoảng 10
+            ngày) tự về đúng nhóm.
           </p>
         </div>
       )}
