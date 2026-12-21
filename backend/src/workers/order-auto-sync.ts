@@ -105,7 +105,7 @@ import {
   historyModeFor,
   type HistoryWrite,
 } from "../services/history-cursor";
-import { readHistoryOrders, runHistoryTier, type HistoryTierDeps } from "./history-tier";
+import { readHistoryFees, readHistoryOrders, runHistoryTier, type HistoryTierDeps } from "./history-tier";
 
 // ---------- Cấu hình nhịp ----------
 
@@ -386,7 +386,8 @@ function historyTierDeps(): HistoryTierDeps {
   return {
     now: () => Date.now(),
     readOrders: readHistoryOrders,
-    // Lát a: pha phí = một lượt tầng giờ kiểu "gian mới" (đối soát HISTORY_BACKFILL_DAYS ngày).
+    readFees: readHistoryFees,
+    // Sàn chưa có bộ đọc phí theo cửa sổ: một lượt tầng giờ kiểu "gian mới" (HISTORY_BACKFILL_DAYS ngày).
     settleAll: async (c) => (await runHourlyTier(c, { backfill: true })).ok,
     bumpAttempts: async (channelId, attempts) => {
       // Best-effort: ghi hỏng thì vẫn chạy lượt.

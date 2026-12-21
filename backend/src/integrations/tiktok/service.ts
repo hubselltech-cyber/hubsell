@@ -938,6 +938,27 @@ export interface SyncSettlementsOptions {
   since?: Date;
   /** Trần số đơn gom trong RAM trước khi ghi một lô (mặc định SETTLE_FLUSH_ORDERS; test đặt nhỏ). */
   flushOrders?: number;
+  /**
+   * NẠP LỊCH SỬ theo mốc, pha phí (lát 3.10d, services/history-cursor.ts): MỘT cửa
+   * sổ statement_time tường minh [ge, lt) (giây Unix). Có mặt thì thắng daysBack /
+   * since. Chỉ bóc các bản kê có statement_time nằm TRONG cửa sổ (tiktokStatementInWindow)
+   * — câu hỏi sàn vẫn phải nới mốc cuối 2 ngày, nhưng bản kê ngoài cửa sổ bị bỏ ở phía
+   * Hubsell nên các cửa sổ liền nhau không đọc trùng bản kê của nhau.
+   */
+  window?: { ge: number; lt: number };
+}
+
+/**
+ * Bản kê có thuộc cửa sổ [ge, lt) không. Bản kê không có statement_time thì KHÔNG
+ * loại (không biết xếp vào đâu → thà đọc trùng còn hơn bỏ sót; ghi sao kê idempotent).
+ * Thuần — test integrations/__tests__/tiktok-settlements.test.ts.
+ */
+export function tiktokStatementInWindow(
+  st: { statement_time?: number },
+  w: { ge: number; lt: number }
+): boolean {
+  if (st.statement_time === undefined || st.statement_time === null) return true;
+  return st.statement_time >= w.ge && st.statement_time < w.lt;
 }
 
 export interface SyncSettlementsResult {
@@ -952,6 +973,10 @@ export interface SyncSettlementsResult {
   unlinked: number; // dòng cấp shop không gắn đơn (phạt, ship mẫu, nạp ví ads…)
   windows: number; // số cửa sổ thời gian đã quét
   pages: number;
+  /** Tổng lượt gọi sàn của lượt này: trang danh sách bản kê + trang giao dịch (lát 3.10d dùng để chỉnh bề rộng cửa sổ). */
+  apiCalls: number;
+  /** Số bản kê đọc giao dịch chạm trần trang — phần dòng còn lại của bản kê đó CHƯA đọc. */
+  statementsTruncated: number;
 }
 
 const SETTLE_WINDOW_DAYS = 30;
@@ -991,7 +1016,9 @@ export async function syncTiktokSettlements(
 
   // Cửa sổ quét: nhịp giờ = [now − daysBack, now]; backfill = từng lát 30 ngày.
   const windows: { ge: number; lt: number }[] = [];
-  if (opts.daysBack) {
+  if (opts.window) {
+    windows.push({ ge: opts.window.ge, lt: opts.window.lt });
+  } else if (opts.daysBack) {
     windows.push({ ge: nowSec - opts.daysBack * 86_400, lt: nowSec });
   } else {
     let start = opts.since ? Math.floor(opts.since.getTime() / 1000) : undefined;
@@ -1020,6 +1047,8 @@ export async function syncTiktokSettlements(
     unlinked: 0,
     windows: windows.length,
     pages: 0,
+    apiCalls: 0,
+    statementsTruncated: 0,
   };
 
   // GHI THEO LÔ, TRẦN SỐ ĐƠN GIỮ TRONG RAM (21/10/2026). Trước đó gom mọi dòng
@@ -1061,10 +1090,13 @@ export async function syncTiktokSettlements(
         pageToken: stPageToken,
       });
       result.pages++;
+      result.apiCalls++;
       stPages++;
 
       for (const st of list.statements ?? []) {
         if (seenStatements.has(st.id)) continue;
+        // Cửa sổ tường minh (nạp lịch sử theo mốc): bản kê ngoài cửa sổ để lượt của cửa sổ kia đọc.
+        if (opts.window && !tiktokStatementInWindow(st, opts.window)) continue;
         seenStatements.add(st.id);
         result.statements++;
         if (!stShapeLogged) {
@@ -1083,6 +1115,7 @@ export async function syncTiktokSettlements(
             pageToken: txPageToken,
           });
           txPages++;
+          result.apiCalls++;
           const lines = txData.transactions ?? [];
           if (!txShapeLogged && lines[0]) {
             txShapeLogged = true;
@@ -1108,6 +1141,15 @@ export async function syncTiktokSettlements(
           }
           txPageToken = txData.next_page_token || undefined;
         } while (txPageToken && txPages < maxPages);
+        if (txPageToken) {
+          // Bản kê còn trang giao dịch CHƯA đọc (trần maxPages × 100 dòng). Trước 21/12/2026 chỗ
+          // này im lặng. Chưa sửa cách đọc (cần đo gian trên ~5.000 dòng bản kê / ngày) — nhưng
+          // không được im: đếm + báo cùng từ khóa "CHƯA ĐỦ" để lọc trên Render Logs.
+          result.statementsTruncated++;
+          console.warn(
+            `[TikTok] Đối soát "${channel.shopName}" (${channel.id}): bản kê ${st.id} CHƯA ĐỦ — dừng ở ${txPages} trang giao dịch, phần dòng còn lại chưa đọc`
+          );
+        }
 
         // Chỉ cắt lô ở RANH BẢN KÊ: mọi dòng của một đơn trong cùng bản kê luôn
         // nằm chung một lô (một bản kê ≤ maxPages × 100 dòng, nhỏ so với trần).

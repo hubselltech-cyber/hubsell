@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
 import {
   HISTORY_CRASH_NARROW_AFTER,
   HISTORY_ERROR_RETRY_MS,
+  HISTORY_FEES_INITIAL_WINDOW_SEC,
+  HISTORY_FEES_MIN_WINDOW_SEC,
   HISTORY_INITIAL_WINDOW_SEC,
   HISTORY_MANUAL_DAYS,
   HISTORY_NEXT_DELAY_MS,
@@ -188,7 +190,8 @@ describe("nextHistoryState — một lượt đọc không lỗi", () => {
     expect(step.write.historyBackfillPending).toBeUndefined();
     const after = apply(s, step.write);
     expect(historyPhase(after)).toBe("fees");
-    expect(planHistoryChunk(after)).toMatchObject({ phase: "fees", toSec: NOW_SEC, fromSec: NOW_SEC - 15 * DAY });
+    // Pha phí bắt đầu ở cửa sổ 1 ngày (lát 3.10d) rồi mới nới dần.
+    expect(planHistoryChunk(after)).toMatchObject({ phase: "fees", toSec: NOW_SEC, fromSec: NOW_SEC - DAY });
   });
 
   it("phí chạm đích → hết việc: hạn về NULL, cờ dẫn xuất hạ", () => {
@@ -225,9 +228,9 @@ describe("cả vòng đời — mô phỏng nhiều lượt", () => {
     return { s, runs, cursors };
   }
 
-  it("gian nhỏ: mỗi cửa sổ đọc hết → 6 lượt đơn + 6 lượt phí, kết thúc đúng đích", () => {
+  it("gian nhỏ: mỗi cửa sổ đọc hết → 6 lượt đơn + 9 lượt phí (1, 2, 4, 8 rồi 15 ngày), kết thúc đúng đích", () => {
     const { s, runs } = run(() => ({ complete: true, pages: 2 }));
-    expect(runs).toBe(12);
+    expect(runs).toBe(15);
     expect(historyPhase(s)).toBe("done");
     expect(secOf(s.historyCoveredFromAt)).toBe(NOW_SEC - 90 * DAY);
     expect(secOf(s.historySettledFromAt)).toBe(NOW_SEC - 90 * DAY);
@@ -383,5 +386,44 @@ describe("requestManualHistory — nút Đồng bộ đơn chỉ xin, worker n�
     const r = requestManualHistory(s, NOW + 1000);
     expect(r.restarted).toBe(false);
     expect(r.write).toEqual({ nextHistorySyncAt: new Date(NOW + 1000) });
+  });
+});
+
+describe("pha phí (lát 3.10d) — cửa sổ theo bản kê", () => {
+  const feesState = (windowSec: number | null = HISTORY_FEES_INITIAL_WINDOW_SEC): HistoryState => ({
+    ...armed(),
+    historyCoveredFromAt: new Date((NOW_SEC - 90 * DAY) * 1000),
+    historyWindowSec: windowSec,
+  });
+  const later = NOW + 60_000;
+
+  it("đơn chạm đích → cửa sổ pha phí bắt đầu ở 1 ngày", () => {
+    const s = { ...armed(), historyCoveredFromAt: new Date((NOW_SEC - 85 * DAY) * 1000) };
+    const step = nextHistoryState(planHistoryChunk(s)!, { complete: true, pages: 5 }, later);
+    expect(step.write.historyWindowSec).toBe(HISTORY_FEES_INITIAL_WINDOW_SEC);
+    expect(planHistoryChunk(apply(s, step.write))).toMatchObject({ phase: "fees", fromSec: NOW_SEC - DAY, toSec: NOW_SEC });
+  });
+
+  it("cửa sổ phí không bao giờ hẹp dưới 1 ngày (một bản kê là đơn vị nhỏ nhất)", () => {
+    expect(planHistoryChunk(feesState(60))!.windowSec).toBe(HISTORY_FEES_MIN_WINDOW_SEC);
+    const over = nextHistoryState(planHistoryChunk(feesState(DAY))!, { complete: true, pages: 500 }, later);
+    expect(over.write.historyWindowSec).toBe(DAY);
+    expect(over.outcome).toBe("window-done"); // vẫn tiến: bản kê đã đọc trọn, chỉ là tốn hơn ngân sách
+  });
+
+  it("đọc hết mà VƯỢT ngân sách → cửa sổ kế hẹp một nửa; dư nửa ngân sách → nới gấp đôi; vừa → giữ", () => {
+    const plan = planHistoryChunk(feesState(8 * DAY))!;
+    expect(nextHistoryState(plan, { complete: true, pages: 41 }, later).write.historyWindowSec).toBe(4 * DAY);
+    expect(nextHistoryState(plan, { complete: true, pages: 20 }, later).write.historyWindowSec).toBeNull(); // 16 ngày → tối đa
+    expect(nextHistoryState(plan, { complete: true, pages: 30 }, later).write.historyWindowSec).toBe(8 * DAY);
+  });
+
+  it("pha phí ở cửa sổ 1 ngày KHÔNG bị coi là đứng mốc", () => {
+    expect(historyProgress(feesState(DAY))).toMatchObject({ phase: "fees", stalled: false });
+  });
+
+  it("sập lặp ở pha phí → hẹp cửa sổ nhưng không dưới 1 ngày", () => {
+    expect(narrowAfterCrashes(feesState(4 * DAY), HISTORY_CRASH_NARROW_AFTER)!.historyWindowSec).toBe(2 * DAY);
+    expect(narrowAfterCrashes(feesState(DAY), HISTORY_CRASH_NARROW_AFTER)!.historyWindowSec).toBe(DAY);
   });
 });

@@ -43,7 +43,12 @@ function persist(c: HistoryTierChannel, w: HistoryWrite): HistoryTierChannel {
   return n as unknown as HistoryTierChannel;
 }
 
-function harness(read: (plan: HistoryChunkPlan) => HistoryOrdersRead | Error, settle: boolean | Error = true) {
+function harness(
+  read: (plan: HistoryChunkPlan) => HistoryOrdersRead | Error,
+  settle: boolean | Error = true,
+  /** Bộ đọc phí theo cửa sổ; vắng = sàn chưa có (tầng dùng một lượt kiểu cũ). */
+  fees?: (plan: HistoryChunkPlan) => { complete: boolean; pages: number } | Error
+) {
   let now = NOW;
   const events: string[] = [];
   const plans: HistoryChunkPlan[] = [];
@@ -54,6 +59,14 @@ function harness(read: (plan: HistoryChunkPlan) => HistoryOrdersRead | Error, se
       events.push("read");
       plans.push(plan);
       const r = read(plan);
+      if (r instanceof Error) throw r;
+      return r;
+    },
+    readFees: async (_c, plan) => {
+      if (!fees) return null;
+      events.push("fees");
+      plans.push(plan);
+      const r = fees(plan);
       if (r instanceof Error) throw r;
       return r;
     },
@@ -216,5 +229,75 @@ describe("runHistoryTier — cả vòng đời", () => {
     expect(settles).toBe(2);
     expect(c.historyBackfillPending).toBe(false);
     expect(c.nextHistorySyncAt).toBeNull();
+  });
+});
+
+describe("runHistoryTier — pha phí theo cửa sổ (lát 3.10d)", () => {
+  /** Chạy pha đơn cho xong (mỗi cửa sổ đọc hết) rồi trả gian đang ở đầu pha phí. */
+  async function atFeesPhase() {
+    let c = channel();
+    for (let i = 0; i < 20; i++) {
+      const h = harness(() => full());
+      c = persist(c, await runHistoryTier(c, h.deps));
+      if (h.plans.length === 0 || c.historyCoveredFromAt!.getTime() === c.historyTargetAt!.getTime()) break;
+    }
+    expect(c.historyCoveredFromAt!.getTime()).toBe(c.historyTargetAt!.getTime());
+    return c;
+  }
+
+  it("cửa sổ phí đầu tiên là 1 ngày gần nhất; đọc nhẹ thì cửa sổ kế nới gấp đôi tới tối đa 15 ngày", async () => {
+    let c = await atFeesPhase();
+    const widths: number[] = [];
+    for (let i = 0; i < 40 && c.nextHistorySyncAt !== null; i++) {
+      const h = harness(() => full(), true, () => ({ complete: true, pages: 4 }));
+      c = persist(c, await runHistoryTier(c, h.deps));
+      expect(h.events).not.toContain("settle");
+      if (h.plans[0]) {
+        expect(h.plans[0].phase).toBe("fees");
+        widths.push(h.plans[0].toSec - h.plans[0].fromSec);
+      }
+    }
+    expect(widths.slice(0, 5)).toEqual([DAY, 2 * DAY, 4 * DAY, 8 * DAY, 15 * DAY]);
+    expect(widths.reduce((a, b) => a + b, 0)).toBe(90 * DAY);
+    expect(c.historyBackfillPending).toBe(false);
+    expect(c.historySettledFromAt!.getTime()).toBe(c.historyTargetAt!.getTime());
+  });
+
+  it("gian lớn: cửa sổ vượt ngân sách thì cửa sổ kế hẹp một nửa, không hẹp dưới 1 ngày, vẫn về đích", async () => {
+    let c = await atFeesPhase();
+    const widths: number[] = [];
+    // Mỗi ngày bản kê tốn 30 lượt gọi → 1 ngày vừa ngân sách 40, từ 2 ngày trở lên là vượt.
+    for (let i = 0; i < 400 && c.nextHistorySyncAt !== null; i++) {
+      const h = harness(
+        () => full(),
+        true,
+        (p) => ({ complete: true, pages: Math.ceil(((p.toSec - p.fromSec) / DAY) * 30) })
+      );
+      c = persist(c, await runHistoryTier(c, h.deps));
+      if (h.plans[0]) widths.push(h.plans[0].toSec - h.plans[0].fromSec);
+    }
+    expect(Math.min(...widths)).toBe(DAY);
+    expect(Math.max(...widths)).toBeLessThanOrEqual(2 * DAY);
+    expect(c.historyBackfillPending).toBe(false);
+    expect(widths.reduce((a, b) => a + b, 0)).toBe(90 * DAY);
+  });
+
+  it("lượt đọc phí lỗi → giữ mốc phí, thử lại sau, cờ chưa hạ", async () => {
+    const c = await atFeesPhase();
+    const h = harness(() => full(), true, () => new Error("sàn chập chờn"));
+    const w = await runHistoryTier(c, h.deps);
+    expect(w.historySettledFromAt).toBeUndefined();
+    expect(w.historyBackfillPending).toBeUndefined();
+    expect(w.nextHistorySyncAt!.getTime()).toBeGreaterThan(NOW);
+    expect(h.events.some((e) => e.startsWith("warn:") && e.includes("sàn chập chờn"))).toBe(true);
+  });
+
+  it("sàn chưa có bộ đọc phí theo cửa sổ → một lượt đối soát kiểu cũ rồi hạ cờ", async () => {
+    const c = await atFeesPhase();
+    const h = harness(() => full());
+    const w = await runHistoryTier(c, h.deps);
+    expect(h.events).toContain("settle");
+    expect(w.historyBackfillPending).toBe(false);
+    expect(w.nextHistorySyncAt).toBeNull();
   });
 });

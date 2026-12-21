@@ -7,8 +7,10 @@
 //   2. lượt trước sập đủ số lần → hẹp cửa sổ (không hạ cờ);
 //   3. lập kế hoạch một cửa sổ, ghi bộ đếm sập TRƯỚC khi gọi sàn;
 //   4. pha "đơn": gọi adapter đúng sàn với cửa sổ + ngân sách trang;
-//      pha "phí": lát a dùng MỘT lượt đối soát 90 ngày kiểu cũ (đưa vào qua deps) —
-//      lát d thay bằng đọc theo mốc;
+//      pha "phí" (lát d): sàn có bộ đọc phí theo cửa sổ (hiện: TikTok) → đọc MỘT cửa sổ
+//      bản kê mỗi lượt; sàn chưa có (Shopee, Lazada — đối soát của hai sàn này còn trần
+//      trang riêng và Shopee gọi sàn một lượt cho mỗi đơn, phải đo trước khi cắt cửa
+//      sổ) → MỘT lượt đối soát 90 ngày kiểu cũ rồi coi như chạm đích;
 //   5. trả các cột cần ghi. KHÔNG tự ghi DB: processChannel gộp vào đúng MỘT câu
 //      UPDATE lịch của gian (không thêm câu lệnh, không ghi nửa chừng).
 // Không giữ trạng thái ở biến cấp module — mọi thứ nằm ở cột trên Channel.
@@ -18,7 +20,7 @@
 import { ChannelName, type Channel } from "@prisma/client";
 import { syncLazadaOrders } from "../integrations/lazada/service";
 import { syncShopeeOrders } from "../integrations/shopee/service";
-import { syncTiktokOrders } from "../integrations/tiktok/service";
+import { syncTiktokOrders, syncTiktokSettlements } from "../integrations/tiktok/service";
 import {
   HISTORY_INITIAL_WINDOW_SEC,
   applyHistoryWrite,
@@ -61,7 +63,12 @@ export interface HistoryTierDeps<C extends HistoryTierChannel = Channel> {
   now: () => number;
   /** Đọc + ghi đơn của MỘT cửa sổ create_time với ngân sách trang. Ném lỗi = lượt lỗi. */
   readOrders: (channel: C, plan: HistoryChunkPlan) => Promise<HistoryOrdersRead>;
-  /** Lát a: một lượt đối soát phí thật 90 ngày kiểu cũ; true = không lỗi. */
+  /**
+   * Đọc + ghi phí thật của MỘT cửa sổ thời điểm bản kê. Trả null = sàn này CHƯA có bộ đọc phí
+   * theo cửa sổ → tầng dùng `settleAll`. Ném lỗi = lượt lỗi.
+   */
+  readFees: (channel: C, plan: HistoryChunkPlan) => Promise<HistoryChunkRead | null>;
+  /** Một lượt đối soát phí thật 90 ngày kiểu cũ (sàn chưa có bộ đọc theo cửa sổ); true = không lỗi. */
   settleAll: (channel: C) => Promise<boolean>;
   /** Ghi BỀN bộ đếm sập trước khi gọi sàn (best-effort: hỏng thì vẫn chạy lượt). */
   bumpAttempts: (channelId: string, attempts: number) => Promise<void>;
@@ -108,6 +115,19 @@ export async function readHistoryOrders(channel: Channel, plan: HistoryChunkPlan
     fetched: r.fetched,
     created: r.created,
   };
+}
+
+/**
+ * Bộ đọc phí mặc định theo sàn. TikTok: một cửa sổ statement_time, đọc trọn các bản kê trong
+ * cửa sổ (không dừng giữa một bản kê) → luôn `complete`, `pages` = tổng lượt gọi để tầng chỉnh
+ * bề rộng cửa sổ kế. Shopee / Lazada: null (chưa có). `HISTORY_FEES_ONESHOT=1` = đường lui,
+ * mọi sàn về một lượt kiểu cũ.
+ */
+export async function readHistoryFees(channel: Channel, plan: HistoryChunkPlan): Promise<HistoryChunkRead | null> {
+  if (process.env.HISTORY_FEES_ONESHOT === "1") return null;
+  if (channel.channelName !== ChannelName.TIKTOK) return null;
+  const r = await syncTiktokSettlements(channel, { window: { ge: plan.fromSec, lt: plan.toSec } });
+  return { complete: true, pages: r.apiCalls };
 }
 
 /**
@@ -166,7 +186,18 @@ export async function runHistoryTier<C extends HistoryTierChannel>(
       return { ...pending, ...step.write };
     }
 
-    // 4b. Pha phí — lát a: một lượt đối soát 90 ngày kiểu cũ rồi coi như chạm đích.
+    // 4b. Pha phí — sàn có bộ đọc theo cửa sổ: một cửa sổ bản kê mỗi lượt.
+    const fees = await deps.readFees(channel, plan);
+    if (fees) {
+      const step = nextHistoryState(plan, fees, deps.now());
+      deps.log(
+        `${tag}: phí ${day(plan.fromSec)} → ${day(plan.toSec)} — ${fees.pages} lượt gọi, ` +
+          `${Math.round((deps.now() - t0) / 1000)} giây → ${step.outcome}` +
+          (step.outcome === "all-done" ? " — HẾT VIỆC, hạ cờ" : "")
+      );
+      return { ...pending, ...step.write };
+    }
+    // Sàn chưa có bộ đọc theo cửa sổ: một lượt đối soát 90 ngày kiểu cũ rồi coi như chạm đích.
     const ok = await deps.settleAll(channel);
     if (!ok) {
       deps.warn(`${tag}: lượt đối soát phí thật lỗi — giữ mốc, thử lại sau`);

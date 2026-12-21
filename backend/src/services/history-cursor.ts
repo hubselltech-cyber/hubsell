@@ -51,6 +51,16 @@ export const HISTORY_MANUAL_DAYS = 120;
 /** Lượt nạp SẬP liên tiếp chừng này lần ở cùng một mốc → hẹp cửa sổ (không hạ cờ như nhánh cũ). */
 export const HISTORY_CRASH_NARROW_AFTER = 3;
 /**
+ * PHA PHÍ (lát 3.10d): cửa sổ theo thời điểm bản kê. Đơn vị nhỏ nhất đọc được là MỘT bản kê
+ * (TikTok ra một bản kê mỗi ngày) nên cửa sổ không hẹp dưới 1 ngày; bắt đầu ở 1 ngày rồi nới
+ * gấp đôi khi dư nửa ngân sách — gian lớn không bị lượt đầu đọc 15 ngày bản kê một hơi.
+ * Bộ đọc phí không dừng giữa một bản kê, nên một cửa sổ có thể VƯỢT ngân sách: khi đó cửa sổ
+ * kế hẹp một nửa (xem nextHistoryState).
+ */
+export const HISTORY_FEES_INITIAL_WINDOW_SEC = 86_400;
+export const HISTORY_FEES_MIN_WINDOW_SEC = 86_400;
+
+/**
  * Bề rộng cửa sổ ĐẦU TIÊN theo sàn (giây; null = tối đa 15 ngày).
  * TikTok, Lazada: adapter xác nhận được điểm dừng giữa cửa sổ (đọc mới → cũ, có
  * thời điểm tạo ở danh sách) → bắt đầu rộng nhất, hết ngân sách thì lùi mốc tới đó.
@@ -239,8 +249,10 @@ export interface HistoryChunkPlan {
   pageBudget: number;
 }
 
-const clampWindow = (w: number | null) =>
-  Math.min(HISTORY_WINDOW_MAX_SEC, Math.max(HISTORY_WINDOW_MIN_SEC, Math.trunc(w ?? HISTORY_WINDOW_MAX_SEC)));
+const minWindow = (phase: "orders" | "fees") =>
+  phase === "fees" ? HISTORY_FEES_MIN_WINDOW_SEC : HISTORY_WINDOW_MIN_SEC;
+const clampWindow = (w: number | null, phase: "orders" | "fees" = "orders") =>
+  Math.min(HISTORY_WINDOW_MAX_SEC, Math.max(minWindow(phase), Math.trunc(w ?? HISTORY_WINDOW_MAX_SEC)));
 
 /** Cửa sổ đọc của lượt này; null = không có việc ("none" / "done"). */
 export function planHistoryChunk(
@@ -254,7 +266,7 @@ export function planHistoryChunk(
   const cursor = phase === "orders" ? s.historyCoveredFromAt : s.historySettledFromAt;
   // Mốc không bao giờ vượt mép trên (dữ liệu hỏng) — kẹp lại để cửa sổ luôn nằm trong vùng nạp.
   const toSec = Math.min(sec(cursor ?? s.historyStartedAt!), started);
-  const windowSec = clampWindow(s.historyWindowSec);
+  const windowSec = clampWindow(s.historyWindowSec, phase);
   return {
     phase,
     fromSec: Math.max(targetSec, toSec - windowSec),
@@ -315,9 +327,15 @@ export function nextHistoryState(plan: HistoryChunkPlan, read: HistoryChunkRead,
   const soon = new Date(nowMs + HISTORY_NEXT_DELAY_MS);
 
   if (read.complete) {
-    // Dư nửa ngân sách → cửa sổ kế rộng gấp đôi (về NULL = tối đa); không dư thì giữ.
+    // Dư nửa ngân sách → cửa sổ kế rộng gấp đôi (về NULL = tối đa); VƯỢT ngân sách (bộ đọc
+    // không dừng giữa chừng được, như bản kê) → cửa sổ kế hẹp một nửa; còn lại giữ nguyên.
     const roomy = read.pages * 2 <= plan.pageBudget;
-    const widened = roomy ? Math.min(HISTORY_WINDOW_MAX_SEC, plan.windowSec * 2) : plan.windowSec;
+    const over = read.pages > plan.pageBudget;
+    const widened = over
+      ? Math.max(minWindow(plan.phase), Math.floor(plan.windowSec / 2))
+      : roomy
+        ? Math.min(HISTORY_WINDOW_MAX_SEC, plan.windowSec * 2)
+        : plan.windowSec;
     const historyWindowSec = widened >= HISTORY_WINDOW_MAX_SEC ? null : widened;
     const cursor = new Date(plan.fromSec * 1000);
     if (plan.fromSec > plan.targetSec) {
@@ -327,12 +345,12 @@ export function nextHistoryState(plan: HistoryChunkPlan, read: HistoryChunkRead,
       };
     }
     if (plan.phase === "orders") {
-      // Sang pha phí ngay: cửa sổ về mặc định (bề rộng của đơn không nói gì về bản kê).
+      // Sang pha phí ngay: cửa sổ về mức đầu của pha phí (bề rộng của đơn không nói gì về bản kê).
       return {
         outcome: "orders-done",
         write: {
           ...at(cursor),
-          historyWindowSec: null,
+          historyWindowSec: HISTORY_FEES_INITIAL_WINDOW_SEC,
           nextHistorySyncAt: new Date(nowMs),
           historyBackfillAttempts: 0,
         },
@@ -360,11 +378,11 @@ export function nextHistoryState(plan: HistoryChunkPlan, read: HistoryChunkRead,
     };
   }
 
-  if (plan.windowSec > HISTORY_WINDOW_MIN_SEC) {
+  if (plan.windowSec > minWindow(plan.phase)) {
     return {
       outcome: "narrowed",
       write: {
-        historyWindowSec: Math.max(HISTORY_WINDOW_MIN_SEC, Math.floor(plan.windowSec / 2)),
+        historyWindowSec: Math.max(minWindow(plan.phase), Math.floor(plan.windowSec / 2)),
         nextHistorySyncAt: soon,
         historyBackfillAttempts: 0,
       },
@@ -388,8 +406,9 @@ export function historyAfterError(nowMs: number): HistoryWrite {
  */
 export function narrowAfterCrashes(s: HistoryState, attemptsBeforeThisRun: number): HistoryWrite | null {
   if (attemptsBeforeThisRun < HISTORY_CRASH_NARROW_AFTER) return null;
-  const w = clampWindow(s.historyWindowSec);
-  return { historyWindowSec: Math.max(HISTORY_WINDOW_MIN_SEC, Math.floor(w / 2)), historyBackfillAttempts: 0 };
+  const phase = historyPhase(s) === "fees" ? "fees" : "orders";
+  const w = clampWindow(s.historyWindowSec, phase);
+  return { historyWindowSec: Math.max(minWindow(phase), Math.floor(w / 2)), historyBackfillAttempts: 0 };
 }
 
 // ------------------------------------------------------------
@@ -421,9 +440,8 @@ export function historyProgress(s: HistoryState): HistoryProgress {
     coveredFromAt: new Date(covered * 1000),
     targetAt: s.historyTargetAt,
     ordersPercent: phase === "orders" ? Math.floor(((started - covered) / span) * 100) : 100,
-    stalled:
-      (phase === "orders" || phase === "fees") &&
-      s.historyWindowSec !== null &&
-      s.historyWindowSec <= HISTORY_WINDOW_MIN_SEC,
+    // Chỉ pha ĐƠN mới đứng mốc kiểu này (cửa sổ hẹp nhất mà sàn không cho xác nhận điểm dừng).
+    // Pha phí đọc trọn từng cửa sổ, 1 ngày là bề rộng bình thường của nó.
+    stalled: phase === "orders" && s.historyWindowSec !== null && s.historyWindowSec <= HISTORY_WINDOW_MIN_SEC,
   };
 }

@@ -12,6 +12,7 @@ import {
   tiktokRevenueIdentityGap,
 } from "../tiktok/settlements";
 import type { TikTokTxBreakdown } from "../tiktok/client";
+import { tiktokStatementInWindow } from "../tiktok/service";
 
 const ORDER_LINE: TikTokTxBreakdown = {
   type: "ORDER",
@@ -569,5 +570,19 @@ describe("hoa hồng liên kết khi sàn trả before_pit = 0 (21/12/2026)", ()
     expect(refunded.detail.feeOther).toBe(0);
     expect(refunded.order.affiliateFee).toBe(0);
     expect(refunded.order.platformSubsidy).toBe(0);
+  });
+});
+
+describe("tiktokStatementInWindow — bản kê thuộc cửa sổ nào (lát 3.10d)", () => {
+  const w = { ge: 1_000, lt: 2_000 };
+  it("đầu dưới đóng, đầu trên mở → hai cửa sổ liền nhau không đọc trùng bản kê", () => {
+    expect(tiktokStatementInWindow({ statement_time: 1_000 }, w)).toBe(true);
+    expect(tiktokStatementInWindow({ statement_time: 1_999 }, w)).toBe(true);
+    expect(tiktokStatementInWindow({ statement_time: 2_000 }, w)).toBe(false);
+    expect(tiktokStatementInWindow({ statement_time: 2_000 }, { ge: 2_000, lt: 3_000 })).toBe(true);
+    expect(tiktokStatementInWindow({ statement_time: 999 }, w)).toBe(false);
+  });
+  it("bản kê không có statement_time → KHÔNG loại (thà đọc trùng còn hơn bỏ sót)", () => {
+    expect(tiktokStatementInWindow({}, w)).toBe(true);
   });
 });
