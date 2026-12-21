@@ -16,7 +16,7 @@ Ngày lập: 14/10/2026. Người lập: Claude (Lead Dev). Thiết kế gốc: 
 | 3.7 | Nút "Đồng bộ từ sàn" / "Lấy sản phẩm mới từ sàn" / Nối nhanh → web chỉ XIN kéo, worker kéo (web không kéo danh mục trong request nữa) | Có: 1 cột NULL `Channel.productSyncRequestedAt` (migration `20261103150000_channel_product_sync_requested`) | ✅ 03/11 — mục 5 (anh chốt làm trước 3.3 sau sự cố web OOM 7 lần); commit chưa push, chưa kiểm prod |
 | 3.8 | Trang Giá vốn chia trang ở DB cho gian vượt 5.000 mã; lưu giá chỉ đọc đúng các mã liên quan | Không | ✅ 03/11 — mục 6; chưa kiểm trên dữ liệu thật của khách lớn |
 | 3.9 | Kéo danh mục TĂNG DẦN (chỉ sản phẩm sàn báo đổi từ mốc) + chỉ ghi dòng khác biệt; lượt toàn bộ thưa 7–9 ngày mới được gỡ sản phẩm vắng mặt. **Anh bổ sung 03/11, không có trong kế hoạch 7 lát ban đầu** | Có: 2 cột NULL `Channel.productSyncWatermark`, `productFullSyncAt` (migration `20261105200000_channel_product_sync_watermark`) | ✅ code + test 05/11 — mục 7; mặc định CHẠY BÓNG; commit chưa push, chưa chạy gian thật |
-| 3.10 | Mốc nạp lịch sử: nạp đơn cũ của gian mới theo từng phần có giới hạn, đứt thì chạy tiếp, tự phát hiện hổng, nút "Đồng bộ đơn" chuyển sang worker. **Thêm 21/12 sau lỗi mục 9, không có trong kế hoạch 7 lát** | Có: 4 cột NULL trên `Channel` | 21/12 anh chốt 7 điểm + "làm hết luôn các lát". Lát a, b, c, d (riêng TikTok) ĐÃ VIẾT + test, commit ở máy, CHƯA push, CHƯA chạy trên gian thật; lát e chờ chạy thật — hiện trạng ở mục 10.15 |
+| 3.10 | Mốc nạp lịch sử: nạp đơn cũ của gian mới theo từng phần có giới hạn, đứt thì chạy tiếp, tự phát hiện hổng, nút "Đồng bộ đơn" chuyển sang worker. **Thêm 21/12 sau lỗi mục 9, không có trong kế hoạch 7 lát** | Có: 4 cột NULL trên `Channel` | 21/12 anh chốt 7 điểm + "làm hết luôn các lát". Lát a, b, c, d (riêng TikTok) LIVE 22:19 21/12 `8aa2f490`, sau công tắc; chỉ bật cho 2 gian DarkMan, thử đạt (mục 10.16); CHƯA bật chung, CHƯA thử gian lớn; lát e chưa làm |
 
 Mỗi lát một lần đẩy (hai lần nếu có công tắc), đường lui = revert commit trừ khi ghi khác.
 
@@ -1147,7 +1147,7 @@ CHƯA đo / CHƯA kiểm (phải nói rõ trước khi push):
 
 Cho lát 3.10 (mục 10.6, 10.13): Lazada neo giữa lượt được bằng `created_before`; Shopee KHÔNG có mốc thời gian để dừng giữa cửa sổ (danh sách không có ngày tạo, thứ tự chưa biết) → dừng giữa cửa sổ Shopee phải theo luật chia đôi cửa sổ, hoặc phải đo thứ tự trước. Lazada có `countTotal` trong tài liệu (chưa soi payload).
 
-## 10. Lát 3.10 — Mốc nạp lịch sử (anh Trung chốt 7 điểm 21/12 tối: "Chốt. và em làm hết luôn các lát" — lát a → d đã viết, CHƯA push, CHƯA chạy trên gian thật; HIỆN TRẠNG THI CÔNG ở 10.15)
+## 10. Lát 3.10 — Mốc nạp lịch sử (anh Trung chốt 7 điểm 21/12 tối: "Chốt. và em làm hết luôn các lát" — lát a → d LIVE 22:19 21/12 `8aa2f490` sau công tắc; đã thử trên 2 gian DarkMan (10.16), CHƯA bật chung; HIỆN TRẠNG ở 10.15)
 
 ### 10.1 Vì sao bản vá mục 9 chưa đủ
 
@@ -1335,3 +1335,33 @@ Bộ test `integrations` + `services` + `workers` (bỏ tệp `-db`): 2.245 ca q
 **Thấy trong lúc soi giao diện, KHÔNG thuộc lát này, chưa sửa:**
 - Báo cáo dòng tiền ở bề ngang 1440: số lớn ở thẻ Doanh thu / Chi phí chồng lên nhãn tỷ lệ bên phải (ảnh 4, 6 trong `.claude-tmp/lat-3-10c/`).
 - 5 chỗ khác dùng lớp `dark:text-…-300` (thang màu đã tự đảo trong `.dark` nên lớp này làm chữ tối đi): `orders/page.tsx`, `tiktok-fx-settings-tab.tsx`, `print-options.tsx`, `mobile-app-launch-notice.tsx`, `plan-quota-guard.tsx` — chưa soi từng chỗ.
+
+### 10.16 Thử trên gian thật — 2 gian DarkMan, 21/12/2026 22:04 → 22:35 (anh: "Em push và thử đi")
+
+**Lên bản.** Push 22:04:17 (`9d11b7b9..2e750189`, gồm cả `9dad242a` của Shopee + Lazada); web `/health` đúng bản 22:06:01; worker "Deploy live" 22:05; 9 / 9 cột mới có trên production. Đặt `HISTORY_CURSOR_CHANNELS=<mã gian Shopee DarkMan>,<mã gian TikTok DarkMan>` trên worker (22:09) và web (22:10) bằng "Save and deploy". `HISTORY_BACKFILL_MODE` KHÔNG đặt → mọi gian khác vẫn đi nhánh cũ.
+
+**Khởi động.** 22:12:18 gọi đúng hàm của nút "Đồng bộ đơn" (`requestManualHistory`, bản đã build trên worker) cho hai gian → đặt mốc lùi 120 ngày (đích 23/08). Chưa bấm nút qua giao diện (không có phiên đăng nhập của anh).
+
+**LỖI TÌM RA NHỜ THỬ THẬT — làn nạp bị bỏ đói (đã sửa, LIVE `8aa2f490` 22:19).** Đặt mốc xong 6 phút không lượt nào chạy: worker kín 6 / 6 chỗ sau hai lượt triển khai lại, còn 8 gian thường chờ; bản đầu chỉ nhặt làn nạp khi còn chỗ THỪA sau khi nhặt quét thường. Sửa: nhặt làn nạp TRƯỚC, giữ riêng tối đa 1 chỗ. Test sàn giả không phủ được ca này. Sau bản sửa: lượt đầu chạy 22:18:27.
+
+**Kết quả.**
+
+| | Shopee DarkMan (2.868 đơn) | TikTok DarkMan (117 đơn) |
+|---|---|---|
+| Pha đơn | 11 cửa sổ: 1 → 2 → 4 → 8 ngày rồi 15 ngày; 1–2 trang, 8–189 đơn đọc, 0–12 giây mỗi lượt | 8 cửa sổ 15 ngày; 1 trang, 3–15 đơn đọc, ≤ 1 giây mỗi lượt |
+| Đơn mới | 0 ở mọi lượt | 0 ở mọi lượt; tổng đọc 77 = đúng 77 đơn Hubsell có trong vùng nạp |
+| Pha phí | Một lượt đối soát 90 ngày kiểu cũ | 11 cửa sổ: 1 → 2 → 4 → 8 rồi 15 ngày; 1–10 lượt gọi mỗi cửa sổ, tổng 50 |
+| Về đích, cờ tự hạ | 22:29:03 | 22:33:27 ("all-done — HẾT VIỆC, hạ cờ") |
+
+- Hai gian chạy LUÂN PHIÊN (mỗi lúc một gian nạp); khi Shopee chạy lượt đối soát 90 ngày thì TikTok đứng chờ đúng hạn rồi chạy tiếp.
+- **Đứt rồi chạy tiếp:** hai lượt đầu của Shopee chạy trên tiến trình worker cũ (`45ldz`), lượt thứ ba do tiến trình mới (`nfqqf`, sau lượt triển khai bản sửa) đọc tiếp đúng cửa sổ kế 14/12 → 18/12.
+- **So trước / sau (chụp 22:07 và 22:35, SQL chỉ đọc):** tổng đơn, số đơn theo ngày của 120 ngày (cùng mã băm), và sổ cái các đơn tạo 23/08 → 21/11 (số đơn, số đã quyết toán, Tổng giá trị SP, phí cố định, phí dịch vụ, phí liên kết, thuế sàn, tiền về, lãi) — GIỐNG HỆT ở cả hai gian. Shopee: 905 đơn / 717 đã quyết toán / lãi 27.267.485. TikTok: 70 / 68 / 1.856.739.
+- Worker không còn tệp tạm (`git status --short | wc -l` = 0), tab Chrome đã đóng.
+
+**CHƯA được kiểm bởi lần thử này (hai gian đều nhỏ):**
+- Đường HẾT NGÂN SÁCH 40 trang rồi lùi mốc giữa cửa sổ (không cửa sổ nào quá 2 trang) — đúng phần quan trọng nhất cho gian lớn, mới có test sàn giả.
+- Luật hẹp cửa sổ khi Shopee vượt ngân sách; đứng mốc; sập GIỮA một lượt (chỉ mới qua ca đổi tiến trình giữa hai lượt).
+- Lazada (không có gian thử). Nút "Đồng bộ đơn" bấm qua giao diện trên production. Tín hiệu HQ "Nạp lịch sử gian mới" chưa mở xem.
+- Pha phí TikTok trên gian có nhiều bản kê / ngày.
+
+**Trạng thái để lại:** biến `HISTORY_CURSOR_CHANNELS` vẫn đặt cho hai gian DarkMan (gian DarkMan từ nay đi nhánh mốc, kể cả khi bấm "Đồng bộ đơn"). Muốn về nhánh cũ: xóa biến ở worker + web.
