@@ -97,6 +97,7 @@
 ## Sàn & hồ sơ đối tác
 - [SHOPEE-ISV-HO-SO.md](SHOPEE-ISV-HO-SO.md) — hồ sơ ISV Shopee
 - [TIKTOK-TICKET-GIUC-XET-DUYET-APP.md](TIKTOK-TICKET-GIUC-XET-DUYET-APP.md) — ticket xét duyệt app TikTok
+- [FLASH-SALE-TU-DONG-KHAO-SAT.md](FLASH-SALE-TU-DONG-KHAO-SAT.md) — 21/12/2026 khảo sát "Tạo Flash Sale tự động" (khách so với ShipXanh): cả 3 sàn có API (Shopee mô-đun `ShopFlashSale` 11 lệnh, app ERP gọi được theo tài liệu; TikTok `FLASHSALE` + Republish, cần bật scope Promotion Modify; Lazada `Store Flash Sale` 6 lệnh, tài liệu mỏng, chưa rõ quyền); ShipXanh + BigSeller chỉ làm Shopee + TikTok; hướng Hubsell: rào giá không lỗ từ giá vốn + phí thật, tạo cuốn chiếu, báo lãi từng đợt; anh đặt tên "Tạo flash sale tự động", mục con của Trợ lý vận hành, cấu trúc theo mô hình cây (mục 6.1); ước tải ở 1 triệu gian (mục 9); 7 giả thuyết phải đo trên gian nhà (mục 7) bằng `backend/scripts/flash-sale-probe.ts` (chỉ đọc, đã viết, CHƯA chạy); **CHƯA CODE tính năng, chưa gọi thử lệnh nào, chờ anh chốt mục 8**
 - [TIKTOK-APP-STORE-NIEM-YET.md](TIKTOK-APP-STORE-NIEM-YET.md) — 23/10/2026 niêm yết lên App & Service Store TikTok Shop theo định vị Trợ lý quảng cáo: luật TikTok đã kiểm, quyết định nâng cấp app cũ (kệ ERP) vs app mới kệ Marketing, nội dung listing tiếng Việt, bộ ảnh `store/tiktok/`, luồng cài từ App Store (callback không state)
 
 ## Hóa đơn điện tử & thuế

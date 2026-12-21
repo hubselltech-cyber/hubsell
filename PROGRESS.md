@@ -6,6 +6,17 @@
 
 ---
 
+## Phiên 21/12 (2) — KHẢO SÁT "Tạo Flash Sale tự động" 3 sàn — anh: "kiểm tra một cách nghiêm túc, kỹ xem có các API hỗ trợ không? Và Hubsell có thể làm gì để hiệu quả hơn không?" — CHỈ TÀI LIỆU, chưa code, chưa commit
+
+- Sổ: [docs/FLASH-SALE-TU-DONG-KHAO-SAT.md](docs/FLASH-SALE-TU-DONG-KHAO-SAT.md). Cả 3 sàn có API tạo Flash Sale của shop: Shopee `ShopFlashSale` (11 lệnh, tài liệu ghi app ERP System gọi được), TikTok `activity_type = FLASHSALE` + Republish (cần bật scope Promotion Modify, gian phải Kết nối lại), Lazada `Store Flash Sale` (6 lệnh, tài liệu mỏng, chưa rõ quyền).
+- ShipXanh công khai chỉ ghi Shopee + TikTok (không Lazada); BigSeller cũng vậy, khóa ở gói VIP.
+- Đề xuất: Shopee → TikTok → Lazada; rào giá không lỗ từ giá vốn + phí thật; tạo cuốn chiếu; báo lãi từng đợt. Lát 0 = script đo 6 giả thuyết trên gian nhà.
+- Anh đặt tên + vị trí: "Tạo flash sale tự động", mục con của "Trợ lý vận hành", cấu trúc theo mô hình cây (sổ mục 6.1: chọn ở sản phẩm sàn, giá + tồn khuyến mãi ở lá, kết quả gom theo id lá). Anh hỏi tải ở 1 triệu gian → sổ mục 9 (số ước): không đổi bốn trụ, ba chỗ phải thiết kế từ lát 1.
+- Script đo chỉ đọc [backend/scripts/flash-sale-probe.ts](backend/scripts/flash-sale-probe.ts) (anh: "Viết script đo"): `shopee` G1–G4 + G7, `tiktok` G5, `lazada` G6 phần đọc; không làm mới token, không in tên gian / sản phẩm. Kiểm kiểu sạch, chạy khô ở máy đạt; CHƯA chạy trên gian thật. Sổ sửa một chỗ sai: 5 lệnh đọc Shopee là GET, không phải POST.
+- Chưa: gọi thử lệnh nào, xem Console TikTok / Lazada, dùng thử ShipXanh. Chờ anh chốt mục 8 của sổ.
+
+---
+
 ## Phiên 21/12 — Tổng quan: nhóm "Chờ quyết toán" đổi màu xanh ngọc — anh: "cần một màu khác cho seller dễ nhìn thấy và cũng phải hài hòa" — LIVE 09:57 21/12 `e37966be` (anh: "Commit và push đi em")
 
 - [frontend/src/components/dashboard/revenue-source-card.tsx](frontend/src/components/dashboard/revenue-source-card.tsx): xám → `teal-500` (chấm + đoạn thanh), dòng Chờ quyết toán có nền `teal-50`, câu chú thích rút còn một dòng để thẻ không cao thêm. Chỉ giao diện web, số không đổi.
