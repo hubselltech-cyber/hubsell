@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 21/12 (4) — LỖI phí tiếp thị liên kết TikTok hiện thiếu (khách Trọng Nghĩa Bánh Tráng) — đã sửa mã + test; commit + push tối 21/12 (anh: "Em test xong thì commit và push nhé"), CHƯA soi production sau khi lên bản
+## Phiên 21/12 (4) — LỖI phí tiếp thị liên kết TikTok hiện thiếu (khách Trọng Nghĩa Bánh Tráng) — LIVE 18:04 21/12 `f3188dfd` (anh: "Em test xong thì commit và push nhé"; push 18:01:59, máy chủ web `/health` đúng bản 18:04:09, worker "Deploy live" 18:03); CHƯA soi số production sau khi lên bản, CHƯA bật cờ dựng lại sao kê gian nào
 
 - Ngày 1/12 hiện 269.130đ, đúng phải 1.035.140đ: 766.010đ hoa hồng liên kết thường bị xếp vào "Phí nền tảng" (Phí khác). Tổng phí và lãi không sai.
 - Gốc: TikTok trả `affiliate_commission_amount_before_pit = "0"` còn `affiliate_commission_amount` có số; mã thấy có trường đầu là dùng, không so với 0. Đã thấy trên dòng bản kê thật của 3 gian; gian khách bị từ ngày nối (bản kê 25/09 → 21/12 đều vậy).

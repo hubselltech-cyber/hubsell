@@ -183,7 +183,7 @@ nhãn dài nhất xuống 4 dòng ở header (các cột khác 3 dòng), cuộn 
 - Giới hạn: bản kê TikTok KHÔNG có "cước báo ban đầu theo cân khai" (Shopee có estimated vs actual) → Hubsell không tách được "cân lại" khỏi "hàng nặng hơn trần trợ"; chỉ nhìn được qua nhóm OVER_PLATFORM_SUBSIDY.
 - Lỗ hổng cảnh báo: chuông finance_alert `detectShippingFeeDiff` chỉ đếm đơn CHO_KHIEU_NAI, mà service TikTok tự đánh DA_DOI_SOAT khi shippingFeeDiff > 0 → **TikTok không bao giờ có chuông chênh phí ship**, kể cả ca vượt trợ giá. Shopee (FEE_MISMATCH khiếu nại được) vẫn có chuông. Chưa sửa, chờ anh.
 
-## 10. 21/12/2026 — LỖI: hoa hồng liên kết thường rơi vào "Phí khác" (khách Trọng Nghĩa Bánh Tráng báo) — ĐÃ SỬA MÃ, commit + push tối 21/12, chưa soi production sau khi lên bản
+## 10. 21/12/2026 — LỖI: hoa hồng liên kết thường rơi vào "Phí khác" (khách Trọng Nghĩa Bánh Tráng báo) — LIVE 18:04 21/12 `f3188dfd` (web + worker), chưa soi số production sau khi lên bản, chưa bật cờ dựng lại gian nào
 
 **Triệu chứng.** Khách: tiền liên kết ngày 1/12 hơn 1 triệu, Báo cáo dòng tiền chỉ hiện 269.130đ. Đo production (chỉ đọc), gian TikTok, đơn tạo 1/12,
 207 đơn đều đã quyết toán: 269.130 (hoa hồng quảng cáo liên kết, đọc đúng) + **766.010 nằm ở `feeOther`** = **1.035.140đ**.
