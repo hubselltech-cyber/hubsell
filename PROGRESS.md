@@ -6,10 +6,10 @@
 
 ---
 
-## Phiên 21/12 — Tổng quan: nhóm "Chờ quyết toán" đổi màu xanh ngọc — anh: "cần một màu khác cho seller dễ nhìn thấy và cũng phải hài hòa" — trên máy, CHƯA commit / push
+## Phiên 21/12 — Tổng quan: nhóm "Chờ quyết toán" đổi màu xanh ngọc — anh: "cần một màu khác cho seller dễ nhìn thấy và cũng phải hài hòa" — LIVE 09:57 21/12 `e37966be` (anh: "Commit và push đi em")
 
 - [frontend/src/components/dashboard/revenue-source-card.tsx](frontend/src/components/dashboard/revenue-source-card.tsx): xám → `teal-500` (chấm + đoạn thanh), dòng Chờ quyết toán có nền `teal-50`, câu chú thích rút còn một dòng để thẻ không cao thêm. Chỉ giao diện web, số không đổi.
-- Đã soi trên máy 320 → 1920, số 12 chữ số, bản tối. Chưa: production, Safari / Firefox.
+- Đã soi trên máy 320 → 1920, số 12 chữ số, bản tối; soi production màn 1920 kỳ Hôm nay: đúng màu, không tràn. Chưa: Safari / Firefox.
 - Chi tiết: [docs/TONG-QUAN-DOANH-SO-THEO-NGUON-KHAO-SAT.md](docs/TONG-QUAN-DOANH-SO-THEO-NGUON-KHAO-SAT.md) mục 9.9.
 
 ---

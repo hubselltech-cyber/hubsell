@@ -235,7 +235,7 @@ Anh chốt: "Em làm trên local theo phương án một. và anh muốn để �
 - Thấy trên shop thật: Cơ cấu Chi phí có 13 khoản nên ở 1920 thẻ cao 592 px (bố cục rộng, như trước bản này) và kéo thẻ bên trái cao theo — biểu đồ theo ngày cao 288 px trong thẻ 592 px, thẻ nguồn cũng hở đáy tương tự. Hở này CÓ SẴN (do số khoản chi), không do bản này; chưa xử lý.
 - Chưa kiểm trên production: màn 1280–1440 (bố cục hẹp của Cơ cấu Chi phí) với shop 13 khoản, tài khoản SALES, Safari / Firefox, `EXPLAIN` câu gom.
 
-### 9.9 Nhóm "Chờ quyết toán" đổi màu xanh ngọc (21/12/2026) — trên máy, CHƯA commit / push
+### 9.9 Nhóm "Chờ quyết toán" đổi màu xanh ngọc (21/12/2026) — LIVE 09:57 `e37966be`
 
 - Anh Trung: "phần chờ quyết toán này anh cần một màu khác cho seller dễ nhìn thấy và cũng phải hài hòa". Màu cũ `slate-300` chìm vào nền, kỳ Hôm nay cả thanh xám nhìn như thanh trống.
 - Sửa ở `revenue-source-card.tsx`: chấm + đoạn thanh `bg-teal-500`; dòng Chờ quyết toán thành khối nền `bg-teal-50` bo góc, cùng dạng hai ô phía trên (bản tối tự lật ở `globals.css`).
@@ -243,6 +243,7 @@ Anh chốt: "Em làm trên local theo phương án một. và anh muốn để �
 - Câu chú thích rút còn "… đơn · chưa rõ nguồn; sàn quyết toán xong (khoảng 10 ngày) tự về đúng nhóm." để khối nền không làm thẻ cao lên (câu cũ hai dòng ở 1440 → thẻ 450 px).
 - Chiều cao thẻ nguồn / biểu đồ theo ngày: 1280 = 446 / 446; 1440 = 430 / 425 (như trước khi đổi màu); 1920 = 409 / 425.
 - Đo 320 · 375 · 1280 · 1440 · 1920 số thường, 320 · 768 · 1000 · 1280 · 1700 số 11–12 chữ số, bản tối 1440: không tràn, không cắt, không cuộn ngang. Màn 320 số chục tỷ: con số rớt xuống dòng dưới, tên nhóm giữ một dòng.
+- Push 09:55:16; gói JS của app.hubsell.vn có bản mới lúc 09:57:23. Soi production (Chrome, màn 1920, kỳ Hôm nay, 11 đơn đều chờ quyết toán): khối và thanh đúng màu xanh ngọc, không ô nào tràn thẻ. Chưa thử Safari / Firefox.
 
 ## 7. Chưa kiểm
 
