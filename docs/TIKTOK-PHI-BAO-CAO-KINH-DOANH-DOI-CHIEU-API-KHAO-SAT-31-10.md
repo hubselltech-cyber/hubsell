@@ -182,3 +182,31 @@ nhãn dài nhất xuống 4 dòng ở header (các cột khác 3 dòng), cuộn 
 - SQL prod 01/11 (bản kê thật, đơn tạo 60 ngày, TikTok): **TỔNG 271.666 đơn, 10.169 shop chịu ship (3,7 %), −325,5 tr; "cước vượt mức sàn trợ" (proxy cân lại: không hoàn/hủy/phụ phí/freeship shop, có trợ giá) 763 đơn, −10,66 tr = 0,28 % đơn, 3,3 % tiền; cước TB 32.636đ**. Gian anh: and.not.or 1.581 đơn → 52 shop chịu (3,3 %) −1,83 tr, vượt trợ 3 đơn −35.200; ANO Official 50 đơn → 0; DARKMAN 43 → 2 đơn −100.000. (TORANO MENSWEAR dính mẫu "ANO" — không phải gian anh.) → "ANO chưa từng bị" gần đúng: có nhưng nhỏ, chủ yếu hủy/hoàn.
 - Giới hạn: bản kê TikTok KHÔNG có "cước báo ban đầu theo cân khai" (Shopee có estimated vs actual) → Hubsell không tách được "cân lại" khỏi "hàng nặng hơn trần trợ"; chỉ nhìn được qua nhóm OVER_PLATFORM_SUBSIDY.
 - Lỗ hổng cảnh báo: chuông finance_alert `detectShippingFeeDiff` chỉ đếm đơn CHO_KHIEU_NAI, mà service TikTok tự đánh DA_DOI_SOAT khi shippingFeeDiff > 0 → **TikTok không bao giờ có chuông chênh phí ship**, kể cả ca vượt trợ giá. Shopee (FEE_MISMATCH khiếu nại được) vẫn có chuông. Chưa sửa, chờ anh.
+
+## 10. 21/12/2026 — LỖI: hoa hồng liên kết thường rơi vào "Phí khác" (khách Trọng Nghĩa Bánh Tráng báo) — ĐÃ SỬA MÃ, commit + push tối 21/12, chưa soi production sau khi lên bản
+
+**Triệu chứng.** Khách: tiền liên kết ngày 1/12 hơn 1 triệu, Báo cáo dòng tiền chỉ hiện 269.130đ. Đo production (chỉ đọc), gian TikTok, đơn tạo 1/12,
+207 đơn đều đã quyết toán: 269.130 (hoa hồng quảng cáo liên kết, đọc đúng) + **766.010 nằm ở `feeOther`** = **1.035.140đ**.
+Tổng phí, Doanh thu ước tính và lãi KHÔNG sai; sai nhóm: "Phí nền tảng" thừa, "Phí tiếp thị liên kết" thiếu; thẻ Doanh số theo nguồn xếp nhầm các đơn này vào "Shop tự bán".
+
+**Gốc (đã thấy trên dòng bản kê THEO BẢN KÊ — đúng lệnh luồng đồng bộ gọi).** Sàn trả đủ 66 khóa phí, trong đó
+`affiliate_commission_amount_before_pit = "0"` còn `affiliate_commission_amount` có số (đơn `587489212529476798`: −6.191).
+Mã cũ thấy CÓ trường `before_pit` ở bất kỳ dòng nào của đơn là dùng nó, không so với 0 → `feeAffiliate` = 0, số thật rơi vào chốt chặn `feeOther`.
+
+**Đã kiểm lại 21/12 chiều (Shell worker, chỉ đọc, đã dọn):**
+- Gian khách: 11 bản kê rải từ 25/09 → 21/12 đều đọc lại được; MỌI dòng ORDER có khóa `before_pit`, 0 dòng có số khác 0, 22–46 / 100 dòng có `affiliate_commission_amount` khác 0 → cả gian bị từ ngày nối.
+- Hai gian khác có dấu hiệu giống (đuôi mã gian `nm8bf`, `mgjj2`): dòng bản kê y hệt.
+- 12 gian có `feeOther` âm nhiều nhất (đơn tạo 1–5/12, bản kê theo đơn, 48 lượt gọi): 4 gian là ca hoa hồng này, phép sửa giải thích trọn `feeOther` (dư 0).
+  4 gian còn lại là khóa khác: `buyer_fault_return_shipping_fee` (phí ship hoàn do lỗi người mua, nằm trong khối phí, chưa có cột — mục 3) → KHÔNG thuộc lỗi này, chưa đụng.
+- **Chưa giải thích được:** ở gian đang đọc ĐÚNG hoa hồng, bản kê theo đơn cũng trả `before_pit` = 0; còn bản kê theo bản kê của các đơn đó gọi lại thì sàn trả RỖNG
+  (`total_count` 0, `create_time` 0) nên không xem được lúc ghi sàn đã trả gì. Bản sửa không phụ thuộc điều này: nó chỉ đổi kết quả khi một dòng có `before_pit` = 0 mà `amount` ≠ 0.
+
+**Bản sửa** (`backend/src/integrations/tiktok/settlements.ts`): xét TỪNG dòng bản kê — `before_pit` ≠ 0 thì dùng, bằng 0 / vắng thì lấy `affiliate_commission_amount`.
+Test mới 4 ca trong `tiktok-settlements.test.ts` (payload khối phí thật của đơn trên; tên trường bản ước tính; `before_pit` ≠ 0 vẫn ưu tiên; nhiều dòng + dòng hoàn).
+Lãi đơn và hòa vốn quảng cáo không đổi: khoản tiền chỉ chuyển từ `serviceFee` sang `affiliateFee`, công thức trừ cả hai (`pnl-formula.ts`), hòa vốn TikTok chỉ đọc `profit` — có phép kiểm tổng trong test.
+CHƯA mô phỏng từng chiến dịch trên production (lãi từng đơn không đổi nên không có gì để lệch).
+
+**Đơn cũ (chờ anh, sau khi push):**
+1. Tự lành: lượt đối soát giờ đọc lại bản kê 7 ngày, số khác dòng đang lưu thì ghi lại → đơn nằm trong bản kê 7 ngày gần nhất của MỌI gian tự về đúng nhóm, không cần làm gì.
+2. Cũ hơn: bật cờ có sẵn `Channel.settlementRebuildPending` cho từng gian bị (docs/DON-HOAN-VA-SAO-KE.md mục cờ dựng lại) → worker đọc lại toàn bộ bản kê, chỉ ghi dòng có số đổi, xong tự hạ cờ.
+   Gian khách: khoảng 100 bản kê × 2–7 trang ≈ 300–400 lượt gọi một lần. Danh sách gian bị = gian có đơn đổi `feeAffiliate` sau bước 1 (đo sau khi lên bản).

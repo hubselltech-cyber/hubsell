@@ -6,6 +6,13 @@
 
 ---
 
+## Phiên 21/12 (4) — LỖI phí tiếp thị liên kết TikTok hiện thiếu (khách Trọng Nghĩa Bánh Tráng) — đã sửa mã + test; commit + push tối 21/12 (anh: "Em test xong thì commit và push nhé"), CHƯA soi production sau khi lên bản
+
+- Ngày 1/12 hiện 269.130đ, đúng phải 1.035.140đ: 766.010đ hoa hồng liên kết thường bị xếp vào "Phí nền tảng" (Phí khác). Tổng phí và lãi không sai.
+- Gốc: TikTok trả `affiliate_commission_amount_before_pit = "0"` còn `affiliate_commission_amount` có số; mã thấy có trường đầu là dùng, không so với 0. Đã thấy trên dòng bản kê thật của 3 gian; gian khách bị từ ngày nối (bản kê 25/09 → 21/12 đều vậy).
+- Sửa: [backend/src/integrations/tiktok/settlements.ts](backend/src/integrations/tiktok/settlements.ts) xét từng dòng, `before_pit` ≠ 0 mới dùng; 4 test mới. Lãi đơn và hòa vốn quảng cáo không đổi (tiền chỉ chuyển nhóm).
+- Đơn cũ: 7 ngày gần nhất tự lành sau khi lên bản; cũ hơn bật cờ `settlementRebuildPending` từng gian — chờ anh. Chi tiết + điểm chưa giải thích được: [docs/TIKTOK-PHI-BAO-CAO-KINH-DOANH-DOI-CHIEU-API-KHAO-SAT-31-10.md](docs/TIKTOK-PHI-BAO-CAO-KINH-DOANH-DOI-CHIEU-API-KHAO-SAT-31-10.md) mục 10.
+
 ## Phiên 21/12 (3) — KHẢO SÁT tài khoản quảng cáo TikTok tiêu ngoại tệ — khách hỏi tài khoản Mỹ; anh: "Phần quy đổi này còn phụ thuộc vào tỉ giá nữa? Cái này phải khảo sát kỹ" — LIVE 14:52 21/12 `b8ace2be` (anh: "em dọn dẹp commit và push cho khách tự xem. anh sẽ trao đổi với khách")
 
 - Sổ: [docs/ADS-TIKTOK-TAI-KHOAN-NGOAI-TE-KHAO-SAT.md](docs/ADS-TIKTOK-TAI-KHOAN-NGOAI-TE-KHAO-SAT.md).

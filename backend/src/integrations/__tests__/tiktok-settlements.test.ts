@@ -500,3 +500,74 @@ describe("shipOtherDetail — từng khoản phụ phí vận chuyển để g�
     expect(detail.shipOtherDetail).toBeNull();
   });
 });
+
+describe("hoa hồng liên kết khi sàn trả before_pit = 0 (21/12/2026)", () => {
+  // Khối phí THẬT của dòng bản kê đơn 587489212529476798 (gian khách báo thiếu phí tiếp thị liên kết): sàn trả đủ
+  // 66 khóa, trong đó affiliate_commission_amount_before_pit = "0" còn hoa hồng nằm ở affiliate_commission_amount.
+  // Các tổng (revenue / fee_tax / settlement) dựng theo khối phí, không phải số thật của đơn.
+  const line = (over: Record<string, string> = {}, sign = 1): TikTokTxBreakdown => ({
+    type: sign > 0 ? "ORDER" : "REFUND",
+    order_id: "587489212529476798",
+    revenue_amount: String(61910 * sign),
+    shipping_cost_amount: "0",
+    fee_tax_amount: String(-19407 * sign),
+    settlement_amount: String(42503 * sign),
+    revenue_breakdown: sign > 0 ? { subtotal_before_discount_amount: "61910" } : { refund_subtotal_before_discount_amount: "-61910" },
+    fee_tax_breakdown: {
+      fee: {
+        platform_commission_amount: String(-7120 * sign),
+        transaction_fee_amount: String(-3096 * sign),
+        vn_fix_infrastructure_fee: String(-3000 * sign),
+        affiliate_commission_amount: String(-6191 * sign),
+        affiliate_commission_amount_before_pit: "0",
+        affiliate_ads_commission_amount: "0",
+        affiliate_partner_commission_amount: "0",
+        affiliate_commission_deposit: "0",
+        affiliate_commission_release: "0",
+        ...over,
+      },
+      tax: {},
+    },
+  });
+
+  it("before_pit = 0 mà amount có số → lấy amount: vào Hoa hồng liên kết, Phí khác về 0", () => {
+    const { detail, order } = mapTiktokBreakdownToSettlement([line()]);
+    expect(detail.feeAffiliate).toBe(-6191);
+    expect(detail.feeOther).toBe(0);
+    expect(order.affiliateFee).toBe(6191);
+    expect(order.serviceFee).toBe(0);
+    // Tổng sàn trừ không đổi so với bản cũ (bản cũ: 6.191 nằm ở serviceFee) → lãi đơn, hòa vốn quảng cáo không đổi.
+    expect(order.fixedFee + order.paymentFee + order.serviceFee + order.affiliateFee - order.platformSubsidy).toBe(19407);
+  });
+
+  it("tên trường bản ước tính (before_pit_amount) = 0 cũng lấy amount", () => {
+    const { detail } = mapTiktokBreakdownToSettlement([
+      line({ affiliate_commission_amount_before_pit: "", affiliate_commission_before_pit_amount: "0" }),
+    ]);
+    expect(detail.feeAffiliate).toBe(-6191);
+    expect(detail.feeOther).toBe(0);
+  });
+
+  it("before_pit KHÁC 0 thì vẫn ưu tiên before_pit (không cộng thêm amount)", () => {
+    // Tổng phí của sàn tính theo before_pit: −19.407 − (−6.879 − −6.191) = −20.095
+    const l = line({ affiliate_commission_amount_before_pit: "-6879" });
+    l.fee_tax_amount = "-20095";
+    const { detail } = mapTiktokBreakdownToSettlement([l]);
+    expect(detail.feeAffiliate).toBe(-6879);
+    expect(detail.feeOther).toBe(0);
+  });
+
+  it("xét TỪNG dòng: dòng có before_pit dùng before_pit, dòng before_pit = 0 dùng amount; dòng hoàn trừ lại đủ", () => {
+    const withPit = line({ affiliate_commission_amount_before_pit: "-6879" });
+    withPit.fee_tax_amount = "-20095";
+    const mixed = mapTiktokBreakdownToSettlement([withPit, line()]);
+    expect(mixed.detail.feeAffiliate).toBe(-6879 - 6191);
+    expect(mixed.detail.feeOther).toBe(0);
+
+    const refunded = mapTiktokBreakdownToSettlement([line(), line({}, -1)]);
+    expect(refunded.detail.feeAffiliate).toBe(0);
+    expect(refunded.detail.feeOther).toBe(0);
+    expect(refunded.order.affiliateFee).toBe(0);
+    expect(refunded.order.platformSubsidy).toBe(0);
+  });
+});

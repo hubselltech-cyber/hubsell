@@ -60,7 +60,7 @@ export interface TiktokSettlementDetailCols {
   feeSfp: number; // sfp_service_fee_amount — Phí dịch vụ Freeship Xtra
   feeVoucherXtra: number; // voucher_xtra_service_fee_amount — Phí dịch vụ Voucher Xtra
   feeFlashSale: number; // flash_sales_service_fee_amount — Phí dịch vụ Flash Sale
-  feeAffiliate: number; // affiliate_commission_amount_before_pit (ưu tiên) / affiliate_commission_amount — Hoa hồng affiliate
+  feeAffiliate: number; // affiliate_commission_amount_before_pit (ưu tiên khi KHÁC 0) / affiliate_commission_amount — Hoa hồng affiliate
   feeAffiliateAds: number; // affiliate_ads_commission_amount — Hoa hồng quảng cáo affiliate
   feeAffiliatePartner: number; // affiliate_partner_commission_amount — Hoa hồng của đối tác liên kết
   feeAffiliatePartnerAds: number; // tap_shop_ads_commission — Hoa hồng quảng cáo cửa hàng của Đối tác liên kết (31/10/2026, trước đó feeOther)
@@ -255,15 +255,15 @@ export function mapTiktokBreakdownToSettlement(lines: TikTokTxBreakdown[]): {
   // Hoa hồng affiliate: SEA trả cả before_pit (chi phí thật của shop, gồm TNCN
   // creator shop phải nộp thay) lẫn amount (đã trừ PIT). Ưu tiên before_pit;
   // hai tên trường docs 202501 vs 202507 khác nhau nên đọc cả hai.
-  const hasBeforePit = fee.some(
-    (m) =>
-      m?.affiliate_commission_amount_before_pit !== undefined ||
-      m?.affiliate_commission_before_pit_amount !== undefined
-  );
-  const feeAffiliate = hasBeforePit
-    ? sumKey(fee, "affiliate_commission_amount_before_pit") +
-      sumKey(fee, "affiliate_commission_before_pit_amount")
-    : sumKey(fee, "affiliate_commission_amount");
+  // XÉT TỪNG DÒNG và so với 0, không chỉ xem trường có mặt (21/12/2026): nhiều gian
+  // sàn trả before_pit = "0" trên MỌI đơn còn hoa hồng thật nằm ở amount → bản cũ
+  // (thấy trường là dùng) ghi hoa hồng = 0, số thật rơi vào chốt chặn feeOther và
+  // hiện ở "Phí nền tảng" thay vì "Phí tiếp thị liên kết". Tổng phí không đổi.
+  const feeAffiliate = fee.reduce((s, m) => {
+    const beforePit =
+      n(m?.affiliate_commission_amount_before_pit) + n(m?.affiliate_commission_before_pit_amount);
+    return s + (beforePit !== 0 ? beforePit : n(m?.affiliate_commission_amount));
+  }, 0);
   const feeAffiliateAds = sumKey(fee, "affiliate_ads_commission_amount");
   const feeAffiliatePartner = sumKey(fee, "affiliate_partner_commission_amount");
   // Hoa hồng quảng cáo cửa hàng trả cho đối tác liên kết (TAP) — dòng riêng trên
