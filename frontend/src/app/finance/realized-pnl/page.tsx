@@ -29,6 +29,7 @@ import { LazadaProfitTable } from "@/components/finance/realized-pnl/LazadaProfi
 import { ShopeeProfitTable } from "@/components/finance/realized-pnl/ShopeeProfitTable";
 import { TiktokProfitTable } from "@/components/finance/realized-pnl/TiktokProfitTable";
 import { LedgerPendingNotice, TruncatedNotice } from "@/components/finance/truncated-notice";
+import { HistoryLoadingNotice } from "@/components/shared/history-loading-notice";
 import {
   fetchChannels,
   fetchRealizedPnl,
@@ -301,6 +302,7 @@ export default function RealizedPnlPage() {
 
         <TruncatedNotice show={data?.truncated} />
         <LedgerPendingNotice count={data?.ledgerPending} />
+        <HistoryLoadingNotice range={range} channel={channelOf(platform)} />
 
         {/* ===== FILTER BAR + XUẤT EXCEL =====
             Bộ lọc ngày nằm BÊN PHẢI (yêu cầu chủ shop 05/08 — dễ nhìn hơn);

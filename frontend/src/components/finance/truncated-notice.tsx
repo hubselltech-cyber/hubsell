@@ -20,7 +20,7 @@ export function TruncatedNotice({ show }: { show?: boolean }) {
 export function LedgerPendingNotice({ count }: { count?: number }) {
   if (!count || count <= 0) return null;
   return (
-    <p className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm text-sky-700 dark:text-sky-300">
+    <p className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm text-sky-700">
       {count.toLocaleString("vi-VN")} đơn vừa thay đổi đang được cập nhật vào báo cáo. Số có thể lệch nhỏ,
       anh/chị tải lại sau ít phút.
     </p>

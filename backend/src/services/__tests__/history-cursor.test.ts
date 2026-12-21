@@ -27,6 +27,7 @@ import {
   narrowAfterCrashes,
   nextHistoryState,
   planHistoryChunk,
+  requestManualHistory,
   type HistoryChunkRead,
   type HistoryState,
   type HistoryWrite,
@@ -357,5 +358,30 @@ describe("historyAdvancedAt — HQ bắt gian đứng mốc (lát 3.10b)", () =>
     expect(nextHistoryState(min, { complete: false, pages: 40 }, later).write.historyAdvancedAt).toBeUndefined();
     expect(historyAfterError(later).historyAdvancedAt).toBeUndefined();
     expect(narrowAfterCrashes(armed(), HISTORY_CRASH_NARROW_AFTER)!.historyAdvancedAt).toBeUndefined();
+  });
+});
+
+describe("requestManualHistory — nút Đồng bộ đơn chỉ xin, worker nạp (lát 3.10c)", () => {
+  it("gian chưa có mốc / đã nạp xong → đặt mốc mới lùi 120 ngày, đến hạn ngay", () => {
+    for (const s of [EMPTY, { ...armed(), historyCoveredFromAt: new Date(NOW - 90 * DAY * 1000), historySettledFromAt: new Date(NOW - 90 * DAY * 1000), nextHistorySyncAt: null }]) {
+      const later = NOW + 7 * DAY * 1000;
+      const r = requestManualHistory(s, later, DAY);
+      expect(r.restarted).toBe(true);
+      expect(r.write.historyTargetAt!.getTime()).toBe(later - HISTORY_MANUAL_DAYS * DAY * 1000);
+      expect(r.write.historyStartedAt!.getTime()).toBe(later);
+      expect(r.write.nextHistorySyncAt!.getTime()).toBe(later);
+      expect(r.write.historyWindowSec).toBe(DAY);
+      expect(r.write.historyBackfillPending).toBe(true);
+    }
+  });
+  it("gian đang nạp dở và đã đến hạn → không ghi gì (bấm nhiều lần không làm lại từ đầu)", () => {
+    const s = { ...armed(), historyCoveredFromAt: new Date(NOW - 30 * DAY * 1000) };
+    expect(requestManualHistory(s, NOW + 1000)).toEqual({ write: {}, restarted: false });
+  });
+  it("gian đang nạp dở nhưng hẹn xa (đứng mốc / vừa lỗi) → chỉ kéo hạn về ngay, mốc giữ nguyên", () => {
+    const s = { ...armed(), historyCoveredFromAt: new Date(NOW - 30 * DAY * 1000), nextHistorySyncAt: new Date(NOW + 6 * 3600_000) };
+    const r = requestManualHistory(s, NOW + 1000);
+    expect(r.restarted).toBe(false);
+    expect(r.write).toEqual({ nextHistorySyncAt: new Date(NOW + 1000) });
   });
 });

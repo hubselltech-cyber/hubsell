@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 
 import { AccessDenied } from "@/components/shared/access-denied";
+import { qk } from "@/lib/query-keys";
 import { AppShell } from "@/components/shell/app-shell";
 import { Button } from "@/components/ui/button";
 import {
@@ -87,6 +89,31 @@ const CONNECTABLE_FOR_SHOP: ChannelName[] = ["SHOPEE", "LAZADA", "TIKTOK"];
 /** Chép tay từ backend services/sync-schedule.ts HISTORY_BACKFILL_NOTICE — đổi phải đổi cả hai. */
 const HISTORY_BACKFILL_NOTICE =
   "Hubsell đang kéo danh mục sản phẩm, đơn hàng và số đối soát của 3 tháng gần nhất (90 ngày) về, thường xong trong vài phút. Đơn cũ hơn 3 tháng không được kéo về.";
+/** Gian đang nạp đơn cũ: hỏi lại tiến độ mỗi chừng này, không làm trang nháy "đang tải" (lát 3.10c). */
+const HISTORY_POLL_MS = 30_000;
+
+/** Gian còn việc nạp đơn cũ — nhánh theo mốc (history) hoặc nhánh cũ (cờ historyBackfillPending). */
+function historyLoading(c: Channel): boolean {
+  return c.history?.phase === "orders" || c.history?.phase === "fees" || Boolean(c.historyBackfillPending);
+}
+
+/** "dd/mm" của mốc đã nạp tới (lịch địa phương của người xem). */
+function historyDayMonth(iso: string): string {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+}
+
+/** Dòng tiến độ cạnh tên gian. Gian đi nhánh cũ không có mốc → câu cũ. */
+function historyProgressLabel(c: Channel): string {
+  const h = c.history;
+  if (h?.phase === "orders" && h.coveredFromAt) {
+    return `Đang tải đơn cũ — đã có từ ngày ${historyDayMonth(h.coveredFromAt)} (${h.ordersPercent} %)`;
+  }
+  if (h?.phase === "fees") return "Đơn cũ đã tải xong, đang cập nhật phí thật của sàn";
+  return "Đang kéo đơn 3 tháng gần nhất";
+}
+
 const RECONNECT_SHOPEE_KEY = "shopee_reconnect_channel_id";
 const RECONNECT_LAZADA_KEY = "lazada_reconnect_channel_id";
 
@@ -739,6 +766,8 @@ export default function ChannelsPage() {
     [channels]
   );
 
+  const queryClient = useQueryClient();
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -753,6 +782,20 @@ export default function ChannelsPage() {
       setLoading(false);
     }
   }, [router]);
+
+  // Còn gian đang nạp đơn cũ → hỏi lại tiến độ 30 giây một lần, LẶNG LẼ (không bật trạng thái
+  // "đang tải" của cả trang, lỗi mạng thì bỏ qua lượt đó). Hết gian đang nạp thì tự dừng.
+  const anyHistoryLoading = channels.some(historyLoading);
+  useEffect(() => {
+    if (!anyHistoryLoading) return;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      fetchChannels({ withCounts: true })
+        .then(setChannels)
+        .catch(() => {});
+    }, HISTORY_POLL_MS);
+    return () => clearInterval(timer);
+  }, [anyHistoryLoading]);
 
   useEffect(() => {
     if (!getToken()) {
@@ -968,6 +1011,14 @@ export default function ChannelsPage() {
     setSyncing(`${c.id}:orders`);
     try {
       const r = await syncChannelOrders(c.id);
+      if ("queued" in r) {
+        // Nhánh nạp theo mốc: máy chủ chỉ nhận yêu cầu, worker tải ở nền — báo câu của máy chủ,
+        // làm mới tiến độ ở đây và ở các báo cáo (bộ nhớ đệm danh sách gian dùng chung).
+        toast.success(r.message);
+        void queryClient.invalidateQueries({ queryKey: qk.channels() });
+        load();
+        return;
+      }
       // Mẫu dữ liệu thô (Lazada) — in console để soi tên trường thật của API.
       if ("sample" in r && (r as { sample?: unknown }).sample) {
         console.log(
@@ -1116,14 +1167,15 @@ export default function ChannelsPage() {
                                       ? "Hết hạn ủy quyền"
                                       : "Đã ngắt kết nối"}
                               </span>
-                              {/* Gian vừa nối: worker đang kéo trọn 3 tháng (BE hạ cờ khi xong) */}
-                              {c.historyBackfillPending && (
+                              {/* Gian đang nạp đơn cũ (vừa nối hoặc vừa bấm Đồng bộ đơn): tiến độ theo
+                                  mốc nếu có, không thì câu cũ. BE xong là dòng này tự mất. */}
+                              {historyLoading(c) && (
                                 <span
                                   className="inline-flex shrink-0 items-center gap-1.5 text-xs font-normal text-amber-600"
                                   title={HISTORY_BACKFILL_NOTICE}
                                 >
                                   <Loader2 className="size-3 animate-spin" />
-                                  Đang kéo đơn 3 tháng gần nhất
+                                  {historyProgressLabel(c)}
                                 </span>
                               )}
                             </p>

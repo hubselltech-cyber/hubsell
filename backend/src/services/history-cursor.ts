@@ -202,6 +202,27 @@ export function historyDue(
   return c.historyBackfillPending;
 }
 
+/**
+ * NÚT "ĐỒNG BỘ ĐƠN" TAY (lát 3.10c): web chỉ XIN, worker nạp — web không kéo đơn
+ * trong request nữa (cùng khuôn nút kéo danh mục, lát 3.7).
+ *   · gian đang nạp dở → KHÔNG đặt lại mốc (bấm nhiều lần không làm lại từ đầu),
+ *     chỉ kéo hạn về ngay nếu đang hẹn xa (đứng mốc / vừa lỗi);
+ *   · còn lại → đặt mốc mới lùi HISTORY_MANUAL_DAYS ngày.
+ * Trả các cột cần ghi + `restarted` để nơi gọi chọn câu báo.
+ */
+export function requestManualHistory(
+  s: HistoryState,
+  nowMs: number,
+  initialWindowSec: number | null = null
+): { write: HistoryWrite; restarted: boolean } {
+  const phase = historyPhase(s);
+  if (phase === "orders" || phase === "fees") {
+    const dueNow = s.nextHistorySyncAt !== null && s.nextHistorySyncAt.getTime() <= nowMs;
+    return { write: dueNow ? {} : { nextHistorySyncAt: new Date(nowMs) }, restarted: false };
+  }
+  return { write: armHistory(nowMs, HISTORY_MANUAL_DAYS, initialWindowSec), restarted: true };
+}
+
 // ------------------------------------------------------------
 // Kế hoạch một lượt
 // ------------------------------------------------------------

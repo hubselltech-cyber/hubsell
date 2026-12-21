@@ -7,6 +7,13 @@ import { AUTO_ARRANGE_LANE, AUTO_ARRANGE_STREAM } from "../lib/auto-arrange";
 import { countByChannel } from "../services/channel-counts";
 import { respondHibernated } from "../services/plan-hibernation";
 import { HISTORY_BACKFILL_NOTICE } from "../services/sync-schedule";
+import {
+  HISTORY_INITIAL_WINDOW_SEC,
+  HISTORY_MANUAL_DAYS,
+  historyModeFor,
+  historyProgress,
+  requestManualHistory,
+} from "../services/history-cursor";
 import { requireAdmin, type AuthRequest } from "../middleware/auth";
 import {
   CHANNEL_LABEL,
@@ -117,6 +124,9 @@ function publicChannel(c: Channel, isAdmin: boolean) {
     // Lưu vận đơn đã in (06/11/2026): chủ shop này có được thấy / gạt công tắc không — kho tệp đã
     // cấu hình VÀ được mở cho chủ shop (labelArchiveAllowed — chỗ chặn duy nhất của tính năng).
     labelArchiveAvailable: labelArchiveAllowed(c.userId),
+    // Tiến độ nạp lịch sử theo mốc (lát 3.10c): trang Kênh bán hiện tiến độ, ba báo cáo hiện
+    // một dòng khi kỳ đang xem chạm vùng chưa nạp. Gian không đi nhánh mốc → phase "none".
+    history: historyProgress(c),
   };
 }
 
@@ -657,6 +667,39 @@ router.post("/:id/sync-orders", requireAdmin, async (req: AuthRequest, res) => {
       return;
     }
     if (respondHibernated(res, channel)) return;
+
+    // NHÁNH MỐC (lát 3.10c, docs/DONG-BO-GIAI-DOAN-3.md mục 10.7): web chỉ XIN — đặt mốc nạp
+    // lịch sử HISTORY_MANUAL_DAYS ngày rồi trả ngay; worker nạp từng phần có giới hạn. Trước đó
+    // nút này kéo đơn NGAY TRONG request (120 ngày), từ bản vá 21/12 còn đọc tới hết → gian rất
+    // lớn giữ máy chủ web rất lâu. Gian đi nhánh cũ (công tắc tắt) vẫn chạy như trước.
+    const isMarketplace =
+      channel.channelName === ChannelName.TIKTOK ||
+      channel.channelName === ChannelName.SHOPEE ||
+      channel.channelName === ChannelName.LAZADA;
+    if (isMarketplace && historyModeFor(channel.id) === "cursor") {
+      if (channel.channelName === ChannelName.TIKTOK ? !channel.shopCipher : !channel.refreshToken) {
+        res.status(409).json({
+          error: "Gian hàng chưa uỷ quyền. Hãy kết nối lại để cấp quyền API.",
+          code: `${channel.channelName}_NOT_AUTHORIZED`,
+        });
+        return;
+      }
+      const name = channel.channelName as keyof typeof HISTORY_INITIAL_WINDOW_SEC;
+      const { write, restarted } = requestManualHistory(channel, Date.now(), HISTORY_INITIAL_WINDOW_SEC[name]);
+      const updated =
+        Object.keys(write).length > 0
+          ? await prisma.channel.update({ where: { id: channel.id }, data: write })
+          : channel;
+      res.status(202).json({
+        queued: true,
+        restarted,
+        message: restarted
+          ? `Đã nhận yêu cầu. Hubsell đang tải lại đơn ${HISTORY_MANUAL_DAYS} ngày gần nhất, bạn không cần giữ trang này mở.`
+          : "Gian này đang được tải đơn cũ, Hubsell sẽ tải tiếp phần còn lại.",
+        history: historyProgress(updated),
+      });
+      return;
+    }
 
     if (channel.channelName === ChannelName.TIKTOK) {
       if (!channel.shopCipher) {

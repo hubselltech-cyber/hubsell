@@ -3897,6 +3897,21 @@ export function fetchLossOrders(range?: DateRange, channel?: ChannelFilterQuery)
 // ----- Kênh bán & Mapping -----
 
 /** TẦNG 1 — một GIAN HÀNG cụ thể. Một sàn có thể có nhiều gian hàng. */
+/**
+ * Tiến độ nạp đơn cũ của gian theo MỐC (BE services/history-cursor.ts historyProgress).
+ * "none" = gian không có việc nạp theo mốc; "orders" = đang nạp đơn (đã có từ
+ * `coveredFromAt` trở về sau); "fees" = đơn đủ, đang nạp phí thật; "done" = xong.
+ */
+export interface ChannelHistoryProgress {
+  phase: "none" | "orders" | "fees" | "done";
+  coveredFromAt: string | null;
+  targetAt: string | null;
+  /** 0–100, phần đơn đã nạp trên cả vùng cần nạp. */
+  ordersPercent: number;
+  /** Mốc không lùi được nữa (cần Hubsell xem). */
+  stalled: boolean;
+}
+
 export interface Channel {
   id: string;
   channelName: ChannelName; // sàn: SHOPEE / LAZADA / TIKTOK / OFFLINE
@@ -3921,6 +3936,8 @@ export interface Channel {
   matchedProductCount?: number;
   /** true = gian vừa nối, worker đang kéo trọn 3 tháng đơn + đối soát (BE hạ cờ khi xong). */
   historyBackfillPending?: boolean;
+  /** Tiến độ nạp đơn cũ theo mốc (lát 3.10c). Vắng ở BE đời cũ. */
+  history?: ChannelHistoryProgress;
   /**
    * Ngày HẾT HẠN ỦY QUYỀN phía sàn (ISO; Shopee: thời hạn chủ shop đặt trên trang ủy
    * quyền). null = chưa hỏi được / sàn không trả.
@@ -4947,11 +4964,23 @@ export interface SyncOrdersResult {
 }
 
 /**
+ * Nút "Đồng bộ đơn" khi gian đi nhánh nạp theo mốc (lát 3.10c): máy chủ chỉ NHẬN
+ * yêu cầu rồi trả ngay, worker tải đơn ở nền — không có số đơn để báo.
+ */
+export interface SyncOrdersQueued {
+  queued: true;
+  /** true = bắt đầu tải lại từ đầu; false = gian đang tải dở, tải tiếp. */
+  restarted: boolean;
+  message: string;
+  history: ChannelHistoryProgress;
+}
+
+/**
  * Kéo đơn hàng thật về hệ thống (upsert theo mã đơn). Endpoint tự dispatch theo
  * sàn của gian (TikTok/Shopee) — dùng chung cho mọi gian đã nối API thật.
  */
 export function syncChannelOrders(channelId: string) {
-  return apiFetch<SyncOrdersResult>(`/api/channels/${channelId}/sync-orders`, {
+  return apiFetch<SyncOrdersResult | SyncOrdersQueued>(`/api/channels/${channelId}/sync-orders`, {
     method: "POST",
   });
 }
