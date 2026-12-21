@@ -1,6 +1,6 @@
 # Tài khoản quảng cáo TikTok không dùng tiền Việt (USD, GBP…) — khảo sát 21/12/2026
 
-> **Trạng thái 21/12 chiều: giao diện (mục 9) + máy chủ (mục 10) ĐÃ CÓ MÃ, chạy thật trên local; CHƯA commit, CHƯA lên production.**
+> **Trạng thái: LIVE 14:52 21/12/2026, commit `b8ace2be`** — giao diện (mục 9) + máy chủ (mục 10). Kiểm sau khi lên bản ở mục 10.6.
 > Anh Trung: "Ok em. vậy làm nốt máy chủ". Còn mở: mục 8 điểm 3 (thuế GTGT) và các giới hạn ở mục 10.5.
 > Bắt đầu từ câu khách hỏi "tài khoản quảng cáo Mỹ có liên kết được không, tiêu đô thì Trợ lý có khác không";
 > anh Trung: "Phần quy đổi này còn phụ thuộc vào tỉ giá nữa? Cái này phải khảo sát kỹ".
@@ -240,7 +240,7 @@ Anh Trung: "Anh sẽ cần một hình ảnh giao diện local để nhìn xem t
 
 ### 10.5 Giới hạn đã biết
 
-- Thuế GTGT quảng cáo TikTok 10 % vẫn cộng như cũ lên `AdSpend` của các gian này (mục 8 điểm 3 chưa chốt).
+- Thuế GTGT quảng cáo TikTok 10 % vẫn cộng như cũ lên `AdSpend` của các gian này. **Anh chốt 21/12: không sửa mã, khách tự tắt** ở Hóa đơn & Thuế → Thiết lập thuế → thẻ "Thuế GTGT quảng cáo" → công tắc TikTok (khách báo nạp tiền quảng cáo tài khoản đô không mất 10 %). Công tắc áp cho mọi gian TikTok của chủ shop; khách Trọng Nghĩa Bánh Tráng chỉ có một gian TikTok (đã kiểm production), chưa từng lưu thiết lập thuế nên đang ở mặc định bật.
 - Chiến dịch đã dừng hơn 30 ngày trước lượt đồng bộ đầu không được gắn loại tiền → số cũ của chúng giữ nguyên.
 - 4 gian "USD4 vn" kết nối chết: không tự sửa, phải nối lại.
 - Trang chi tiết chiến dịch: số video đã là đồng, nhưng chưa in kèm nguyên tệ và chưa cộng phí nạp.
@@ -249,6 +249,18 @@ Anh Trung: "Anh sẽ cần một hình ảnh giao diện local để nhìn xem t
 - Loại tiền Vietcombank không niêm yết: dùng giá tham khảo nhưng chữ trên tab vẫn ghi Vietcombank.
 - App mobile chưa xem.
 - Múi giờ tài khoản chưa đọc (ba tài khoản đã đo đều giờ Việt Nam).
+
+### 10.6 Sau khi lên production (21/12)
+
+- Push 14:50:32 → máy chủ web đúng bản 14:52:31, worker 14:52, web `app.hubsell.vn` có tab mới 14:53:23. Migration đã áp.
+- 5 kết nối TikTok Ads đồng bộ trong 4 phút đầu sau bản mới, 0 lỗi.
+- **Gian Trọng Nghĩa Bánh Tráng — lượt đồng bộ 15:21 (lần đầu mã chạy với tài khoản USD thật), đã đọc lại production:**
+  - Kết nối ghi `USD`, không lỗi; 3 chiến dịch gắn `USD`, ngân sách 3.135 / 600 / 600 USD → 82.450.500 / 15.780.000 / 15.780.000 ₫.
+  - Mọi ngày 06 → 21/12 đã đổi, không còn dòng cũ nào sai đơn vị. Ví dụ 17/12: 247,17 USD × 26.290 = 6.498.099 ₫; 08/12 (dòng ghi trước khi có quy đổi): 71,86 USD × 26.230 = 1.884.888 ₫.
+  - `AdSpend` từng ngày bằng đúng tổng chiến dịch ngày đó (phí nạp đang 0).
+  - Bảng tỷ giá có 30 ngày USD giá bán Vietcombank (22/11 → 21/12).
+  - 7 ngày 15 → 21/12: 979,83 USD (tính tới 14:26) trước đây ghi 980 ₫, nay 26,16 triệu ₫ (ngày 21/12 đã lên 81,91 USD).
+- Gian HESMAN: kênh đang DISCONNECTED. Gian GLOTECH: hạn đồng bộ quảng cáo đứng ở 01/12, lần cuối 28/11. Hai gian này không tự đổi cho tới khi đồng bộ chạy lại.
 
 ## 11. Nguồn
 

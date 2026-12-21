@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 21/12 (3) — KHẢO SÁT tài khoản quảng cáo TikTok tiêu ngoại tệ — khách hỏi tài khoản Mỹ; anh: "Phần quy đổi này còn phụ thuộc vào tỉ giá nữa? Cái này phải khảo sát kỹ" — sổ khảo sát + giao diện + máy chủ đã có mã, chạy thật trên local, chưa commit
+## Phiên 21/12 (3) — KHẢO SÁT tài khoản quảng cáo TikTok tiêu ngoại tệ — khách hỏi tài khoản Mỹ; anh: "Phần quy đổi này còn phụ thuộc vào tỉ giá nữa? Cái này phải khảo sát kỹ" — LIVE 14:52 21/12 `b8ace2be` (anh: "em dọn dẹp commit và push cho khách tự xem. anh sẽ trao đổi với khách")
 
 - Sổ: [docs/ADS-TIKTOK-TAI-KHOAN-NGOAI-TE-KHAO-SAT.md](docs/ADS-TIKTOK-TAI-KHOAN-NGOAI-TE-KHAO-SAT.md).
 - Hubsell không đọc loại tiền: gian Trọng Nghĩa Bánh Tráng tiêu 979,83 USD trong 7 ngày bị ghi thành 980đ. ROI và hòa vốn vẫn đúng (tỷ lệ); chi phí, lãi lỗ, gợi ý ngân sách, ngưỡng tự loại video sai.
@@ -16,7 +16,10 @@
 - Đề xuất: giữ cả số nguyên tệ lẫn số đồng, bảng tỷ giá theo ngày dùng chung, khách nhập được phần trăm phí cộng thêm; 4 lát (mục 5.4).
 - **Bản xem thử giao diện trên local (anh: "Làm thành một tab, cài đặt tỉ giá cho anh")** — chưa commit: tab "Cài đặt tỷ giá" ([frontend/src/components/ads/tiktok-fx-settings-tab.tsx](frontend/src/components/ads/tiktok-fx-settings-tab.tsx)): theo Vietcombank / tự nhập, phí nạp %, bảng chi phí từng ngày; bảng chiến dịch hiện số đồng kèm nguyên tệ. Lúc đó số do một lớp giả lập cấp (đã gỡ khi có máy chủ). Đã đo 320 → 1920 + bản tối, kiểm kiểu + lint sạch.
 - **Máy chủ (anh: "Ok em. vậy làm nốt máy chủ")** — chưa commit: migration `20261221150000_tiktok_ads_foreign_currency` (6 cột + `tiktok_ads_fx_configs` + `fx_rates`, có RLS), [backend/src/services/fx-rates.ts](backend/src/services/fx-rates.ts), [backend/src/integrations/tiktok-ads/fx.ts](backend/src/integrations/tiktok-ads/fx.ts); đồng bộ xin `currency`, đổi khi ghi, nhận lại dòng cũ; `PUT /api/quang-cao/tiktok/fx-config`; phí nạp chỉ cộng vào `AdSpend` + cột tiền của Trợ lý; tắt gấp `ADS_TIKTOK_FX_OFF=1` (web + worker). Chạy thật trên database local với TikTok giả lập: 20 phép kiểm đạt; giao diện đã đọc máy chủ thật. Sổ mục 10.
-- Chưa: commit / push; mô phỏng trước-sau trên production; chạy với tài khoản USD thật; đọc loại tiền của cả 191 kết nối; tỷ giá TikTok dùng để đổi doanh thu; thuế GTGT 10 % với tài khoản nước ngoài. Còn mở: thuế GTGT với tài khoản ngoại tệ (mục 8 điểm 3) + giới hạn ở mục 10.5. Tin báo khách em đã soạn, chưa gửi.
+- **LIVE `b8ace2be`** — push 14:50:32; máy chủ web `/health` đúng bản 14:52:31; worker "Deploy live" 14:52; gói JS `app.hubsell.vn` có tab mới 14:53:23. Migration đã áp trên production. Sau khi lên bản: 5 kết nối TikTok Ads đồng bộ trong 4 phút đầu, 0 lỗi (lượt gọi có thêm `currency` chạy được trên tài khoản thật). Build máy chủ + web sạch trước khi push. Đã dọn: gian demo local về 6 chiến dịch như cũ, máy chủ thử đã tắt, cấu hình chạy thử đã gỡ khỏi `.claude/launch.json`.
+- Trên production lúc 14:54: gian Trọng Nghĩa Bánh Tráng đồng bộ lần cuối 14:26 (trước bản mới), lượt kế 15:17 → **lượt 15:21 đã đổi đúng (đọc lại production): kết nối + 3 chiến dịch gắn USD, mọi ngày 06 → 21/12 ra đồng theo tỷ giá Vietcombank từng ngày, `AdSpend` khớp, không còn dòng sai đơn vị; 7 ngày 15 → 21/12 từ 980 ₫ thành 26,16 triệu ₫.** Thuế GTGT 10 %: khách báo nạp tiền tài khoản đô không mất 10 % → anh: "Để anh bảo khách tự tắt" (công tắc TikTok ở Thiết lập thuế), không sửa mã. Gian HESMAN đang DISCONNECTED, gian GLOTECH không có lượt đồng bộ từ 28/11 → hai gian này chưa tự đổi.
+- App: số tự đúng theo máy chủ, không cần OTA; ba điểm hiển thị để bản build sau (memory việc chờ bản build sau, mục 3).
+- Chưa: mô phỏng trước-sau trên production; đọc loại tiền của cả 191 kết nối; tỷ giá TikTok dùng để đổi doanh thu; thuế GTGT 10 % với tài khoản nước ngoài. Còn mở: thuế GTGT với tài khoản ngoại tệ (mục 8 điểm 3) + giới hạn ở mục 10.5. Tin báo khách em đã soạn, chưa gửi.
 
 ---
 
