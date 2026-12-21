@@ -6,6 +6,12 @@
 
 ---
 
+## Phiên 21/12 (6) — ĐỀ XUẤT lát 3.10 "Mốc nạp lịch sử" (anh: "Có phương án nào để khắc phục triệt để không? Chú ý mô hình lớn để không làm lỗi app" → "Viết thiết kế") — chỉ tài liệu, CHƯA viết mã, 7 điểm chờ anh chốt
+
+- Bản vá phiên (5) đọc tới hết trong một lượt: gian 12.000 đơn / ngày sẽ là một lượt khoảng 8 giờ, đứt là làm lại, sập 3 lần thì tự hạ cờ; nút "Đồng bộ đơn" tay còn chạy trong request web.
+- Thiết kế: 4 cột NULL trên `Channel` (đích, đã phủ tới đâu, phần phí, hạn lượt kế); mỗi lượt worker đọc tối đa B trang rồi ghi mốc; tối đa H gian nạp cùng lúc; nút tay chỉ xin kéo; phát hiện hổng từ số "đơn có trên bản kê mà Hubsell không có"; báo cáo hiện một dòng khi gian nạp dở.
+- 5 lát con a → e, lát a thử trên DarkMan sau công tắc. Chi tiết + 7 điểm chờ anh + 6 điều chưa chắc phải đo trước: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) mục 10.
+
 ## Phiên 21/12 (5) — LỖI nạp lịch sử gian mới sót đơn TikTok (khách Trọng Nghĩa Bánh Tráng gửi video "không hiện data") — LIVE 20:17 21/12 `9d11b7b9` (anh: "Push và nạp lại"); gian khách ĐÃ nạp lại xong 20:49: +8.773 đơn, 90 ngày không còn ngày hổng
 
 - Khách lọc Báo cáo dòng tiền TikTok ngày 07 → 10/12 thấy 0 đơn. Báo cáo không sai: bảng đơn của gian thiếu đơn 06 → 13/12 và 25 → 28/11.
