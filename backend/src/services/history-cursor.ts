@@ -50,6 +50,20 @@ export const HISTORY_STALL_RETRY_MS = 6 * 3_600_000;
 export const HISTORY_MANUAL_DAYS = 120;
 /** Lượt nạp SẬP liên tiếp chừng này lần ở cùng một mốc → hẹp cửa sổ (không hạ cờ như nhánh cũ). */
 export const HISTORY_CRASH_NARROW_AFTER = 3;
+/**
+ * Bề rộng cửa sổ ĐẦU TIÊN theo sàn (giây; null = tối đa 15 ngày).
+ * TikTok, Lazada: adapter xác nhận được điểm dừng giữa cửa sổ (đọc mới → cũ, có
+ * thời điểm tạo ở danh sách) → bắt đầu rộng nhất, hết ngân sách thì lùi mốc tới đó.
+ * Shopee: get_order_list chỉ trả mã đơn, không có thời điểm tạo → lượt không đọc
+ * hết cửa sổ thì mốc đứng yên và số trang đã đọc coi như phí. Bắt đầu HẸP (1 ngày,
+ * mặc định tự chọn) rồi nới gấp đôi mỗi khi dư nửa ngân sách: gian nhỏ thêm vài
+ * lượt nhẹ, gian lớn không phí lượt nào để dò bề rộng.
+ */
+export const HISTORY_INITIAL_WINDOW_SEC: Record<"SHOPEE" | "TIKTOK" | "LAZADA", number | null> = {
+  TIKTOK: null,
+  LAZADA: null,
+  SHOPEE: 86_400,
+};
 
 // ------------------------------------------------------------
 // Công tắc: nhánh mốc (cursor) hay nhánh cũ (legacy, đọc tới hết một lượt — mục 9)
@@ -72,6 +86,19 @@ export function historyModeFor(
     .map((s) => s.trim())
     .filter(Boolean);
   return ids.includes(channelId) ? "cursor" : "legacy";
+}
+
+/**
+ * Phạm vi gian đi nhánh mốc, cho câu NHẶT của worker: "all" = mọi gian; mảng = chỉ
+ * các mã này; null = không gian nào (worker bỏ hẳn câu nhặt — nhánh cũ không tốn gì).
+ */
+export function historyCursorScope(env: Record<string, string | undefined> = process.env): "all" | string[] | null {
+  if (env.HISTORY_BACKFILL_MODE?.trim().toLowerCase() === "cursor") return "all";
+  const ids = (env.HISTORY_CURSOR_CHANNELS ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return ids.length > 0 ? ids : null;
 }
 
 // ------------------------------------------------------------
@@ -126,18 +153,50 @@ export interface HistoryWrite {
  * Gian mới nối: 90 ngày (HISTORY_BACKFILL_DAYS). Nút "Đồng bộ đơn" tay: HISTORY_MANUAL_DAYS.
  * Đến hạn ngay; cửa sổ về mặc định.
  */
-export function armHistory(nowMs: number, days: number = HISTORY_BACKFILL_DAYS): HistoryWrite {
+export function armHistory(
+  nowMs: number,
+  days: number = HISTORY_BACKFILL_DAYS,
+  initialWindowSec: number | null = null
+): HistoryWrite {
   const now = new Date(nowMs);
   return {
     historyTargetAt: new Date(nowMs - days * 86_400_000),
     historyStartedAt: now,
     historyCoveredFromAt: now,
     historySettledFromAt: now,
-    historyWindowSec: null,
+    historyWindowSec: initialWindowSec,
     nextHistorySyncAt: now,
     historyBackfillPending: true,
     historyBackfillAttempts: 0,
   };
+}
+
+/** Áp các cột một lượt ghi lên trạng thái đang giữ trong RAM — đúng điều câu UPDATE làm ở DB. */
+export function applyHistoryWrite(s: HistoryState, w: HistoryWrite): HistoryState {
+  return {
+    historyTargetAt: w.historyTargetAt ?? s.historyTargetAt,
+    historyStartedAt: w.historyStartedAt ?? s.historyStartedAt,
+    historyCoveredFromAt: w.historyCoveredFromAt ?? s.historyCoveredFromAt,
+    historySettledFromAt: w.historySettledFromAt ?? s.historySettledFromAt,
+    historyWindowSec: w.historyWindowSec !== undefined ? w.historyWindowSec : s.historyWindowSec,
+    nextHistorySyncAt: w.nextHistorySyncAt !== undefined ? w.nextHistorySyncAt : s.nextHistorySyncAt,
+  };
+}
+
+/**
+ * Gian có việc nạp theo mốc ĐẾN HẠN không (worker dùng lúc nhặt gian).
+ * Có hạn → so với giờ. Không có hạn mà cờ cũ `historyBackfillPending` đang bật =
+ * gian vừa nối (hoặc ai đó bật lại cờ) chưa được đặt mốc → đến hạn ngay để đặt.
+ * Gian không đi nhánh mốc → không bao giờ đến hạn.
+ */
+export function historyDue(
+  c: { id: string; historyBackfillPending: boolean; nextHistorySyncAt: Date | null },
+  nowMs: number,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  if (historyModeFor(c.id, env) !== "cursor") return false;
+  if (c.nextHistorySyncAt) return c.nextHistorySyncAt.getTime() <= nowMs;
+  return c.historyBackfillPending;
 }
 
 // ------------------------------------------------------------

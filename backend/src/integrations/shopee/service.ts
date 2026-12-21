@@ -568,6 +568,17 @@ export interface SyncShopeeOrdersOptions {
    * Mặc định "create_time" (đồng bộ tay/backfill theo ngày tạo như cũ).
    */
   timeRangeField?: "create_time" | "update_time";
+  /**
+   * NẠP LỊCH SỬ theo mốc (lát 3.10, services/history-cursor.ts): MỘT cửa sổ
+   * create_time tường minh [createTimeFrom, createTimeTo] (giây Unix, không quá 15
+   * ngày) đọc với `pageBudget` trang danh sách. Có mặt thì thắng `daysBack`.
+   * Hết ngân sách mà sàn còn trang → `truncated`. get_order_list không trả thời
+   * điểm tạo đơn và tài liệu không ghi thứ tự, nên Shopee KHÔNG báo
+   * `createCoveredFromSec`: lượt chưa hết cửa sổ thì mốc đứng yên, cửa sổ hẹp lại.
+   */
+  createTimeFrom?: number;
+  createTimeTo?: number;
+  pageBudget?: number;
 }
 
 export interface SyncShopeeOrdersResult extends SyncCompleteness {
@@ -621,6 +632,10 @@ export type ShopeeReadStop = "không có con trỏ trang kế" | "con trỏ lặ
  * 18/10 "đọc hết trang là đủ", docs/CUNG-HOA-LOP-GOI-SAN.md H2). Mã đã thấy trong
  * cửa sổ không đưa lại cho `onPage` (khỏi tốn lượt lấy chi tiết lần hai).
  *
+ * `pageBudget` (lát 3.10, chỉ cùng `readToEnd`): trần tổng số trang của lượt đọc.
+ * Hết ngân sách mà sàn còn trang → dừng hẳn (không sang cửa sổ cũ hơn), `truncated`,
+ * KHÔNG gọi `onStop` (đây là dừng theo kế hoạch, không phải dấu hiệu kẹt).
+ *
  * Không `readToEnd` (trục update_time, mốc nước): GIỮ NGUYÊN hành vi cũ — trần
  * `maxPages` cho cả lượt, chạm là dừng + `truncated`.
  * Không DB — `fetchPage` / `onPage` do nơi gọi đưa vào, test bằng sàn giả
@@ -631,11 +646,14 @@ export async function readShopeeOrderRange(p: {
   endSec: number;
   maxPages: number;
   readToEnd: boolean;
+  /** Trần tổng số trang của lượt đọc trục create_time (vắng = đọc tới hết). */
+  pageBudget?: number;
   fetchPage: (win: { from: number; to: number }, cursor: string | undefined) => Promise<ShopeeOrderListPage>;
   onPage: (sns: string[]) => Promise<void>;
   /** Gọi khi một cửa sổ trục create_time dừng non — nơi gọi ghi nhật ký. */
   onStop?: (win: { from: number; to: number }, why: ShopeeReadStop, windowPages: number) => void;
 }): Promise<{ pages: number; truncated: boolean }> {
+  const budget = p.pageBudget === undefined ? undefined : Math.max(1, Math.trunc(p.pageBudget));
   let pages = 0;
   let truncated = false;
   for (let winTo = p.endSec; winTo > p.startFrom; winTo -= WINDOW_SEC) {
@@ -667,6 +685,7 @@ export async function readShopeeOrderRange(p: {
     let windowPages = 0;
     let stalePages = 0;
     let stop: ShopeeReadStop | null = null;
+    let budgetHit = false;
     for (;;) {
       const page = await p.fetchPage(win, cursor);
       pages++;
@@ -679,6 +698,10 @@ export async function readShopeeOrderRange(p: {
       }
       if (fresh.length > 0) await p.onPage(fresh);
       if (!page.more) break; // sàn báo hết trang: cửa sổ đọc trọn
+      if (budget !== undefined && pages >= budget) {
+        budgetHit = true; // hết ngân sách, sàn còn trang
+        break;
+      }
       stalePages = fresh.length > 0 ? 0 : stalePages + 1;
       const next = page.nextCursor || undefined;
       if (!next) stop = "không có con trỏ trang kế";
@@ -687,6 +710,10 @@ export async function readShopeeOrderRange(p: {
       if (stop) break;
       seenCursors.add(next!);
       cursor = next;
+    }
+    if (budgetHit) {
+      truncated = true;
+      break; // dừng theo kế hoạch: không đọc sang cửa sổ cũ hơn
     }
     if (stop) {
       truncated = true;
@@ -713,8 +740,23 @@ export async function syncShopeeOrders(
   const daysBack = opts.daysBack ?? 90;
   const maxPages = opts.maxPages ?? MAX_PAGES;
   const byWatermark = opts.updateTimeFrom !== undefined && opts.updateTimeTo !== undefined;
-  const endSec = byWatermark ? opts.updateTimeTo! : nowSec;
-  const startFrom = byWatermark ? opts.updateTimeFrom! : nowSec - daysBack * 24 * 60 * 60;
+  const byHistoryWindow = opts.createTimeFrom !== undefined && opts.createTimeTo !== undefined;
+  if (byHistoryWindow && (byWatermark || opts.timeRangeField === "update_time")) {
+    throw new Error("syncShopeeOrders: cửa sổ nạp lịch sử (createTimeFrom/To) chỉ dùng trên trục create_time");
+  }
+  if (byHistoryWindow && opts.createTimeTo! - opts.createTimeFrom! > WINDOW_SEC) {
+    throw new Error("syncShopeeOrders: cửa sổ nạp lịch sử không được quá 15 ngày");
+  }
+  if (opts.pageBudget !== undefined && !byHistoryWindow) {
+    // Ngân sách trải qua nhiều cửa sổ thì không biết phần nào đã trọn — lỗi lập trình, không im lặng.
+    throw new Error("syncShopeeOrders: pageBudget chỉ dùng với MỘT cửa sổ createTimeFrom/To");
+  }
+  const endSec = byWatermark ? opts.updateTimeTo! : byHistoryWindow ? opts.createTimeTo! : nowSec;
+  const startFrom = byWatermark
+    ? opts.updateTimeFrom!
+    : byHistoryWindow
+      ? opts.createTimeFrom!
+      : nowSec - daysBack * 24 * 60 * 60;
   const timeRangeField = byWatermark ? "update_time" : opts.timeRangeField;
 
   const feeRate =
@@ -741,6 +783,7 @@ export async function syncShopeeOrders(
     endSec,
     maxPages,
     readToEnd: !byUpdateAxis,
+    pageBudget: opts.pageBudget,
     fetchPage: async (win, cursor) => {
       const list = await getOrderList({
         accessToken,

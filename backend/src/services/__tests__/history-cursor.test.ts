@@ -9,14 +9,18 @@ import { describe, expect, it } from "vitest";
 import {
   HISTORY_CRASH_NARROW_AFTER,
   HISTORY_ERROR_RETRY_MS,
+  HISTORY_INITIAL_WINDOW_SEC,
   HISTORY_MANUAL_DAYS,
   HISTORY_NEXT_DELAY_MS,
   HISTORY_PAGE_BUDGET,
   HISTORY_STALL_RETRY_MS,
   HISTORY_WINDOW_MAX_SEC,
   HISTORY_WINDOW_MIN_SEC,
+  applyHistoryWrite,
   armHistory,
   historyAfterError,
+  historyCursorScope,
+  historyDue,
   historyModeFor,
   historyPhase,
   historyProgress,
@@ -61,6 +65,12 @@ describe("historyModeFor — công tắc nhánh mốc", () => {
   });
   it("HISTORY_BACKFILL_MODE=cursor bật cho mọi gian (không phân biệt hoa thường, khoảng trắng)", () => {
     expect(historyModeFor("c1", { HISTORY_BACKFILL_MODE: " Cursor " })).toBe("cursor");
+  });
+  it("phạm vi nhặt của worker: không bật → null (bỏ câu nhặt); danh sách → mảng; bật chung → all", () => {
+    expect(historyCursorScope({})).toBeNull();
+    expect(historyCursorScope({ HISTORY_CURSOR_CHANNELS: " , " })).toBeNull();
+    expect(historyCursorScope({ HISTORY_CURSOR_CHANNELS: "c1, c2" })).toEqual(["c1", "c2"]);
+    expect(historyCursorScope({ HISTORY_BACKFILL_MODE: "cursor", HISTORY_CURSOR_CHANNELS: "c1" })).toBe("all");
   });
   it("chỉ các mã gian trong HISTORY_CURSOR_CHANNELS đi nhánh mốc khi chưa bật chung", () => {
     const env = { HISTORY_CURSOR_CHANNELS: "c1, c2 ,," };
@@ -289,5 +299,42 @@ describe("historyProgress — số cho giao diện và HQ", () => {
   });
   it("cửa sổ hẹp nhất mà còn việc → đứng mốc", () => {
     expect(historyProgress({ ...armed(), historyWindowSec: HISTORY_WINDOW_MIN_SEC }).stalled).toBe(true);
+  });
+});
+
+describe("cửa sổ đầu theo sàn + historyDue", () => {
+  it("Shopee bắt đầu hẹp 1 ngày rồi nới gấp đôi khi dư ngân sách; TikTok / Lazada bắt đầu rộng nhất", () => {
+    expect(HISTORY_INITIAL_WINDOW_SEC).toEqual({ TIKTOK: null, LAZADA: null, SHOPEE: DAY });
+    let s = applyHistoryWrite(EMPTY, armHistory(NOW, 90, HISTORY_INITIAL_WINDOW_SEC.SHOPEE));
+    const widths: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      const plan = planHistoryChunk(s);
+      if (!plan || plan.phase !== "orders") break;
+      widths.push(plan.toSec - plan.fromSec);
+      s = applyHistoryWrite(s, nextHistoryState(plan, { complete: true, pages: 3 }, NOW + i).write);
+    }
+    expect(widths.slice(0, 5)).toEqual([DAY, 2 * DAY, 4 * DAY, 8 * DAY, 15 * DAY]);
+    expect(widths.reduce((a, b) => a + b, 0)).toBe(90 * DAY);
+  });
+
+  it("applyHistoryWrite: khóa vắng giữ nguyên, null xóa về NULL", () => {
+    const s = applyHistoryWrite(armed(), { historyWindowSec: 3600 });
+    expect(s.historyWindowSec).toBe(3600);
+    expect(applyHistoryWrite(s, {}).historyWindowSec).toBe(3600);
+    expect(applyHistoryWrite(s, { historyWindowSec: null, nextHistorySyncAt: null })).toMatchObject({
+      historyWindowSec: null,
+      nextHistorySyncAt: null,
+    });
+  });
+
+  it("historyDue: chỉ gian đi nhánh mốc; có hạn thì so giờ; chưa có hạn mà cờ cũ bật thì đến hạn ngay", () => {
+    const on = { HISTORY_BACKFILL_MODE: "cursor" };
+    const base = { id: "c1", historyBackfillPending: false, nextHistorySyncAt: null as Date | null };
+    expect(historyDue({ ...base, historyBackfillPending: true }, NOW, {})).toBe(false);
+    expect(historyDue({ ...base, historyBackfillPending: true }, NOW, on)).toBe(true);
+    expect(historyDue(base, NOW, on)).toBe(false);
+    expect(historyDue({ ...base, nextHistorySyncAt: new Date(NOW - 1) }, NOW, on)).toBe(true);
+    expect(historyDue({ ...base, nextHistorySyncAt: new Date(NOW + 1) }, NOW, on)).toBe(false);
+    expect(historyDue({ ...base, nextHistorySyncAt: new Date(NOW - 1) }, NOW, { HISTORY_CURSOR_CHANNELS: "c1" })).toBe(true);
   });
 });

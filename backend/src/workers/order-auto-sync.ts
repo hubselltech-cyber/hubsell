@@ -95,6 +95,17 @@ import { runAdsHistory, runAdsPulse, type AdsPulseResult } from "./ads-tiers";
 import { ADS_CADENCE } from "../config/ads-cadence";
 import { incompleteReadMessage, type SyncCompleteness } from "../integrations/sync-contract";
 import { nextWatermark, planOrderWindow, watermarkLogLine, type WatermarkWrite } from "../services/order-watermark";
+import {
+  HISTORY_INITIAL_WINDOW_SEC,
+  HISTORY_MAX_CONCURRENT,
+  armHistory,
+  historyAfterError,
+  historyCursorScope,
+  historyDue,
+  historyModeFor,
+  type HistoryWrite,
+} from "../services/history-cursor";
+import { readHistoryOrders, runHistoryTier, type HistoryTierDeps } from "./history-tier";
 
 // ---------- Cấu hình nhịp ----------
 
@@ -210,6 +221,19 @@ export function adsInOrderSync(): boolean {
 let started = false;
 /** Gian đang được worker NÀY xử lý — không nhặt lại trong lúc chạy. */
 const inFlight = new Set<string>();
+/**
+ * Số gian đang chạy TẦNG NẠP LỊCH SỬ THEO MỐC trong tiến trình này (lát 3.10) — chỉ để
+ * giới hạn HISTORY_MAX_CONCURRENT gian nạp cùng lúc, nhường chỗ cho quét thường. Mất khi
+ * tiến trình chết là vô hại: mốc + hạn nằm ở cột Channel, lượt sau nhặt lại.
+ */
+let historyInFlight = 0;
+
+/** Tầng nào của lượt này: có chạy tầng nạp lịch sử không, và có CHỈ chạy tầng đó không. */
+interface ChannelRun {
+  history: boolean;
+  historyOnly: boolean;
+}
+const NORMAL_RUN: ChannelRun = { history: false, historyOnly: false };
 
 let cadence: SyncCadence = { baseMin: DEFAULT_INTERVAL_MIN, maxMin: DEFAULT_MAX_INTERVAL_MIN };
 let adsIntervalHours = DEFAULT_ADS_INTERVAL_HOURS;
@@ -295,32 +319,96 @@ async function tick(): Promise<void> {
     });
 
     for (const c of candidates) {
-      // CLAIM: chỉ thành công nếu syncLockedAt còn đúng như lúc đọc — worker
-      // khác vừa cầm thì count = 0, bỏ qua êm.
-      const claimed = await prisma.channel.updateMany({
-        where: { id: c.id, syncLockedAt: c.syncLockedAt },
-        data: { syncLockedAt: now },
+      // Gian đến hạn quét thường mà cũng đến hạn nạp lịch sử: chạy luôn tầng nạp nếu còn chỗ nạp.
+      const history = historyDue(c, now.getTime()) && historyInFlight < HISTORY_MAX_CONCURRENT;
+      await claimAndRun(c, now, { history, historyOnly: false });
+    }
+
+    // TẦNG NẠP LỊCH SỬ THEO MỐC (lát 3.10): gian CHỈ đến hạn tầng này được nhặt bằng câu
+    // riêng, tối đa HISTORY_MAX_CONCURRENT gian nạp cùng lúc — gian đang nạp không chiếm chỗ
+    // quét thường, và khi hết chỗ nạp thì không bị nhặt đi nhặt lại mỗi nhịp. Không gian nào
+    // đi nhánh mốc (công tắc tắt) → bỏ hẳn câu này.
+    const scope = historyCursorScope();
+    const historyFree = Math.min(concurrency - inFlight.size, HISTORY_MAX_CONCURRENT - historyInFlight);
+    if (scope && historyFree > 0) {
+      const dueHistory = await prisma.channel.findMany({
+        where: {
+          channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
+          status: "ACTIVE",
+          refreshToken: { not: null },
+          hibernatedAt: null,
+          nextHistorySyncAt: { lte: now },
+          AND: [
+            { OR: [{ syncLockedAt: null }, { syncLockedAt: { lt: stale } }] },
+            ...(inFlight.size > 0 ? [{ id: { notIn: [...inFlight] } }] : []),
+            ...(scope === "all" ? [] : [{ id: { in: scope } }]),
+          ],
+        },
+        // Gian chờ lâu nhất đi trước → nhiều gian mới nối cùng ngày xoay vòng nhau.
+        orderBy: { nextHistorySyncAt: "asc" },
+        take: historyFree,
       });
-      if (claimed.count === 0) continue;
-      inFlight.add(c.id);
-      void processChannel({ ...c, syncLockedAt: now }).finally(() => inFlight.delete(c.id));
+      for (const c of dueHistory) await claimAndRun(c, now, { history: true, historyOnly: true });
     }
   } catch (err) {
     console.error("[Auto-sync] Lỗi nhặt vé:", (err as Error).message);
   }
 }
 
+/**
+ * CLAIM rồi chạy nền: chỉ thành công nếu syncLockedAt còn đúng như lúc đọc — worker
+ * khác vừa cầm thì count = 0, bỏ qua êm.
+ */
+async function claimAndRun(c: Channel, now: Date, run: ChannelRun): Promise<void> {
+  const claimed = await prisma.channel.updateMany({
+    where: { id: c.id, syncLockedAt: c.syncLockedAt },
+    data: { syncLockedAt: now },
+  });
+  if (claimed.count === 0) return;
+  inFlight.add(c.id);
+  if (run.history) historyInFlight++;
+  void processChannel({ ...c, syncLockedAt: now }, run).finally(() => {
+    inFlight.delete(c.id);
+    if (run.history) historyInFlight--;
+  });
+}
+
+/** Việc gọi sàn / DB của tầng nạp lịch sử (workers/history-tier.ts) — dựng mỗi lượt, không giữ gì. */
+function historyTierDeps(): HistoryTierDeps {
+  return {
+    now: () => Date.now(),
+    readOrders: readHistoryOrders,
+    // Lát a: pha phí = một lượt tầng giờ kiểu "gian mới" (đối soát HISTORY_BACKFILL_DAYS ngày).
+    settleAll: (c) => runHourlyTier(c, { backfill: true }),
+    bumpAttempts: async (channelId, attempts) => {
+      // Best-effort: ghi hỏng thì vẫn chạy lượt.
+      await prisma.channel
+        .update({ where: { id: channelId }, select: { id: true }, data: { historyBackfillAttempts: attempts } })
+        .catch((err) => console.warn("[Nạp lịch sử] Không ghi được bộ đếm sập:", (err as Error).message));
+    },
+    log: (line) => console.log(line),
+    warn: (line) => console.warn(line),
+  };
+}
+
 /** Chạy các tầng đến hạn cho MỘT gian rồi ghi hạn kế tiếp + nhả khóa. */
-async function processChannel(channel: Channel): Promise<void> {
+async function processChannel(channel: Channel, run: ChannelRun = NORMAL_RUN): Promise<void> {
   const startedAt = Date.now();
-  const tiers = dueTiers(channel, startedAt);
+  // Lượt CHỈ nạp lịch sử (nhặt bằng câu riêng): không chạy tầng nào khác, không đụng lịch quét thường.
+  const tiers = run.historyOnly
+    ? { fast: false, hourly: false, ads: false, pulse: false }
+    : dueTiers(channel, startedAt);
+  // Gian đi NHÁNH MỐC (lát 3.10): việc nạp lịch sử do tầng riêng lo theo từng phần có giới hạn —
+  // nhánh "một lượt kéo trọn 90 ngày" dưới đây chỉ còn cho gian đi nhánh cũ (đường lui).
+  const cursorMode = historyModeFor(channel.id) === "cursor";
+  let historyWrite: HistoryWrite | null = null;
   // Gian VỪA NỐI API (historyBackfillPending, đặt lúc tạo Channel): lượt đầu kéo
   // trọn HISTORY_BACKFILL_DAYS ngày đơn + đối soát phí thật — ép tầng giờ chạy
   // ngay, không đợi hạn. Hạ cờ CHỈ khi cả hai lượt xong không lỗi (token hỏng,
   // sàn chập chờn → lượt sau thử lại) VÀ lượt đọc đơn không dừng non (21/12/2026,
   // historyBackfillVerdict). Sự cố 23/09: ANO Official nối xong, đơn
   // T7 sàn đã trả nhưng bản kê chỉ quét 7 ngày → Kiểm toán báo oan 44 đơn.
-  let backfill = channel.historyBackfillPending;
+  let backfill = channel.historyBackfillPending && !cursorMode;
   // ĐẾM LẦN SẬP (21/10/2026): tiến trình chết giữa lượt backfill (OOM) thì khối
   // finally không chạy, cờ không hạ, lượt sau làm lại y hệt → vòng lặp sập. Tăng
   // bộ đếm TRƯỚC khi chạy (ghi bền), về 0 trong finally (lượt kết thúc êm, xong hay
@@ -355,7 +443,7 @@ async function processChannel(channel: Channel): Promise<void> {
   // thay cho cửa sổ 7 ngày, ép chạy ngay; hạ cờ khi lượt đó xong không lỗi. Hiện
   // chỉ TikTok có đường dựng lại (lượt quét 7 ngày từng ghi đè làm đơn mất dòng bán).
   const rebuild = channel.settlementRebuildPending && channel.channelName === ChannelName.TIKTOK;
-  if (backfill || rebuild) tiers.hourly = true;
+  if (!run.historyOnly && (backfill || rebuild)) tiers.hourly = true;
   let changed = false;
   let ordersOk = false;
   let ordersTruncated = false;
@@ -369,22 +457,36 @@ async function processChannel(channel: Channel): Promise<void> {
     if (channel.channelName === ChannelName.LAZADA && !isLazadaConfigured()) return;
     if (channel.channelName === ChannelName.TIKTOK && !isTikTokConfigured()) return;
 
-    // Tầng nhanh chạy MỌI lượt (rẻ, idempotent) — gian được nhặt vì tầng giờ/ads
-    // đến hạn thì tiện vét luôn; cửa sổ sâu khi trùng nhịp giờ.
-    const fast = await runFastTier(channel, { deep: tiers.hourly, backfill });
-    changed = fast.changed;
-    ordersOk = fast.ordersOk;
-    ordersTruncated = fast.ordersTruncated;
-    watermark = fast.watermark;
-    // Hai tầng ads: chỉ khi đường lui ADS_LANE=0 (dueTiers đã trả false khi làn Ads riêng đang chạy).
-    // XUNG ads trước tầng giờ: cảnh báo tiền là thứ cần sớm nhất trong lượt.
-    if (tiers.pulse) pulse = await runAdsPulse(channel);
-    if (tiers.hourly) settlementsOk = await runHourlyTier(channel, { backfill, rebuild });
-    if (tiers.ads) adsSynced = (await runAdsHistory(channel)).synced;
+    if (!run.historyOnly) {
+      // Tầng nhanh chạy MỌI lượt (rẻ, idempotent) — gian được nhặt vì tầng giờ/ads
+      // đến hạn thì tiện vét luôn; cửa sổ sâu khi trùng nhịp giờ.
+      const fast = await runFastTier(channel, { deep: tiers.hourly, backfill });
+      changed = fast.changed;
+      ordersOk = fast.ordersOk;
+      ordersTruncated = fast.ordersTruncated;
+      watermark = fast.watermark;
+      // Hai tầng ads: chỉ khi đường lui ADS_LANE=0 (dueTiers đã trả false khi làn Ads riêng đang chạy).
+      // XUNG ads trước tầng giờ: cảnh báo tiền là thứ cần sớm nhất trong lượt.
+      if (tiers.pulse) pulse = await runAdsPulse(channel);
+      if (tiers.hourly) settlementsOk = await runHourlyTier(channel, { backfill, rebuild });
+      if (tiers.ads) adsSynced = (await runAdsHistory(channel)).synced;
+    }
+    // Tầng nạp lịch sử theo mốc: SAU các tầng thường — gian đang nạp vẫn nhận đơn mới đúng nhịp.
+    if (run.history) historyWrite = await runHistoryTier(channel, historyTierDeps());
   } catch (err) {
     console.error(`[Auto-sync] Lỗi xử lý gian "${channel.shopName}":`, (err as Error).message);
   } finally {
     const now = Date.now();
+    if (run.history && !historyWrite) {
+      // Được giao chạy tầng nạp mà không tới nơi (sàn chưa cấu hình, tầng trước ném lỗi):
+      // dời hạn như một lượt lỗi — không để hạn cũ làm gian bị nhặt lại mỗi nhịp.
+      historyWrite = historyAfterError(now);
+    } else if (!run.history && cursorMode && channel.historyBackfillPending && !channel.nextHistorySyncAt) {
+      // Gian vừa nối (hoặc cờ cũ vừa được bật lại) mà lượt này hết chỗ nạp: chỉ ĐẶT MỐC (không
+      // gọi sàn) để câu nhặt riêng thấy gian theo hạn. Đặt mốc ở đây hay trong tầng nạp là như nhau.
+      const name = channel.channelName as keyof typeof HISTORY_INITIAL_WINDOW_SEC;
+      historyWrite = armHistory(now, HISTORY_BACKFILL_DAYS, HISTORY_INITIAL_WINDOW_SEC[name] ?? null);
+    }
     const fast = nextFastSchedule(channel.syncBackoffLevel, changed, cadence);
     const adsFresh = adsSynced || pulse?.synced === true;
     const verdict = historyBackfillVerdict({ ordersOk, settlementsOk, ordersTruncated });
@@ -407,8 +509,8 @@ async function processChannel(channel: Channel): Promise<void> {
         where: { id: channel.id },
         data: {
           syncLockedAt: null,
-          nextFastSyncAt: new Date(now + fast.delayMs),
-          syncBackoffLevel: fast.level,
+          // Lượt chỉ nạp lịch sử không chạy tầng nhanh → không dời hạn, không đổi bậc giãn nhịp.
+          ...(run.historyOnly ? {} : { nextFastSyncAt: new Date(now + fast.delayMs), syncBackoffLevel: fast.level }),
           ...(tiers.hourly
             ? { nextHourlySyncAt: new Date(now + withJitter(HOURLY_INTERVAL_MIN * 60 * 1000)) }
             : {}),
@@ -428,6 +530,9 @@ async function processChannel(channel: Channel): Promise<void> {
           ...(rebuildDone ? { settlementRebuildPending: false } : {}),
           // Mốc nước (lát 3.2) ghi cùng câu UPDATE lịch — không thêm câu lệnh nào.
           ...(watermark ?? {}),
+          // Mốc nạp lịch sử (lát 3.10) cũng vậy. Nhánh cũ và nhánh mốc không bao giờ cùng ghi cờ
+          // historyBackfillPending / bộ đếm: gian đi nhánh mốc thì `backfill` ở trên luôn false.
+          ...(historyWrite ?? {}),
         },
       })
       .catch((err) =>

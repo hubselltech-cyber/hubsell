@@ -224,3 +224,81 @@ describe("getOrders — created_before nằm trên yêu cầu khi neo lại", ()
     expect(sentParams()("created_before")).toBeNull();
   });
 });
+
+// ============================================================
+// NGÂN SÁCH TRANG — nạp lịch sử theo mốc (lát 3.10, services/history-cursor.ts)
+// Một lượt đọc MỘT cửa sổ ngày tạo (có mốc trên ngay từ chuỗi đầu) với trần số
+// trang; hết ngân sách thì báo "đã đọc trọn từ giây nào" để lượt sau đọc tiếp.
+// ============================================================
+describe("readLazadaOrderList — ngân sách trang (một cửa sổ)", () => {
+  async function readBudget(shop: ReturnType<typeof fakeLazada>, before: number, pageBudget: number, maxPages = 100) {
+    const seen: FakeOrder[] = [];
+    const r = await readLazadaOrderList<FakeOrder>({
+      maxPages,
+      pageSize: 100,
+      resumable: true,
+      initialBefore: before,
+      pageBudget,
+      fetchPage: shop.fetchPage,
+      onPage: async (page) => void seen.push(...page),
+    });
+    return { ...r, seen };
+  }
+
+  it("mốc trên của cửa sổ được gửi ngay từ trang đầu", async () => {
+    const shop = fakeLazada(spread(50, NEWEST, 60));
+    await readBudget(shop, NEWEST - 600, 40);
+    expect(shop.calls[0]).toEqual({ before: NEWEST - 600, offset: 0 });
+  });
+
+  it("hết ngân sách giữa cửa sổ → dừng đúng số trang, báo mốc = giây của đơn cũ nhất đã đọc + 1", async () => {
+    const shop = fakeLazada(spread(9000, NEWEST, 30));
+    const r = await readBudget(shop, NEWEST, 40);
+    expect(r).toMatchObject({ pages: 40, truncated: true });
+    expect(r.seen).toHaveLength(4000);
+    expect(r.coveredFromSec).toBe(Math.min(...r.seen.map((x) => x.sec)) + 1);
+  });
+
+  it("nhiều lượt nối nhau theo mốc → đủ mọi đơn, dù sàn hiểu mốc đóng hay mở", async () => {
+    for (const exclusive of [false, true]) {
+      const all = spread(9000, NEWEST - 1, 30);
+      const shop = fakeLazada(all, { exclusive });
+      const ids = new Set<string>();
+      let before = NEWEST;
+      let runs = 0;
+      for (; runs < 20; runs++) {
+        const r = await readBudget(shop, before, 40);
+        expect(r.pages).toBeLessThanOrEqual(40);
+        r.seen.forEach((x) => ids.add(x.order_id));
+        if (!r.truncated) break;
+        expect(r.coveredFromSec!).toBeLessThan(before);
+        before = r.coveredFromSec!;
+      }
+      expect(ids.size).toBe(all.length);
+      expect(runs).toBe(2); // 3 lượt: 4.000 + 4.000 + phần còn lại
+    }
+  });
+
+  it("đọc hết trong ngân sách → không cắt, không báo mốc", async () => {
+    const shop = fakeLazada(spread(250, NEWEST, 60));
+    const r = await readBudget(shop, NEWEST, 40);
+    expect(r).toMatchObject({ truncated: false, pages: 3 });
+    expect(r.coveredFromSec).toBeUndefined();
+  });
+
+  it("sàn trả TĂNG dần → hết ngân sách nhưng KHÔNG báo mốc", async () => {
+    const shop = fakeLazada(spread(9000, NEWEST, 30), { sort: "ASC" });
+    const r = await readBudget(shop, NEWEST, 40);
+    expect(r.truncated).toBe(true);
+    expect(r.coveredFromSec).toBeUndefined();
+  });
+
+  it("ngân sách lớn hơn trần một chuỗi trang → neo lại trong lượt, mốc vẫn không bỏ sót đơn mới hơn", async () => {
+    const all = spread(9000, NEWEST, 30);
+    const shop = fakeLazada(all);
+    const r = await readBudget(shop, NEWEST, 25, 10);
+    expect(r).toMatchObject({ pages: 25, truncated: true, resumes: 2 });
+    const seenIds = new Set(r.seen.map((x) => x.order_id));
+    expect(all.filter((x) => x.sec >= r.coveredFromSec! && !seenIds.has(x.order_id))).toHaveLength(0);
+  });
+});

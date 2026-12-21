@@ -44,7 +44,11 @@ const ALLOWED_LET: Record<string, string> = {
   consecutiveErrors: "đếm lỗi liên tiếp để giãn nhịp trong tiến trình",
   lastSignRemindAt: "mốc nhắc ký gần nhất — chỉ chống nhắc dồn trong tiến trình",
   lastCleanupAt: "mốc dọn gần nhất — chỉ chống dọn dồn trong tiến trình",
+  lastAttemptAt:
+    "mốc lần THỬ chụp sức khỏe gần nhất (health-watch) — chỉ chống thử dồn trong tiến trình khi lượt chụp lỗi; lúc chụp thật là takenAt của bản chụp ở DB, mất khi khởi động lại chỉ làm thử lại sớm hơn",
   tiktokDailyRunsInFlight: "đếm lượt đang chạy để giới hạn song song trong tiến trình",
+  historyInFlight:
+    "đếm gian đang chạy tầng nạp lịch sử theo mốc để giới hạn song song trong tiến trình (order-auto-sync) — mốc và hạn thật ở cột Channel.history* / nextHistorySyncAt",
 };
 
 /**

@@ -206,3 +206,67 @@ describe("readShopeeOrderRange — trục update_time (mốc nước của worke
     expect(r.seen.size).toBe(150);
   });
 });
+
+// ============================================================
+// NGÂN SÁCH TRANG — nạp lịch sử theo mốc (lát 3.10, services/history-cursor.ts)
+// Một lượt đọc MỘT cửa sổ với trần số trang. Shopee không trả thời điểm tạo ở danh
+// sách → hết ngân sách chỉ báo `truncated` (mốc đứng yên, cửa sổ hẹp lại); đọc hết
+// thì không cắt. Dừng vì ngân sách KHÔNG phải dấu hiệu kẹt → không gọi onStop.
+// ============================================================
+describe("readShopeeOrderRange — ngân sách trang (một cửa sổ)", () => {
+  async function readBudget(shop: ReturnType<typeof fakeShopee>, from: number, to: number, pageBudget: number) {
+    const seen = new Set<string>();
+    const stops: ShopeeReadStop[] = [];
+    const r = await readShopeeOrderRange({
+      startFrom: from,
+      endSec: to,
+      maxPages: 100,
+      readToEnd: true,
+      pageBudget,
+      fetchPage: shop.fetchPage,
+      onPage: async (sns) => void sns.forEach((sn) => seen.add(sn)),
+      onStop: (_w, why) => stops.push(why),
+    });
+    return { ...r, seen, stops };
+  }
+
+  it("cửa sổ vừa ngân sách → đọc hết, không cắt", async () => {
+    const shop = fakeShopee(shopOf(200, 15)); // 3.000 đơn = 30 trang
+    const r = await readBudget(shop, END - 15 * DAY, END, 40);
+    expect(r).toMatchObject({ truncated: false, pages: 30 });
+    expect(r.seen.size).toBe(3000);
+  });
+
+  it("cửa sổ vượt ngân sách → dừng đúng số trang, truncated, không coi là kẹt", async () => {
+    const shop = fakeShopee(shopOf(2000, 15)); // 30.000 đơn = 300 trang
+    const r = await readBudget(shop, END - 15 * DAY, END, 40);
+    expect(r).toMatchObject({ truncated: true, pages: 40 });
+    expect(r.seen.size).toBe(4000);
+    expect(r.stops).toEqual([]);
+  });
+
+  it("trang cuối của ngân sách cũng là trang cuối của sàn → coi là đọc hết", async () => {
+    const shop = fakeShopee(shopOf(200, 15));
+    const r = await readBudget(shop, END - 15 * DAY, END, 30);
+    expect(r).toMatchObject({ truncated: false, pages: 30 });
+  });
+
+  it("hẹp cửa sổ dần cho tới khi vừa ngân sách → vẫn đủ đơn của cả 15 ngày, bất kể thứ tự sàn trả", async () => {
+    for (const order of ["moi-truoc", "cu-truoc", "lon-xon"] as const) {
+      const all = shopOf(1000, 15); // 1.000 đơn / ngày → 1 ngày = 10 trang
+      const shop = fakeShopee(all, { order });
+      const seen = new Set<string>();
+      let to = END;
+      let width = 15 * DAY;
+      let guard = 0;
+      while (to > END - 15 * DAY && guard++ < 200) {
+        const from = Math.max(END - 15 * DAY, to - width);
+        const r = await readBudget(shop, from, to, 40);
+        r.seen.forEach((sn) => seen.add(sn));
+        if (r.truncated) width = Math.floor(width / 2); // mốc đứng yên, hẹp một nửa
+        else to = from; // đọc hết → mốc lùi tới đầu cửa sổ
+      }
+      expect(seen.size).toBe(all.length);
+    }
+  });
+});

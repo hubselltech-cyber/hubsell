@@ -546,6 +546,16 @@ export interface SyncLazadaOrdersOptions {
    */
   updateTimeFrom?: number;
   updateTimeTo?: number;
+  /**
+   * NẠP LỊCH SỬ theo mốc (lát 3.10, services/history-cursor.ts): MỘT cửa sổ ngày
+   * tạo tường minh từ `createdFromSec` tới `createdBeforeSec` (giây Unix) đọc với
+   * `pageBudget` trang. Có mặt thì thắng `daysBack`. Hết ngân sách mà sàn còn đơn →
+   * `truncated` + `createCoveredFromSec` khi dãy ngày tạo đã đọc giảm dần
+   * (integrations/sync-contract.ts); không kiểm được thì vắng.
+   */
+  createdFromSec?: number;
+  createdBeforeSec?: number;
+  pageBudget?: number;
 }
 
 export interface SyncLazadaOrdersResult extends SyncCompleteness {
@@ -606,22 +616,34 @@ export function lazadaDescResumeBefore(createdSecs: number[], currentBefore: num
  *     sàn trả sai thứ tự (`truncated`, không lặng lẽ coi là đủ).
  * Trục biến động (mốc nước của worker) giữ nguyên: chạm trần là `truncated`, lượt
  * sau vét tiếp theo mốc.
+ *
+ * Lát 3.10 (nạp lịch sử theo mốc): `initialBefore` = mốc trên của cửa sổ (gửi
+ * created_before ngay từ chuỗi trang đầu); `pageBudget` = trần tổng số trang của
+ * lượt đọc — hết ngân sách mà sàn còn đơn thì dừng, `truncated`, kèm
+ * `coveredFromSec` = mọi đơn có ngày tạo ≥ mốc đó trong cửa sổ đã đọc trọn
+ * (undefined nếu không xác nhận được).
  * Không DB — `fetchPage` / `onPage` do nơi gọi đưa vào, test bằng sàn giả.
  */
 export async function readLazadaOrderList<T extends { created_at?: string }>(p: {
   maxPages: number;
   pageSize: number;
   resumable: boolean;
+  /** Mốc trên của cửa sổ (giây); vắng = không gửi mốc trên ở chuỗi trang đầu. */
+  initialBefore?: number;
+  /** Trần tổng số trang của lượt đọc (vắng = đọc tới hết). */
+  pageBudget?: number;
   /** `createdBeforeSec` undefined = không gửi mốc trên (chuỗi trang đầu). */
   fetchPage: (createdBeforeSec: number | undefined, offset: number) => Promise<T[]>;
   onPage: (orders: T[]) => Promise<void>;
-}): Promise<{ pages: number; truncated: boolean; resumes: number }> {
-  let before: number | undefined;
+}): Promise<{ pages: number; truncated: boolean; resumes: number; coveredFromSec?: number }> {
+  const budget = p.pageBudget === undefined ? undefined : Math.max(1, Math.trunc(p.pageBudget));
+  let before: number | undefined = p.initialBefore;
   let pages = 0;
   let resumes = 0;
   for (;;) {
     let chainPages = 0;
     let offset = 0;
+    let budgetHit = false;
     const createdSecs: number[] = [];
     for (;;) {
       const rows = await p.fetchPage(before, offset);
@@ -634,9 +656,19 @@ export async function readLazadaOrderList<T extends { created_at?: string }>(p: 
       await p.onPage(rows);
       offset += rows.length;
       if (rows.length < p.pageSize) return { pages, truncated: false, resumes };
+      if (budget !== undefined && pages >= budget) {
+        budgetHit = true;
+        break;
+      }
       if (chainPages >= p.maxPages) break;
     }
     const next = p.resumable ? lazadaDescResumeBefore(createdSecs, before) : undefined;
+    if (budgetHit) {
+      // Hết ngân sách. Chuỗi đang đọc xác nhận được điểm dừng thì lấy điểm đó; không
+      // thì phần chắc chắn đã trọn là mọi thứ từ mốc neo của chuỗi này trở lên — chỉ
+      // có khi đã neo lại ít nhất một lần (các chuỗi trước đã đọc hết phần mới hơn).
+      return { pages, truncated: true, resumes, coveredFromSec: next ?? (resumes > 0 ? before : undefined) };
+    }
     if (next === undefined) return { pages, truncated: true, resumes };
     before = next;
     resumes++;
@@ -658,9 +690,19 @@ export async function syncLazadaOrders(
   const daysBack = opts.daysBack ?? 90;
   const maxPages = opts.maxPages ?? MAX_PAGES;
   const byWatermark = opts.updateTimeFrom !== undefined && opts.updateTimeTo !== undefined;
+  const byHistoryWindow = opts.createdFromSec !== undefined && opts.createdBeforeSec !== undefined;
+  if (byHistoryWindow && (byWatermark || opts.byUpdateTime)) {
+    throw new Error("syncLazadaOrders: cửa sổ nạp lịch sử (createdFromSec/BeforeSec) chỉ dùng trên trục ngày tạo");
+  }
+  if (opts.pageBudget !== undefined && !byHistoryWindow) {
+    // Ngân sách không gắn với một cửa sổ thì mốc trả về vô nghĩa — lỗi lập trình, không im lặng.
+    throw new Error("syncLazadaOrders: pageBudget chỉ dùng với MỘT cửa sổ createdFromSec/BeforeSec");
+  }
   const since = byWatermark
     ? new Date(opts.updateTimeFrom! * 1000).toISOString()
-    : new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString();
+    : byHistoryWindow
+      ? new Date(opts.createdFromSec! * 1000).toISOString()
+      : new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000).toISOString();
   const byUpdateAxis = byWatermark || Boolean(opts.byUpdateTime);
   const timeFilter = byWatermark
     ? { updatedAfter: since, updatedBefore: new Date(opts.updateTimeTo! * 1000).toISOString() }
@@ -752,6 +794,8 @@ export async function syncLazadaOrders(
     maxPages,
     pageSize: ORDER_LIST_PAGE_SIZE,
     resumable: !byUpdateAxis,
+    initialBefore: byHistoryWindow ? opts.createdBeforeSec : undefined,
+    pageBudget: opts.pageBudget,
     fetchPage: async (createdBeforeSec, offset) => {
       const page = await getOrders({
         accessToken,
@@ -770,7 +814,8 @@ export async function syncLazadaOrders(
   if (byUpdateAxis) await writeOrders(gathered);
   result.pages = read.pages;
   result.truncated = read.truncated;
-  if (read.resumes > 0) {
+  if (read.coveredFromSec !== undefined) result.createCoveredFromSec = read.coveredFromSec;
+  if (read.resumes > 0 && opts.pageBudget === undefined) {
     console.log(
       `[Lazada] "${channel.shopName}": lượt ngày tạo từ ${since} vượt ${maxPages} trang — neo lại ${read.resumes} lần, ${read.truncated ? "VẪN CHƯA ĐỦ" : "đã đọc trọn"} (${read.pages} trang)`
     );
