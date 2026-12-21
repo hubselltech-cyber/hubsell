@@ -6,13 +6,15 @@
 
 ---
 
-## Phiên 21/12 (5) — LỖI nạp lịch sử gian mới sót đơn TikTok (khách Trọng Nghĩa Bánh Tráng gửi video "không hiện data") — bản sửa ở máy, CHƯA push, CHƯA nạp lại gian khách
+## Phiên 21/12 (5) — LỖI nạp lịch sử gian mới sót đơn TikTok (khách Trọng Nghĩa Bánh Tráng gửi video "không hiện data") — LIVE 20:17 21/12 `9d11b7b9` (anh: "Push và nạp lại"); gian khách đang nạp lại từ 20:24, lát đầu đã đủ đơn, CHƯA kiểm xong cả lượt
 
 - Khách lọc Báo cáo dòng tiền TikTok ngày 07 → 10/12 thấy 0 đơn. Báo cáo không sai: bảng đơn của gian thiếu đơn 06 → 13/12 và 25 → 28/11.
 - Gian mới nối 12:34 21/12; lượt nạp lịch sử 90 ngày cắt lát 15 ngày, mỗi lát trần 2.500 đơn, chạm trần là bỏ phần cũ của lát và vẫn hạ cờ. Cộng lùi từ mép lát ra đúng 2.502 đơn.
 - Sửa [backend/src/integrations/tiktok/service.ts](backend/src/integrations/tiktok/service.ts): chạm trần thì neo lại ở đơn cũ nhất đã đọc và đọc tiếp; 11 test mới, tệp 20 / 20 qua, kiểm kiểu sạch. Chưa chạy trên gian thật.
 - Shopee / Lazada có cùng kiểu trần (10.000 đơn cho cả lượt), chưa sửa, chưa đo. Gian Shopee của khách không hổng.
-- Chờ anh: push; rồi bật `historyBackfillPending` cho gian TikTok của khách (ước 1.100–1.400 lượt gọi). Chi tiết: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) mục 9.
+- Push 20:16, web + worker lên bản 20:17. Bật `historyBackfillPending` 20:18:46, worker nhặt 20:24:40. Lúc 20:27: 07 → 10/12 đã có 221 / 250 / 360 / 377 đơn (trước là 0 / 0 / 1 / 0).
+- CHƯA kiểm: các lát cũ hơn (25 → 27/11), cờ đã hạ chưa, bản kê, báo cáo ngày 07 → 10/12 — Chrome mất kết nối tới Render từ 20:28.
+- Trước push: build sạch; 1 ca test đỏ có sẵn (`no-module-state` báo `health-watch.ts`), không thuộc việc này, chưa sửa. Chi tiết: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) mục 9.
 - Đính chính phiên (4): gian khách KHÔNG "bị từ ngày nối 9/2026" — gian nối hôm nay, đơn từ 22/09 là do nạp lịch sử.
 
 ## Phiên 21/12 (4) — LỖI phí tiếp thị liên kết TikTok hiện thiếu (khách Trọng Nghĩa Bánh Tráng) — LIVE 18:04 21/12 `f3188dfd` (anh: "Em test xong thì commit và push nhé"; push 18:01:59, máy chủ web `/health` đúng bản 18:04:09, worker "Deploy live" 18:03); gian khách ĐÃ dựng lại sao kê xong 19:47 21/12 (anh: "Bật cho gian này"); gian khác CHƯA bật, CHƯA lập danh sách

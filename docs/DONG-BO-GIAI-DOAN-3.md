@@ -1063,7 +1063,7 @@ Anh đúng: sửa 2 middleware (8.8) chỉ chặn web tự thoát, không làm n
   `admin/investor-report` 13,9 s (trang HQ — 4 câu đếm toàn bảng ở 8.12), `finance/cash-flow/refresh` 6,5–16,1 s (3 lượt),
   `quang-cao/shopee` +25…+39 MB / lượt (đã qua lớp 2a).
 
-## 9. Lỗi 21/12/2026 — nạp lịch sử gian mới SÓT ĐƠN khi một lát 15 ngày có hơn 2.500 đơn (TikTok đã sửa ở máy, CHƯA push; Shopee / Lazada cùng kiểu trần, CHƯA sửa)
+## 9. Lỗi 21/12/2026 — nạp lịch sử gian mới SÓT ĐƠN khi một lát 15 ngày có hơn 2.500 đơn (TikTok LIVE 20:17 21/12 `9d11b7b9`; gian khách đang nạp lại từ 20:24, lát đầu đã đủ đơn, CHƯA kiểm xong cả lượt; Shopee / Lazada cùng kiểu trần, CHƯA sửa)
 
 **Triệu chứng.** Khách Trọng Nghĩa Bánh Tráng gửi video Báo cáo dòng tiền, lọc TikTok từng ngày 07 → 10/12: Tổng giá trị SP 0đ / 0 đơn (ngày 08/12 có 1 đơn 92.150đ) trong khi chi phí quảng cáo vẫn 2,4–3,8 triệu / ngày.
 
@@ -1077,13 +1077,21 @@ Anh đúng: sửa 2 middleware (8.8) chỉ chặn web tự thoát, không làm n
 
 **Gốc.** `syncTiktokOrders` (`backend/src/integrations/tiktok/service.ts`) quét theo `create_time`, cắt lát 15 ngày, đọc MỚI → CŨ, mỗi lát trần `MAX_PAGES` 50 × `PAGE_SIZE` 50 = 2.500 đơn. Chạm trần thì đặt `truncated`, ghi cảnh báo rồi SANG LÁT KẾ: phần cũ của lát mất hẳn. Worker (`order-auto-sync.ts`) hạ cờ `historyBackfillPending` khi `ordersOk && settlementsOk`, không xét `truncated` → không lượt nào đọc lại. Gian trên khoảng 167 đơn / ngày là dính. Nút "Đồng bộ đơn" tay (`routes/channels.ts`) đi cùng hàm nên cũng dính.
 
-**Bản sửa TikTok (ở máy, CHƯA push).** Thêm `readTiktokOrderSlice` + `tiktokDescResumeBefore`: trục `create_time` chạm trần thì neo lại ở giây của đơn cũ nhất đã đọc (+1 vì mốc mở, đơn cùng giây đọc lại, upsert không đổi) và đọc tiếp tới khi sàn hết trang. Mỗi chuỗi trang vẫn ≤ 50 trang; KHÔNG thêm trần tổng. Dừng + báo `truncated` khi: sàn không trả đúng thứ tự giảm dần, hoặc mốc không lùi (cả chuỗi trang cùng một giây). Trục `update_time` (mốc nước worker) giữ nguyên. Có dòng nhật ký `neo lại N lần`.
+**Bản sửa TikTok (LIVE 20:17 21/12 `9d11b7b9`).** Thêm `readTiktokOrderSlice` + `tiktokDescResumeBefore`: trục `create_time` chạm trần thì neo lại ở giây của đơn cũ nhất đã đọc (+1 vì mốc mở, đơn cùng giây đọc lại, upsert không đổi) và đọc tiếp tới khi sàn hết trang. Mỗi chuỗi trang vẫn ≤ 50 trang; KHÔNG thêm trần tổng. Dừng + báo `truncated` khi: sàn không trả đúng thứ tự giảm dần, hoặc mốc không lùi (cả chuỗi trang cùng một giây). Trục `update_time` (mốc nước worker) giữ nguyên. Có dòng nhật ký `neo lại N lần`.
 Test 11 ca mới trong `tiktok-order-search-sort.test.ts` (sàn giả, không DB): lát dưới trần; 3.300 đơn một lát → đủ 3.300 (bản cũ 2.500); đơn cùng giây ở chỗ neo; 12.000 đơn; update_time giữ hành vi cũ; sàn trả tăng dần → `truncated`; toàn đơn cùng giây → `truncated` và có dừng. Tệp 20 / 20 qua, `tsc --noEmit` sạch. CHƯA chạy trên gian thật.
 
 **Shopee / Lazada (đọc mã, CHƯA sửa, CHƯA đo gian nào):** Shopee trần 100 trang × 100 đơn cho CẢ lượt 90 ngày (`MAX_PAGES` trong `shopee/service.ts`, cửa sổ đi lùi từ hôm nay) → gian trên khoảng 111 đơn / ngày mất phần cũ nhất. Lazada trần 100 trang × 100 đơn một lượt, gom cả vào RAM rồi mới ghi. Cùng lỗi thiết kế: chạm trần là bỏ, cờ nạp lịch sử vẫn hạ.
 
 **Việc tiếp (chờ anh):**
-1. Push bản sửa TikTok.
-2. Sau khi lên bản: bật `historyBackfillPending` cho gian TikTok của khách (kéo lại 90 ngày đơn + bản kê; đơn đã có không đổi thì không ghi). Ước khoảng 1.100–1.400 lượt gọi TikTok (đơn ~400–500 trang + bản kê ~700–900 trang theo số dòng đã đo 21/12; em suy ra, không đếm trực tiếp), 30–40 phút. ⛔ em không tự bật.
+1. ~~Push bản sửa TikTok~~ — xong, xem "Lên bản + nạp lại" bên dưới.
+2. ~~Bật cờ nạp lại~~ — đã bật 20:18, CÒN kiểm kết quả cả lượt. Ước tính lúc trước: bật `historyBackfillPending` cho gian TikTok của khách (kéo lại 90 ngày đơn + bản kê; đơn đã có không đổi thì không ghi). Ước khoảng 1.100–1.400 lượt gọi TikTok (đơn ~400–500 trang + bản kê ~700–900 trang theo số dòng đã đo 21/12; em suy ra, không đếm trực tiếp), 30–40 phút. ⛔ em không tự bật.
 3. Lập danh sách gian TikTok khác bị hổng (gian có ngày 0 đơn kẹp giữa hai đoạn đông) — chưa làm.
 4. Shopee / Lazada: sửa cùng hướng (đọc tiếp thay vì bỏ) + worker không hạ cờ khi `truncated` — chưa làm, cần đo trước.
+
+**Lên bản + nạp lại gian khách (anh: "Push và nạp lại", 21/12 tối).**
+- Trước khi push: `npm run build` sạch; bộ `src/integrations/__tests__` + `src/workers` (bỏ tệp `-db`) 1.685 qua, 1 đỏ: `no-module-state.test.ts` báo `health-watch.ts:25 let lastAttemptAt` chưa có trong danh sách cho phép — có từ commit `0f481ca9` (đã ở origin từ trước), không thuộc việc này, CHƯA sửa.
+- Push 20:16:11 (`f3188dfd..9d11b7b9`, kèm hai commit ghi chép `8c5e474b`, `a89131ad`). Máy chủ web `/health` đúng bản 20:17:55; worker "Deploy live for 9d11b7b" 20:17; Shell worker `git rev-parse` = `9d11b7b`, `dist/.../service.js` có `readTiktokOrderSlice`.
+- 20:20, TRƯỚC khi worker nhặt cờ: tổng đơn của gian đã là 21.198 (20:05 là 15.814), 21/11 151 → 214, 06/12 29 → 105, hai đoạn hổng còn nguyên. Khớp một lượt kéo `create_time` 120 ngày bằng bản CŨ với mốc lát khác (nghi nút "Đồng bộ đơn" tay); em không xác nhận được ai bấm.
+- Bật `historyBackfillPending` 20:18:46 (Shell worker, `updateMany` điều kiện mã kênh + TIKTOK + cờ đang tắt + không khóa, đúng 1 dòng). Worker nhặt 20:24:40 (`historyBackfillAttempts` = 1).
+- 20:27:25 (lượt đang chạy): tổng 23.242; **06/12 161 · 07/12 221 · 08/12 250 · 09/12 360 · 10/12 377** (trước: 29 · 0 · 0 · 1 · 0) → bản sửa đọc tiếp đúng trên gian thật. Đoạn 25 → 27/11 lúc đó chưa đổi (lát kế chưa tới).
+- **CHƯA kiểm** (kết nối Chrome tới Render rớt từ 20:28, trình duyệt trong app chưa đăng nhập Render): lát 21/11 → 06/12 và các lát cũ hơn; cờ đã hạ chưa; phần bản kê 90 ngày; sổ cái / Báo cáo dòng tiền ngày 07 → 10/12; dòng nhật ký `neo lại N lần`.
