@@ -17,7 +17,7 @@
 - Test sàn giả, không DB: Shopee 12 ca, Lazada 18 ca, worker 7 ca. `npx tsc --noEmit` + `npm run build` backend sạch. Bộ rộng còn 1 ca đỏ có sẵn (`no-module-state` báo `health-watch.ts`), không thuộc việc này.
 - CHƯA đo: chưa chạy gian Shopee / Lazada thật nào; con trỏ Shopee sâu hơn 100 trang một cửa sổ; `created_before` của Lazada chưa gọi thật; thời gian một lượt với gian lớn + khóa 15 phút khi có hơn một worker; nút "Đồng bộ đơn" tay nay cũng đọc tới hết trong request web; chưa lập danh sách gian đang hổng. Chi tiết + 8 điểm chưa kiểm: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) cuối mục 9.
 
-## Phiên 21/12 (7) — THI CÔNG lát 3.10 "Mốc nạp lịch sử": lát a, b, c, d (riêng TikTok) LIVE 22:19 21/12 `8aa2f490` sau công tắc (anh: "Chốt. và em làm hết luôn các lát" → "Em push và thử đi"); thử đạt trên 2 gian DarkMan + gian TikTok lớn của khách (anh: "Thử gian lớn"), CHƯA bật chung
+## Phiên 21/12 (7) — THI CÔNG lát 3.10 "Mốc nạp lịch sử": lát a, b, c, d (riêng TikTok) LIVE 22:19 21/12 `8aa2f490` sau công tắc (anh: "Chốt. và em làm hết luôn các lát" → "Em push và thử đi"); thử đạt trên 2 gian DarkMan + gian TikTok lớn của khách (anh: "Thử gian lớn"); BẬT CHUNG 23:56 21/12 (anh: "Bật chung")
 
 - Mọi thứ sau công tắc, mặc định TẮT: `HISTORY_BACKFILL_MODE=cursor` hoặc `HISTORY_CURSOR_CHANNELS=<mã gian>`. Không đặt = hành vi như bản đang chạy.
 - a: 2 migration (9 cột NULL + 1 chỉ mục), luật thuần [backend/src/services/history-cursor.ts](backend/src/services/history-cursor.ts), tầng nạp [backend/src/workers/history-tier.ts](backend/src/workers/history-tier.ts), worker nhặt riêng tối đa 1 gian nạp cùng lúc, ba sàn đọc một cửa sổ với ngân sách 40 trang.
@@ -29,6 +29,7 @@
 - Thử thật bắt được một lỗi test không phủ: worker kín chỗ thì làn nạp bị bỏ đói → sửa nhặt làn nạp trước, giữ riêng 1 chỗ (`8aa2f490`).
 - Thử gian lớn 22:42 → 23:40 (TikTok Trọng Nghĩa Bánh Tráng, 38.250 đơn / 120 ngày): 19 lượt đúng 40 trang rồi đọc tiếp từ mốc, 0 đơn mới; pha phí 17 cửa sổ tự hẹp / nới theo ngân sách (3 lần vượt 40 lượt gọi đều hẹp lại); cờ tự hạ; số đơn theo ngày + sổ cái 24/09 → 21/11 trước / sau giống hệt. Khoảng 1.240 lượt gọi, 57,5 phút.
 - Còn chưa kiểm: Lazada, Shopee gian lớn, sập giữa một lượt, nút bấm qua giao diện production. Chi tiết: docs mục 10.16, 10.17.
+- BẬT CHUNG 23:56 21/12: đặt `HISTORY_BACKFILL_MODE=cursor` trên worker (lên 23:55) + web (lên 23:56), không đổi mã. Kiểm 23:57: worker đọc được biến, không gian nào bị kéo vào nạp, 0 / 246 gian trễ quét nhanh. Từ giờ gian mới nối + nút "Đồng bộ đơn" đi nhánh mốc. Đường lui: xóa biến ở worker + web. ⏳ Soi gian mới nối đầu tiên của Lazada và Shopee gian lớn. Chi tiết: docs mục 10.18.
 - 2.245 ca test qua (bỏ `-db`), build backend + frontend sạch. Chi tiết, chỗ làm khác thiết kế, cách thử trên DarkMan: [docs/DONG-BO-GIAI-DOAN-3.md](docs/DONG-BO-GIAI-DOAN-3.md) mục 10.15.
 
 ## Phiên 21/12 (6) — ĐỀ XUẤT lát 3.10 "Mốc nạp lịch sử" (anh: "Có phương án nào để khắc phục triệt để không? Chú ý mô hình lớn để không làm lỗi app" → "Viết thiết kế") — chỉ tài liệu, CHƯA viết mã, 7 điểm chờ anh chốt

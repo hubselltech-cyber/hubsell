@@ -16,7 +16,7 @@ Ngày lập: 14/10/2026. Người lập: Claude (Lead Dev). Thiết kế gốc: 
 | 3.7 | Nút "Đồng bộ từ sàn" / "Lấy sản phẩm mới từ sàn" / Nối nhanh → web chỉ XIN kéo, worker kéo (web không kéo danh mục trong request nữa) | Có: 1 cột NULL `Channel.productSyncRequestedAt` (migration `20261103150000_channel_product_sync_requested`) | ✅ 03/11 — mục 5 (anh chốt làm trước 3.3 sau sự cố web OOM 7 lần); commit chưa push, chưa kiểm prod |
 | 3.8 | Trang Giá vốn chia trang ở DB cho gian vượt 5.000 mã; lưu giá chỉ đọc đúng các mã liên quan | Không | ✅ 03/11 — mục 6; chưa kiểm trên dữ liệu thật của khách lớn |
 | 3.9 | Kéo danh mục TĂNG DẦN (chỉ sản phẩm sàn báo đổi từ mốc) + chỉ ghi dòng khác biệt; lượt toàn bộ thưa 7–9 ngày mới được gỡ sản phẩm vắng mặt. **Anh bổ sung 03/11, không có trong kế hoạch 7 lát ban đầu** | Có: 2 cột NULL `Channel.productSyncWatermark`, `productFullSyncAt` (migration `20261105200000_channel_product_sync_watermark`) | ✅ code + test 05/11 — mục 7; mặc định CHẠY BÓNG; commit chưa push, chưa chạy gian thật |
-| 3.10 | Mốc nạp lịch sử: nạp đơn cũ của gian mới theo từng phần có giới hạn, đứt thì chạy tiếp, tự phát hiện hổng, nút "Đồng bộ đơn" chuyển sang worker. **Thêm 21/12 sau lỗi mục 9, không có trong kế hoạch 7 lát** | Có: 4 cột NULL trên `Channel` | 21/12 anh chốt 7 điểm + "làm hết luôn các lát". Lát a, b, c, d (riêng TikTok) LIVE 22:19 21/12 `8aa2f490`, sau công tắc; bật cho 2 gian DarkMan + gian TikTok Trọng Nghĩa Bánh Tráng, thử đạt cả gian nhỏ lẫn gian lớn (mục 10.16, 10.17); CHƯA bật chung; lát e chưa làm |
+| 3.10 | Mốc nạp lịch sử: nạp đơn cũ của gian mới theo từng phần có giới hạn, đứt thì chạy tiếp, tự phát hiện hổng, nút "Đồng bộ đơn" chuyển sang worker. **Thêm 21/12 sau lỗi mục 9, không có trong kế hoạch 7 lát** | Có: 4 cột NULL trên `Channel` | 21/12 anh chốt 7 điểm + "làm hết luôn các lát". Lát a, b, c, d (riêng TikTok) LIVE 22:19 21/12 `8aa2f490`, sau công tắc; bật cho 2 gian DarkMan + gian TikTok Trọng Nghĩa Bánh Tráng, thử đạt cả gian nhỏ lẫn gian lớn (mục 10.16, 10.17); **BẬT CHUNG 23:56 21/12** bằng biến `HISTORY_BACKFILL_MODE=cursor` (mục 10.18); lát e chưa làm |
 
 Mỗi lát một lần đẩy (hai lần nếu có công tắc), đường lui = revert commit trừ khi ghi khác.
 
@@ -1147,7 +1147,7 @@ CHƯA đo / CHƯA kiểm (phải nói rõ trước khi push):
 
 Cho lát 3.10 (mục 10.6, 10.13): Lazada neo giữa lượt được bằng `created_before`; Shopee KHÔNG có mốc thời gian để dừng giữa cửa sổ (danh sách không có ngày tạo, thứ tự chưa biết) → dừng giữa cửa sổ Shopee phải theo luật chia đôi cửa sổ, hoặc phải đo thứ tự trước. Lazada có `countTotal` trong tài liệu (chưa soi payload).
 
-## 10. Lát 3.10 — Mốc nạp lịch sử (anh Trung chốt 7 điểm 21/12 tối: "Chốt. và em làm hết luôn các lát" — lát a → d LIVE 22:19 21/12 `8aa2f490` sau công tắc; đã thử trên 2 gian DarkMan (10.16) + 1 gian TikTok lớn của khách (10.17), CHƯA bật chung; HIỆN TRẠNG ở 10.15)
+## 10. Lát 3.10 — Mốc nạp lịch sử (anh Trung chốt 7 điểm 21/12 tối: "Chốt. và em làm hết luôn các lát" — lát a → d LIVE 22:19 21/12 `8aa2f490` sau công tắc; đã thử trên 2 gian DarkMan (10.16) + 1 gian TikTok lớn của khách (10.17); BẬT CHUNG 23:56 21/12 (10.18); HIỆN TRẠNG ở 10.15)
 
 ### 10.1 Vì sao bản vá mục 9 chưa đủ
 
@@ -1398,3 +1398,20 @@ Sổ cái của đơn tạo 23/08 → 23/09 KHÔNG chụp trước: các đơn n
 **Còn CHƯA kiểm sau ba gian:** Lazada; Shopee gian lớn (luật hẹp cửa sổ khi `get_order_list` vượt ngân sách); sập GIỮA một lượt; nút "Đồng bộ đơn" bấm qua giao diện production; tín hiệu HQ chưa mở xem; so `total_count`.
 
 **Trạng thái để lại:** `HISTORY_CURSOR_CHANNELS` = 2 gian DarkMan + gian TikTok này, trên worker và web. `HISTORY_BACKFILL_MODE` chưa đặt → gian MỚI nối vẫn đi nhánh cũ (đọc tới hết một lượt).
+
+### 10.18 BẬT CHUNG — 23:56 21/12/2026 (anh: "Bật chung")
+
+**Đã làm.** Thêm biến `HISTORY_BACKFILL_MODE=cursor` trên worker `hubsell-worker-sg` (lưu + triển khai lại, lên 23:55) và web `hubsell-backend-sg` (lên 23:56). Không đổi mã, không push — cả hai vẫn chạy `8aa2f490`. Biến `HISTORY_CURSOR_CHANNELS` (3 gian đã thử) để nguyên, giờ thừa nhưng vô hại.
+
+**Kiểm ngay sau khi lên (23:57, chỉ đọc):** tiến trình worker mới đọc được `HISTORY_BACKFILL_MODE=cursor`; không gian nào bị kéo vào nạp ngoài ý muốn (không gian nào có hạn nạp); 0 / 246 gian đang quét bị trễ quét nhanh quá 10 phút.
+
+**Từ giờ đổi gì.**
+- Gian MỚI nối (cả 3 sàn): nạp 90 ngày theo mốc, mỗi lượt tối đa 40 trang, mỗi lúc một gian.
+- Nút "Đồng bộ đơn" của MỌI gian: trả lời ngay "đã xếp hàng", worker nạp 120 ngày ở nền (trước đây web tự đọc trong lúc khách chờ).
+- Gian đang chạy bình thường: không đổi gì, không gian nào tự mở lại mốc.
+
+**Một gian đang treo cờ:** 1 gian Shopee ở trạng thái mất kết nối còn cờ `historyBackfillPending` (nối 27/09). Worker không nhặt gian mất kết nối; khi khách nối lại, gian này sẽ nạp theo nhánh mốc.
+
+**Đường lui:** xóa biến `HISTORY_BACKFILL_MODE` ở worker + web rồi triển khai lại (khoảng 2 phút). Gian đang nạp dở theo mốc sẽ được nhánh cũ nạp lại từ đầu một lượt (cờ còn bật) — không mất đơn, chỉ tốn lượt gọi. Riêng pha phí: `HISTORY_FEES_ONESHOT=1`.
+
+**Phải soi khi có gian mới nối đầu tiên của từng sàn** (nhật ký worker, tìm theo mã gian): Lazada chưa có gian nào chạy nhánh mốc; Shopee mới chạy trên gian nhỏ (2.868 đơn) — luật hẹp cửa sổ khi vượt 40 trang chưa chạm thật. Dấu hiệu xấu: dòng "stalled", hoặc tín hiệu HQ "Nạp lịch sử gian mới" (mốc đứng quá 2 giờ).
