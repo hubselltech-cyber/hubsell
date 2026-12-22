@@ -38,6 +38,7 @@ export function SyncChannelProductsButton({
   onSynced,
   className,
   label = "Đồng bộ từ sàn",
+  title,
 }: {
   /** Chỉ đồng bộ một gian hàng. Bỏ trống = quét mọi gian hàng đang hoạt động. */
   channelId?: string;
@@ -45,6 +46,8 @@ export function SyncChannelProductsButton({
   className?: string;
   /** Nhãn trên nút — nơi khác gọi cùng hành động nhưng theo ngữ cảnh riêng. */
   label?: string;
+  /** Chú thích khi rê chuột. */
+  title?: string;
 }) {
   const [syncing, setSyncing] = React.useState(false);
   const mounted = React.useRef(true);
@@ -154,6 +157,7 @@ export function SyncChannelProductsButton({
     <Button
       onClick={handleSync}
       disabled={syncing}
+      title={title}
       className={cn("bg-teal-600 text-white hover:bg-teal-700", className)}
     >
       <RefreshCw className={cn("size-4", syncing && "animate-spin")} />

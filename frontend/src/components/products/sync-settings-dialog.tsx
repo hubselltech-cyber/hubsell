@@ -526,9 +526,10 @@ export function SyncSettingsDialog({ open, onOpenChange }: SyncSettingsDialogPro
               <div className="rounded-lg border p-3">
                 <p className="text-sm">Tồn an toàn mặc định</p>
                 <p className={cn(TEXT_SUB, "mt-0.5")}>
-                  Số giữ lại KHÔNG bán trên sàn cho mọi SKU — đệm chống bán
-                  vượt khi nhiều gian nổ đơn sát nhau. Đặt riêng từng SKU ở tab
-                  Tồn kho.
+                  Số giữ lại KHÔNG bán trên sàn — đệm chống bán vượt khi nhiều gian
+                  nổ đơn sát nhau. Áp cho mọi SKU chưa cài riêng, kể cả sản phẩm
+                  tạo sau này. Chỉ muốn cài cho một số sản phẩm thì để 0 ở đây, rồi
+                  tích sản phẩm ở Tổng kho và bấm “Cài cảnh báo &amp; tồn an toàn”.
                 </p>
                 <div className="mt-2 flex items-center gap-2">
                   <Input
@@ -577,8 +578,9 @@ export function SyncSettingsDialog({ open, onOpenChange }: SyncSettingsDialogPro
               <p className={cn(TEXT_SUB, "mt-0.5")}>
                 Tồn khả dụng (tồn − đang giữ) của SKU rơi xuống ≤ số này là báo
                 chuông và đẩy thẻ lên Trung tâm điều hành; nhập kho vượt ngưỡng
-                thì thẻ tự đóng. Đặt riêng từng SKU bằng nút chuông ở tab Tồn kho.
-                0 = tắt.
+                thì thẻ tự đóng. Áp cho mọi SKU chưa cài riêng, kể cả sản phẩm tạo
+                sau này. Chỉ muốn cảnh báo một số sản phẩm thì để 0 ở đây (0 = tắt),
+                rồi tích sản phẩm ở Tổng kho và bấm “Cài cảnh báo &amp; tồn an toàn”.
               </p>
               <div className="mt-2 flex items-center gap-2">
                 <Input

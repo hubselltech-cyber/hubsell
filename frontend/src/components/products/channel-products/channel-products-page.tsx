@@ -311,7 +311,12 @@ export function ChannelProductsPage({
           <Button variant="ghost" onClick={() => setHistoryOpen(true)} title="Ai nối / gỡ gì, lúc nào">
             <History className="size-4" /> Lịch sử
           </Button>
-          <SyncChannelProductsButton channelId={channelId || undefined} onSynced={() => void refresh()} label="Lấy sản phẩm mới từ sàn" />
+          <SyncChannelProductsButton channelId={channelId || undefined} onSynced={() => void refresh()}
+            label="Lấy sản phẩm mới từ sàn"
+            // Phân loại vừa xóa trên sàn chỉ rời các nhóm việc sau lượt kéo danh mục kế (tự chạy mỗi đêm) — nói cho
+            // khách biết bấm nút này là cập nhật ngay, không phải chờ (22/12/2026).
+            title="Vừa đăng, sửa hoặc xóa sản phẩm / phân loại trên sàn? Bấm để cập nhật ngay: phân loại đã xóa sẽ chuyển sang nhóm Sàn đã gỡ. Không bấm thì Hubsell tự cập nhật mỗi đêm."
+          />
         </div>
       </div>
 

@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ShopStockDefaultNote } from "@/components/products/shop-stock-default-note";
 import { ApiError, bulkProductStockSettings, type Product } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { TEXT_SUB } from "@/lib/typography";
@@ -163,6 +164,7 @@ export function BulkStockSettingsDialog({
               )}
             </p>
           </div>
+          <ShopStockDefaultNote shopDefaults={shopDefaults} />
         </div>
 
         <div className="flex justify-end gap-2">

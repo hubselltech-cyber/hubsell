@@ -869,7 +869,7 @@ export default function ProductsHubPage() {
           return (
             <div
               className="text-center"
-              title={`${onHandModel ? "Tồn kho" : "Tồn"} ${formatNumber(qty)} − ${onHandModel ? "đang giữ" : "giữ"} ${formatNumber(held)}${unsellable > 0 ? ` − không bán ${formatNumber(unsellable)}` : ""} − an toàn ${formatNumber(safety)} = ${formatNumber(available)}${linked ? " — số này được đẩy lên mọi gian đã nối" : ""}`}
+              title={`${onHandModel ? "Tồn kho" : "Tồn"} ${formatNumber(qty)} − ${onHandModel ? "đang giữ" : "giữ"} ${formatNumber(held)}${unsellable > 0 ? ` − không bán ${formatNumber(unsellable)}` : ""} − an toàn ${formatNumber(safety)}${safety > 0 && p.safetyStock == null ? " (mặc định cả shop)" : ""} = ${formatNumber(available)}${linked ? " — số này được đẩy lên mọi gian đã nối" : ""}`}
             >
               <span
                 className={cn(

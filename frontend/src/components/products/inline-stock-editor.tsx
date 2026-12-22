@@ -44,6 +44,8 @@ export function InlineStockEditor({
   onSaved,
 }: InlineStockEditorProps) {
   const onHandModel = isOnHand(product);
+  // SKU chưa cài ngưỡng riêng → số đang áp là mặc định cả shop; nói ra để khách hiểu vì sao sản phẩm MỚI đã có cảnh báo.
+  const fromShopDefault = threshold > 0 && product.lowStockThreshold == null;
   // Số hiện trong viên và số so khi lưu: hàng trong kho (ON_HAND) hoặc sổ tồn bán (LEGACY).
   const qty = stockShown(product);
   const held = product.holdQuantity ?? 0;
@@ -165,7 +167,7 @@ export function InlineStockEditor({
               : "Hàng trong kho, gồm cả hàng đang giữ cho đơn"
             : editable
               ? "Bấm để sửa tồn trực tiếp"
-              : "Tồn kho") + (threshold > 0 ? ` · ngưỡng cảnh báo ${formatNumber(threshold)}` : "")
+              : "Tồn kho") + (threshold > 0 ? ` · ngưỡng cảnh báo ${formatNumber(threshold)}${fromShopDefault ? " (mặc định cả shop)" : ""}` : "")
         }
         className={cn(
           "group inline-flex min-w-12 items-center justify-center gap-1 rounded-full border py-0.5 text-sm font-semibold tabular-nums transition-colors",
@@ -185,7 +187,14 @@ export function InlineStockEditor({
         <p className="mt-1 text-xs text-amber-600">Giữ {formatNumber(held)}</p>
       )}
       {low && sellableLeft > 0 && (
-        <p className="mt-0.5 text-xs font-medium text-amber-700">
+        <p
+          className="mt-0.5 text-xs font-medium text-amber-700"
+          title={
+            fromShopDefault
+              ? `Ngưỡng ${formatNumber(threshold)} là mặc định cả shop, áp cho mọi SKU chưa cài riêng (kể cả sản phẩm mới tạo). Cài riêng SKU này ở ⋯; đổi mặc định ở Sản phẩm trên sàn › Đồng bộ tồn theo gian.`
+              : undefined
+          }
+        >
           ≤ ngưỡng {formatNumber(threshold)}
         </p>
       )}

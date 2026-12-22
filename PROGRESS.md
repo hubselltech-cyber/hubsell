@@ -6,6 +6,15 @@
 
 ---
 
+## Phiên 22/12 (3) — Nối kho làm nốt: sản phẩm mới tự có cảnh báo tồn / tồn an toàn — nói rõ số mặc định cả shop ngay ở Tổng kho; xong trên local, CHƯA commit
+
+- Anh: "Còn phần nào chưa sửa thì làm nốt". Rà sáu ý khách kêu: bốn ý đã LIVE, một ý anh chốt giữ như cũ, còn ý "sản phẩm mới tự có cảnh báo, Có thể bán = 0".
+- Gốc (đọc mã + dựng lại local, chưa xem gian khách): SKU chưa cài riêng ăn theo hai số mặc định cả shop, mà hai số đó chỉ sửa được trong hộp "Đồng bộ tồn theo gian" ở trang Sản phẩm trên sàn; đứng ở Tổng kho không có gì chỉ tới.
+- Đã làm, chỉ chữ + đường dẫn: dòng "Mặc định cả shop … áp cho cả sản phẩm tạo sau này · Đổi mặc định" trong hai hộp cài ở Tổng kho ([shop-stock-default-note.tsx](frontend/src/components/products/shop-stock-default-note.tsx)); chú thích "(mặc định cả shop)" ở ô Tồn kho / Có thể bán; chữ hai ô mặc định ở hộp Đồng bộ tồn; chú thích nút "Lấy sản phẩm mới từ sàn".
+- Độ trễ phân loại đã gỡ: tự kéo mỗi đêm 03–05 giờ, bấm nút thì khoảng 30 giây. ⚠️ Trước khi bật kéo tăng dần (lát 3.9) phải cho lượt tăng dần gỡ phân loại vắng mặt của sản phẩm vừa đọc, không thì dòng đã xóa nằm lại 7–9 ngày.
+- Kiểm: `tsc` + eslint + build frontend sạch, soi local 1440 sáng (Tổng kho, hộp cài nhiều SKU, hộp Đồng bộ tồn) + 1280 tối (hộp cài một SKU). Chưa xem cài đặt thật của gian khách.
+- Chi tiết: [docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md](docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md) mục 17.6.
+
 ## Phiên 22/12 (2) — Nối kho làm tiếp: lát 1 LIVE `cad0c41a`; cột "Bán trên" ở Tổng kho hết đếm phân loại sàn đã gỡ + tìm kiếm chọn theo sản phẩm — LIVE `07524570` 10:25 22/12 (anh: "Commit rồi push")
 
 - Anh: "Push lát 1 đi rồi làm tiếp". Push ~10:15 22/12 (6 commit, phần mã chỉ 6 tệp của lát 1). `/health` trả `cad0c41a` lúc 10:17; tệp JS trên app.hubsell.vn đã có mã mới. Chưa đăng nhập xem màn production, chưa xem gian khách.

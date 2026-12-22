@@ -475,3 +475,28 @@ Chữ: mẹo của tab Sàn đã gỡ bỏ từ "listing"; trạng thái trống
 Hệ quả đi kèm: app mobile đọc cùng `channelLinks` nên trạng thái nối của SKU trên app cũng chỉ tính phân loại đang bán (không cần bản app mới). Hộp Nối kho dùng `channelLinks` làm manh mối gợi ý nên không còn lấy mã / tên của phân loại đã gỡ.
 
 Kiểm: test `mappings-buckets-http-db.test.ts` 8 ca đạt (thêm ca Bán trên + ca tìm kiếm); `tsc` + `npm run build` hai phía sạch; soi local 1440 sáng + 1280 tối (hộp Bán trên nằm trọn trong màn 1280): Tổng kho SKU có 1 liên kết đang bán + 1 đã gỡ ghi "Shopee ×1", hộp ghi "Đang bán trên 1 gian" + dòng liên kết cũ; SKU chỉ còn liên kết đã gỡ ghi "Chưa nối"; tìm `VAYYEM-1` ở Cần nối ra sản phẩm với 3 phân loại, chip "Nối 1/3". Chưa đo câu SQL tìm kiếm trên gian lớn (từ khóa nay nằm ở HAVING: nặng ngang lượt mở trang không gõ gì, không nặng hơn).
+
+### 17.6 Làm nốt 22/12 (anh: "Còn phần nào chưa sửa thì làm nốt") — xong trên local, CHƯA commit
+
+**Rà lại từng ý khách kêu:**
+
+| Ý của khách | Hiện trạng |
+|---|---|
+| SKU đã xóa trên sàn vẫn hiện, "nhìn rối quá thể" | Đã sửa (17.2), LIVE |
+| "Đẻ ra một đống SKU, không tự khớp với cái đang bán" | Đã sửa (17.2 hộp Nối kho), LIVE |
+| "Cái vừa nối 3/15 ở đâu" | Đã sửa (17.2), LIVE |
+| "SKU đã xóa không đẩy về Cần nối nữa, cái bật đồng bộ cũng vậy" | Đã sửa (17.2), LIVE |
+| "Nối xong kéo số linh tinh về kho" | Anh chốt GIỮ NHƯ CŨ (17.4 mục 1); khách tự chọn không lấy tồn từ sàn ở hộp Đồng bộ tồn |
+| "Sản phẩm mới tự có cảnh báo tồn, Có thể bán = 0, phải chọn lại từng sản phẩm để cài lại" | Mục này |
+
+**Gốc ý cuối (đọc mã + dựng lại trên local, chưa xem cài đặt thật của gian khách):** SKU chưa cài riêng ăn theo hai số mặc định cả shop. Hai số đó CHỈ sửa được trong hộp "Đồng bộ tồn theo gian" ở trang Sản phẩm trên sàn; ở Tổng kho, nút "Cài cảnh báo & tồn an toàn" chỉ cài cho SKU đang tích. Khách đứng ở Tổng kho thấy sản phẩm mới có "≤ ngưỡng 5", "an toàn 10", "Có thể bán 0" mà không có gì chỉ tới nơi sinh ra số đó. Đặt mặc định shop thử = an toàn 10 / cảnh báo 5 thì màn Tổng kho local ra đúng dáng ảnh khách gửi.
+
+**Đã làm (chỉ chữ + đường dẫn, không đổi cách tính):**
+- Hộp "Cài cảnh báo & tồn an toàn" (nhiều SKU) và hộp cài một SKU ở Tổng kho: thêm dòng "Mặc định cả shop: cảnh báo khi còn ≤ N, tồn an toàn M. Số này áp cho mọi SKU chưa cài riêng, kể cả sản phẩm tạo sau này. Đổi mặc định" — đường dẫn mở thẳng hộp Đồng bộ tồn (`/products/marketplace?sync=1`). Mặc định đang 0 / 0 thì không hiện. Tệp mới `components/products/shop-stock-default-note.tsx`.
+- Tổng kho: chú thích khi rê chuột ở ô Tồn kho, dòng "≤ ngưỡng N" và ô Có thể bán ghi rõ "(mặc định cả shop)" khi SKU chưa cài riêng.
+- Hộp Đồng bộ tồn, hai ô mặc định: nói rõ "áp cho mọi SKU chưa cài riêng, kể cả sản phẩm tạo sau này" và cách làm khi chỉ muốn cài cho một số sản phẩm (để 0, rồi tích sản phẩm ở Tổng kho).
+- Nút "Lấy sản phẩm mới từ sàn": chú thích "vừa đăng, sửa hoặc xóa sản phẩm / phân loại trên sàn thì bấm để cập nhật ngay; không bấm thì Hubsell tự cập nhật mỗi đêm".
+
+**Độ trễ đánh dấu phân loại đã gỡ (đọc mã, không sửa):** danh mục mỗi gian tự kéo một lần mỗi đêm 03:00–05:00 giờ Việt Nam; khách bấm "Lấy sản phẩm mới từ sàn" thì worker kéo trong khoảng 30 giây. Production đang chạy bóng lát 3.9 nên lượt nào cũng kéo toàn bộ và gỡ được dòng vắng mặt. ⚠️ Khi BẬT kéo tăng dần thật (lát 3.9): lượt tăng dần không gỡ theo vắng mặt, kể cả phân loại vừa bị xóa của chính sản phẩm vừa đọc về → dòng cũ nằm lại tới lượt toàn bộ 7–9 ngày sau. Phải xử lý chỗ này trước khi bật 3.9 (chưa làm).
+
+**Kiểm:** `tsc` + eslint + `npm run build` frontend sạch (máy chủ không đổi ở mục này); soi local: Tổng kho với mặc định 10 / 5 và hộp cài nhiều SKU có dòng nhắc (1440 sáng), bấm "Đổi mặc định" mở đúng hộp Đồng bộ tồn với chữ mới, hộp cài một SKU (1280 tối). Chưa xem cài đặt thật của gian khách.
