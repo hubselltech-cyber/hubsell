@@ -929,12 +929,28 @@ export default function ProductsHubPage() {
           const links = row.original.channelLinks ?? [];
           // NỐI MỘT CHIỀU (anh Trung 05/11 tối): việc nối chỉ làm từ sản phẩm sàn (trang Sản phẩm trên sàn)
           // nối VÀO Tổng kho — ở đây không còn nút "Nối gian" hay đường dẫn nối / gỡ nối; cột chỉ để xem.
-          if (links.length === 0) return <span className={TEXT_SUB}>Chưa nối</span>;
+          // Chỉ còn liên kết tới phân loại sàn ĐÃ GỠ → với khách là "không đang bán ở đâu"; nói thêm khi rê chuột
+          // để khách hiểu vì sao xóa SKU vẫn bị báo "đang nối" (22/12/2026).
+          const delisted = row.original.delistedLinkCount ?? 0;
+          if (links.length === 0)
+            return (
+              <span
+                className={TEXT_SUB}
+                title={
+                  delisted > 0
+                    ? `Không còn phân loại sàn đang bán nào nối vào SKU này. Còn ${formatNumber(delisted)} liên kết tới phân loại sàn đã gỡ — xem hoặc gỡ nối ở Sản phẩm trên sàn, nhóm Sàn đã gỡ.`
+                    : undefined
+                }
+              >
+                Chưa nối
+              </span>
+            );
           // Chip theo sàn, bấm mở hộp nhỏ từng gian (05/11/2026, anh Trung: nối / gỡ nối là việc của
           // trang Sản phẩm trên sàn → bỏ dòng bung sơ đồ kho ↔ gian; ở Tổng kho chỉ còn xem).
           return (
             <ChannelLinksPopover
               links={links}
+              delistedCount={delisted}
               available={row.original.availableToSell ?? 0}
               skuCode={row.original.skuCode}
             />

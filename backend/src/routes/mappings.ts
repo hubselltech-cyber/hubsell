@@ -62,13 +62,17 @@ router.get("/", async (req: AuthRequest, res, next) => {
     const cpStatus =
       req.query.status === "active" ? "ACTIVE" : req.query.status === "delisted" ? "DELISTED" : undefined;
 
-    const baseScope: Prisma.ChannelProductWhereInput = {
+    // Phạm vi KHÔNG kèm từ khóa: dòng của các nhóm có bucket lấy theo đây (từ khóa chỉ chọn sản phẩm — groupSql).
+    const scopeNoSearch: Prisma.ChannelProductWhereInput = {
       channel: {
         userId: req.ownerId!,
         ...(req.allowedChannelIds ? { id: { in: req.allowedChannelIds } } : {}),
         ...(channelName ? { channelName } : {}),
       },
       ...(channelId ? { channelId } : {}),
+    };
+    const baseScope: Prisma.ChannelProductWhereInput = {
+      ...scopeNoSearch,
       ...(search
         ? {
             OR: [
@@ -116,7 +120,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
         : null;
     // Có bucket: dòng trả về là mọi phân loại THUỘC ĐÚNG NHÓM ĐÓ của sản phẩm (kể cả dòng đã nối, để chip k/n
     // đúng) — xem bucketRowWhere.
-    const rowWhere: Prisma.ChannelProductWhereInput = bucket ? { ...baseScope, ...bucketRowWhere(bucket) } : where;
+    const rowWhere: Prisma.ChannelProductWhereInput = bucket ? { ...scopeNoSearch, ...bucketRowWhere(bucket) } : where;
     const bucketCounts = bucket
       ? await countChannelProductGroupBuckets(req.ownerId!, req.allowedChannelIds ?? null, {
           channelName,
@@ -414,25 +418,31 @@ function groupSql(ownerId: string, allowedChannelIds: string[] | null, f: GroupF
   if (f.cpStatus) conds.push(Prisma.sql`cp.status = ${f.cpStatus}::"ChannelProductStatus"`);
   if (f.linked === "yes") conds.push(Prisma.sql`cp."productId" IS NOT NULL`);
   if (f.linked === "no") conds.push(Prisma.sql`cp."productId" IS NULL`);
+  // TÌM KIẾM (22/12/2026). Có bucket: từ khóa chỉ để CHỌN SẢN PHẨM (sản phẩm có ít nhất một phân loại khớp) — đặt
+  // ở HAVING, không lọc dòng. Trước đây lọc dòng ở WHERE nên nhóm được xét trên riêng các phân loại khớp: tìm
+  // đúng mã của một phân loại ĐÃ NỐI thì sản phẩm còn phân loại chưa nối vẫn hiện ở "Đã nối" với chip "Đã nối",
+  // và chỉ bày một dòng. Không bucket (đường cũ, lọc phẳng): giữ lọc dòng như trước.
+  const having: Prisma.Sql[] = [];
   if (f.search) {
     const like = `%${f.search}%`;
-    conds.push(
-      Prisma.sql`(cp."channelSku" ILIKE ${like} OR cp."productName" ILIKE ${like} OR cp."variantName" ILIKE ${like})`
-    );
+    const match = Prisma.sql`(cp."channelSku" ILIKE ${like} OR cp."productName" ILIKE ${like} OR cp."variantName" ILIKE ${like})`;
+    if (f.bucket) having.push(Prisma.sql`BOOL_OR(${match})`);
+    else conds.push(match);
   }
-  let havingSql = Prisma.empty;
   switch (f.bucket) {
     case "queue":
       conds.push(Prisma.sql`cp.status = 'ACTIVE'::"ChannelProductStatus" AND cp."ignoredAt" IS NULL`);
-      havingSql = Prisma.sql`HAVING MIN(CASE WHEN cp."productId" IS NULL THEN 0 ELSE 1 END) = 0`;
+      having.push(Prisma.sql`MIN(CASE WHEN cp."productId" IS NULL THEN 0 ELSE 1 END) = 0`);
       break;
     case "linked":
       conds.push(Prisma.sql`cp.status = 'ACTIVE'::"ChannelProductStatus" AND cp."ignoredAt" IS NULL`);
-      havingSql = Prisma.sql`HAVING MIN(CASE WHEN cp."productId" IS NULL THEN 0 ELSE 1 END) = 1`;
+      having.push(Prisma.sql`MIN(CASE WHEN cp."productId" IS NULL THEN 0 ELSE 1 END) = 1`);
       break;
     case "syncOff":
       conds.push(Prisma.sql`cp.status = 'ACTIVE'::"ChannelProductStatus" AND cp."ignoredAt" IS NULL`);
-      havingSql = Prisma.sql`HAVING COUNT(*) FILTER (WHERE cp."productId" IS NOT NULL AND NOT COALESCE(cp."stockSyncEnabled", c."stockSyncEnabled")) > 0`;
+      having.push(
+        Prisma.sql`COUNT(*) FILTER (WHERE cp."productId" IS NOT NULL AND NOT COALESCE(cp."stockSyncEnabled", c."stockSyncEnabled")) > 0`
+      );
       break;
     case "delisted":
       conds.push(Prisma.sql`cp.status = 'DELISTED'::"ChannelProductStatus"`);
@@ -443,6 +453,7 @@ function groupSql(ownerId: string, allowedChannelIds: string[] | null, f: GroupF
     default:
       break;
   }
+  const havingSql = having.length > 0 ? Prisma.sql`HAVING ${Prisma.join(having, " AND ")}` : Prisma.empty;
   return { whereSql: Prisma.join(conds, " AND "), havingSql };
 }
 

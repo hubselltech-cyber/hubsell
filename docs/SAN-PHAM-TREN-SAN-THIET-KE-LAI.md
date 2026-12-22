@@ -428,7 +428,7 @@ tên khác hẳn tên sàn thì vẫn không gợi ý được); nhìn màn prod
 **Biết mà để nguyên:** chữ "· mã máy" cạnh mã sàn có dấu cách ("JUMBO-1 bịt VỊ SỮA") là luật `isStandardSku` cũ, dễ gây hiểu nhầm; ô chọn
 trên điện thoại chỉ đủ chỗ cho phần đầu mã.
 
-## 17. Khách kêu nối kho rối vì phân loại sàn đã xóa vẫn hiện (22/12/2026) — lát 1 ĐÃ COMMIT `71759dc7` ở máy, CHƯA push
+## 17. Khách kêu nối kho rối vì phân loại sàn đã xóa vẫn hiện (22/12/2026) — lát 1 LIVE 22/12 `cad0c41a` (push ~10:15; `/health` trả `cad0c41a` lúc 10:17, tệp JS trên app.hubsell.vn đã có mã mới); lát 2 + 3 (mục 17.5) xong trên local, CHƯA commit
 
 Khách (gian Shopee, mới dùng kho) gửi ảnh: một sản phẩm sửa phân loại 3 lần → trang bày 15 phân loại, hộp Nối kho bắt ghép cả 15, nối xong 3 phân loại đang bán thì chip ghi "Nối 3/15" và khách không tìm lại được sản phẩm ("cái mà vừa nối 3/15 ở đâu"). Anh Trung dặn: giao diện đẹp, nhìn hiểu ngay, không dối, cái thừa thì ẩn hoặc cho vào bộ lọc riêng; đứng ở trải nghiệm thật của khách, không theo logic người viết code.
 
@@ -459,4 +459,19 @@ Chữ: mẹo của tab Sàn đã gỡ bỏ từ "listing"; trạng thái trống
 
 1. **Nối xong kho tự nhận tồn từ sàn** (`seedInitialStockFromChannel`, mặc định SUM). Dựng lại được trên local: SKU kho tồn thật 0 nối với phân loại sàn tồn ảo 100 → kho thành 100, hộp chỉ báo "Đã nối 5 phân loại". Em đề xuất hỏi ngay trong hộp Nối kho, mặc định không lấy. **Anh chốt 22/12: "Giữ như cũ"** — không đổi mặc định, không thêm câu hỏi vào hộp. ĐỪNG đề xuất lại. Khách không muốn thì tự chọn không lấy tồn từ sàn ở Cài đặt đồng bộ (`initialStockMode = NONE`, có sẵn).
 2. **Sản phẩm mới tự có tồn an toàn + cảnh báo**: do hai số mặc định cả shop ở Cài đặt đồng bộ (giả thuyết, chưa xem gian khách). Đề xuất sửa chữ hai ô cho rõ "áp cho cả sản phẩm tạo sau".
-3. Thấy thêm, chưa đụng: cột "Bán trên" ở Tổng kho đếm cả liên kết tới phân loại sàn đã gỡ; tìm theo mã ở trang này chỉ bày phân loại khớp nên chip k/n tính trên phần khớp.
+3. ~~Cột "Bán trên" ở Tổng kho đếm cả liên kết tới phân loại sàn đã gỡ; tìm theo mã chỉ bày phân loại khớp~~ → đã làm, mục 17.5.
+4. Chưa đo: sau khi khách xóa phân loại trên sàn, bao lâu thì dòng cũ được đánh dấu đã gỡ (phải chờ lượt kéo danh mục kế, hoặc khách bấm "Lấy sản phẩm mới từ sàn").
+
+### 17.5 Làm tiếp 22/12 (anh: "Push lát 1 đi rồi làm tiếp") — xong trên local, CHƯA commit
+
+| Chỗ | Trước | Nay |
+|---|---|---|
+| Tổng kho › cột "Bán trên" (`GET /api/products`) | chip "Shopee ×3" đếm cả liên kết tới phân loại sàn đã gỡ; liên kết đã gỡ đang bật đồng bộ thì báo "lệch tồn" mãi | `channelLinks` chỉ gồm phân loại sàn ĐANG BÁN; `stockMismatch` / `hasSyncAlert` tính trên đó; số liên kết cũ trả riêng ở `delistedLinkCount` |
+| Hộp "Bán trên" | tiêu đề "Đang bán trên N gian" với N = số liên kết | N = số GIAN thật (kèm "· k phân loại sàn" khi nhiều hơn); có liên kết cũ thì thêm một dòng mờ ở chân hộp chỉ sang nhóm Sàn đã gỡ |
+| SKU kho chỉ còn liên kết tới phân loại đã gỡ | chip sàn | "Chưa nối", rê chuột nói còn bao nhiêu liên kết cũ và gỡ ở đâu |
+| Xóa SKU kho còn liên kết | "đang nối N SKU sàn (gỡ nối trước)" | chỉ rõ nơi gỡ: trang Sản phẩm trên sàn, xem cả nhóm "Sàn đã gỡ" (số N vẫn gồm liên kết cũ) |
+| Tìm ở trang Sản phẩm trên sàn | từ khóa lọc từng phân loại: tìm đúng mã một phân loại đã nối thì sản phẩm còn dở lọt sang "Đã nối" với chip "Đã nối", chỉ bày một dòng | từ khóa chọn SẢN PHẨM (có phân loại khớp, `BOOL_OR` ở HAVING); sản phẩm ở đúng nhóm, bày đủ phân loại của nhóm |
+
+Hệ quả đi kèm: app mobile đọc cùng `channelLinks` nên trạng thái nối của SKU trên app cũng chỉ tính phân loại đang bán (không cần bản app mới). Hộp Nối kho dùng `channelLinks` làm manh mối gợi ý nên không còn lấy mã / tên của phân loại đã gỡ.
+
+Kiểm: test `mappings-buckets-http-db.test.ts` 8 ca đạt (thêm ca Bán trên + ca tìm kiếm); `tsc` + `npm run build` hai phía sạch; soi local 1440 sáng + 1280 tối (hộp Bán trên nằm trọn trong màn 1280): Tổng kho SKU có 1 liên kết đang bán + 1 đã gỡ ghi "Shopee ×1", hộp ghi "Đang bán trên 1 gian" + dòng liên kết cũ; SKU chỉ còn liên kết đã gỡ ghi "Chưa nối"; tìm `VAYYEM-1` ở Cần nối ra sản phẩm với 3 phân loại, chip "Nối 1/3". Chưa đo câu SQL tìm kiếm trên gian lớn (từ khóa nay nằm ở HAVING: nặng ngang lượt mở trang không gõ gì, không nặng hơn).

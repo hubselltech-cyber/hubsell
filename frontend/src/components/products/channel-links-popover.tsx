@@ -61,10 +61,14 @@ function stateHint(st: ChannelStockState | "unknown", available: number): { text
  */
 export function ChannelLinksPopover({
   links,
+  delistedCount = 0,
   available,
   skuCode,
 }: {
+  /** Chỉ các phân loại sàn ĐANG BÁN đã nối (máy chủ đã bỏ phân loại sàn gỡ — 22/12/2026). */
   links: ChannelLink[];
+  /** Số liên kết còn giữ tới phân loại sàn đã gỡ: không lên chip, chỉ nhắc một dòng mờ ở chân hộp. */
+  delistedCount?: number;
   /** "Có thể bán" của SKU kho — con số mọi gian đang bật đồng bộ phải giữ. */
   available: number;
   skuCode: string;
@@ -79,6 +83,8 @@ export function ChannelLinksPopover({
     (a, b) => ((ORDER.indexOf(a[0]) + 99) % 100) - ((ORDER.indexOf(b[0]) + 99) % 100)
   );
   const skuUpper = skuCode.trim().toUpperCase();
+  // Tiêu đề đếm GIAN thật (một SKU kho có thể nối 2 phân loại của cùng một gian — trước đây ghi nhầm thành "2 gian").
+  const shopCount = new Set(links.map((l) => `${l.channelName}:${l.shopName}`)).size;
 
   return (
     <Popover>
@@ -122,7 +128,10 @@ export function ChannelLinksPopover({
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] gap-0 p-0">
         <div className="border-b px-3 py-2">
-          <div className="text-sm font-medium">Đang bán trên {formatNumber(links.length)} gian</div>
+          <div className="text-sm font-medium">
+            Đang bán trên {formatNumber(shopCount)} gian
+            {links.length > shopCount && <span className="font-normal text-muted-foreground"> · {formatNumber(links.length)} phân loại sàn</span>}
+          </div>
           <div className={TEXT_SUB}>
             Kho có thể bán <b className="tabular-nums text-foreground">{formatNumber(available)}</b>, gian bật đồng bộ
             giữ đúng số này.
@@ -193,6 +202,12 @@ export function ChannelLinksPopover({
             })
           )}
         </ul>
+        {delistedCount > 0 && (
+          <p className={cn(TEXT_SUB, "border-t px-3 py-2")}>
+            Còn {formatNumber(delistedCount)} liên kết tới phân loại sàn đã gỡ, không tính ở trên. Xem hoặc gỡ nối ở Sản phẩm
+            trên sàn, nhóm Sàn đã gỡ.
+          </p>
+        )}
       </PopoverContent>
     </Popover>
   );

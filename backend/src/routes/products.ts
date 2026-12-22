@@ -275,6 +275,8 @@ router.get("/", async (req: AuthRequest, res, next) => {
           externalId: true,
           channelStock: true,
           variantName: true,
+          // Trạng thái trên sàn: liên kết tới phân loại ĐÃ GỠ không tính vào "Bán trên" (22/12/2026).
+          status: true,
           // Công tắc đồng bộ tồn riêng của phân loại (06/11/2026) — null = theo gian.
           stockSyncEnabled: true,
           channel: {
@@ -402,7 +404,12 @@ router.get("/", async (req: AuthRequest, res, next) => {
     const seesFinancials = canSeeFinancials(req);
     res.json({
       items: items.map((p) => {
-        const { channelProducts, stockLevels, ...core } = p;
+        const { channelProducts: allLinks, stockLevels, ...core } = p;
+        // "BÁN TRÊN" CHỈ TÍNH PHÂN LOẠI SÀN ĐANG BÁN (22/12/2026). Liên kết tới phân loại sàn đã gỡ vẫn giữ trong
+        // DB (đơn cũ, lịch sử) nhưng không phải nơi đang bán: trước đây chip "Shopee ×3" đếm cả chúng, và một
+        // liên kết đã gỡ đang bật đồng bộ thì báo "lệch tồn" mãi (sàn không còn nhận số để mà khớp). Số liên kết
+        // cũ trả riêng ở `delistedLinkCount` để hộp "Bán trên" nói ra, không lẫn vào số đang bán.
+        const channelProducts = allLinks.filter((c) => c.status === "ACTIVE");
         // "CÓ THỂ BÁN" = số Hubsell đẩy lên mọi gian — cột chính của hub.
         const availableToSell = availableToPush(p, safetyDefault);
         // Lệch với số sàn đang giữ (theo lần đẩy/đọc gần nhất) ở phân loại ĐANG BẬT
@@ -479,6 +486,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
               state,
             };
           }),
+          delistedLinkCount: allLinks.length - channelProducts.length,
           hasSyncAlert: channelProducts.some((c) => alertSkus.has(c.channelSku)),
           stockMismatch,
         };
@@ -876,7 +884,10 @@ function deleteBlockReason(p: DeleteGuardRow): { code: string; reason: string } 
   const blockers: string[] = [];
   if (p._count.orderItems > 0) blockers.push(`đã có ${p._count.orderItems} dòng đơn hàng`);
   if (p._count.channelProducts > 0) {
-    blockers.push(`đang nối ${p._count.channelProducts} SKU sàn (gỡ nối trước)`);
+    // Số này gồm cả liên kết tới phân loại sàn ĐÃ GỠ (không hiện ở cột "Bán trên") → chỉ rõ chỗ gỡ.
+    blockers.push(
+      `đang nối ${p._count.channelProducts} SKU sàn (gỡ nối ở trang Sản phẩm trên sàn — xem cả nhóm "Sàn đã gỡ")`
+    );
   }
   if (p._count.kocSamples > 0) blockers.push(`đã xuất ${p._count.kocSamples} phiếu hàng mẫu KOC`);
   if (blockers.length) return { code: "PRODUCT_IN_USE", reason: blockers.join(", ") };

@@ -364,7 +364,7 @@ export interface Product {
   lowStockThresholdEffective?: number;
   /** Tồn khả dụng (tồn − giữ) đang ≤ ngưỡng cảnh báo. */
   isLowStock?: boolean;
-  /** Tóm tắt các SKU sàn đã nối (cột "Bán trên" của hub Hàng hóa). */
+  /** Tóm tắt các SKU sàn ĐANG BÁN đã nối (cột "Bán trên" của hub Hàng hóa) — không gồm phân loại sàn đã gỡ. */
   channelLinks?: {
     channelSku: string;
     channelName: ChannelName;
@@ -379,6 +379,8 @@ export interface Product {
     channelStock?: number | null;
     state?: ChannelStockState;
   }[];
+  /** Số liên kết còn giữ tới phân loại sàn ĐÃ GỠ — không phải nơi đang bán, chỉ nhắc trong hộp "Bán trên". */
+  delistedLinkCount?: number;
   /** Có SKU sàn đang LỆCH TỒN chưa xử lý (InventorySyncAlert mở). */
   hasSyncAlert?: boolean;
   /** Số sàn đang giữ ≠ có thể bán ở gian đang bật đồng bộ (không có job chờ). */

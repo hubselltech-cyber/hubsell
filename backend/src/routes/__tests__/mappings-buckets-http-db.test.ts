@@ -8,6 +8,8 @@
 //   2. Sàn đã gỡ chỉ trả phân loại đã gỡ (kể cả của sản phẩm còn bán).
 //   3. Nối đủ phân loại đang bán → sản phẩm sang Đã nối với ĐÚNG số dòng đang bán.
 //   4. /lookup (nối từ dòng đơn): phân loại đang bán + chính phân loại của dòng đơn dù đã gỡ.
+//   5. Tìm kiếm chọn theo SẢN PHẨM (có phân loại khớp), không lọc từng phân loại.
+//   6. Tổng kho › Bán trên (GET /api/products): không tính liên kết tới phân loại sàn đã gỡ.
 // Dữ liệu tự tạo và tự dọn. Không nối được DB → cả file tự BỎ QUA.
 // ============================================================
 
@@ -142,6 +144,36 @@ describe.skipIf(!dbReady)("Sản phẩm trên sàn — mỗi nhóm chỉ bày ph
     expect(skus(live.body)).toEqual([`${TAG}-ban-1`, `${TAG}-ban-2`, `${TAG}-ban-3`, `${TAG}-bo-qua`]);
     const old = await get(`/api/mappings/lookup?channelId=${channelId}&sku=${encodeURIComponent(`${TAG}-go-2`)}`);
     expect(skus(old.body)).toEqual([`${TAG}-ban-1`, `${TAG}-ban-2`, `${TAG}-ban-3`, `${TAG}-bo-qua`, `${TAG}-go-2`]);
+  });
+
+  it("Tổng kho › Bán trên: chỉ tính phân loại sàn đang bán, liên kết tới phân loại đã gỡ đếm riêng", async () => {
+    const res = await fetch(`${baseUrl}/api/products?search=${encodeURIComponent(`${TAG}-KHO`)}`, {
+      headers: { authorization: `Bearer ${signToken(ownerId)}` },
+    });
+    const body = (await res.json()) as { items: { channelLinks: { channelSku: string }[]; delistedLinkCount: number; stockMismatch: boolean }[] };
+    expect(body.items).toHaveLength(1);
+    // Đang nối 2 dòng sàn: "ban-1" (đang bán) + "go-noi" (sàn đã gỡ).
+    expect(body.items[0].channelLinks.map((l) => l.channelSku)).toEqual([`${TAG}-ban-1`]);
+    expect(body.items[0].delistedLinkCount).toBe(1);
+  });
+
+  it("Tìm theo mã của MỘT phân loại đã nối: sản phẩm vẫn ở Cần nối với đủ 3 phân loại, không lọt sang Đã nối", async () => {
+    const q = encodeURIComponent(`${TAG}-ban-1`);
+    const queue = await get(`/api/mappings?view=grouped&bucket=queue&channelId=${channelId}&search=${q}`);
+    expect(queue.body.total).toBe(1);
+    expect(skus(queue.body)).toEqual([`${TAG}-ban-1`, `${TAG}-ban-2`, `${TAG}-ban-3`]);
+    expect(queue.body.buckets).toMatchObject({ queue: 1, linked: 0 });
+    const linked = await get(`/api/mappings?view=grouped&bucket=linked&channelId=${channelId}&search=${q}`);
+    expect(linked.body.total).toBe(0);
+    // Từ khóa không khớp phân loại nào → không ra sản phẩm.
+    const none = await get(`/api/mappings?view=grouped&bucket=queue&channelId=${channelId}&search=${encodeURIComponent("khong-co-ma-nay-xyz")}`);
+    expect(none.body.total).toBe(0);
+    // Từ khóa chỉ khớp phân loại ĐÃ GỠ → không kéo sản phẩm vào Cần nối, chỉ ra ở Sàn đã gỡ.
+    const old = encodeURIComponent(`${TAG}-go-2`);
+    expect((await get(`/api/mappings?view=grouped&bucket=queue&channelId=${channelId}&search=${old}`)).body.total).toBe(0);
+    const gone = await get(`/api/mappings?view=grouped&bucket=delisted&channelId=${channelId}&search=${old}`);
+    expect(gone.body.total).toBe(1);
+    expect(gone.body.items).toHaveLength(4);
   });
 
   it("Nối nốt 2 phân loại đang bán → sang Đã nối với đúng 3 dòng (không phải 3/8)", async () => {

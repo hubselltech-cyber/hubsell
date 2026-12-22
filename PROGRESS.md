@@ -6,6 +6,14 @@
 
 ---
 
+## Phiên 22/12 (2) — Nối kho làm tiếp: lát 1 LIVE `cad0c41a`; cột "Bán trên" ở Tổng kho hết đếm phân loại sàn đã gỡ + tìm kiếm chọn theo sản phẩm — xong trên local, CHƯA commit
+
+- Anh: "Push lát 1 đi rồi làm tiếp". Push ~10:15 22/12 (6 commit, phần mã chỉ 6 tệp của lát 1). `/health` trả `cad0c41a` lúc 10:17; tệp JS trên app.hubsell.vn đã có mã mới. Chưa đăng nhập xem màn production, chưa xem gian khách.
+- Tổng kho › "Bán trên": `channelLinks` chỉ gồm phân loại sàn đang bán, `stockMismatch` / `hasSyncAlert` tính trên đó, liên kết cũ đếm riêng `delistedLinkCount` (một dòng mờ ở chân hộp). Tiêu đề hộp đếm số GIAN thật. Lý do không xóa được SKU chỉ rõ nơi gỡ nối. [backend/src/routes/products.ts](backend/src/routes/products.ts), [channel-links-popover.tsx](frontend/src/components/products/channel-links-popover.tsx).
+- Trang Sản phẩm trên sàn: từ khóa chọn SẢN PHẨM có phân loại khớp (HAVING `BOOL_OR`), không lọc từng dòng → tìm mã một phân loại đã nối không còn làm sản phẩm nối dở lọt sang "Đã nối". [backend/src/routes/mappings.ts](backend/src/routes/mappings.ts) `groupSql`.
+- Kiểm: test 8 ca đạt, `tsc` + `npm run build` hai phía sạch, soi local 1440 sáng + 1280 tối. Chưa đo câu tìm kiếm trên gian lớn.
+- Chi tiết: [docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md](docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md) mục 17.5.
+
 ## Phiên 22/12 — Khách kêu nối kho rối: trang Sản phẩm trên sàn chỉ còn bày phân loại ĐANG BÁN, hộp Nối kho tự ghép đủ phân loại — lát 1 commit `71759dc7` ở máy, CHƯA push
 
 - Anh gửi ảnh chat khách (gian Shopee mới dùng kho): sản phẩm sửa phân loại 3 lần ra 15 dòng, chip "3/15", kho nhận số lạ sau khi nối, sản phẩm mới tự có cảnh báo tồn. Anh dặn thiết kế theo mắt khách: đẹp, hiểu ngay, không dối, cái thừa ẩn hoặc vào bộ lọc riêng.
