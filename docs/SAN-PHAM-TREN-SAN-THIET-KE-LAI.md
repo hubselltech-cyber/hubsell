@@ -428,7 +428,7 @@ tên khác hẳn tên sàn thì vẫn không gợi ý được); nhìn màn prod
 **Biết mà để nguyên:** chữ "· mã máy" cạnh mã sàn có dấu cách ("JUMBO-1 bịt VỊ SỮA") là luật `isStandardSku` cũ, dễ gây hiểu nhầm; ô chọn
 trên điện thoại chỉ đủ chỗ cho phần đầu mã.
 
-## 17. Khách kêu nối kho rối vì phân loại sàn đã xóa vẫn hiện (22/12/2026) — lát 1 ĐÃ LÀM trên local, CHƯA commit, CHƯA push
+## 17. Khách kêu nối kho rối vì phân loại sàn đã xóa vẫn hiện (22/12/2026) — lát 1 ĐÃ COMMIT `71759dc7` ở máy, CHƯA push
 
 Khách (gian Shopee, mới dùng kho) gửi ảnh: một sản phẩm sửa phân loại 3 lần → trang bày 15 phân loại, hộp Nối kho bắt ghép cả 15, nối xong 3 phân loại đang bán thì chip ghi "Nối 3/15" và khách không tìm lại được sản phẩm ("cái mà vừa nối 3/15 ở đâu"). Anh Trung dặn: giao diện đẹp, nhìn hiểu ngay, không dối, cái thừa thì ẩn hoặc cho vào bộ lọc riêng; đứng ở trải nghiệm thật của khách, không theo logic người viết code.
 
@@ -453,7 +453,7 @@ Chữ: mẹo của tab Sàn đã gỡ bỏ từ "listing"; trạng thái trống
 
 - Test HTTP + database local `backend/src/routes/__tests__/mappings-buckets-http-db.test.ts` (6 ca): dựng 3 đang bán + 4 đã gỡ + 1 bỏ qua.
 - Shop thử local `backend/scripts/dev-seed-noi-kho-phan-loai-da-go.ts` (5 đang bán + 10 đã gỡ, tồn sàn ảo, tồn kho thật). Soi 1280 và 1440, sáng + tối: Cần nối ghi 5 phân loại; hộp Nối kho tự ghép đủ 5; nối xong sang Đã nối, chip "Đã nối"; Sàn đã gỡ bày đúng 10 dòng cũ.
-- `tsc` hai phía sạch, eslint các tệp đã sửa sạch. CHƯA chạy `npm run build`, chưa soi màn rộng hơn 1440, chưa thử nút nối trên trang Đơn hàng bằng tay (mới có test `/lookup`), chưa xem dữ liệu thật của gian khách.
+- `tsc` + `npm run build` hai phía sạch, eslint các tệp đã sửa sạch. Chưa soi màn rộng hơn 1440, chưa thử nút nối trên trang Đơn hàng bằng tay (mới có test `/lookup`), chưa xem dữ liệu thật của gian khách.
 
 ### 17.4 Còn lại
 
