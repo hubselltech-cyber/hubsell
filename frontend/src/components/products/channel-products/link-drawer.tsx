@@ -124,7 +124,9 @@ export function LinkDrawer({
     const rank = (a: WarehouseAffinity) => (a === "exact" ? 0 : a === "near" ? 1 : a === "name" ? 2 : 3);
     /** Tìm một từ khóa → nhóm kho kèm mức giống, giống nhất lên đầu. */
     const lookup = async (term: string) => {
-      const res = await fetchProducts({ search: term, page: 1, pageSize: 60, view: "grouped" });
+      // wholeGroups: lấy ĐỦ phân loại của mẫu hàng tìm thấy. Thiếu cờ này thì tìm bằng một mã SKU chỉ ra đúng một
+      // phân loại kho → các phân loại sàn còn lại không có gì để ghép (22/12/2026).
+      const res = await fetchProducts({ search: term, page: 1, pageSize: 60, view: "grouped", wholeGroups: true });
       return groupWarehouseProducts(res.items)
         .map((g) => ({ g, aff: warehouseAffinity(unlinked, g) }))
         .sort((a, b) => rank(a.aff) - rank(b.aff));

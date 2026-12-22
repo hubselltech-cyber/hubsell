@@ -427,3 +427,36 @@ nối) + 1 gần đúng; bấm Nối thật 4 phân loại → bảng ngoài "N�
 tên khác hẳn tên sàn thì vẫn không gợi ý được); nhìn màn production; app mobile không có hộp này (khách dùng web trên điện thoại).
 **Biết mà để nguyên:** chữ "· mã máy" cạnh mã sàn có dấu cách ("JUMBO-1 bịt VỊ SỮA") là luật `isStandardSku` cũ, dễ gây hiểu nhầm; ô chọn
 trên điện thoại chỉ đủ chỗ cho phần đầu mã.
+
+## 17. Khách kêu nối kho rối vì phân loại sàn đã xóa vẫn hiện (22/12/2026) — lát 1 ĐÃ LÀM trên local, CHƯA commit, CHƯA push
+
+Khách (gian Shopee, mới dùng kho) gửi ảnh: một sản phẩm sửa phân loại 3 lần → trang bày 15 phân loại, hộp Nối kho bắt ghép cả 15, nối xong 3 phân loại đang bán thì chip ghi "Nối 3/15" và khách không tìm lại được sản phẩm ("cái mà vừa nối 3/15 ở đâu"). Anh Trung dặn: giao diện đẹp, nhìn hiểu ngay, không dối, cái thừa thì ẩn hoặc cho vào bộ lọc riêng; đứng ở trải nghiệm thật của khách, không theo logic người viết code.
+
+### 17.1 Gốc
+
+- `GET /api/mappings?bucket=…`: nhóm chọn SẢN PHẨM theo phân loại đang bán, nhưng dòng trả về là MỌI phân loại của sản phẩm (`rowWhere = baseScope`), kể cả `DELISTED` và dòng Bỏ qua. Giao diện đếm số phân loại, chip k/n, tồn sàn trên cả các dòng đó.
+- Hộp Nối kho tự tìm bằng mã SKU sàn đầu tiên. `GET /api/products?view=grouped&search=<mã>` chỉ trả phân loại kho KHỚP từ khóa → sản phẩm kho về có đúng một phân loại → các phân loại sàn còn lại không có SKU kho nào để chọn, dù khách đã đặt mã sàn trùng mã kho (đúng điều mình dặn khách làm). Lỗi này thấy khi đi thử trọn luồng trên local, khách chưa tả riêng.
+
+### 17.2 Đã làm
+
+| Chỗ | Trước | Nay |
+|---|---|---|
+| Cần nối · Đã nối · Chưa bật đồng bộ | bày mọi phân loại | chỉ phân loại ĐANG BÁN, không bị Bỏ qua (`bucketRowWhere` ở `routes/mappings.ts`) — số phân loại, chip, tồn sàn khớp với thứ khách thấy trên sàn |
+| Sàn đã gỡ | bày cả phân loại đang bán của sản phẩm có dòng đã gỡ; nút chính "Nối kho"; chip "Chưa nối"; có công tắc đồng bộ; ghi tồn cũ | chỉ phân loại đã gỡ; không mời nối (còn nối thì nút là "Gỡ nối", nối cho đơn cũ nằm trong ⋯); chip "Sàn đã gỡ" + "Còn nối k/n"; không công tắc; không ghi tồn |
+| Bỏ qua | bày mọi phân loại | chỉ phân loại khách đã bỏ qua |
+| Nối từ dòng đơn (`/mappings/lookup`) | mọi phân loại | phân loại đang bán + chính phân loại của dòng đơn (dù đã gỡ) |
+| Hộp Nối kho tìm sản phẩm kho | sản phẩm kho về thiếu phân loại | `wholeGroups=1`: từ khóa chọn mẫu hàng, trả ĐỦ phân loại của mẫu (bảng Tổng kho không đổi) |
+
+Chữ: mẹo của tab Sàn đã gỡ bỏ từ "listing"; trạng thái trống "Không có sản phẩm hay phân loại nào bị gỡ khỏi sàn."
+
+### 17.3 Kiểm
+
+- Test HTTP + database local `backend/src/routes/__tests__/mappings-buckets-http-db.test.ts` (6 ca): dựng 3 đang bán + 4 đã gỡ + 1 bỏ qua.
+- Shop thử local `backend/scripts/dev-seed-noi-kho-phan-loai-da-go.ts` (5 đang bán + 10 đã gỡ, tồn sàn ảo, tồn kho thật). Soi 1280 và 1440, sáng + tối: Cần nối ghi 5 phân loại; hộp Nối kho tự ghép đủ 5; nối xong sang Đã nối, chip "Đã nối"; Sàn đã gỡ bày đúng 10 dòng cũ.
+- `tsc` hai phía sạch, eslint các tệp đã sửa sạch. CHƯA chạy `npm run build`, chưa soi màn rộng hơn 1440, chưa thử nút nối trên trang Đơn hàng bằng tay (mới có test `/lookup`), chưa xem dữ liệu thật của gian khách.
+
+### 17.4 Còn lại
+
+1. **Nối xong kho tự nhận tồn từ sàn** (`seedInitialStockFromChannel`, mặc định SUM). Dựng lại được trên local: SKU kho tồn thật 0 nối với phân loại sàn tồn ảo 100 → kho thành 100, hộp chỉ báo "Đã nối 5 phân loại". Em đề xuất hỏi ngay trong hộp Nối kho, mặc định không lấy. **Anh chốt 22/12: "Giữ như cũ"** — không đổi mặc định, không thêm câu hỏi vào hộp. ĐỪNG đề xuất lại. Khách không muốn thì tự chọn không lấy tồn từ sàn ở Cài đặt đồng bộ (`initialStockMode = NONE`, có sẵn).
+2. **Sản phẩm mới tự có tồn an toàn + cảnh báo**: do hai số mặc định cả shop ở Cài đặt đồng bộ (giả thuyết, chưa xem gian khách). Đề xuất sửa chữ hai ô cho rõ "áp cho cả sản phẩm tạo sau".
+3. Thấy thêm, chưa đụng: cột "Bán trên" ở Tổng kho đếm cả liên kết tới phân loại sàn đã gỡ; tìm theo mã ở trang này chỉ bày phân loại khớp nên chip k/n tính trên phần khớp.

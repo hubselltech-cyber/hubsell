@@ -6,6 +6,16 @@
 
 ---
 
+## Phiên 22/12 — Khách kêu nối kho rối: trang Sản phẩm trên sàn chỉ còn bày phân loại ĐANG BÁN, hộp Nối kho tự ghép đủ phân loại — lát 1 xong trên local, CHƯA commit, CHƯA push
+
+- Anh gửi ảnh chat khách (gian Shopee mới dùng kho): sản phẩm sửa phân loại 3 lần ra 15 dòng, chip "3/15", kho nhận số lạ sau khi nối, sản phẩm mới tự có cảnh báo tồn. Anh dặn thiết kế theo mắt khách: đẹp, hiểu ngay, không dối, cái thừa ẩn hoặc vào bộ lọc riêng.
+- Gốc 1 (đã sửa): các nhóm trả về mọi phân loại kể cả sàn đã gỡ. Nay ba nhóm việc chỉ bày phân loại đang bán; Sàn đã gỡ chỉ bày phân loại đã gỡ, không mời nối, không công tắc, không ghi tồn cũ; Bỏ qua chỉ bày dòng bỏ qua; nối từ dòng đơn bày phân loại đang bán + phân loại của chính dòng đơn. [backend/src/routes/mappings.ts](backend/src/routes/mappings.ts) `bucketRowWhere`, [channel-products-page.tsx](frontend/src/components/products/channel-products/channel-products-page.tsx).
+- Gốc 2 (thấy khi đi thử trọn luồng, đã sửa): hộp Nối kho tìm bằng một mã SKU nên sản phẩm kho về thiếu phân loại, khách trùng mã vẫn chỉ ghép được 1 dòng. Thêm `wholeGroups=1` cho `GET /api/products` (chỉ hộp Nối kho dùng).
+- Kiểm: test mới `mappings-buckets-http-db.test.ts` 6 ca đạt; shop thử `scripts/dev-seed-noi-kho-phan-loai-da-go.ts`; soi local 1280 + 1440, sáng + tối; `tsc` hai phía + eslint tệp sửa sạch. CHƯA `npm run build`, chưa soi rộng hơn 1440, chưa bấm thử nút nối trên trang Đơn hàng, chưa xem số thật của gian khách.
+- Nối xong kho tự nhận tồn từ sàn (dựng lại được trên local, 0 → 100): em đề xuất hỏi trong hộp, mặc định không lấy → anh chốt 22/12 "Giữ như cũ", không đổi gì, đừng đề xuất lại. Khách không muốn thì chọn không lấy tồn từ sàn ở Cài đặt đồng bộ.
+- ⏳ Chờ anh (docs mục 17.4): chữ hai ô mặc định tồn an toàn / ngưỡng cảnh báo ở Cài đặt đồng bộ (giả thuyết, cần khách xem hai ô đó).
+- Chi tiết: [docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md](docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md) mục 17.
+
 ## Phiên 21/12 (7) — Nạp lịch sử đơn Shopee + Lazada không còn lặng lẽ mất đơn khi vượt trần trang; worker không hạ cờ khi đọc chưa đủ — mã + test xong, commit ở máy, CHƯA push, CHƯA chạy gian thật, không đụng production
 
 - Cùng gốc với lỗi TikTok phiên (5): lấy trần số trang làm chốt chặn vòng lặp, chạm là bỏ; worker coi "không lỗi" là "đủ". Shopee trần 100 trang × 100 đơn cho cả lượt 90 ngày (gian trên khoảng 111 đơn / ngày mất phần cũ nhất); Lazada 100 × 100 một lượt và gom hết vào RAM.

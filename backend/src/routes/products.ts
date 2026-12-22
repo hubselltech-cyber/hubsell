@@ -257,6 +257,13 @@ router.get("/", async (req: AuthRequest, res, next) => {
           }
         : {}),
     };
+    // ?wholeGroups=1 (22/12/2026, hộp Nối kho ở trang Sản phẩm trên sàn): từ khóa chỉ dùng để CHỌN mẫu hàng,
+    // còn dòng trả về là MỌI phân loại của các mẫu đó. Mặc định (bảng Tổng kho) chỉ trả phân loại khớp từ khóa.
+    // Lý do: hộp Nối kho tự tìm bằng mã SKU sàn đầu tiên ("SET3NOEL-5-8kg") → kho chỉ trả đúng MỘT phân loại
+    // trùng mã → 4 phân loại còn lại không có SKU kho nào để chọn, dù khách đã đặt mã sàn trùng mã kho.
+    const wholeGroups = req.query.wholeGroups === "1" && req.query.view === "grouped";
+    const groupRowWhere: Prisma.ProductWhereInput = wholeGroups ? (({ OR: _search, ...rest }) => rest)(where) : where;
+
     // Tóm tắt liên kết sàn cho cột "Bán trên" của hub Hàng hóa — mỗi dòng
     // vài chip nhỏ; bấm chip là hộp nhỏ từng gian dựng từ chính dữ liệu này (route chi tiết
     // /:id/channel-links của dòng bung cũ đã gỡ 05/11/2026 cùng dòng bung).
@@ -299,7 +306,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
         ? prisma.product
             .findMany({
               where: {
-                AND: [where, { OR: [{ groupKey: { in: grouped.keys } }, { id: { in: grouped.keys } }] }],
+                AND: [groupRowWhere, { OR: [{ groupKey: { in: grouped.keys } }, { id: { in: grouped.keys } }] }],
               },
               include,
             })

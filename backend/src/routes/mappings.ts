@@ -114,8 +114,9 @@ router.get("/", async (req: AuthRequest, res, next) => {
             pageSize
           )
         : null;
-    // Có bucket: dòng trả về là MỌI phân loại của sản phẩm (không lọc linked/status) để chip k/n đúng.
-    const rowWhere: Prisma.ChannelProductWhereInput = bucket ? baseScope : where;
+    // Có bucket: dòng trả về là mọi phân loại THUỘC ĐÚNG NHÓM ĐÓ của sản phẩm (kể cả dòng đã nối, để chip k/n
+    // đúng) — xem bucketRowWhere.
+    const rowWhere: Prisma.ChannelProductWhereInput = bucket ? { ...baseScope, ...bucketRowWhere(bucket) } : where;
     const bucketCounts = bucket
       ? await countChannelProductGroupBuckets(req.ownerId!, req.allowedChannelIds ?? null, {
           channelName,
@@ -366,6 +367,29 @@ interface GroupFilter {
 
 function parseBucket(v: unknown): GroupBucket | null {
   return v === "queue" || v === "linked" || v === "syncOff" || v === "delisted" || v === "ignored" ? v : null;
+}
+
+/**
+ * PHÂN LOẠI NÀO ĐƯỢC BÀY TRONG MỘT NHÓM (22/12/2026). Phải cùng luật với điều kiện chọn SẢN PHẨM của nhóm đó
+ * ở groupSql — trước đây nhóm chọn theo phân loại đang bán nhưng dòng trả về là MỌI phân loại, kể cả cái sàn
+ * đã gỡ. Khách sửa phân loại trên Shopee 3 lần → mở "Cần nối" thấy 15 dòng (10 dòng đã xóa trên sàn), nối đủ
+ * 3 phân loại đang bán mà chip vẫn ghi "Nối 3/15", hộp Nối kho bắt ghép cả dòng đã xóa (khách: "trên sàn 1 sản
+ * phẩm … giờ đẻ ra 1 đống SKU mà nó không tự khớp với cái nào đang bán").
+ *   · Ba nhóm VIỆC (Cần nối · Đã nối · Chưa bật đồng bộ): chỉ phân loại ĐANG BÁN và không bị Bỏ qua — đúng thứ
+ *     khách đang thấy trên sàn. Số phân loại, chip k/n, tồn sàn cộng lại đều tính trên các dòng này.
+ *   · Sàn đã gỡ: chỉ phân loại đã gỡ (sản phẩm còn bán nhưng xóa vài phân loại thì ở đây chỉ hiện các phân
+ *     loại đã xóa). Đây là "bộ lọc riêng" cho thứ khách không cần khi nối.
+ *   · Bỏ qua: chỉ phân loại khách đã bỏ qua.
+ */
+export function bucketRowWhere(bucket: GroupBucket): Prisma.ChannelProductWhereInput {
+  switch (bucket) {
+    case "delisted":
+      return { status: "DELISTED" };
+    case "ignored":
+      return { ignoredAt: { not: null } };
+    default:
+      return { status: "ACTIVE", ignoredAt: null };
+  }
 }
 
 /** Khóa nhóm = gian × id sản phẩm sàn (dòng không có externalId đứng một mình theo id). */
@@ -943,7 +967,9 @@ router.get("/auto-match/preview", async (req: AuthRequest, res, next) => {
 
 /**
  * GET /api/mappings/lookup?channelId=&sku= — tìm SẢN PHẨM sàn chứa phân loại (gian, mã sàn) — dùng cho
- * "Nối ngay trên đơn hàng": từ dòng đơn chưa nối mở đúng ngăn kéo. Trả mọi phân loại của sản phẩm đó.
+ * "Nối ngay trên đơn hàng": từ dòng đơn chưa nối mở đúng ngăn kéo. Trả các phân loại ĐANG BÁN của sản phẩm đó
+ * + chính phân loại của dòng đơn (đơn cũ có thể mang phân loại sàn đã gỡ — khách bấm từ dòng đó thì phải thấy
+ * nó để nối). Phân loại đã gỡ KHÁC thì không bày: cùng luật với trang Sản phẩm trên sàn (bucketRowWhere).
  */
 router.get("/lookup", async (req: AuthRequest, res, next) => {
   try {
@@ -963,10 +989,15 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
     }
     const itemId = channelItemId(hit.externalId);
     const items = await prisma.channelProduct.findMany({
-      where: {
-        channelId,
-        ...(itemId ? { OR: [{ externalId: itemId }, { externalId: { startsWith: `${itemId}-` } }] } : { id: hit.id }),
-      },
+      where: itemId
+        ? {
+            channelId,
+            AND: [
+              { OR: [{ externalId: itemId }, { externalId: { startsWith: `${itemId}-` } }] },
+              { OR: [{ status: "ACTIVE" }, { id: hit.id }] },
+            ],
+          }
+        : { channelId, id: hit.id },
       include: INCLUDE,
       orderBy: [{ variantName: "asc" }, { channelSku: "asc" }],
     });

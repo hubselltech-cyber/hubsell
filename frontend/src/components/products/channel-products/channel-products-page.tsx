@@ -87,7 +87,9 @@ const BUCKETS: { key: ChannelProductBucket; label: string; hint: string }[] = [
   // Hàng đợi việc THỨ HAI (anh Trung 28/11: "thêm bộ lọc Chưa bật đồng bộ để còn biết thực hiện sau mỗi lần liên
   // kết"): đứng ngay sau Đã nối — nối trước, đồng bộ sau. Bật xong là sản phẩm rời nhóm này.
   { key: "syncOff", label: "Chưa bật đồng bộ", hint: "Đã nối về Tổng kho nhưng còn phân loại đang tắt đồng bộ tồn — bật công tắc để tồn trên sàn đi theo kho" },
-  { key: "delisted", label: "Sàn đã gỡ", hint: "Listing không còn trên sàn — không cần nối" },
+  // Nơi cất thứ khách KHÔNG cần khi nối (22/12/2026): sản phẩm sàn đã gỡ VÀ phân loại đã xóa của sản phẩm còn bán.
+  // Ba nhóm việc phía trước chỉ bày phân loại đang bán — khớp với thứ khách thấy trên sàn.
+  { key: "delisted", label: "Sàn đã gỡ", hint: "Sản phẩm và phân loại đã xóa hoặc ẩn trên sàn — không cần nối. Các nhóm khác chỉ hiện phân loại đang bán." },
   { key: "ignored", label: "Bỏ qua", hint: "Bạn chọn không quản tồn (quà tặng, combo…) — vẫn nhận đơn" },
 ];
 const PAGE_SIZES = [20, 50, 100];
@@ -261,6 +263,8 @@ export function ChannelProductsPage({
    */
   function primaryOf(g: ChannelGroup): { label: string; kind: "drawer" | "unignore" | "none" } {
     if (bucket === "ignored") return { label: "Bỏ cờ bỏ qua", kind: "unignore" };
+    // Sàn đã gỡ: không có việc gì phải làm → không mời "Nối kho". Còn nối thì nút là "Gỡ nối"; nối (cho đơn cũ) nằm trong ⋯.
+    if (bucket === "delisted") return { label: "", kind: "none" };
     if (g.status === "linked") return { label: "", kind: "none" };
     if (g.status === "partial") return { label: "Nối nốt", kind: "drawer" };
     return { label: "Nối kho", kind: "drawer" };
@@ -393,7 +397,7 @@ export function ChannelProductsPage({
               <EyeOff className="size-4" /> Bỏ qua
             </Button>
           )}
-          {selectedGroups.some((g) => g.linkedCount > 0) && (
+          {bucket !== "delisted" && selectedGroups.some((g) => g.linkedCount > 0) && (
             <>
               <Button
                 size="sm"
@@ -437,7 +441,7 @@ export function ChannelProductsPage({
                     : bucket === "syncOff"
                       ? "Mọi phân loại đã nối đều đang đồng bộ tồn. 🎉"
                       : bucket === "delisted"
-                      ? "Không có listing nào bị sàn gỡ."
+                      ? "Không có sản phẩm hay phân loại nào bị gỡ khỏi sàn."
                       : "Chưa bỏ qua sản phẩm nào."}
             </p>
             {bucket === "queue" && !debounced && (buckets?.linked ?? 0) === 0 && (
@@ -461,7 +465,7 @@ export function ChannelProductsPage({
                   </th>
                   <th className="px-2 py-2.5 font-medium">Sản phẩm trên sàn</th>
                   <th className="w-[72px] px-2 py-2.5 text-right font-medium">Phân loại</th>
-                  <th className="w-36 px-2 py-2.5 text-right font-medium">Giá · Tồn sàn</th>
+                  <th className="w-36 px-2 py-2.5 text-right font-medium">{bucket === "delisted" ? "Giá" : "Giá · Tồn sàn"}</th>
                   {/* THỨ TỰ: kết nối trước, đồng bộ sau (anh Trung 06/11) — đúng trình tự khách làm: nối xong mới bật.
                       Cột Trạng thái rộng 144px vì ở dòng phân loại nó chứa mã SKU kho đã nối + số có thể bán. */}
                   <th className="w-36 px-2 py-2.5 font-medium">Trạng thái</th>
@@ -483,6 +487,7 @@ export function ChannelProductsPage({
                     <GroupRows
                       key={g.key}
                       g={g}
+                      delistedView={bucket === "delisted"}
                       open={open}
                       checked={selected.has(g.key)}
                       onCheck={() => setSelected((s) => toggleSet(s, g.key))}
@@ -539,7 +544,8 @@ export function ChannelProductsPage({
                                     setDrawerGroup(g);
                                   }}
                                 >
-                                  <Link2 className="size-4 text-slate-500" /> {g.status === "linked" ? "Xem / đổi liên kết" : "Nối kho…"}
+                                  <Link2 className="size-4 text-slate-500" />{" "}
+                                  {g.status === "linked" ? "Xem / đổi liên kết" : bucket === "delisted" ? "Nối kho (cho đơn cũ)…" : "Nối kho…"}
                                 </button>
                               )}
                               {g.ignored ? (
@@ -667,8 +673,25 @@ export function ChannelProductsPage({
   );
 }
 
-function StatusChip({ g }: { g: ChannelGroup }) {
+function StatusChip({ g, delistedView }: { g: ChannelGroup; delistedView: boolean }) {
   const base = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium";
+  // Tab Sàn đã gỡ: không ghi "Chưa nối" / "Nối k/n" (đọc lên như việc còn nợ, trong khi thứ đã gỡ thì không cần nối).
+  // Chỉ nói thêm khi CÒN nối về kho, vì đó là thứ khách có thể muốn gỡ cho gọn.
+  if (delistedView) {
+    return (
+      <span className="flex flex-wrap gap-1">
+        <span className={cn(base, "border-rose-200 bg-rose-50 text-rose-700")}>Sàn đã gỡ</span>
+        {g.linkedCount > 0 && (
+          <span
+            className={cn(base, "border-slate-200 bg-slate-50 text-slate-700")}
+            title={`${g.linkedCount}/${g.total} phân loại đã gỡ vẫn đang nối SKU kho. Để vậy không sao; muốn gọn thì bấm Gỡ nối.`}
+          >
+            Còn nối {g.linkedCount}/{g.total}
+          </span>
+        )}
+      </span>
+    );
+  }
   return (
     <span className="flex flex-wrap gap-1">
       {g.status === "linked" ? (
@@ -691,6 +714,7 @@ function StatusChip({ g }: { g: ChannelGroup }) {
 
 function GroupRows({
   g,
+  delistedView,
   open,
   checked,
   onCheck,
@@ -703,6 +727,8 @@ function GroupRows({
   action,
 }: {
   g: ChannelGroup;
+  /** Đang ở tab Sàn đã gỡ: không có công tắc đồng bộ tồn (sàn không còn chỗ nhận số), không chữ "chưa nối". */
+  delistedView: boolean;
   open: boolean;
   checked: boolean;
   onCheck: () => void;
@@ -770,17 +796,18 @@ function GroupRows({
               <Money value={g.minPrice} /> – <Money value={g.maxPrice} />
             </span>
           )}
-          <div className={TEXT_SUB}>tồn {g.totalStock == null ? "—" : formatNumber(g.totalStock)}</div>
+          {/* Sàn đã gỡ: không ghi tồn — đó là số cũ lúc còn bán, sàn không còn chỗ chứa số này. */}
+          {!delistedView && <div className={TEXT_SUB}>tồn {g.totalStock == null ? "—" : formatNumber(g.totalStock)}</div>}
         </td>
         <td className="px-2 py-2.5">
-          <StatusChip g={g} />
+          <StatusChip g={g} delistedView={delistedView} />
         </td>
         <td className="px-2 py-2.5">
           {/* Công tắc CẤP SẢN PHẨM = bật / tắt mọi phân loại ĐÃ NỐI của sản phẩm. Bật một phần → ghi "k/n",
               bấm là bật nốt. Chưa nối phân loại nào thì chưa có gì để điều khiển — vẫn vẽ công tắc (khóa) thay
               cho dấu "—": anh Trung 19/11 nhìn dấu gạch ở tab Cần nối tưởng sản phẩm cha KHÔNG có công tắc,
               phải bật từng phân loại. Bọc span vì nút đang khóa không tự hiện chú thích khi rê chuột. */}
-          {g.linkedCount === 0 ? (
+          {delistedView ? null : g.linkedCount === 0 ? (
             <span className="inline-flex" title="Nối kho trước. Nối xong, bật công tắc này là bật đồng bộ tồn cho mọi phân loại của sản phẩm.">
               <Switch checked={false} disabled aria-label={`Đồng bộ tồn của ${g.title} — nối kho trước rồi mới bật được`} />
             </span>
@@ -830,7 +857,7 @@ function GroupRows({
             <td />
             <td className="px-2 py-1.5 text-right tabular-nums">
               <Money value={Number(r.price) || 0} />
-              <div className={TEXT_SUB}>tồn {r.channelStock ?? "—"}</div>
+              {!delistedView && <div className={TEXT_SUB}>tồn {r.channelStock ?? "—"}</div>}
             </td>
             {/* Cột TRẠNG THÁI của phân loại = đã nối về SKU kho nào (dòng trên) + số có thể bán của SKU đó (dòng
                 dưới — con số sàn nhận khi bật đồng bộ). Hai dòng vì cột chỉ 144px. */}
@@ -845,17 +872,21 @@ function GroupRows({
                   >
                     {r.product.skuCode}
                   </span>
-                  <span className={cn(TEXT_SUB, "block truncate")} title="Số có thể bán của SKU kho (tồn − đang giữ − tồn an toàn) — con số sàn nhận khi bật đồng bộ">
-                    có thể bán {formatNumber(r.product.availableToSell ?? r.product.quantityInStock)}
-                  </span>
+                  {delistedView ? (
+                    <span className={cn(TEXT_SUB, "block truncate")}>còn nối kho</span>
+                  ) : (
+                    <span className={cn(TEXT_SUB, "block truncate")} title="Số có thể bán của SKU kho (tồn − đang giữ − tồn an toàn) — con số sàn nhận khi bật đồng bộ">
+                      có thể bán {formatNumber(r.product.availableToSell ?? r.product.quantityInStock)}
+                    </span>
+                  )}
                 </>
               ) : (
-                <span className={TEXT_SUB}>chưa nối{r.status === "DELISTED" ? " · sàn đã gỡ" : ""}</span>
+                <span className={TEXT_SUB}>{delistedView ? "đã gỡ trên sàn" : "chưa nối"}</span>
               )}
             </td>
             {/* Công tắc CỦA PHÂN LOẠI — đứng SAU cột kết nối: nối rồi mới có công tắc. */}
             <td className="px-2 py-1.5">
-              {r.product && (
+              {r.product && !delistedView && (
                 <Switch
                   checked={isStockSyncOn(r)}
                   disabled={syncBusy}

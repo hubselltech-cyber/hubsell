@@ -1894,6 +1894,8 @@ export function fetchProducts(params: {
   stock?: "out";
   /** Kèm số Chờ giao từng mã (thêm một câu SQL — chỉ bảng Tổng kho xin). */
   awaiting?: boolean;
+  /** Chỉ với view "grouped": từ khóa chọn MẪU hàng, dòng trả về là mọi phân loại của mẫu (hộp Nối kho). */
+  wholeGroups?: boolean;
 }) {
   const qs = new URLSearchParams();
   if (params.page) qs.set("page", String(params.page));
@@ -1904,6 +1906,7 @@ export function fetchProducts(params: {
   if (params.view) qs.set("view", params.view);
   if (params.stock) qs.set("stock", params.stock);
   if (params.awaiting) qs.set("awaiting", "1");
+  if (params.wholeGroups) qs.set("wholeGroups", "1");
   return apiFetch<ProductListResponse>(`/api/products?${qs.toString()}`);
 }
 
