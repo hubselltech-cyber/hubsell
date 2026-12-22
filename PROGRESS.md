@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 22/12 (3) — Nối kho làm nốt: sản phẩm mới tự có cảnh báo tồn / tồn an toàn — nói rõ số mặc định cả shop ngay ở Tổng kho; xong trên local, CHƯA commit
+## Phiên 22/12 (3) — Nối kho làm nốt: sản phẩm mới tự có cảnh báo tồn / tồn an toàn — nói rõ số mặc định cả shop ngay ở Tổng kho; web LIVE `a62fb1ae` 10:38 22/12 (máy chủ giữ `07524570` vì lần push này không đổi mã `backend/`)
 
 - Anh: "Còn phần nào chưa sửa thì làm nốt". Rà sáu ý khách kêu: bốn ý đã LIVE, một ý anh chốt giữ như cũ, còn ý "sản phẩm mới tự có cảnh báo, Có thể bán = 0".
 - Gốc (đọc mã + dựng lại local, chưa xem gian khách): SKU chưa cài riêng ăn theo hai số mặc định cả shop, mà hai số đó chỉ sửa được trong hộp "Đồng bộ tồn theo gian" ở trang Sản phẩm trên sàn; đứng ở Tổng kho không có gì chỉ tới.

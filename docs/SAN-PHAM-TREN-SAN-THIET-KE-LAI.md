@@ -476,7 +476,7 @@ Hệ quả đi kèm: app mobile đọc cùng `channelLinks` nên trạng thái n
 
 Kiểm: test `mappings-buckets-http-db.test.ts` 8 ca đạt (thêm ca Bán trên + ca tìm kiếm); `tsc` + `npm run build` hai phía sạch; soi local 1440 sáng + 1280 tối (hộp Bán trên nằm trọn trong màn 1280): Tổng kho SKU có 1 liên kết đang bán + 1 đã gỡ ghi "Shopee ×1", hộp ghi "Đang bán trên 1 gian" + dòng liên kết cũ; SKU chỉ còn liên kết đã gỡ ghi "Chưa nối"; tìm `VAYYEM-1` ở Cần nối ra sản phẩm với 3 phân loại, chip "Nối 1/3". Chưa đo câu SQL tìm kiếm trên gian lớn (từ khóa nay nằm ở HAVING: nặng ngang lượt mở trang không gõ gì, không nặng hơn).
 
-### 17.6 Làm nốt 22/12 (anh: "Còn phần nào chưa sửa thì làm nốt") — xong trên local, CHƯA commit
+### 17.6 Làm nốt 22/12 (anh: "Còn phần nào chưa sửa thì làm nốt" → "Commit rồi push") — web LIVE `a62fb1ae` 10:38 22/12 (tệp JS app.hubsell.vn đã có chữ mới). Máy chủ vẫn báo `07524570`: lần push này không đổi tệp nào dưới `backend/` nên Render (rootDir `backend`) không dựng lại — đúng, không thiếu gì
 
 **Rà lại từng ý khách kêu:**
 
