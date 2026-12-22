@@ -428,7 +428,7 @@ tên khác hẳn tên sàn thì vẫn không gợi ý được); nhìn màn prod
 **Biết mà để nguyên:** chữ "· mã máy" cạnh mã sàn có dấu cách ("JUMBO-1 bịt VỊ SỮA") là luật `isStandardSku` cũ, dễ gây hiểu nhầm; ô chọn
 trên điện thoại chỉ đủ chỗ cho phần đầu mã.
 
-## 17. Khách kêu nối kho rối vì phân loại sàn đã xóa vẫn hiện (22/12/2026) — lát 1 LIVE 22/12 `cad0c41a` (push ~10:15; `/health` trả `cad0c41a` lúc 10:17, tệp JS trên app.hubsell.vn đã có mã mới); lát 2 + 3 (mục 17.5) xong trên local, CHƯA commit
+## 17. Khách kêu nối kho rối vì phân loại sàn đã xóa vẫn hiện (22/12/2026) — lát 1 LIVE 22/12 `cad0c41a` (push ~10:15; `/health` trả `cad0c41a` lúc 10:17, tệp JS trên app.hubsell.vn đã có mã mới); phần làm tiếp (mục 17.5) LIVE 22/12 `07524570` (push 10:23, `/health` 10:25, tệp JS app.hubsell.vn có mã mới 10:25)
 
 Khách (gian Shopee, mới dùng kho) gửi ảnh: một sản phẩm sửa phân loại 3 lần → trang bày 15 phân loại, hộp Nối kho bắt ghép cả 15, nối xong 3 phân loại đang bán thì chip ghi "Nối 3/15" và khách không tìm lại được sản phẩm ("cái mà vừa nối 3/15 ở đâu"). Anh Trung dặn: giao diện đẹp, nhìn hiểu ngay, không dối, cái thừa thì ẩn hoặc cho vào bộ lọc riêng; đứng ở trải nghiệm thật của khách, không theo logic người viết code.
 
@@ -462,7 +462,7 @@ Chữ: mẹo của tab Sàn đã gỡ bỏ từ "listing"; trạng thái trống
 3. ~~Cột "Bán trên" ở Tổng kho đếm cả liên kết tới phân loại sàn đã gỡ; tìm theo mã chỉ bày phân loại khớp~~ → đã làm, mục 17.5.
 4. Chưa đo: sau khi khách xóa phân loại trên sàn, bao lâu thì dòng cũ được đánh dấu đã gỡ (phải chờ lượt kéo danh mục kế, hoặc khách bấm "Lấy sản phẩm mới từ sàn").
 
-### 17.5 Làm tiếp 22/12 (anh: "Push lát 1 đi rồi làm tiếp") — xong trên local, CHƯA commit
+### 17.5 Làm tiếp 22/12 (anh: "Push lát 1 đi rồi làm tiếp" → "Commit rồi push") — LIVE `07524570` 10:25 22/12
 
 | Chỗ | Trước | Nay |
 |---|---|---|

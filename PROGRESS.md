@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 22/12 (2) — Nối kho làm tiếp: lát 1 LIVE `cad0c41a`; cột "Bán trên" ở Tổng kho hết đếm phân loại sàn đã gỡ + tìm kiếm chọn theo sản phẩm — xong trên local, CHƯA commit
+## Phiên 22/12 (2) — Nối kho làm tiếp: lát 1 LIVE `cad0c41a`; cột "Bán trên" ở Tổng kho hết đếm phân loại sàn đã gỡ + tìm kiếm chọn theo sản phẩm — LIVE `07524570` 10:25 22/12 (anh: "Commit rồi push")
 
 - Anh: "Push lát 1 đi rồi làm tiếp". Push ~10:15 22/12 (6 commit, phần mã chỉ 6 tệp của lát 1). `/health` trả `cad0c41a` lúc 10:17; tệp JS trên app.hubsell.vn đã có mã mới. Chưa đăng nhập xem màn production, chưa xem gian khách.
 - Tổng kho › "Bán trên": `channelLinks` chỉ gồm phân loại sàn đang bán, `stockMismatch` / `hasSyncAlert` tính trên đó, liên kết cũ đếm riêng `delistedLinkCount` (một dòng mờ ở chân hộp). Tiêu đề hộp đếm số GIAN thật. Lý do không xóa được SKU chỉ rõ nơi gỡ nối. [backend/src/routes/products.ts](backend/src/routes/products.ts), [channel-links-popover.tsx](frontend/src/components/products/channel-links-popover.tsx).
