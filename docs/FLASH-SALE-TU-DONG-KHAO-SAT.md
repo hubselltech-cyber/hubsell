@@ -10,7 +10,7 @@
 
 | Sàn | Có API tạo Flash Sale của shop? | App Hubsell gọi được? | Mức chắc |
 | --- | --- | --- | --- |
-| **Shopee** | CÓ — mô-đun `ShopFlashSale`, 11 lệnh (ra 19/09/2024) | Tài liệu ghi loại app được gọi gồm **ERP System** (loại của app Hubsell 2040029) | Đã đọc tài liệu chính thức từng lệnh. CHƯA gọi thử trên gian thật. |
+| **Shopee** | CÓ — mô-đun `ShopFlashSale`, 11 lệnh (ra 19/09/2024) | Tài liệu ghi loại app được gọi gồm **ERP System** (loại của app Hubsell 2040029) | Đã đọc tài liệu từng lệnh. **21/12 đã gọi thật 3 lệnh ĐỌC trên DarkMan + ANO: chạy được** (mục 7.2). Lệnh ghi chưa thử. |
 | **TikTok Shop** | CÓ — `Create Promotion Activity` với `activity_type = FLASHSALE`, kèm lệnh **Republish** (07/2026) để chạy lại đợt đã hết | Cần scope **Promotion Modify**. Theo ghi chú 16/09 app mới bật **Promotion Information** (chỉ đọc) → phải bật thêm, gian muốn dùng phải Kết nối lại | Đã đọc tài liệu chính thức. CHƯA xem lại Console, CHƯA gọi thử. |
 | **Lazada** | CÓ — nhóm `Store Flash Sale API`, 6 lệnh, có máy chủ Việt Nam (tài liệu sửa lần cuối 18/05/2026) | CHƯA RÕ — tài liệu không ghi loại app / gói quyền, không có bảng mã lỗi, không ghi giới hạn | Mỏng nhất trong ba sàn. Phải gọi thử mới biết. |
 
@@ -162,6 +162,113 @@ CHỈ gọi lệnh đọc của sàn + SELECT database; không tạo / sửa / x
 
 Đã kiểm ở máy: kiểm kiểu TypeScript sạch; chạy không tham số in hướng dẫn; chạy với gian không tồn tại báo "không thấy gian". Chưa kiểm: mọi lệnh gọi sàn (hình dạng dữ liệu trả về viết theo tài liệu — tên trường có thể lệch, lượt chạy đầu sẽ lộ).
 
+### 7.2 Kết quả lượt đo đầu — Shopee, hai gian nhà DarkMan + ANO (21/12/2026 ~10:35, anh: "DarkMan + ANO")
+
+Chạy trên Render Shell worker (bản `d415359`), bản rút gọn chỉ có phần Shopee của script, chuyển tay lên máy rồi xóa sau khi chạy (cây mã trên máy worker sạch lại). Không push. 23 lệnh đọc, không lệnh nào lỗi.
+
+| Giả thuyết | Kết quả | Mức chắc |
+| --- | --- | --- |
+| **G1** app 2040029 gọi được mô-đun ShopFlashSale ở VN | **ĐẠT.** `get_time_slot_id`, `get_item_criteria`, `get_shop_flash_sale_list` đều trả kết quả ở cả hai gian | Đo thật (lệnh đọc). Lệnh GHI chưa thử |
+| **G2** số khung / ngày | **8 khung / ngày thường, phủ kín 24 giờ:** 00–02, 02–09, 09–12, 12–15, 15–17, 17–19, 19–21, 21–24. Ngày 25/12 có **12 khung** | Đo thật, 7 ngày tới |
+| **G2** lấy xa được bao nhiêu | Xin 30 hay 90 ngày đều chỉ trả **133 khung, xa nhất 05/01/2027 = 15,4 ngày tới** → qua API KHÔNG tạo sẵn "cả tháng" được, tối đa ~15 ngày | Đo thật |
+| **G7** mã khung có chung giữa các gian | **CÓ.** 60 / 60 `timeslot_id` của 7 ngày giống hệt nhau giữa hai gian → hỏi khung một lần cho cả hệ thống | Đo thật trên 2 gian cùng chủ; chưa thử gian khác ngành hàng |
+| **G2** trần sản phẩm mỗi đợt | CHƯA ĐO — hai gian không có đợt nào | — |
+| **G3** tồn khuyến mãi so với `seller_stock` | CHƯA ĐO — `get_shop_flash_sale_list` ±30 ngày trả tổng 0 ở cả hai gian | — |
+| **G4** mã khuyến mãi trên dòng đơn | CHƯA ĐO — cùng lý do | — |
+
+Điều kiện sản phẩm (`get_item_criteria`, hai gian giống nhau, 2 bộ):
+
+| | Bộ 39 | Bộ 4 |
+| --- | --- | --- |
+| Sao tối thiểu | 4 | không giới hạn |
+| Không hàng đặt trước | có | có |
+| Số ngày chuẩn bị tối đa | 2 | không giới hạn |
+| Tồn khuyến mãi | 5 – 10.000 | 1 – 1.000 |
+| Mức giảm | 5 % – 90 % | 5 % – 90 % |
+| Số ngày không lặp lại, lượt thích, đơn 30 ngày, giá trần / sàn | không giới hạn | không giới hạn |
+
+Trường `need_lowest_price` (thấp hơn giá thấp nhất 7 ngày) không thấy trong dòng in ra. Chưa biết bộ nào áp cho ngành nào (script chỉ in số cặp ngành, không in bảng ghép).
+
+**Hệ quả cho thiết kế:**
+- Giả định "6 khung / ngày" ở mục 9 thấp hơn thật: thật là 8 (ngày sale 12) → số tải ở mục 9 nhân 1,33 (mốc thiết kế ≈ 1,6 triệu lệnh / ngày; 1 triệu gian ≈ 16 triệu / ngày ≈ 185 / giây). Kết luận mục 9 không đổi.
+- "Không lặp lại cùng sản phẩm trong N ngày" đang không giới hạn → một sản phẩm chạy được liên tục mọi khung; không cần xoay vòng sản phẩm như ShipXanh làm (họ xoay vì trần 10 sản phẩm / đợt — trần này mình chưa đo).
+- Ngày sale có thêm khung (25/12: 12 khung) → lịch khung phải đọc từ sàn mỗi ngày, không viết cứng 8 khung.
+
+**Còn phải đo trước lát 1:** G3 (quan trọng nhất, quyết định cách tính tồn khuyến mãi và có đụng bước đối soát đẩy tồn không) + trần sản phẩm mỗi đợt → cần MỘT gian Shopee đang có đợt Flash Sale của Shop sắp chạy. Cách gọn nhất: anh tạo tay một đợt trên Kênh người bán của DarkMan (một sản phẩm, một khung sắp tới), em chạy lại script. G4 cần thêm một đơn bán trong khung đó.
+
+### 7.3 Lượt đo thứ hai — tồn khuyến mãi (G3) trên DarkMan (22/12/2026 ~09:40, anh: "Em kiểm tra đi anh cài flashsale shop darkman rồi")
+
+Anh tạo tay trên Kênh người bán một đợt Flash Sale của Shop: khung **12:00–15:00 ngày 22/12**, 6 sản phẩm / 17 phân loại, lúc đo đợt đang ở trạng thái SẮP chạy. Chạy bản script đủ đã có trên production (`8aa2f490`) + một đoạn chỉ đọc lấy tồn của các phân loại đang bật. Chỉ lệnh đọc; tệp tạm trên máy worker đã xóa.
+
+> ⚠️ **Lượt đo này chụp lúc anh CÀI DỞ** (anh, 22/12 ~09:50: "Đang cài lại em ạ. Lúc nãy chưa cài số lượng"). Các số tồn khuyến mãi dưới đây là số lúc chưa nhập số lượng, và mục "phân loại tắt không nhất quán" nhiều khả năng chỉ là trạng thái cài dở, CHƯA phải luật của sàn. Quan hệ `seller_stock` = available + reserved đúng trên cả 4 dòng đo được, nhưng phải ĐO LẠI sau khi anh cài xong rồi mới coi là kết luận.
+
+**Số đo — phân loại ĐANG BẬT trong đợt (`status = 1`):**
+
+| Phân loại | Tồn khuyến mãi của đợt | `total_reserved_stock` | `total_available_stock` | `seller_stock` | Hubsell đang giữ (`channelStock`) |
+| --- | --- | --- | --- | --- | --- |
+| 4343473218 – …787 | 10 | 10 | 60 | **70** | 70 |
+| 4343473218 – …789 | 3 | 3 | 3 | **6** | 6 |
+| 6586683139 – …907 | 5 | 5 | 50 | **55** | — |
+| 6586683139 – …908 | — | 5 | 12 | **17** | — |
+
+**Kết luận G3: `seller_stock` = tồn bán thường + tồn sàn đang giữ cho đợt.** Sàn KHÔNG trừ tồn khuyến mãi ra khỏi `seller_stock`; nó chỉ chuyển phần đó từ "available" sang "reserved". Bước đối soát đẩy tồn của Hubsell (`verifyStockPush`, so với tổng `seller_stock`) vì vậy **không bị lệch** khi gian có Flash Sale — số Hubsell đang giữ khớp `seller_stock` ở cả hai dòng có đối chiếu. Mối lo ở bảng G3 (khách dùng ShipXanh tạo Flash Sale + Hubsell đẩy tồn bị báo lệch) không xảy ra ở lệnh đọc.
+
+Ghi thêm:
+- Trường `stock` trong `get_shop_flash_sale_items` = `total_available_stock` (tồn bán giá thường còn lại), không phải tổng tồn.
+- Tồn bị giữ ngay từ lúc đợt còn SẮP chạy (đo trước giờ chạy hơn 2 giờ) → đúng như bài ShipXanh: tạo sẵn nhiều đợt thì tồn bị giữ nhân lên. Tạo cuốn chiếu là đúng hướng.
+- **Phân loại TẮT trong đợt (`status = 0`) không nhất quán:** …452 có tồn khuyến mãi 7 nhưng sàn giữ 0; …455 có tồn khuyến mãi 4 và sàn vẫn giữ 4. Chưa hiểu luật → khi làm tính năng, muốn biết sàn đang giữ bao nhiêu thì đọc `total_reserved_stock`, không suy từ `status` hay từ số mình đã gửi.
+- Đợt này: giảm 13 %, 27 %, 47 %; giới hạn mua 0 (không giới hạn); `remindme_count` và `click_count` = 0 lúc đo.
+- Bản script trên production lấy mẫu trúng phân loại đang tắt nên in kết luận sai cho dòng đó ("đã trừ, lệch 7"); đã sửa ở máy (ưu tiên phân loại đang bật, kết luận theo `total_reserved_stock`), chưa commit.
+
+**Vẫn chưa đo:**
+- **Lệnh GHI tồn khi đang có tồn bị giữ:** Hubsell đẩy `update_stock` một số NHỎ HƠN phần sàn đang giữ thì sàn từ chối, hay tự hạ tồn khuyến mãi? Không thử bằng lệnh ghi; các sản phẩm này đang bật đồng bộ tồn + đã nối kho nên xem được tự nhiên: sau 15:00 đọc nhật ký đẩy tồn / cảnh báo của các mã này.
+- **G4** (mã khuyến mãi trên dòng đơn): cần đơn đặt trong khung 12:00–15:00 hôm nay → chạy lại script sau 15:00.
+- **Trần sản phẩm mỗi đợt:** đợt này 6 sản phẩm là số anh chọn, không phải trần.
+
+### 7.4 Lượt đo thứ ba — quét mọi gian Shopee đang nối (22/12/2026 ~10:05, anh: "Em thử tìm shop nào đó rồi đo thử xem")
+
+Bối cảnh: đợt anh tạo tay trên DarkMan chưa cài xong số lượng — anh báo sản phẩm sàn đã nối sản phẩm kho thì không cài được số lượng Flash Sale trên Kênh người bán ("trên sàn phải để riêng số lượng cài flash sale"). Em CHƯA thấy màn / câu báo lỗi đó nên chưa biết gốc (mục "Chưa hiểu" bên dưới).
+
+Cách đo: thêm chế độ `shopee --find [n]` vào script (bản vá chuyển tay lên Shell worker, chạy xong trả tệp về bản gốc, cây mã máy worker sạch). 217 lệnh đọc khi quét (1 lệnh / gian) + khoảng 15 lệnh đo trên 4 gian. Không lệnh nào lỗi. Chỉ ghi 6 số cuối mã gian.
+
+**A. Bao nhiêu khách đang dùng Flash Sale của Shop (8 ngày tới):**
+
+| | Số gian |
+| --- | --- |
+| Gian Shopee đang nối, quét được | 217 |
+| Đang có đợt Flash Sale của Shop sắp / đang chạy | **41 (19 %)** |
+| Trong đó chạy dày: 22–69 đợt / 8 ngày, tới 12 đợt / ngày (kín mọi khung) | khoảng 12 |
+| Trong đó chỉ vài đợt (1–9) | khoảng 29 |
+
+→ Nhu cầu có thật và đo được ngay trên tệp khách của mình. Nhóm ~12 gian chạy kín khung gần như chắc đang dùng công cụ ngoài (suy luận từ mật độ, không có bằng chứng trực tiếp).
+
+**B. Trần sản phẩm mỗi đợt = 10.** Trong toàn bộ đợt của 41 gian, số sản phẩm nhiều nhất một đợt là 10 (rất nhiều gian chạm đúng 10); số phân loại thì không bị chặn (một đợt 10 sản phẩm có 148 phân loại). Khớp bài ShipXanh. Mã lỗi "more than 50 items" trong tài liệu không phải trần này.
+
+**C. Tồn khuyến mãi (G3) — 4 gian, 36 lá đang bật trong đợt:**
+
+| Gian | Đợt đo | Tồn km / đợt | Sàn đang giữ (`reserved`) mỗi lá | Ví dụ một lá: `seller_stock` / `reserved` / còn bán |
+| --- | --- | --- | --- | --- |
+| ..556081 | 30/12 09–12, 10 SP, 42 lá | 5 | **510** | 972 / 510 / 462 |
+| ..335648 | 29/12 21–24, 10 SP, 50 lá | 10 | **320** | 1.990 / 320 / 1.670 |
+| ..762283 | 28/12 21–24, 9 SP, 6 lá | 5 | **290** | 860 / 290 / 570 |
+| ..297961 | 27/12 21–24, 10 SP, 148 lá | 5 | **250** | 6.847 / 250 / 6.597 |
+
+- **Luật đúng ở mọi lá em đọc được từng dòng (34 / 36; 2 dòng còn lại bị khuất màn, script báo khớp tổng):** trường `stock` của `get_shop_flash_sale_items` = `seller_stock` − `total_reserved_stock`. Tồn sàn giữ cho Flash Sale nằm TRONG `seller_stock`, không bị trừ ra → khẳng định lại kết luận tạm ở 7.3 trên gian thật đã cài xong.
+- **`reserved` cộng dồn mọi đợt đã tạo sẵn**, không phải của riêng một đợt: gian ..556081 mỗi đợt chỉ 5 cái nhưng sàn đang giữ 510 cái mỗi lá (≈ 102 đợt đã tạo sẵn × 5) — hơn một nửa tồn của lá bị khóa cho Flash Sale. Đây đúng là thứ ShipXanh gọi "dự trữ tồn Shopee". Tạo cuốn chiếu 1–2 khung thì chỉ giữ 5–10 cái.
+- **`channelStock` Hubsell đang lưu = `seller_stock`** ở các lá đọc được (2 lá lệch đúng 1 cái, em đoán do có đơn giữa hai lần đọc) → việc đọc tồn của Hubsell không bị Flash Sale làm sai.
+- **`total_available_stock` KHÔNG tin được để suy tồn:** 7 / 36 lá có số này nhỏ bất thường (4, 5, 9, 10) trong khi `seller_stock` − `reserved` là vài trăm. Giả thuyết (chưa kiểm): các lá đó đang nằm trong đợt ĐANG chạy (lúc quét là giữa khung 09–12, đa số gian có 1 đợt đang chạy) và sàn chỉ báo phần tồn của đợt đang chạy. Khi làm tính năng: dùng `seller_stock` và `total_reserved_stock`, không dùng `total_available_stock`.
+- Cả 36 lá đều CHƯA nối kho Hubsell (`productId` trống) → lượt này không có mẫu "lá đã nối kho + bật đồng bộ tồn + đang trong Flash Sale". Mẫu duy nhất thuộc loại đó là DarkMan sáng nay (mục 7.3, 2 lá đã nối kho, sàn vẫn giữ tồn 10 và 3) nhưng lúc đó anh đang cài dở.
+
+**Chưa hiểu / chưa đo:**
+- Vì sao anh không cài được số lượng Flash Sale cho sản phẩm đã nối kho trên Kênh người bán. Cần ảnh màn hoặc câu báo lỗi của Shopee. Hai khả năng em nghĩ tới nhưng CHƯA kiểm: tồn khuyến mãi phải ≤ phần còn bán (`seller_stock` − `reserved`), sản phẩm tồn thấp không đủ; hoặc Hubsell đẩy tồn đè lên giữa lúc anh nhập.
+- Hubsell đẩy `update_stock` nhỏ hơn phần sàn đang giữ thì sàn làm gì (không thử bằng lệnh ghi).
+- G4 (mã khuyến mãi trên dòng đơn) — giờ đo được trên gian khách có đợt đã chạy xong, chưa làm.
+
+**Hệ quả cho thiết kế (bổ sung mục 6):**
+- Mỗi đợt tối đa 10 sản phẩm → khách chọn hơn 10 sản phẩm thì phải chia đợt / xoay vòng; đây là luật của sàn, hiện rõ cho khách.
+- Khi tính tồn khuyến mãi gửi sàn: lấy `seller_stock` − `total_reserved_stock` làm trần, đọc ngay trước khi tạo đợt.
+- Điểm bán hàng rõ nhất so với công cụ tạo sẵn cả tháng: **không khóa tồn** (510 cái bị giữ so với 5–10 cái).
+
 ## 8. Lộ trình đề xuất + việc chờ anh
 
 | Lát | Nội dung | Điều kiện mở |
@@ -184,7 +291,7 @@ CHỈ gọi lệnh đọc của sàn + SELECT database; không tạo / sửa / x
 
 **Trả lời ngắn:** có thêm tải, nhưng KHÔNG làm đổi bốn trụ của `KIEN-TRUC-QUY-MO-TRIEU-DON.md`. Nó là thêm một làn việc cùng cỡ với làn đẩy tồn. Điều kiện: dựng đúng khuôn có sẵn ngay từ lát 1 (bảng dưới), không dựng kiểu "mỗi khung một việc trong hàng đợi".
 
-**Con số (ước, chưa đo — giả định 6 khung Shopee / ngày, 2 lệnh ghi mỗi khung mỗi gian; số khung thật chờ G2):**
+**Con số (ước — giả định 6 khung Shopee / ngày, 2 lệnh ghi mỗi khung mỗi gian). ⚠️ Đo 21/12 (mục 7.2): thật là 8 khung / ngày, ngày sale 12 → các số Flash Sale dưới đây nhân 1,33; kết luận không đổi:**
 
 | | Mốc thiết kế (100.000 gian) | 1 triệu gian (gấp 10 mốc thiết kế) |
 | --- | --- | --- |
@@ -218,4 +325,7 @@ CHỈ gọi lệnh đọc của sàn + SELECT database; không tạo / sửa / x
 ## 10. Đã kiểm / chưa kiểm
 
 - **Đã đọc tận nguồn 21/12/2026:** tài liệu 11 lệnh Shopee (tham số, mã lỗi, loại app, ngày ra); tài liệu Create / Update Products / Republish / Deactivate / Search + trang Promotion overview, Access scope, Rate limits, webhook 39 của TikTok; tài liệu 6 lệnh Lazada; trang chủ + bài Flash Sale của ShipXanh; bài BigSeller 20/05/2026 và 18/02/2025.
-- **Chưa làm:** gọi thử bất kỳ lệnh nào; xem lại Console TikTok / Lazada để xác nhận scope đang bật (Chrome không phản hồi hộp xin quyền trong phiên này); dùng thử ShipXanh; đọc trang hướng dẫn Flash Sale trong Kênh người bán của ba sàn; đo số khách Hubsell đang chạy Flash Sale.
+- **Đã đo trên gian thật 21/12 (mục 7.2):** Shopee G1, G2 (số khung, tầm xa), G7 trên DarkMan + ANO.
+- **Đã đo 22/12 (mục 7.3, tạm — đợt cài dở):** G3 trên DarkMan.
+- **Đã đo 22/12 (mục 7.4):** quét 217 gian Shopee đang nối — 41 gian đang dùng Flash Sale của Shop; trần 10 sản phẩm / đợt; G3 trên 4 gian khách: tồn khuyến mãi nằm TRONG `seller_stock`, sàn giữ cộng dồn mọi đợt tạo sẵn.
+- **Chưa làm:** đo G4, lệnh ghi tồn khi sàn đang giữ tồn, tìm gốc việc anh không cài được số lượng cho sản phẩm đã nối kho; gọi thử lệnh GHI của bất kỳ sàn nào; chạy phần TikTok (G5) và Lazada (G6) của script; xem lại Console TikTok / Lazada để xác nhận scope đang bật (Chrome không phản hồi hộp xin quyền trong phiên này); dùng thử ShipXanh; đọc trang hướng dẫn Flash Sale trong Kênh người bán của ba sàn; đo số khách Hubsell đang chạy Flash Sale.

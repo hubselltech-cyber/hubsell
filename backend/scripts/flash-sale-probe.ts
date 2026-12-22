@@ -12,6 +12,9 @@
 //     khong · G4 promotion_type / promotion_id tren dong don · G7 (khi co hai gian) timeslot_id co
 //     chung giua cac gian khong.
 //     order=<order_sn>: chi dinh mot don da ban trong khung Flash Sale (khong co thi script tu tim).
+//   npx tsx scripts/flash-sale-probe.ts shopee --find [n, mac dinh 3, toi da 6]
+//     Quet moi gian Shopee dang noi (1 lenh doc / gian), dem gian dang co Flash Sale cua Shop, roi do
+//     ton khuyen mai (G3) tren n gian co nhieu dot nhat. Chi in 6 so cuoi ma gian.
 //   npx tsx scripts/flash-sale-probe.ts tiktok <shop>
 //     G5 token hien co doc duoc danh sach khuyen mai khong, gian co dot FLASHSALE nao, phi dich vu
 //     Flash Sale (feeFlashSale) co roi vao don nam trong khung dot shop tu tao khong.
@@ -296,7 +299,10 @@ async function probeShopee(channel: Channel, full: boolean, orderArg: string | n
             ` ton_km=${m.campaign_stock ?? "-"} ton_ban=${m.stock ?? "-"} gioi_han=${m.purchase_limit ?? "-"}`
         );
       }
-      const pick = rows.find((m) => (m.campaign_stock ?? 0) > 0) ?? rows[0];
+      // Uu tien phan loai DANG BAT trong dot (status 1): do 22/12 tren DarkMan cho thay phan loai tat
+      // (status 0) co ton_km nhung san co the khong giu ton → lay nham thi ket luan sai.
+      const enabledRow = (m: SpSaleModel) => (m.status ?? (m as SpSaleItem).item_status) === 1 && (m.campaign_stock ?? 0) > 0;
+      const pick = rows.find(enabledRow) ?? rows.find((m) => (m.campaign_stock ?? 0) > 0) ?? rows[0];
       if (pick) {
         const [info] = await getItemBaseInfo(token, shopId, [pick.item_id], spCfg());
         console.log(`   item ${pick.item_id}: has_model=${String(info?.has_model)}  stock_info_v2 cap san pham = ${JSON.stringify(info?.stock_info_v2 ?? null)}`);
@@ -305,13 +311,20 @@ async function probeShopee(channel: Channel, full: boolean, orderArg: string | n
           console.log(
             `   ${label}: seller_stock(tong) = ${sellerStock ?? "null"} | Flash Sale ton_ban=${m?.stock ?? "-"} ton_km=${m?.campaign_stock ?? "-"} | stock_info_v2 = ${JSON.stringify(raw ?? null)}`
           );
-          if (sellerStock !== null && m && typeof m.stock === "number" && typeof m.campaign_stock === "number") {
+          // Ket luan theo so san DANG GIU (summary_info.total_reserved_stock), khong theo ton_km cua dot:
+          // phan loai tat trong dot van co ton_km nhung reserved co the = 0.
+          const sum = (raw as { summary_info?: { total_reserved_stock?: number; total_available_stock?: number } } | undefined)?.summary_info;
+          const reserved = sum?.total_reserved_stock;
+          const available = sum?.total_available_stock;
+          if (sellerStock !== null && typeof reserved === "number" && typeof available === "number") {
             const verdict =
-              sellerStock === m.stock + m.campaign_stock
-                ? "seller_stock = ton_ban + ton_km → seller_stock VAN GOM ton khuyen mai"
-                : sellerStock === m.stock
-                  ? `seller_stock = ton_ban → seller_stock DA TRU ton khuyen mai (lech ${m.campaign_stock} so voi so Hubsell day)`
-                  : "KHONG khop ca hai cach cong — doc so tho o tren";
+              reserved === 0
+                ? `san KHONG giu ton cho phan loai nay (reserved 0, status trong dot = ${m?.status ?? "-"})`
+                : sellerStock === available + reserved
+                  ? `seller_stock = available ${available} + reserved ${reserved} → seller_stock VAN GOM ton khuyen mai`
+                  : sellerStock === available
+                    ? `seller_stock = available → seller_stock DA TRU ton khuyen mai (lech ${reserved} so voi so Hubsell day)`
+                    : "KHONG khop ca hai cach cong — doc so tho o tren";
             console.log(`     [G3] ${verdict}`);
           }
         };
@@ -418,6 +431,122 @@ async function probeShopee(channel: Channel, full: boolean, orderArg: string | n
     console.log(`E. [G4] LOI: ${errMsg(e)}`);
   }
   return slotIds;
+}
+
+// ------------------------------------------------------------
+// shopee --find [n]: quet MOI gian Shopee dang noi, tim gian dang co Flash Sale cua Shop (sap / dang chay),
+// roi do ton khuyen mai tren n gian co nhieu dot nhat (mac dinh 3). Them 22/12/2026: gian nha khong do duoc
+// (san pham da noi kho thi anh khong cai duoc so luong Flash Sale tren Kenh nguoi ban).
+// So lenh: 1 lenh / gian khi quet (cach nhau 200 ms) + moi gian duoc do toi da 5 lenh. CHI DOC.
+// Chi in 6 so cuoi cua ma gian / ma san pham; khong in ten.
+// ------------------------------------------------------------
+
+async function measureReserved(channel: Channel, token: string, shopId: string, sale: SpSale) {
+  const { models, items } = await spSaleItems(token, shopId, sale.flash_sale_id);
+  const rows: SpSaleModel[] = models.length > 0 ? models : items;
+  const on = rows.filter((m) => (m.status ?? (m as SpSaleItem).item_status) === 1 && (m.campaign_stock ?? 0) > 0);
+  console.log(`  dot ${sale.flash_sale_id} loai=${sale.type} ${vn(sale.start_time)} -> ${vn(sale.end_time)}: ${items.length} san pham, ${models.length} phan loai, ${on.length} dong dang bat co ton_km`);
+  const itemIds = [...new Set(on.map((m) => m.item_id))].slice(0, 3);
+  const leaves: { ext: string; m: SpSaleModel; raw: { summary_info?: { total_reserved_stock?: number; total_available_stock?: number } } | undefined; seller: number | null }[] = [];
+  for (const itemId of itemIds) {
+    const mine = on.filter((m) => m.item_id === itemId);
+    if (mine.some((m) => m.model_id)) {
+      const list = await getModelList(token, shopId, itemId, spCfg());
+      const byId = new Map(list.map((x) => [x.model_id, x]));
+      for (const m of mine.slice(0, 4)) {
+        const mod = m.model_id ? byId.get(m.model_id) : undefined;
+        leaves.push({ ext: shopeeLineExternalId(itemId, m.model_id || undefined) ?? String(itemId), m, raw: mod?.stock_info_v2, seller: shopeeSellerStock(mod?.stock_info_v2) });
+      }
+    } else {
+      const [info] = await getItemBaseInfo(token, shopId, [itemId], spCfg());
+      leaves.push({ ext: String(itemId), m: mine[0], raw: info?.stock_info_v2, seller: shopeeSellerStock(info?.stock_info_v2) });
+    }
+    await sleep(200);
+  }
+  const cps = await prisma.channelProduct.findMany({
+    where: { channelId: channel.id, externalId: { in: leaves.map((l) => l.ext) } },
+    select: { externalId: true, channelStock: true, productId: true, stockSyncEnabled: true },
+  });
+  const cpBy = new Map(cps.map((c) => [c.externalId, c]));
+  let sumOk = 0;
+  let reservedEqCampaign = 0;
+  for (const l of leaves) {
+    const r = l.raw?.summary_info?.total_reserved_stock;
+    const a = l.raw?.summary_info?.total_available_stock;
+    const ok = l.seller !== null && typeof r === "number" && typeof a === "number" && l.seller === a + r;
+    if (ok) sumOk++;
+    if (typeof r === "number" && r === l.m.campaign_stock) reservedEqCampaign++;
+    const cp = cpBy.get(l.ext);
+    console.log(
+      `    la ..${l.ext.slice(-13)}: ton_km=${l.m.campaign_stock} ton_ban=${l.m.stock ?? "-"} | reserved=${r ?? "-"} available=${a ?? "-"} seller_stock=${l.seller ?? "-"} | seller=avail+reserved: ${ok ? "DUNG" : "SAI"}` +
+        ` | Hubsell: ${cp ? `channelStock=${cp.channelStock ?? "null"} noi_kho=${cp.productId ? "co" : "khong"} sync=${String(cp.stockSyncEnabled)}` : "chua co dong"}`
+    );
+  }
+  console.log(`  → ${leaves.length} la: seller_stock = available + reserved o ${sumOk}/${leaves.length}; reserved = ton_km cua dot o ${reservedEqCampaign}/${leaves.length}`);
+}
+
+async function probeFind(maxMeasure: number) {
+  const channels = await prisma.channel.findMany({
+    where: { channelName: "SHOPEE", status: "ACTIVE", refreshToken: { not: null } },
+    orderBy: { id: "asc" },
+  });
+  const now = nowSec();
+  console.log(`--find: ${channels.length} gian Shopee ACTIVE; tim dot Flash Sale cua Shop tu ${vn(now - DAY)} den ${vn(now + 8 * DAY)}`);
+  const found: { channel: Channel; token: string; sale: SpSale; upcoming: number }[] = [];
+  const errors = new Map<string, number>();
+  let skipped = 0;
+  let maxItems = 0;
+  let maxEnabled = 0;
+  for (const channel of channels) {
+    const token = liveToken(channel);
+    if (!token || !channel.externalShopId) {
+      skipped++;
+      continue;
+    }
+    try {
+      const d = await callShopGet<SpListData>(
+        SP.list,
+        token,
+        channel.externalShopId,
+        [
+          ["type", 0],
+          ["start_time", now - DAY],
+          ["end_time", now + 8 * DAY],
+          ["offset", 0],
+          ["limit", 100],
+        ],
+        "get_shop_flash_sale_list",
+        spCfg()
+      );
+      const sales = (d.response?.flash_sale_list ?? d.flash_sale_list ?? []).filter((s) => (s.type === 1 || s.type === 2) && s.status === 1 && (s.enabled_item_count ?? 0) > 0);
+      if (sales.length > 0) {
+        const perDay = new Map<string, number>();
+        for (const s of sales) perDay.set(vnDay(s.start_time), (perDay.get(vnDay(s.start_time)) ?? 0) + 1);
+        const mi = sales.reduce((m, s) => Math.max(m, s.item_count ?? 0), 0);
+        const me = sales.reduce((m, s) => Math.max(m, s.enabled_item_count ?? 0), 0);
+        maxItems = Math.max(maxItems, mi);
+        maxEnabled = Math.max(maxEnabled, me);
+        console.log(
+          `  gian ..${tail(channel.externalShopId)}: ${sales.length} dot (sap ${sales.filter((s) => s.type === 1).length}, dang ${sales.filter((s) => s.type === 2).length}); nhieu nhat ${Math.max(...perDay.values())} dot / ngay; san pham / dot nhieu nhat ${me} bat / ${mi}`
+        );
+        found.push({ channel, token, sale: sales.find((s) => s.type === 1) ?? sales[0], upcoming: sales.length });
+      }
+    } catch (e) {
+      const key = errMsg(e).slice(0, 70);
+      errors.set(key, (errors.get(key) ?? 0) + 1);
+    }
+    await sleep(200);
+  }
+  console.log(`TONG: ${found.length} gian dang co Flash Sale cua Shop / ${channels.length - skipped} gian quet duoc (bo qua vi token sap het: ${skipped}); san pham / dot nhieu nhat thay duoc: ${maxEnabled} bat / ${maxItems}`);
+  for (const [k, n] of errors) console.log(`  loi x${n}: ${k}`);
+  for (const f of found.sort((a, b) => b.upcoming - a.upcoming).slice(0, maxMeasure)) {
+    console.log(`\n== do ton khuyen mai: gian ..${tail(f.channel.externalShopId)} ==`);
+    try {
+      await measureReserved(f.channel, f.token, f.channel.externalShopId!, f.sale);
+    } catch (e) {
+      console.log(`  LOI: ${errMsg(e)}`);
+    }
+  }
 }
 
 // ============================================================
@@ -614,7 +743,9 @@ async function probeLazada(channel: Channel) {
     return;
   }
   try {
-    if (platform === "shopee") {
+    if (platform === "shopee" && shops[0] === "--find") {
+      await probeFind(Math.min(6, Math.max(1, Number(shops[1]) || 3)));
+    } else if (platform === "shopee") {
       const slotSets: { tail: string; ids: Set<number> }[] = [];
       for (const [i, arg] of shops.slice(0, 2).entries()) {
         const [channel, extra] = await findChannels("SHOPEE", arg);
