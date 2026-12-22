@@ -3371,3 +3371,19 @@ Anh chỉ chốt C1. C3 (nút Nhập mã ở cả chế độ Đóng hàng) em l
 - `npm run build` backend sạch. Frontend không đổi dòng nào ở lát này nên không dựng lại.
 - **Commit `0f4d8e52`, push 21:12 22/12; `/health` prod trả `0f4d8e52` lúc 21:17:31.** Đường `/match` không đăng nhập trả 401 (đường còn sống, cổng còn đóng đúng).
 - CHƯA: gọi `/match` đầu-cuối trên prod bằng một mã đơn hàng thật (cần phiên đăng nhập — đi cùng lượt anh thử app); CHƯA OTA app → khách chưa thấy nút "Nhập mã". Phía khách hiện chỉ có một thay đổi: tem / QR mang mã đơn hàng nay cũng khớp ra đơn, và video cũ "chưa khớp đơn" có mã là mã đơn hàng sẽ tự gắn đơn ở lượt dọn.
+
+### 45.10 OTA app lát D1 — ĐÃ PHÁT kênh production 22/12/2026 ~21:35–21:50 (anh: "Đẩy OTA")
+
+| Runtime | Nhóm OTA | Dựng từ | Có gì | Rút lại = republish nhóm trước |
+|---|---|---|---|---|
+| 1.6.2 | `3b3bc420` | master `0f4d8e52` | nút "Nhập mã" + nút "Quay video khui" trong chi tiết đơn hoàn | `2eae6237` |
+| 1.6.1 | `ad8cc30b` | nhánh `ota/1.6.1-chi-hoan-tien` `6be2198f` (áp sạch) | như 1.6.2 | `88255734` |
+| 1.6.0 | `05d48279` | nhánh `ota/1.6.0-chi-tai-man-dang-xem` `5c12f643` | CHỈ nút "Nhập mã" | `6b828073` |
+
+- **1.6.0 không có nút "Quay video khui" trên đơn hoàn:** bản này chưa có hộp chi tiết đơn ở Kho › Đơn hoàn (tính năng của 1.6.1) nên không có chỗ đặt nút; hai tệp `OrderDetailSheet.tsx` + `WarehouseHubPage.tsx` giữ nguyên bản của nhánh. Khách 1.6.0 vẫn gõ được mã đơn hàng trong hộp Nhập mã.
+- Cách đẩy: ba cây sạch tạm (worktree thưa + junction `node_modules` + chép `google-services.json`), `eas update --channel production --environment production --clear-cache`, `EXPO_PUBLIC_API_URL` ghim prod. Mỗi nhánh cũ: `tsc` sạch + 11 ca test trước khi đẩy.
+- **Soát gói cả ba** (so từng `sourcesContent` của tệp `/src/**` trong sourcemap với cây đã dựng + danh sách màn): 1.6.2 221 tệp · 1.6.1 215 tệp · 1.6.0 162 tệp — lệch 0, thiếu 0; ba tệp của lát đều có trong gói.
+- Runtime 1.5.0 / 1.4.3 không đẩy: chưa có phần gốc camera quay nên không có màn quay.
+- Cây tạm đã gỡ (junction gỡ trước, rồi `git worktree remove`). Thư mục rỗng `D:\HubsellOta` còn lại — công cụ chặn em xóa thư mục ngoài dự án, anh xóa tay.
+- **CHƯA:** chưa máy thật nào chạy bản này. ⏳ Anh thử (tắt hẳn app, mở lại 2 lần để nhận OTA): gõ một mã đơn hàng → thấy đơn → quay → xem video có hai dòng mã (iPhone) · mở từ một đơn ở Kho › Đơn hoàn → "Quay video khui" · đưa một tem lạ vào khung lúc đang quay nhập tay (không được cắt) · bàn phím có để Telex đổi chữ không.
+
