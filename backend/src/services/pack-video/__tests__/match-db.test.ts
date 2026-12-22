@@ -24,6 +24,8 @@ const dbReady: boolean = await (async () => {
 })();
 
 const TAG = `pvm-${Date.now()}`;
+/** Mã yêu cầu trả hàng: chỉ chữ hoa + số, từ 10 ký tự (luật của order-return-codes.ts). */
+const REQUEST_CODE = `PVMRQ${Date.now()}`;
 
 describe.skipIf(!dbReady)("Video đóng hàng — tra đơn theo tem lúc đang quay", () => {
   let ownerA = "";
@@ -77,8 +79,14 @@ describe.skipIf(!dbReady)("Video đóng hàng — tra đơn theo tem lúc đang 
           returnTrackingCode: `${TAG}HOAN5`,
           returnStatus: ReturnStatus.AWAITING,
         },
+        // Đơn hoàn có mã yêu cầu trả hàng của sàn (bảng order_return_codes).
+        { channelId: channelA, orderCode: `${TAG}-D6`, customerName: "Khách thử", trackingCode: `${TAG}VD6`, returnStatus: ReturnStatus.AWAITING },
+        // Hai gian của cùng chủ lỡ có CÙNG mã đơn hàng → không được khớp đơn nào.
+        { channelId: channelA, orderCode: `${TAG}-DUP`, customerName: "Khách thử" },
+        { channelId: channelA2, orderCode: `${TAG}-DUP`, customerName: "Khách thử" },
       ],
     });
+    await prisma.orderReturnCode.create({ data: { channelId: channelA, code: REQUEST_CODE, orderCode: `${TAG}-D6` } });
   });
 
   let seq = 0;
@@ -178,6 +186,51 @@ describe.skipIf(!dbReady)("Video đóng hàng — tra đơn theo tem lúc đang 
     // Shop khác hỏi đúng mã đó vẫn không thấy gì, kể cả ở chế độ khui.
     expect((await matchTem({ ownerId: ownerB, allowedChannelIds: null }, `${TAG}VD5`, "UNBOX")).order).toBeNull();
     expect((await matchTem({ ownerId: ownerB, allowedChannelIds: null }, `${TAG}HOAN5`, "UNBOX")).order).toBeNull();
+  });
+
+  // ---------- 22/12/2026: ô nhập mã trên app — khớp thêm mã đơn hàng + mã yêu cầu trả hàng ----------
+
+  it("gõ MÃ ĐƠN HÀNG: ra đúng đơn ở cả hai chế độ, kèm mã vận đơn thật của đơn", async () => {
+    const scope = { ownerId: ownerA, allowedChannelIds: null };
+    for (const kind of ["PACK", "UNBOX"] as const) {
+      const order = (await matchTem(scope, `${TAG}-D5`, kind)).order;
+      expect([order?.orderCode, order?.matchedBy]).toEqual([`${TAG}-D5`, "ORDER_CODE"]);
+      expect([order?.trackingCode, order?.returnTrackingCode]).toEqual([`${TAG}VD5`, `${TAG}HOAN5`]);
+    }
+  });
+
+  it("matchedBy: tem chiều đi = TRACKING, tem chiều hoàn = RETURN_TRACKING", async () => {
+    const scope = { ownerId: ownerA, allowedChannelIds: null };
+    expect((await matchTem(scope, `${TAG}VD5`, "UNBOX")).order?.matchedBy).toBe("TRACKING");
+    expect((await matchTem(scope, `${TAG}HOAN5`, "UNBOX")).order?.matchedBy).toBe("RETURN_TRACKING");
+  });
+
+  it("mã đơn hàng của shop khác: không thấy gì", async () => {
+    expect((await matchTem({ ownerId: ownerB, allowedChannelIds: null }, `${TAG}-D5`, "UNBOX")).order).toBeNull();
+    expect((await matchTem({ ownerId: ownerA, allowedChannelIds: null }, `${TAG}-B1`, "UNBOX")).order).toBeNull();
+  });
+
+  it("hai gian cùng chủ trùng mã đơn hàng → không khớp đơn nào (không đoán)", async () => {
+    expect((await matchTem({ ownerId: ownerA, allowedChannelIds: null }, `${TAG}-DUP`, "PACK")).order).toBeNull();
+  });
+
+  it("mã YÊU CẦU TRẢ HÀNG của sàn: chế độ KHUI ra đúng đơn, chế độ ĐÓNG thì không; shop khác không thấy", async () => {
+    const scope = { ownerId: ownerA, allowedChannelIds: null };
+    const order = (await matchTem(scope, REQUEST_CODE, "UNBOX")).order;
+    expect([order?.orderCode, order?.matchedBy, order?.trackingCode]).toEqual([`${TAG}-D6`, "RETURN_REQUEST", `${TAG}VD6`]);
+    expect((await matchTem(scope, REQUEST_CODE, "PACK")).order).toBeNull();
+    expect((await matchTem({ ownerId: ownerB, allowedChannelIds: null }, REQUEST_CODE, "UNBOX")).order).toBeNull();
+  });
+
+  it("mã giả của clip quay tay (QUAYTAY… / KHUITAY…) không bao giờ khớp đơn", async () => {
+    const scope = { ownerId: ownerA, allowedChannelIds: null };
+    expect((await matchTem(scope, "KHUITAY140531", "UNBOX")).order).toBeNull();
+    expect((await matchTem(scope, "QUAYTAY140531", "PACK")).order).toBeNull();
+  });
+
+  it("nhân viên bị giới hạn gian: gõ mã đơn hàng của gian khác cũng không thấy", async () => {
+    expect((await matchTem({ ownerId: ownerA, allowedChannelIds: [channelA2] }, `${TAG}-D5`, "UNBOX")).order).toBeNull();
+    expect((await matchTem({ ownerId: ownerA, allowedChannelIds: [channelA] }, `${TAG}-D5`, "UNBOX")).order?.orderCode).toBe(`${TAG}-D5`);
   });
 
   it("nhân viên bị giới hạn gian: chỉ thấy đơn của gian mình", async () => {

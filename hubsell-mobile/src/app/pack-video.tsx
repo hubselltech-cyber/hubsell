@@ -11,7 +11,8 @@ import { hapticTap } from "@/lib/haptics";
 
 /**
  * /pack-video — CỬA của màn quay video đóng hàng / khui hàng hoàn (`?mode=unbox`), route gốc phủ thanh tab như màn
- * Quét đóng gói. Lối vào: nút "Quay video" ở tab Đơn hàng, nút "Quay video khui hàng" ở Kho › Đơn hoàn.
+ * Quét đóng gói. Lối vào: nút "Quay video" ở tab Đơn hàng, nút "Quay video khui hàng" ở Kho › Đơn hoàn, và nút
+ * "Quay video khui" trong chi tiết từng đơn hoàn (`?mode=unbox&code=<mã đơn hàng>`, 22/12/2026).
  *
  * Cửa này KHÔNG nhập thư viện camera: màn quay thật (screens/PackVideoScreen) được nạp MUỘN, chỉ sau khi biết bản app
  * có phần gốc camera quay video — mã JS này có thể tới bản app cũ qua cập nhật từ xa, nạp thư viện ở đó là văng.
@@ -19,7 +20,7 @@ import { hapticTap } from "@/lib/haptics";
  */
 export default function PackVideoRoute() {
   const { status, user } = useAuth();
-  const params = useLocalSearchParams<{ mode?: string }>();
+  const params = useLocalSearchParams<{ mode?: string; code?: string }>();
 
   if (status === "loading") return null;
   if (status === "signedOut" || !user) return <Redirect href="/login" />;
@@ -57,7 +58,9 @@ export default function PackVideoRoute() {
   // Nạp muộn — xem chú thích đầu tệp.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { PackVideoScreen } = require("@/screens/PackVideoScreen") as typeof import("@/screens/PackVideoScreen");
-  return <PackVideoScreen initialMode={params.mode === "unbox" ? "unbox" : undefined} />;
+  // `?code=` — mở từ một đơn (Kho › Đơn hoàn → "Quay video khui"): hộp Nhập mã bật sẵn với mã của đơn đó.
+  const code = typeof params.code === "string" && params.code.trim() ? params.code.trim() : undefined;
+  return <PackVideoScreen initialMode={params.mode === "unbox" ? "unbox" : undefined} initialCode={code} />;
 }
 
 function useLeave() {

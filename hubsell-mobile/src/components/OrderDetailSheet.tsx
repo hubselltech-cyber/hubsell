@@ -23,6 +23,7 @@ export function OrderDetailSheet({
   onChanged,
   onArrange,
   onPrint,
+  onRecordUnbox,
   basicOnly = false,
 }: {
   order: OrderDto | null;
@@ -35,6 +36,11 @@ export function OrderDetailSheet({
    */
   onArrange?: (order: OrderDto) => void;
   onPrint?: (order: OrderDto) => void;
+  /**
+   * Quay video khui cho ĐÚNG đơn này (22/12/2026) — Kho › Đơn hoàn truyền khi người dùng có quyền quay khui: kiện
+   * mất tem / tem rách thì tìm đơn trong danh sách rồi bấm quay, khỏi gõ mã.
+   */
+  onRecordUnbox?: (order: OrderDto) => void;
   /**
    * Chỉ hiện những gì dòng đã có, KHÔNG tra phí / doanh thu và không có Hành trình vận chuyển (03/12/2026):
    * hai đường đó nằm sau cửa quyền "Đơn hàng" ở máy chủ. Kho › Đơn hoàn truyền true cho nhân viên chỉ có
@@ -190,6 +196,20 @@ export function OrderDetailSheet({
             >
               <Ionicons name={next.icon} size={16} color="#fff" />
               <Text className="text-sm font-bold text-white">{next.label}</Text>
+            </Pressable>
+          ) : null}
+          {order && onRecordUnbox ? (
+            <Pressable
+              className="mt-3 flex-row items-center justify-center gap-1.5 rounded-xl border border-violet-300 py-3 active:opacity-70 dark:border-violet-700"
+              onPress={() => {
+                hapticTap();
+                onRecordUnbox(order);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Quay video khui đơn này"
+            >
+              <Ionicons name="videocam" size={16} color="#8b5cf6" />
+              <Text className="text-sm font-bold text-violet-700 dark:text-violet-300">Quay video khui</Text>
             </Pressable>
           ) : null}
         </View>

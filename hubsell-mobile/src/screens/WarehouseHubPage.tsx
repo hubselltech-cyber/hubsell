@@ -687,6 +687,16 @@ export function WarehouseHubPage() {
           void load(1, false, false, true);
         }}
         basicOnly={!canProcess}
+        onRecordUnbox={
+          canRecordUnbox
+            ? (o) => {
+                // Hộp là Modal nằm trên mọi màn → đóng trước rồi mới sang màn quay. Đưa MÃ ĐƠN HÀNG (duy nhất trong
+                // gian) — màn quay tự tra ra mã vận đơn thật để in lên video.
+                setDetailOrder(null);
+                router.push(`/pack-video?mode=unbox&code=${encodeURIComponent(o.orderCode)}` as Href);
+              }
+            : undefined
+        }
       />
     </View>
   );

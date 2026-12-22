@@ -3266,3 +3266,107 @@ lẫn giao thất bại chưa lộ dấu.
 - Còn 2 `PENDING` lúc 13:48, hai shop khác nhau: iPhone 12 Pro Max (quay 10:23) và webcam web (quay 13:32). Máy khách tự gửi lại khi mở app / mở lại trang web; hạn chót 22/12.
 - Thời gian khách không tải lên được: 23:28 14/12 → 13:38 15/12 (≈ 14 giờ).
 - CHƯA: thay khóa ở `backend/.env` máy dev; xóa khóa cũ đã hết hạn trên Cloudflare; chưa bấm thử xem một video cũ trên web.
+
+---
+
+## 45. Quay video trên ĐIỆN THOẠI: khách báo 2 điểm — KHẢO SÁT + PHƯƠNG ÁN (22/12/2026 — ĐỀ XUẤT, anh CHƯA duyệt, chưa code)
+
+Anh Trung 22/12: "khách phản ánh: (1) Quay video khui hàng: không có ô nhập mã vận đơn trước khi quay dẫn tới việc nhiều đơn hoàn về không có mã không thể quay; (2) quay bằng iPhone thì có xuất hiện mã vận đơn và mã đơn hàng, điện thoại Oppo thì không hiện. Yêu cầu khảo sát lại phần này để cập nhật phiên bản quay video trên điện thoại đầy đủ hơn."
+
+Mức chắc: **[mã]** = đã đọc mã trên master hôm nay · **[suy]** = suy luận · **[chưa]** = chưa kiểm.
+
+### 45.1 Hiện trạng
+
+| Điểm | App điện thoại | Web (webcam) | Máy chủ |
+|---|---|---|---|
+| Mở clip | CHỈ khi camera đọc được mã vạch Code 128 / QR có giá trị trông như mã vận đơn (`PackVideoScreen.tsx` `onBarcodeScanned`). Không nút bắt đầu, không ô nhập mã **[mã]** | Có nút "Bắt đầu quay" tay → clip mang mã giả `QUAYTAY…` / `KHUITAY…`, không có ô nhập mã **[mã]** | — |
+| Khớp video ra đơn | — | — | `order-match.ts`: mã vận đơn chiều đi đúng tuyệt đối → (khui) mã vận đơn chiều hoàn. KHÔNG khớp mã đơn hàng, KHÔNG khớp mã yêu cầu trả hàng **[mã]** |
+| Màn "Quét đơn hoàn" của Kho (để so) | — | — | `order-lookup.ts`: mã vận đơn → mã đơn → mã vận đơn hoàn → mã yêu cầu hoàn → khớp lỏng **[mã]** |
+| In mã lên video | iPhone: ngày giờ + "Mã vận đơn" + "Mã đơn hàng". Android: CHỈ ngày giờ **[mã]** | Đủ ba dòng | — |
+
+### 45.2 Gốc của từng điểm
+
+**(1) Khui hàng không quay được kiện "không có mã".** Trên app, không đọc được mã = không có cách nào mở clip **[mã]**. Kiện hoàn hay rơi vào ca này vì tem rách / bị tem hoàn dán đè / mờ, người mua tự gửi hãng khác, hoặc mã trên tem hoàn chưa có trong sổ đơn **[suy — chưa hỏi khách ca cụ thể]**. Kể cả khi có ô nhập, gõ MÃ ĐƠN HÀNG hiện cũng không ra đơn vì máy chủ chỉ khớp mã vận đơn **[mã]**.
+
+**(2) Oppo không hiện mã vận đơn + mã đơn hàng.** KHÔNG phải lỗi riêng Oppo: **mọi máy Android** đều chưa có. `pack-video-overlay.ts` đặt `overlayLabelSupported = Platform.OS === "ios"`; bản vá Kotlin `TimestampOverlay.kt` chỉ vẽ ngày giờ và chưa có đường nhận chữ từ JS **[mã]**. Đây là khoản nợ ghi từ 18/11 (mục 40.5 điểm 4), bản 1.6.0 lên kho mang theo. iPhone có vì bản vá Swift đọc chữ từ NSUserDefaults (`Settings.set` — API chỉ có trên iOS).
+
+### 45.3 Phương án cho (1) — nhập mã + quay từ đơn hoàn
+
+1. **Nút "Nhập mã" trên màn quay** (hiện khi đang chờ tem, cả Đóng lẫn Khui — tem in mờ lúc đóng hàng cũng dùng được). Bấm → hộp nhập (bàn phím chữ hoa + số) → hỏi `/match` → hiện thẻ đơn tìm thấy (gian · mã đơn · món hàng · tình trạng hoàn) → **"Bắt đầu quay"**. Không ra đơn → báo rõ + vẫn cho "Quay với mã này" (video nằm "chưa khớp đơn"; lượt dọn có sẵn bước khớp lại trước khi xóa).
+2. **Nút "Quay khui" ngay trên đơn ở Kho › Đơn hoàn** → mở màn quay kèm sẵn mã của đơn, không phải gõ. Đây là đường chắc nhất cho kiện mất tem: tìm đơn theo tên hàng / người mua trong danh sách rồi bấm quay.
+3. **Máy chủ: một luật khớp chung với màn Quét đơn hoàn** — sau mã vận đơn hai chiều thì thử mã đơn hàng, rồi mã yêu cầu trả hàng; vẫn chỉ khớp ĐÚNG TUYỆT ĐỐI, ra hơn một đơn thì coi như không khớp (rào D5 giữ nguyên, không khớp lỏng). `/match` trả thêm mã vận đơn thật của đơn để dòng in trên video ghi đúng "Mã vận đơn" dù người quay gõ mã đơn hàng.
+4. Clip nhập tay đi đúng đường cũ: sổ "đã quay rồi", trừ giờ, hàng chờ tải lên, tem kế tự cắt, nút "Dừng quay".
+5. (Tùy anh, câu C2) **"Quay không mã"** chỉ ở chế độ Khui cho kiện chưa biết của đơn nào (phải mở ra mới biết): quay xong app hỏi "Video này của đơn nào?" để gắn mã trước khi gửi, bỏ qua được. Video loại này không có dòng mã in trong hình.
+
+Phát hành: máy chủ push trước → app đi **OTA** (chỉ JS, không cần bản kho) cho các runtime đã có camera quay: 1.6.0 · 1.6.1 · 1.6.2.
+
+Rủi ro phải rào: câu khớp mã đơn hàng phải lọc bằng danh sách mã gian (`channelId IN …`, khuôn `order-lookup.ts`) để đi khóa duy nhất `(channelId, orderCode)` — lọc qua quan hệ `channel.userId` là đọc cả bảng đơn của gian; EXPLAIN trên prod trước khi push. Bàn phím không được che thẻ đơn + nút Bắt đầu (soi 320 → 430, cỡ chữ lớn, bản tối).
+
+### 45.4 Phương án cho (2) — Android in mã lên video
+
+Phần gốc phải đổi → **bắt buộc bản dựng nộp kho mới, OTA không chữa được**.
+
+- Bản vá Kotlin `TimestampOverlay.kt`: vẽ thêm tối đa 3 dòng dưới ngày giờ, cùng cỡ + luật co chữ như bản Swift (4,2 % cạnh ngắn, dòng dài tự thu nhỏ, cắt 44 ký tự). Lớp phủ CameraX áp cho cả xem trước lẫn tệp → màn xem trước Android tự có chữ, không phải vẽ lại bằng JS như iPhone.
+- Đường truyền chữ JS → phần gốc (em đề nghị): một mô-đun gốc nhỏ nằm trong dự án (`hubsell-mobile/modules/…`, chỉ Android) có một hàm `setLabel` ghi vào SharedPreferences; bản vá đọc lại ở mỗi khung hình qua `NitroModules.applicationContext` (đã thấy trường này trong `react-native-nitro-modules` **[mã]**). Cùng khuôn "hộp thư" với iPhone, hai phía chỉ chung tên khóa, không phụ thuộc biên dịch lẫn nhau. JS giữ nguyên: `setOverlayLabel` thêm nhánh Android, câu chữ vẫn đổi được qua OTA.
+- Cách lùi nếu mô-đun riêng vướng lúc dựng: JS ghi một tệp nhỏ bằng `expo-file-system`, bản vá theo dõi tệp đó. Xấu hơn, chỉ dùng khi cách chính trượt.
+- Đã loại: thêm hàm vào đối tượng Nitro của thư viện camera (phải sinh lại lớp nối C++, bản vá phình to).
+
+Thứ tự kiểm (như các cửa của lát 0): dựng APK tại máy → Note8: chữ có trong TỆP + trên màn xem trước, mã dài 30 ký tự không tràn, clip kế không dính mã clip trước, fps + cỡ tệp không tụt → một máy Oppo thật → mới dựng bản nộp kho.
+
+### 45.5 Lát
+
+| Lát | Nội dung | Phát hành |
+|---|---|---|
+| D1 | Máy chủ khớp thêm mã đơn hàng + mã yêu cầu hoàn; app: nút "Nhập mã" + nút "Quay khui" trên đơn hoàn (+ "Quay không mã" nếu anh chọn C2) | push máy chủ → OTA |
+| D2 | Android in mã vận đơn + mã đơn hàng lên video | bản kho mới (kèm các việc đang chờ bản build sau) |
+| D3 | Web: thêm ô nhập mã cạnh nút "Bắt đầu quay" cho đồng bộ (máy chủ dùng chung D1) | push web |
+
+### 45.6 Chưa kiểm
+
+- ~~Video quay bằng Oppo có dòng NGÀY GIỜ không~~ → ✅ anh Trung 22/12: "Khách quay bằng máy Oppo có ngày giờ, chỉ không có mã vận đơn và đơn hoàn" (lời khách, em chưa nhìn tệp) → lớp phủ Android chạy trên Oppo, chỉ thiếu hai dòng mã đúng như gốc ở 45.2; không có lỗi thứ hai, D2 chữa được. Đời máy chưa biết.
+- Chưa đếm trên prod bao nhiêu video khui đang "chưa khớp đơn" và mã của chúng thuộc loại nào **[chưa]**.
+- Tem hoàn của các hãng có loại mã vạch nào ngoài Code 128 / QR không **[chưa]** (app chỉ đọc hai loại này).
+- Mô-đun gốc trong dự án chưa dựng thử với Expo 57 **[chưa]**.
+
+### 45.7 Chờ anh
+
+- **C1** duyệt lát D1 (nhập mã + quay khui từ đơn hoàn, đi OTA).
+- **C2** có làm "Quay không mã → gắn mã sau khi quay" ở chế độ Khui không (em: có).
+- **C3** nút "Nhập mã" có ở cả chế độ Đóng hàng không (em: có, một nút cho cả hai).
+- **C4** D2 = bản kho mới: số phiên bản, iOS có lên cùng số không (không lên cùng thì OTA từ master tách runtime), gộp việc chờ bản build sau.
+- ~~**C5** nhờ hỏi khách Oppo: video có ngày giờ góc trái trên không~~ → ĐÃ TRẢ LỜI 22/12: có ngày giờ (xem 45.6).
+
+### 45.8 Lát D1 — ĐÃ DỰNG TRÊN LOCAL 22/12/2026 (anh: "Làm D1") — CHƯA commit, CHƯA push, CHƯA OTA
+
+Anh chỉ chốt C1. C3 (nút Nhập mã ở cả chế độ Đóng hàng) em làm theo đề nghị của mình — anh chưa trả lời riêng. C2 ("Quay không mã") KHÔNG làm, chờ anh.
+
+**Máy chủ** (không migration, không đổi đường nào):
+
+- `services/pack-video/order-match.ts` — luật khớp thành 4 bước: mã vận đơn chiều đi → (khui) mã vận đơn chiều hoàn → **mã đơn hàng** → (khui) **mã yêu cầu trả hàng** (bảng `order_return_codes`). Bước nào ra hơn một đơn thì dừng, coi như không khớp. Bước 3–4 chỉ chạy khi hai bước đầu không ra dòng nào → tem quét được tốn đúng số câu như trước. Mã đơn hàng lọc bằng `channelId IN (…)` để đi khóa duy nhất `(channelId, orderCode)`. Mã giả `QUAYTAY…` / `KHUITAY…` của web bỏ qua luôn, không hỏi database.
+- Luật này dùng chung cho `/match`, bước tải lên (v1 + v2) và bước khớp lại trước khi xóa → video cũ đang "chưa khớp đơn" mà mã của nó là mã đơn hàng sẽ tự được gắn đơn ở lượt dọn.
+- `GET /match` trả thêm `trackingCode`, `returnTrackingCode`, `matchedBy` (máy quay bản cũ không đọc).
+
+**App** (chỉ JS — đi OTA được):
+
+- `lib/pack-video-manual.ts` (tính thuần + 11 ca test): chuẩn hóa mã gõ (chữ hoa, bỏ khoảng trắng); mã có chữ có dấu = bộ gõ Telex đã làm hỏng → bắt gõ lại; từ (mã gõ, đơn tìm thấy) ra mã lưu vào sổ + các dòng in lên hình + các mã "cùng kiện".
+  - Gõ mã đơn hàng / mã yêu cầu trả hàng → video lưu + in **mã vận đơn thật** của đơn (trang Video đóng hàng tìm theo mã vận đơn). Gõ mã vận đơn → giữ đúng mã đã gõ như lúc camera đọc tem. Không khớp đơn → lưu mã đã gõ, in một dòng "Mã: …".
+- `components/PackVideoCodeSheet.tsx`: hộp nhập neo ở ĐỈNH màn (bàn phím không che được), ô nhập + nút nằm ngoài vùng cuộn. Tìm thấy → thẻ đơn (sàn · gian · mã đơn · mã vận đơn · món hàng, nhắc "đơn chưa ghi nhận hoàn" / "đã có video") + "Bắt đầu quay (khui)". Không thấy / mất mạng → nói rõ + "Vẫn quay với mã này". Hết giờ → không có nút quay, hiện câu hết giờ.
+- `screens/PackVideoScreen.tsx`: nút **"Nhập mã"** cạnh dòng trạng thái lúc đang chờ tem (cả Đóng lẫn Khui; hết giờ thì ẩn). Hộp đang mở thì camera không tự mở video bên dưới.
+  - ★ **Video nhập tay không bị cắt bởi mọi mã lạ**: kiện loại này hay mang tem hoàn / tem bưu cục mà sổ đơn không biết → camera thấy mã lạ thì hỏi `/match`, chỉ cắt sang video mới khi mã đó tra ra MỘT ĐƠN KHÁC; không ra đơn / ra chính đơn này thì coi là tem phụ của kiện; mất mạng thì không cắt. Kết thúc bằng "Dừng quay" (có dòng nhắc vàng). Luồng tự động bằng tem KHÔNG đổi dòng nào.
+- Kho › Đơn hoàn: hộp chi tiết đơn có nút **"Quay video khui"** (chỉ khi có quyền quay khui) → `/pack-video?mode=unbox&code=<mã đơn hàng>` → hộp Nhập mã bật sẵn, tự tìm, người quay bấm một nút.
+
+**Đã kiểm:** máy chủ `tsc` sạch, 183 / 183 ca của bộ video (15 ca `match-db` trên Postgres local, 7 ca mới); app `tsc` sạch, eslint sạch ở các tệp của lát (4 lỗi có sẵn ở `WarehouseHubPage.tsx` không thuộc lát này), 11 + 17 ca test. Hộp nhập mã soi trên bản web của app ở 390×844 và 320×568 với đơn tên dài: tìm thấy / không thấy / mất mạng / hết giờ / gõ chữ thường có dấu cách — nút quay không trôi khỏi màn ở 320.
+
+**CHƯA kiểm (phải máy thật):** màn quay có camera không chạy được trên web → nút "Nhập mã" trên màn quay, video nhập tay có đúng mã in trên hình (iPhone), luật không cắt khi thấy tem phụ, nút "Quay video khui" trong chi tiết đơn, bàn phím Android kiểu `visible-password` / iPhone `ascii-capable` có chặn được Telex không. **Trước khi push:** EXPLAIN trên prod câu `channelId IN (…) AND orderCode = …` (phải đi khóa duy nhất) + `npm run build` — ✅ đã làm, xem 45.9.
+
+**Thứ tự phát hành:** push máy chủ → chờ `/health` → OTA (từ master = runtime 1.6.2; 1.6.1 / 1.6.0 đẩy từ nhánh `ota/*`). OTA tới trước máy chủ thì gõ mã đơn hàng chưa ra đơn nhưng không hỏng gì (vẫn quay được với mã đã gõ).
+
+
+### 45.9 Đo trên prod + push (22/12/2026 tối, anh: "Kiểm rồi push")
+
+- **EXPLAIN (ANALYZE, BUFFERS) trên prod** (Shell worker, giao dịch chỉ đọc, hạn 20 giây), chủ shop nhiều gian nhất = **12 gian**, mã không có đơn nào (ca phải dò đủ mọi gian):
+  - kế hoạch theo giá trị: `Index Scan using "Order_channelId_orderCode_key"`, 37 trang đệm (26 có sẵn + 11 đọc đĩa), 10,4 ms lần đầu;
+  - kế hoạch chung (ép `plan_cache_mode = force_generic_plan`, `channelId = ANY($1)`): cùng chỉ mục, 37 trang đều có sẵn, **0,46 ms**.
+  → ≈ 3 trang mỗi gian, không quét bảng. Câu mã yêu cầu trả hàng dùng lại `returnCodeOrdersSql` đã đo 16/12, không đo lại.
+- `npm run build` backend sạch. Frontend không đổi dòng nào ở lát này nên không dựng lại.
+- Chưa đo: `/match` đầu-cuối trên prod bằng một mã đơn hàng thật (làm sau khi bản mới lên).

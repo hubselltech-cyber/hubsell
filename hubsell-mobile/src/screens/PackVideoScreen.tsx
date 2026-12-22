@@ -18,6 +18,7 @@ import {
   parsePackHours,
   type PackHours,
 } from "@/lib/pack-video-hours";
+import { manualClipShouldCut, type ManualClip } from "@/lib/pack-video-manual";
 import { CODE_LINES_DELAY_MS, overlayLabelSupported, overlayLines, setOverlayLabel } from "@/lib/pack-video-overlay";
 import {
   enqueueUpload,
@@ -30,6 +31,7 @@ import {
   type UploadState,
 } from "@/lib/pack-video-upload";
 import { playScanSound } from "@/lib/scan-sounds";
+import { PackVideoCodeSheet } from "@/components/PackVideoCodeSheet";
 import { Camera, CommonResolutions, useCameraPermission, useVideoOutput, type Recorder } from "react-native-vision-camera";
 import {
   useBarcodeScannerOutput,
@@ -53,6 +55,12 @@ import {
  *   - Tem ĐÃ QUAY XONG trong phiên mà đưa vào lại → báo "đã quay rồi", không mở clip mới, không cắt clip đang quay.
  *     Mỗi chế độ (đóng / khui) một sổ tem: kiện hoàn về vẫn dán tem cũ nên tem đã quay đóng vẫn quay khui được.
  *
+ * NHẬP MÃ TAY (22/12/2026, khách báo kiện hoàn tem rách / mất tem không quay được — THIET-KE mục 45 lát D1): nút
+ * "Nhập mã" lúc đang chờ tem → hộp `PackVideoCodeSheet` tìm đơn → mở video với mã đó. Video nhập tay KHÔNG bị cắt bởi
+ * mọi mã lạ như video mở bằng tem: kiện loại này hay mang tem hoàn / tem bưu cục mà sổ đơn không biết, cắt theo mã lạ
+ * là video đứt giữa chừng → chỉ cắt khi mã camera thấy tra ra MỘT ĐƠN KHÁC (`manualClipShouldCut`). Kết thúc bằng nút
+ * "Dừng quay". Luồng tự động bằng tem ở trên KHÔNG đổi.
+ *
  * KHÔNG có nút chọn độ phân giải / bitrate / tỷ lệ (anh chốt 20/11: "khóa cứng luôn tỉ lệ 3:4 và 800K"); không có
  * nút, đường dẫn hay lời mời MUA giờ quay (luật thanh toán của Apple — giờ mua trên web).
  *
@@ -65,6 +73,8 @@ const FORMATS: TargetBarcodeFormat[] = ["code-128", "qr-code"];
 const TRACKING_LIKE = /^[A-Za-z0-9-]{8,30}$/;
 /** Mã thấy trong khoảng này từ đầu clip = cùng một tem. */
 const SAME_LABEL_WINDOW_MS = 1500;
+/** Video nhập tay: hỏi máy chủ một mã lạ mà hỏng (mất mạng) thì chờ ngần này mới hỏi lại mã đó — số tự chọn. */
+const MANUAL_PROBE_RETRY_MS = 3000;
 
 /**
  * Chữ của bảng điều khiển KHÔNG phóng theo cỡ chữ hệ thống: máy để chữ to thì bảng chiếm nửa màn hình, che mất
@@ -115,7 +125,14 @@ function uploadText(u: UploadState | undefined): string {
 
 const tail = (s: string) => (s.length > 16 ? `…${s.slice(-16)}` : s);
 
-export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
+export function PackVideoScreen({
+  initialMode,
+  initialCode,
+}: {
+  initialMode?: "unbox";
+  /** Mở từ một đơn (Kho › Đơn hoàn → "Quay video khui"): hộp Nhập mã bật sẵn với mã này. */
+  initialCode?: string;
+}) {
   useKeepAwake();
   const { hasPermission, requestPermission } = useCameraPermission();
   useEffect(() => {
@@ -188,6 +205,25 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
   const stampTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stampDue = useRef(false);
   const stampOrder = useRef<string | null>(null);
+
+  /**
+   * NHẬP MÃ TAY. `entryOpenRef` đi kèm state để hàm đọc mã (chạy theo từng khung hình) biết hộp đang mở mà không phải
+   * tạo lại: đang gõ mã thì camera KHÔNG tự mở video dưới hộp. `manualRef` ≠ null = video đang quay được mở bằng mã
+   * nhập tay (giữ đơn đã khớp để biết tem camera thấy là của đơn khác hay không).
+   */
+  const [entryOpen, setEntryOpen] = useState(Boolean(initialCode));
+  const entryOpenRef = useRef(Boolean(initialCode));
+  /** Mã điền sẵn chỉ dùng cho lần mở ĐẦU; mở lại bằng nút "Nhập mã" thì ô trống. */
+  const [entryPreset, setEntryPreset] = useState(initialCode);
+  const showEntry = useCallback((open: boolean) => {
+    entryOpenRef.current = open;
+    setEntryOpen(open);
+    if (!open) setEntryPreset(undefined);
+  }, []);
+  const manualRef = useRef<{ orderId: string | null } | null>(null);
+  const [manualOn, setManualOn] = useState(false);
+  /** Mã lạ đang hỏi / đã hỏi máy chủ trong video nhập tay hiện tại — mỗi mã hỏi một lần, không hỏi theo khung hình. */
+  const probing = useRef<Set<string>>(new Set());
   // Rời màn quay thì gỡ chữ — lần mở sau không in mã của tem cũ lên clip đầu.
   useEffect(
     () => () => {
@@ -307,7 +343,7 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
 
   /** Đóng clip đang quay (nếu có) rồi mở clip mới cho `code`. */
   const startClip = useCallback(
-    async (code: string, frame: Seen[]) => {
+    async (code: string, frame: Seen[], manual?: ManualClip) => {
       if (busy.current) return;
       busy.current = true;
       try {
@@ -328,7 +364,8 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
         stampDue.current = false;
         stampOrder.current = null;
         applyStamp(id, []);
-        if (overlayLabelSupported) {
+        // Video nhập tay: hộp Nhập mã đã hỏi máy chủ và tính sẵn các dòng in → không hỏi lại.
+        if (overlayLabelSupported && !manual) {
           void matchTem(code, clipKind)
             .then((res) => {
               const orderCode = res.order?.orderCode;
@@ -378,20 +415,25 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
         stampTimer.current = setTimeout(() => {
           if (stampFor.current !== id) return;
           stampDue.current = true;
-          applyStamp(id, overlayLines(code, stampOrder.current));
+          applyStamp(id, manual ? manual.lines : overlayLines(code, stampOrder.current));
         }, CODE_LINES_DELAY_MS);
         // Âm báo (anh Trung 14/11: "còn thiếu tiếng nhạc"): nhận tem + clip đã mở → "ting-ting" như màn quét kho.
         // Video quay KHÔNG thu tiếng nên âm báo không lọt vào tệp.
         playScanSound("success");
         clipId.current = id;
         clipStartedAt.current = Date.now();
-        labelCodes.current = new Set(frame.map((b) => b.value));
+        labelCodes.current = new Set(manual ? manual.known : frame.map((b) => b.value));
         labelCodes.current.add(code);
+        manualRef.current = manual ? { orderId: manual.orderId } : null;
+        probing.current = new Set();
+        setManualOn(Boolean(manual));
         setError(null);
         setCurrent(code);
         setClips((list) => [{ id, code, kind: clipKind, durationS: null, failed: false }, ...list]);
       } catch (e) {
         applyStamp(0, []); // không có clip nào đang quay → gỡ chữ
+        manualRef.current = null;
+        setManualOn(false);
         setError(`Không mở được video: ${e instanceof Error ? e.message : String(e)}`);
       } finally {
         busy.current = false;
@@ -407,6 +449,8 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
     recorderRef.current = null;
     labelCodes.current = new Set();
     clipId.current = 0;
+    manualRef.current = null;
+    setManualOn(false);
     setCurrent(null);
     if (prev) {
       try {
@@ -478,6 +522,7 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
         .map((b) => ({ value: b.rawValue ?? b.displayValue ?? "", format: String(b.format) }))
         .filter((b) => b.value);
       if (frame.length === 0) return;
+      if (entryOpenRef.current) return; // đang gõ mã trong hộp Nhập mã: không tự mở video bên dưới
       const recording = recorderRef.current != null;
 
       const candidates = frame.filter((b) => TRACKING_LIKE.test(b.value));
@@ -498,6 +543,39 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
       }
 
       const known = labelCodes.current;
+      const manual = manualRef.current;
+      if (manual) {
+        // VIDEO NHẬP TAY: mã lạ không tự cắt — hỏi máy chủ, chỉ cắt khi nó là tem của MỘT ĐƠN KHÁC (kiện kế tiếp).
+        if (now - clipStartedAt.current < SAME_LABEL_WINDOW_MS) return;
+        const fresh = candidates.find((b) => !known.has(b.value));
+        if (!fresh || probing.current.has(fresh.value)) return;
+        if (done.current.has(fresh.value)) {
+          warnDuplicate(fresh, now); // tem đã quay xong còn lọt vào khung: chỉ báo
+          return;
+        }
+        const asked = probing.current;
+        const forClip = clipId.current;
+        asked.add(fresh.value);
+        void matchTem(fresh.value, kindRef.current)
+          .then((res) => {
+            if (clipId.current !== forClip || manualRef.current !== manual) return; // video đã đổi / đã dừng
+            if (!manualClipShouldCut(manual.orderId, res.order)) {
+              labelCodes.current.add(fresh.value); // tem phụ của chính kiện này
+              return;
+            }
+            if (outOfHours(hoursRef.current)) {
+              void stopClip();
+              warnOutOfHours(fresh.value, Date.now());
+              return;
+            }
+            void startClip(fresh.value, [fresh]);
+          })
+          .catch(() => {
+            // Mất mạng: KHÔNG cắt (thà video dài hơn còn hơn đứt giữa chừng); lát nữa hỏi lại mã này.
+            setTimeout(() => asked.delete(fresh.value), MANUAL_PROBE_RETRY_MS);
+          });
+        return;
+      }
       if (now - clipStartedAt.current >= SAME_LABEL_WINDOW_MS) {
         const fresh = candidates.find((b) => !known.has(b.value));
         if (fresh) {
@@ -525,6 +603,22 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
     [startClip, stopClip, warnDuplicate, warnOutOfHours]
   );
 
+  /** Người quay bấm "Bắt đầu quay" trong hộp Nhập mã. */
+  const beginManual = useCallback(
+    (clip: ManualClip) => {
+      showEntry(false);
+      if (recorderRef.current) return; // nút Nhập mã chỉ có lúc đang chờ — phòng bấm hai lần
+      if (outOfHours(hoursRef.current)) {
+        warnOutOfHours(clip.uploadCode, Date.now());
+        return;
+      }
+      lastDupCode.current = "";
+      setDup(null);
+      void startClip(clip.uploadCode, [], clip);
+    },
+    [showEntry, startClip, warnOutOfHours]
+  );
+
   const barcodeOutput = useBarcodeScannerOutput({
     barcodeFormats: FORMATS,
     outputResolution: "preview",
@@ -548,6 +642,8 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
     return () => {
       void recorderRef.current?.stopRecording().catch(() => {});
       recorderRef.current = null;
+      manualRef.current = null;
+      setManualOn(false);
       setCurrent(null);
     };
   }, [videoOutput]);
@@ -653,9 +749,19 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
                   ? "Chờ tem kiện hoàn — quay đủ 6 mặt kiện trước khi mở"
                   : "Chờ tem — đưa mã vận đơn vào khung hình"}
           </T>
-          {/* Kiện cuối không có "tem kế" để tự cắt → nút dừng. */}
-          {current ? <Chip label="Dừng quay" onPress={() => void stopClip()} /> : null}
+          {/* Kiện cuối không có "tem kế" để tự cắt → nút dừng. Đang chờ: nút Nhập mã cho kiện camera không đọc được
+              tem (tem rách, bị dán đè, mất tem). Hết giờ thì không mở video mới nên không hiện. */}
+          {current ? (
+            <Chip label="Dừng quay" onPress={() => void stopClip()} />
+          ) : !hoursOut ? (
+            <Chip label="Nhập mã" icon="keypad-outline" strong onPress={() => showEntry(true)} />
+          ) : null}
         </View>
+        {manualOn ? (
+          <T style={s.manualHint} numberOfLines={2}>
+            Mã nhập tay — quay xong bấm “Dừng quay”
+          </T>
+        ) : null}
         {/* Số giờ quay còn lại — cùng số với web (sổ giờ ở máy chủ). Không có nút / đường dẫn mua giờ trong app. */}
         <View style={s.hoursRow}>
           <T style={[s.hoursText, hoursOut && s.hoursOut]} numberOfLines={1}>
@@ -696,14 +802,42 @@ export function PackVideoScreen({ initialMode }: { initialMode?: "unbox" }) {
           ))}
         </ScrollView>
       </View>
+
+      <PackVideoCodeSheet
+        visible={entryOpen}
+        kind={kind}
+        initialCode={entryPreset}
+        blockedReason={hoursOut ? OUT_OF_HOURS_TEXT : null}
+        lookup={matchTem}
+        onClose={() => showEntry(false)}
+        onStart={beginManual}
+      />
     </View>
   );
 }
 
-function Chip({ label, onPress }: { label: string; onPress: () => void }) {
+function Chip({
+  label,
+  onPress,
+  icon,
+  strong,
+}: {
+  label: string;
+  onPress: () => void;
+  icon?: React.ComponentProps<typeof Ionicons>["name"];
+  /** Nút việc chính của lúc đang chờ (Nhập mã): to + rõ hơn các chip phụ. */
+  strong?: boolean;
+}) {
   return (
-    <Pressable onPress={onPress} style={s.chip} hitSlop={6}>
-      <T style={s.chipText}>{label}</T>
+    <Pressable
+      onPress={onPress}
+      style={[s.chip, strong && s.chipStrong]}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      {icon ? <Ionicons name={icon} size={15} color={strong ? "#fff" : "#cbd5e1"} /> : null}
+      <T style={[s.chipText, strong && s.chipTextStrong]}>{label}</T>
     </Pressable>
   );
 }
@@ -768,8 +902,20 @@ const s = StyleSheet.create({
     paddingRight: 10,
   },
   backText: { color: "#e2e8f0", fontSize: 14, fontWeight: "700" },
-  chip: { borderWidth: 1, borderColor: "#475569", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderColor: "#475569",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  chipStrong: { borderColor: "#94a3b8", backgroundColor: "#1e293b", paddingHorizontal: 12, paddingVertical: 8 },
   chipText: { color: "#cbd5e1", fontSize: 12, fontWeight: "600" },
+  chipTextStrong: { color: "#fff", fontSize: 14, fontWeight: "700" },
+  manualHint: { color: "#fbbf24", fontSize: 12, fontWeight: "600", marginTop: 2 },
   err: { color: "#fbbf24", marginTop: 6 },
   log: { marginTop: 6, maxHeight: 130 },
   clipRow: { flexDirection: "row", alignItems: "flex-start", gap: 6 },

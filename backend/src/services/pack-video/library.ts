@@ -25,7 +25,7 @@ import { loadVariantNames } from "../../lib/order-line-names";
 import { keyBelongsToOwner, packVideoDownloadName } from "../../lib/pack-video-key";
 import { escapeLikePrefix, type PackVideoKind, type PackVideoStatus } from "../../lib/pack-video-rules";
 import { prisma } from "../../lib/prisma";
-import { TEM_ITEM_SELECT, matchOrderForTem } from "./order-match";
+import { TEM_ITEM_SELECT, matchOrderForTem, type PackMatchedBy } from "./order-match";
 import { PackVideoError, type PackVideoDeps } from "./upload";
 
 export interface PackVideoScope {
@@ -511,6 +511,13 @@ export interface TemMatch {
   /** Đơn đã có video ĐÓNG / video KHUI nằm trên kho chưa (chỉ tính STORED). */
   hasPackVideo: boolean;
   hasUnboxVideo: boolean;
+  /**
+   * 22/12/2026 (ô nhập mã trên app): mã vận đơn thật của đơn — người quay gõ mã đơn hàng thì video vẫn in + lưu đúng
+   * mã vận đơn; và mã đưa vào đã khớp bằng trường nào. Máy quay bản cũ không đọc ba trường này.
+   */
+  trackingCode: string | null;
+  returnTrackingCode: string | null;
+  matchedBy: PackMatchedBy;
 }
 
 /**
@@ -531,8 +538,9 @@ export async function matchTem(
   trackingCode: string,
   kind: PackVideoKind = "PACK"
 ): Promise<{ order: TemMatch | null }> {
-  const order = await matchOrderForTem(scope.ownerId, trackingCode, kind);
-  if (!order) return { order: null };
+  const hit = await matchOrderForTem(scope.ownerId, trackingCode, kind);
+  if (!hit) return { order: null };
+  const order = hit.row;
   if (scope.allowedChannelIds && !scope.allowedChannelIds.includes(order.channelId)) return { order: null };
   const [kinds, items] = await Promise.all([
     prisma.packVideo.findMany({
@@ -553,6 +561,9 @@ export async function matchTem(
       returnStatus: order.returnStatus,
       hasPackVideo: kinds.some((k) => k.kind === "PACK"),
       hasUnboxVideo: kinds.some((k) => k.kind === "UNBOX"),
+      trackingCode: order.trackingCode,
+      returnTrackingCode: order.returnTrackingCode,
+      matchedBy: hit.by,
     },
   };
 }
