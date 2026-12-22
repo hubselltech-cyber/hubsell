@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 22/12 (4) — Quay video trên điện thoại: khách báo thiếu ô nhập mã khi khui + Oppo không hiện mã — khảo sát + lát D1 (nhập mã, quay khui từ đơn hoàn) ĐÃ DỰNG LOCAL, chưa commit / push / OTA
+## Phiên 22/12 (4) — Quay video trên điện thoại: khách báo thiếu ô nhập mã khi khui + Oppo không hiện mã — khảo sát + lát D1 (nhập mã, quay khui từ đơn hoàn): máy chủ LIVE `0f4d8e52` 21:17 22/12, app đã commit nhưng CHƯA OTA
 
 - Anh chuyển 2 ý khách: (1) khui hàng không có ô nhập mã vận đơn, kiện hoàn không có mã thì không quay được; (2) iPhone hiện mã vận đơn + mã đơn hàng, Oppo không.
 - Gốc (đọc mã master): (1) app chỉ mở clip khi camera đọc được mã, không có nút / ô nhập; máy chủ khớp video chỉ theo mã vận đơn hai chiều, gõ mã đơn hàng cũng không ra đơn. (2) không riêng Oppo — mọi máy Android chưa có đường in mã (`overlayLabelSupported` chỉ iOS, bản vá Kotlin chỉ vẽ ngày giờ), nợ ghi từ 18/11.
@@ -15,7 +15,8 @@
 - Anh trả lời C5: máy Oppo của khách CÓ ngày giờ, chỉ thiếu hai dòng mã → đúng gốc đã tìm, D2 chữa được.
 - **Anh: "Làm D1" → ĐÃ DỰNG LOCAL, chưa commit / push / OTA.** Máy chủ: `order-match.ts` khớp thêm mã đơn hàng + (khui) mã yêu cầu trả hàng, `/match` trả thêm mã vận đơn thật + `matchedBy`. App: nút "Nhập mã" trên màn quay + hộp [PackVideoCodeSheet.tsx](hubsell-mobile/src/components/PackVideoCodeSheet.tsx), phần tính ở [pack-video-manual.ts](hubsell-mobile/src/lib/pack-video-manual.ts), nút "Quay video khui" trong chi tiết đơn ở Kho › Đơn hoàn. Video nhập tay chỉ bị cắt khi camera thấy tem của MỘT ĐƠN KHÁC.
 - Kiểm: máy chủ 183 / 183 ca bộ video + `tsc`; app `tsc` + eslint + 11 ca mới; hộp nhập soi bản web 390 và 320. CHƯA chạy trên máy thật (màn quay cần camera), CHƯA EXPLAIN prod.
-- ⏳ Anh: bảo push máy chủ + OTA; chốt C2 (quay không mã), C4 (bản kho cho D2). Chi tiết: [docs/VIDEO-DONG-HANG-THIET-KE.md](docs/VIDEO-DONG-HANG-THIET-KE.md) mục 45 (45.8 = phần đã dựng).
+- **Anh: "Kiểm rồi push" → commit `0f4d8e52`, push 21:12, `/health` prod = `0f4d8e52` lúc 21:17 22/12.** EXPLAIN prod trước khi push: câu mã đơn hàng đi `Order_channelId_orderCode_key`, 37 trang với shop 12 gian, 0,46 ms; `npm run build` backend sạch. App CHƯA OTA, chưa thử máy thật.
+- ⏳ Anh: bảo OTA app (1.6.2 từ master; 1.6.1 / 1.6.0 từ nhánh `ota/*`) rồi thử máy thật; chốt C2 (quay không mã), C4 (bản kho cho D2). Chi tiết: [docs/VIDEO-DONG-HANG-THIET-KE.md](docs/VIDEO-DONG-HANG-THIET-KE.md) mục 45 (45.8 = phần đã dựng).
 
 ## Phiên 22/12 (3) — Nối kho làm nốt: sản phẩm mới tự có cảnh báo tồn / tồn an toàn — nói rõ số mặc định cả shop ngay ở Tổng kho; web LIVE `a62fb1ae` 10:38 22/12 (máy chủ giữ `07524570` vì lần push này không đổi mã `backend/`)
 

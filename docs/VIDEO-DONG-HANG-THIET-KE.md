@@ -3369,4 +3369,5 @@ Anh chỉ chốt C1. C3 (nút Nhập mã ở cả chế độ Đóng hàng) em l
   - kế hoạch chung (ép `plan_cache_mode = force_generic_plan`, `channelId = ANY($1)`): cùng chỉ mục, 37 trang đều có sẵn, **0,46 ms**.
   → ≈ 3 trang mỗi gian, không quét bảng. Câu mã yêu cầu trả hàng dùng lại `returnCodeOrdersSql` đã đo 16/12, không đo lại.
 - `npm run build` backend sạch. Frontend không đổi dòng nào ở lát này nên không dựng lại.
-- Chưa đo: `/match` đầu-cuối trên prod bằng một mã đơn hàng thật (làm sau khi bản mới lên).
+- **Commit `0f4d8e52`, push 21:12 22/12; `/health` prod trả `0f4d8e52` lúc 21:17:31.** Đường `/match` không đăng nhập trả 401 (đường còn sống, cổng còn đóng đúng).
+- CHƯA: gọi `/match` đầu-cuối trên prod bằng một mã đơn hàng thật (cần phiên đăng nhập — đi cùng lượt anh thử app); CHƯA OTA app → khách chưa thấy nút "Nhập mã". Phía khách hiện chỉ có một thay đổi: tem / QR mang mã đơn hàng nay cũng khớp ra đơn, và video cũ "chưa khớp đơn" có mã là mã đơn hàng sẽ tự gắn đơn ở lượt dọn.
