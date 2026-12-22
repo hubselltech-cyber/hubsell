@@ -3372,7 +3372,7 @@ Anh chỉ chốt C1. C3 (nút Nhập mã ở cả chế độ Đóng hàng) em l
 - **Commit `0f4d8e52`, push 21:12 22/12; `/health` prod trả `0f4d8e52` lúc 21:17:31.** Đường `/match` không đăng nhập trả 401 (đường còn sống, cổng còn đóng đúng).
 - CHƯA: gọi `/match` đầu-cuối trên prod bằng một mã đơn hàng thật (cần phiên đăng nhập — đi cùng lượt anh thử app); CHƯA OTA app → khách chưa thấy nút "Nhập mã". Phía khách hiện chỉ có một thay đổi: tem / QR mang mã đơn hàng nay cũng khớp ra đơn, và video cũ "chưa khớp đơn" có mã là mã đơn hàng sẽ tự gắn đơn ở lượt dọn.
 
-### 45.10 OTA app lát D1 — ĐÃ PHÁT kênh production 22/12/2026 ~21:35–21:50 (anh: "Đẩy OTA")
+### 45.10 OTA app lát D1 — ĐÃ PHÁT kênh production 22/12/2026 ~21:20–21:30 (anh: "Đẩy OTA")
 
 | Runtime | Nhóm OTA | Dựng từ | Có gì | Rút lại = republish nhóm trước |
 |---|---|---|---|---|
