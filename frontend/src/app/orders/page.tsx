@@ -75,7 +75,7 @@ import { useStockSettings } from "@/lib/stock-model";
 import { exportAllOrders } from "@/lib/excel";
 import { openPdfBlob } from "@/lib/print-labels";
 import { carrierShort } from "@/lib/carrier-meta";
-import { CarrierFilter } from "@/components/orders/carrier-filter";
+import { CarrierFilter } from "@/components/shared/carrier-filter";
 import { isExpressShipping, isSameDayShipping } from "@/lib/shipping";
 import { ORDER_KIND_OPTIONS, isOrderKindFilter, orderKindParams, type OrderKindFilter } from "@/lib/pre-order";
 import { PreOrderLine } from "@/components/orders/pre-order-badge";

@@ -483,12 +483,13 @@ AWAITING ──quét, hàng nguyên vẹn──▶ RECEIVED_INTACT   (cộng l�
 
 **Tiền đền bù:** `Order.compensationAmount` — chỉ > 0 khi `CLAIM_SETTLED`, `WRITTEN_OFF` luôn 0. Backend **chặn** chốt "đã được đền bù" mà không nhập số tiền: một đơn thắng kiện mang 0 đồng nhìn như đòi được nhưng tiền về bằng không, module Tài chính đọc vào sẽ hiểu sai. `GET /returns` trả kèm `totalCompensated` để Tài chính hạch toán sau.
 
-**Lọc & phân trang (13/11/2026):** hai bộ lọc độc lập + dropdown lọc theo sàn + lọc ngày sàn báo hoàn + phân trang 20/50/100.
+**Lọc & phân trang (13/11/2026):** hai bộ lọc độc lập + ô lọc đơn vị vận chuyển (23/12/2026) + dropdown lọc theo sàn + lọc ngày sàn báo hoàn + phân trang 20/50/100.
 - **Các thẻ số to = bộ lọc tình trạng kho** (bấm để lọc, bấm lại để bỏ): Chờ hàng về · Đã nhận · chờ nhập kho · Quá 14 ngày chưa về (`status=OVERDUE`) · Hàng hỏng · khiếu nại sàn (`status=ISSUES`) · Đã nhập kho. Không còn hàng tab tình trạng — đừng dựng lại.
 - **Hàng chip = bộ lọc Trạng thái vận chuyển** (`ship=`): Hoàn thành công · Đang hoàn về · Chờ khách gửi hàng · Giao thất bại · Chưa có tin từ hãng; số trên chip (`shippingCounts`) đếm trong thẻ đang chọn.
 - **Cột Trạng thái vận chuyển:** `lib/return-shipping.ts` tính từ cột `Order` có sẵn; riêng kiện giao thất bại đang chờ về hỏi hành trình hãng theo lô 10 đơn của trang đang xem (`POST /api/warehouse/returns/carrier-status` → `services/order-tracking.ts`, 1 call sàn / đơn, đệm 10 phút). Hãng báo đã trả kiện thì ghi một lần vào `Order.returnCarrierReturnedAt` (26/11/2026): đơn sang nhóm "Hoàn thành công" của bộ lọc và không bị hỏi sàn nữa; kiện chưa ai mở xem thì chưa có mốc (không quét nền). App mobile (Kho › Đơn hoàn) dùng cùng luật, gọi nhóm này là "Ship báo đã hoàn".
+- **Ô lọc đơn vị vận chuyển (23/12/2026, `carrier=`):** một mã `Carrier` hoặc `NONE` (đơn chưa rõ hãng). Chọn hãng là thu hẹp CẢ TRANG như lọc gian — thẻ, chip, danh sách cùng theo hãng; số cạnh từng hãng (`carrierCounts`) = số dòng bảng hiện khi bấm hãng đó. Không thêm câu truy vấn: thêm chiều hãng vào câu gom theo tình trạng + lượt đọc đơn Chờ hàng về rồi cộng ô (`lib/return-carrier.ts`, test `routes/__tests__/warehouse-returns-carrier-db.test.ts`). Ô lọc dùng chung với màn Đơn hàng: `components/shared/carrier-filter.tsx`.
 - **Sắp xếp:** mũi tên nền tròn ở tiêu đề cột Thời gian chờ — đỏ = ngày cũ → mới (mặc định), xanh = mới trước (`sort=newest`).
-- Web: `components/warehouse/returns-filters.tsx` (thẻ, chip, mũi tên) + `return-shipping-cell.tsx` (ô + hook hỏi hãng); trang chỉ giữ state. Chi tiết: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 12–15.
+- Web: `components/warehouse/returns-filters.tsx` (thẻ, chip, mũi tên, ô lọc hãng) + `return-shipping-cell.tsx` (ô + hook hỏi hãng); trang chỉ giữ state. Chi tiết: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 12–15, 22.
 
 ⚠️ **Điều kiện lọc `returnShippingWhere` là bản SQL của hàm thuần `returnShippingFilterOf`** (cột trên web dùng hàm thuần). Sửa một bên phải sửa bên kia; `lib/__tests__/return-shipping-filter-db.test.ts` so hai bên trên Postgres thật.
 

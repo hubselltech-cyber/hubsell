@@ -39,6 +39,7 @@ import {
   isReturnBulkSelectable,
 } from "@/components/warehouse/returns-bulk-bar";
 import {
+  ReturnCarrierFilter,
   ReturnDueSoonStrip,
   ReturnShippingChips,
   ReturnSortToggle,
@@ -134,9 +135,9 @@ const STATUS_META: Record<string, { label: string; className: string }> = {
  *
  * BỐ CỤC (anh Trung chốt 13/11/2026): đầu trang ô quét gọn (trái) + lọc thời
  * gian, nút đồng bộ (phải) → các thẻ số, BẤM ĐƯỢC = bộ lọc tình trạng kho → dải
- * nhắc mỏng → chip lọc Trạng thái vận chuyển (trái) + lọc gian, ô tìm (phải) → bảng;
- * mũi tên sắp xếp cũ / mới ở tiêu đề cột Thời gian chờ. Ba bộ điều khiển này vẽ ở
- * components/warehouse/returns-filters.tsx, trang chỉ giữ state.
+ * nhắc mỏng → chip lọc Trạng thái vận chuyển (trái) + lọc hãng vận chuyển (23/12/2026),
+ * lọc gian, ô tìm (phải) → bảng; mũi tên sắp xếp cũ / mới ở tiêu đề cột Thời gian chờ.
+ * Các bộ điều khiển này vẽ ở components/warehouse/returns-filters.tsx, trang chỉ giữ state.
  *
  * Ô TÍCH (13/11/2026, anh Trung): tích theo TỪNG TRANG, tích bao nhiêu tác động
  * bấy nhiêu đơn — thanh nổi đáy màn có Nhận hàng / Nhập kho / Báo hỏng cho các
@@ -168,6 +169,8 @@ export default function WarehouseReturnsPage() {
   const [ship, setShip] = useState<ReturnShippingFilter | "">("");
   const [channelFilter, setChannelFilter] =
     useState<ChannelFilterValue>(ALL_CHANNELS);
+  /** Đơn vị vận chuyển đang lọc: "" = mọi hãng. Thu hẹp cả thẻ, chip lẫn danh sách (như lọc gian). */
+  const [carrier, setCarrier] = useState("");
   /** Lọc theo ngày sàn báo hoàn; null = toàn bộ thời gian (mặc định — đơn chờ về có thể rất cũ). */
   const [range, setRange] = useState<DateRange | null>(null);
   /** Sắp theo ngày sàn báo hoàn: false = cũ → mới (chờ lâu nhất trước, mặc định). */
@@ -214,6 +217,7 @@ export default function WarehouseReturnsPage() {
     queryKey: qk.warehouseReturns({
       status: statusFilter || undefined,
       ship: ship || undefined,
+      carrier: carrier || undefined,
       search: debounced || undefined,
       channel: channelFilterToQuery(channelFilter),
       range: rangeToQuery(range ?? undefined),
@@ -225,6 +229,7 @@ export default function WarehouseReturnsPage() {
       fetchWarehouseReturns({
         status: statusFilter || undefined,
         ship: ship || undefined,
+        carrier: carrier || undefined,
         search: debounced || undefined,
         channel: channelFilter,
         range,
@@ -247,6 +252,7 @@ export default function WarehouseReturnsPage() {
   const viewKey = JSON.stringify([
     statusFilter,
     ship,
+    carrier,
     debounced,
     channelFilter,
     rangeToQuery(range ?? undefined),
@@ -423,6 +429,7 @@ export default function WarehouseReturnsPage() {
   const isFiltering =
     Boolean(statusFilter) ||
     Boolean(ship) ||
+    Boolean(carrier) ||
     Boolean(search.trim()) ||
     Boolean(channelFilter.channelName) ||
     range !== null;
@@ -514,7 +521,7 @@ export default function WarehouseReturnsPage() {
           </p>
         )}
 
-        {/* ===== CHIP LỌC TRẠNG THÁI VẬN CHUYỂN (trái) + lọc gian + ô tìm (phải) ===== */}
+        {/* ===== CHIP LỌC TRẠNG THÁI VẬN CHUYỂN (trái) + lọc hãng vận chuyển + lọc gian + ô tìm (phải) ===== */}
         <div className="flex flex-wrap items-center gap-2">
           <ReturnShippingChips
             value={ship}
@@ -525,7 +532,17 @@ export default function WarehouseReturnsPage() {
             counts={returnsQ.data?.shippingCounts ?? {}}
           />
 
-          <div className="ml-auto">
+          {/* Ba ô bên phải đi thành MỘT khối: thiếu chỗ thì cả khối xuống dòng và dồn phải — không để ô tìm
+              rơi một mình sang trái. min-w-0: màn hẹp thì ô lọc hãng co TÊN hãng bằng "…", con số không khuất. */}
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:max-w-full sm:justify-end">
+            <ReturnCarrierFilter
+              value={carrier}
+              onChange={(next) => {
+                setCarrier(next);
+                setPage(1);
+              }}
+              counts={returnsQ.data?.carrierCounts}
+            />
             <ChannelFilter
               value={channelFilter}
               onChange={(v) => {
@@ -533,26 +550,26 @@ export default function WarehouseReturnsPage() {
                 setPage(1);
               }}
             />
-          </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              className="pl-9 pr-9"
-              placeholder="Tìm mã đơn, mã vận đơn, tên khách…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                aria-label="Xoá từ khoá"
-                className="absolute right-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <X className="size-4" />
-              </button>
-            )}
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                className="pl-9 pr-9"
+                placeholder="Tìm mã đơn, mã vận đơn, tên khách…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="Xoá từ khoá"
+                  className="absolute right-2 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <X className="size-4" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 

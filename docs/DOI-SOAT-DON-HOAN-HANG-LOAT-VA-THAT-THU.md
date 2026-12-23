@@ -864,3 +864,34 @@ Migration chỉ thêm một cột nullable (khóa ACCESS EXCLUSIVE chớp mắt 
 - **Sửa:** hai planner đọc thêm `returnSolution`; đang `NONE` mà `REFUND_ONLY` thì không cắm. Khách mở yêu cầu trả hàng mới → `returns-sync` tự cắm như cũ. Kiện hủy lúc đang giao (`CANCELLED_AFTER_SHIP`) không đổi.
 - **Còn lại:** đơn mới thấy lần đầu đã ở `TO_RETURN` vẫn bị cắm cho tới lượt quét đơn hoàn đầu tiên (lúc đó chưa biết loại yêu cầu). Chưa đếm đơn kẹt `AWAITING` + `REFUND_ONLY` trên prod, chưa gỡ.
 - Test: `order-sync-write.test.ts` thêm 2 ca Shopee + 1 phép kiểm Lazada.
+
+## 22. Bộ lọc ĐƠN VỊ VẬN CHUYỂN (23/12/2026, anh Trung khoanh vùng ô "Tất cả sàn" + ô tìm: "khảo sát và thêm bộ lọc các đơn vị vận chuyển cho khách dễ tìm") — đã commit ở máy 23/12, CHƯA push
+
+### 22.1 Khảo sát
+
+- **Lọc theo cột nào:** `Order.carrier` (enum 8 mã: SPX, GHTK, GHN, J&T, Viettel Post, Ninja Van, BEST, Hãng khác) — đúng cái cột "Vận chuyển" của bảng đang hiện, cả ba sàn đều ghi qua `carrierFromName` (`services/shipping.ts`) lúc đồng bộ đơn. Không cần gọi sàn, không cần cột mới.
+- **Hãng của chiều HOÀN không được lưu.** Hubsell chỉ lưu hãng chiều giao + mã vận đơn chiều hoàn (`returnTrackingCode`). Kiện giao thất bại quay đầu thì cùng hãng; kiện khách trả hàng thường cũng cùng hãng (Shopee: SPX, mã `SPXVN…`) nhưng không có gì bảo đảm. Bộ lọc này = hãng của đơn (chiều giao), khớp chữ trong cột.
+- **Đơn chưa rõ hãng (`carrier` NULL)** có thật ở database máy (8 / 234 đơn hoàn, phần lớn đơn Lazada / TikTok sàn chưa gán hãng). ❌ CHƯA đếm trên production — không chạy câu gom cả bảng `Order` trong giờ bán (luật 23/12).
+- **Màn Đơn hàng đã có ô lọc hãng kiểu viên số** (19/12, `docs/DON-HANG-SO-DEM-THEO-HANG.md`) → dùng lại nguyên ô đó cho khách quen tay, không dựng kiểu thứ hai.
+
+### 22.2 Thiết kế
+
+- **Chọn hãng = thu hẹp CẢ TRANG, như ô lọc gian đứng cạnh nó:** số trên năm thẻ, số trên chip Trạng thái vận chuyển và danh sách cùng theo hãng. Lý do: việc của khách là đối soát với TỪNG hãng (thẻ "Quá 14 ngày chưa về · căn cứ khiếu nại bưu cục" phải ra đúng số của hãng đang đòi).
+- **Số cạnh từng hãng** (`carrierCounts`) = số dòng bảng hiện khi bấm hãng đó: giữ thẻ + chip + ô tìm + kỳ đang bật, bỏ chính lọc hãng. Khóa `ALL` = dòng "Tất cả đơn vị vận chuyển".
+- **Dòng "Chưa rõ hãng"** (`carrier=NONE`) chỉ hiện khi shop có đơn như vậy (hoặc đang chọn nó) — đi từng hãng mà cộng lại vẫn đủ tổng, shop không có thì không thấy thêm dòng nào.
+- **Không có nhóm "⚡ Hỏa tốc"** như màn Đơn hàng: đối soát theo hãng, không theo kiểu giao. Em tự chọn; cần thì thêm được (cùng ô lọc, thêm chiều tên hãng nguyên văn).
+- **Dải "sắp hết hạn khiếu nại" KHÔNG co theo hãng** (cũng như không co theo kỳ / ô tìm — việc gấp của cả shop); bấm vào dải khi đang chọn hãng thì danh sách chỉ còn đơn của hãng đó.
+- **Không thêm câu truy vấn nào** (web chỉ có 5 kết nối): câu gom theo tình trạng kho thêm chiều `carrier` (≤ 6 × 9 ô), lượt đọc đơn Chờ hàng về thêm cột `carrier`; route cộng ô ra cả số của hãng đang chọn lẫn số cạnh từng hãng. Chỉ câu danh sách mang điều kiện hãng xuống database.
+- **Bố cục:** ô lọc hãng đứng ngay trước ô "Tất cả sàn" (chỗ anh khoanh). Ba ô bên phải (hãng · sàn · ô tìm 256 px) đi thành MỘT khối: thiếu chỗ thì cả khối xuống dòng và dồn phải — trước đây ô tìm có thể rơi một mình sang trái.
+
+### 22.3 Tệp
+
+- Máy chủ: `backend/src/lib/return-carrier.ts` (đọc tham số, điều kiện Prisma, cộng ô); `routes/warehouse.ts` — `GET /api/warehouse/returns?carrier=` + trả `carrierCounts`.
+- Web: `components/shared/carrier-filter.tsx` (chuyển từ `components/orders/`, thêm prop `options`); `ReturnCarrierFilter` trong `components/warehouse/returns-filters.tsx`; `lib/carrier-meta.ts` (`CARRIER_ONLY_OPTIONS`, `CARRIER_NONE_OPTION`); trang giữ state `carrier`.
+- App mobile: CHƯA đụng. Máy chủ nhận / trả thêm trường, app cũ không gửi `carrier` nên chạy như trước.
+
+### 22.4 Đã kiểm / chưa kiểm
+
+- `routes/__tests__/warehouse-returns-carrier-db.test.ts` (Postgres thật, qua HTTP): 7 thẻ × 6 chip × 5 dòng hãng — số cạnh hãng = tổng số dòng khi bấm hãng đó; các hãng cộng lại = không lọc hãng; thêm ca có ô tìm. `lib/__tests__/return-carrier.test.ts` phần thuần. Cùng hai tệp test lọc vận chuyển cũ: 26 / 26 đạt. `tsc` máy chủ + web sạch, eslint web sạch.
+- Soi local (database máy, tài khoản 126 đơn hoàn / 6 hãng + tài khoản có 7 đơn chưa rõ hãng): bấm J&T → bảng, thẻ, chip về đúng 33 đơn; bấm thẻ "Đã nhận" rồi mở ô lọc → số từng hãng đổi theo thẻ (42 = 16 + 7 + 12 + 1 + 6). Đo 320 · 414 · 768 · 1024 · 1280 · 1366 · 1440 · 1536 · 1700 · 1920 px, sáng + tối: không tràn ngang, viên số không khuất (kể cả tên dài nhất "Hãng khác / shop tự giao"), danh sách xổ nằm trọn trong màn 320.
+- ❌ Chưa kiểm: số thật trên production (bao nhiêu đơn hoàn chưa rõ hãng, hãng nào nhiều); `EXPLAIN` câu gom có thêm chiều hãng trên production (câu vẫn đi chỉ mục `(channelId, returnStatus)` như cũ và vốn đã đọc dòng để cộng tiền đền bù, nhưng chưa đo); chưa chạy `npm run build`; Safari / Firefox / máy cảm ứng.

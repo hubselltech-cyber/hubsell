@@ -9,19 +9,17 @@ import { cn } from "@/lib/utils";
 
 /** Dòng "không lọc" — cùng chữ với khóa ALL máy chủ trả trong carrierCounts. */
 const ALL = "ALL";
-const ROWS: { value: string; label: string }[] = [
-  { value: ALL, label: "Tất cả đơn vị vận chuyển" },
-  ...CARRIER_OPTIONS,
-];
+const ALL_ROW = { value: ALL, label: "Tất cả đơn vị vận chuyển" };
 
 /** Viên số — cùng khuôn với viên đếm trên tab (components/ui/page-tabs.tsx). */
 const PILL = "rounded-full px-1.5 py-0.5 text-xs font-semibold tabular-nums";
 
 /**
- * Ô lọc hãng vận chuyển của màn Đơn hàng (19/12/2026, docs/DON-HANG-SO-DEM-THEO-HANG.md).
+ * Ô lọc hãng vận chuyển — màn Đơn hàng (19/12/2026, docs/DON-HANG-SO-DEM-THEO-HANG.md) và Đối soát đơn hoàn
+ * (23/12/2026, components/warehouse/returns-filters.tsx; màn này truyền `options` riêng, không có nhóm Hỏa tốc).
  *
  * Mỗi dòng kèm số đơn bảng sẽ hiện khi chọn dòng đó — máy chủ đếm trong tab + các bộ lọc đang bật, không theo
- * chính lọc hãng (OrderListResponse.carrierCounts). Số là một viên riêng ở mép phải, cùng kiểu với viên đếm trên
+ * chính lọc hãng (`carrierCounts` của lời trả về). Số là một viên riêng ở mép phải, cùng kiểu với viên đếm trên
  * tab: dòng đang chọn viên màu chính, hãng có đơn viên xám, hãng 0 đơn mờ cả dòng.
  *
  * Dựng trên Select của Base UI chứ không dùng thẻ <select> gốc: thẻ gốc chỉ cho một màu cho cả dòng nên không
@@ -39,15 +37,19 @@ export function CarrierFilter({
   value,
   counts,
   onChange,
+  options = CARRIER_OPTIONS,
 }: {
-  /** "" = mọi hãng; "EXPRESS" = nhóm hỏa tốc; còn lại là mã Carrier. */
+  /** "" = mọi hãng; còn lại là `value` của một dòng trong `options`. */
   value: string;
+  /** Các dòng dưới dòng "Tất cả" — mặc định nhóm Hỏa tốc + mọi hãng (màn Đơn hàng). */
+  options?: { value: string; label: string }[];
   /** Chưa có (đang tải lần đầu, máy chủ cũ) thì ô chỉ hiện tên hãng. */
   counts?: Record<string, number>;
   onChange: (value: string) => void;
 }) {
-  const current = ROWS.some((r) => r.value === value) ? value : ALL;
-  const selected = ROWS.find((r) => r.value === current) ?? ROWS[0];
+  const rows = [ALL_ROW, ...options];
+  const current = rows.some((r) => r.value === value) ? value : ALL;
+  const selected = rows.find((r) => r.value === current) ?? ALL_ROW;
   const selectedCount = current === ALL ? undefined : counts?.[current];
 
   return (
@@ -83,7 +85,7 @@ export function CarrierFilter({
               "data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
             )}
           >
-            {ROWS.map((row) => {
+            {rows.map((row) => {
               const count = counts?.[row.value];
               const isSelected = row.value === current;
               return (

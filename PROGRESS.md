@@ -6,6 +6,17 @@
 
 ---
 
+## Phiên 23/12 (2) — Đối soát đơn hoàn: thêm bộ lọc ĐƠN VỊ VẬN CHUYỂN — đã soi trên local, đã commit ở máy, CHƯA push
+
+- Anh khoanh vùng ô "Tất cả sàn" + ô tìm: "khảo sát và thêm bộ lọc các đơn vị vận chuyển cho khách dễ tìm".
+- Lọc theo cột `Order.carrier` (đúng cột "Vận chuyển" của bảng). Ô lọc đứng ngay trước ô "Tất cả sàn", dùng lại ô lọc viên số của màn Đơn hàng (chuyển sang `components/shared/carrier-filter.tsx`).
+- Chọn hãng = thu hẹp cả trang như lọc gian: năm thẻ, chip, danh sách cùng theo hãng. Số cạnh từng hãng = số dòng bảng hiện khi bấm hãng đó. Dòng "Chưa rõ hãng" chỉ hiện khi shop có đơn như vậy. Không có nhóm Hỏa tốc (em tự chọn).
+- Không thêm câu truy vấn: thêm chiều hãng vào câu gom theo tình trạng + lượt đọc đơn Chờ hàng về ([return-carrier.ts](backend/src/lib/return-carrier.ts)).
+- Sửa kèm bố cục: ba ô bên phải (hãng · sàn · ô tìm) đi thành một khối, thiếu chỗ thì cả khối xuống dòng — không còn cảnh ô tìm rơi một mình sang trái.
+- Kiểm: test HTTP trên Postgres thật đi mọi tổ hợp thẻ × chip × hãng ([warehouse-returns-carrier-db.test.ts](backend/src/routes/__tests__/warehouse-returns-carrier-db.test.ts)), 26 / 26 đạt; `tsc` hai bên + eslint web sạch; soi local 320 → 1920 px, sáng + tối.
+- ❌ Chưa kiểm: số thật + `EXPLAIN` trên production (không đo trong giờ bán), `npm run build`, Safari / Firefox / cảm ứng. App mobile chưa đụng.
+- Chi tiết: [docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md](docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md) mục 22.
+
 ## Phiên 23/12 — Khách kêu app chậm: đo lại, CHẬM THẬT → rà + sửa mọi chỗ đếm kiểu `_count` quan hệ, đã commit ở máy, CHƯA push
 
 - Nền nhanh (`/health` ~0,18 giây, CPU web < 40 %), nhưng 24 giờ tới 13:16 có 1.366 request ≥ 5 giây (17/12: 2.593) và ≈ 2.140 `P2028` (17/12: ≈ 2.250); dồn 08–11h.

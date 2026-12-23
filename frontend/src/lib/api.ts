@@ -2523,6 +2523,11 @@ export interface WarehouseReturnsResponse {
   summary: Record<string, number>;
   /** Số đơn theo từng nhóm Trạng thái vận chuyển, đếm trong tình trạng kho đang lọc. */
   shippingCounts: Record<ReturnShippingFilter, number>;
+  /**
+   * Số đơn theo từng hãng vận chuyển (ALL + NONE = chưa rõ hãng + mọi mã Carrier): bấm hãng nào bảng ra đúng
+   * số đó — đếm trong thẻ + chip + ô tìm đang bật, bỏ chính lọc hãng. Máy chủ cũ chưa trả trường này.
+   */
+  carrierCounts?: Record<string, number>;
   /** Tổng tiền đã đòi được — dành cho module Tài chính hạch toán sau */
   totalCompensated: number;
   thresholds: { warningDays: number; overdueDays: number };
@@ -2536,6 +2541,8 @@ export function fetchWarehouseReturns(params: {
   status?: string;
   /** Trạng thái vận chuyển (hàng chip). */
   ship?: ReturnShippingFilter;
+  /** Đơn vị vận chuyển: một mã Carrier, hoặc "NONE" = đơn chưa rõ hãng. Thu hẹp cả thẻ, chip lẫn danh sách. */
+  carrier?: string;
   search?: string;
   channel?: ChannelFilterQuery;
   /** Lọc theo ngày sàn báo hoàn; null / bỏ trống = toàn bộ thời gian. */
@@ -2552,6 +2559,7 @@ export function fetchWarehouseReturns(params: {
   if (params.newestFirst) qs.set("sort", "newest");
   if (params.status) qs.set("status", params.status);
   if (params.ship) qs.set("ship", params.ship);
+  if (params.carrier) qs.set("carrier", params.carrier);
   if (params.search?.trim()) qs.set("search", params.search.trim());
   if (params.page) qs.set("page", String(params.page));
   if (params.pageSize) qs.set("pageSize", String(params.pageSize));

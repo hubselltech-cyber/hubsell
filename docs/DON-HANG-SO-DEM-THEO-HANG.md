@@ -45,7 +45,7 @@ Không làm bảng đếm sẵn (bản sao dễ trôi lệch — đã rút ở K
   cũ cũng không lọc ra được, chưa đổi.
 - `GET /api/orders` trả thêm `carrierCounts` (khóa `EXPRESS` + mọi mã `Carrier`, hãng không có đơn = 0); `total`
   và `counts` giữ nguyên khóa cũ. Số "khách xin hủy" vẫn là câu riêng (chỉ mục một phần sẵn có).
-- Web: `frontend/src/components/orders/carrier-filter.tsx` (ô lọc tách khỏi trang). Chưa có số (đang tải, máy
+- Web: `frontend/src/components/shared/carrier-filter.tsx` (ô lọc tách khỏi trang; 23/12/2026 chuyển từ `components/orders/` sang `components/shared/` vì Đối soát đơn hoàn dùng chung). Chưa có số (đang tải, máy
   chủ cũ) thì chỉ hiện tên. Bản LIVE 14:33 19/12 là thẻ `<select>` gốc, số nằm trong chữ "SPX Express (100)";
   bản viên số ở mục 9 thay nó.
 - App mobile: chưa đụng. Máy chủ đã trả `carrierCounts`, app gắn số vào chip hãng ở bản build sau nếu anh muốn.

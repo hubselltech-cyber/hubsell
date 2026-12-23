@@ -15,17 +15,20 @@ import {
   DashboardCard,
   type DashboardCardProps,
 } from "@/components/dashboard/dashboard-card";
+import { CarrierFilter } from "@/components/shared/carrier-filter";
 import type { ReturnShippingFilter } from "@/lib/api";
+import { CARRIER_NONE_OPTION, CARRIER_ONLY_OPTIONS } from "@/lib/carrier-meta";
 import { formatNumber } from "@/lib/format";
 import { formatSpan } from "@/lib/return-complaint-due";
 import { cn } from "@/lib/utils";
 
 /**
- * BỐN BỘ ĐIỀU KHIỂN DANH SÁCH của Đối soát đơn hoàn (ba bộ đầu anh Trung chốt 13/11/2026 tối):
+ * NĂM BỘ ĐIỀU KHIỂN DANH SÁCH của Đối soát đơn hoàn (ba bộ đầu anh Trung chốt 13/11/2026 tối):
  *   1. ReturnStatusCards   — các thẻ số to, BẤM ĐƯỢC = bộ lọc tình trạng kho;
  *   2. ReturnShippingChips — hàng chip = bộ lọc Trạng thái vận chuyển;
  *   3. ReturnSortToggle    — mũi tên nền tròn ở tiêu đề cột Thời hạn;
- *   4. ReturnDueSoonStrip  — dải nhắc một dòng "sắp hết hạn khiếu nại" (25/11/2026), bấm = lọc.
+ *   4. ReturnDueSoonStrip  — dải nhắc một dòng "sắp hết hạn khiếu nại" (25/11/2026), bấm = lọc;
+ *   5. ReturnCarrierFilter — ô lọc đơn vị vận chuyển kèm số đơn từng hãng (23/12/2026).
  * Trang (app/warehouse/returns/page.tsx) giữ state; tệp này chỉ vẽ.
  */
 
@@ -222,6 +225,34 @@ export function ReturnShippingChips({
         );
       })}
     </>
+  );
+}
+
+/**
+ * Ô lọc ĐƠN VỊ VẬN CHUYỂN (23/12/2026) — đứng trước ô lọc gian. Chọn một hãng là thu hẹp cả trang về hãng đó
+ * (thẻ, chip, danh sách) để shop đối soát kiện hoàn với từng hãng; số cạnh mỗi hãng = số dòng bảng sẽ hiện.
+ * Dùng lại ô lọc của màn Đơn hàng, bỏ nhóm Hỏa tốc (đối soát theo hãng, không theo kiểu giao). Dòng "Chưa rõ
+ * hãng" chỉ hiện khi có đơn như vậy (hoặc đang chọn nó) — phần lớn shop không bao giờ thấy.
+ */
+export function ReturnCarrierFilter({
+  value,
+  onChange,
+  counts,
+}: {
+  /** "" = mọi hãng; mã Carrier; "NONE" = đơn chưa rõ hãng. */
+  value: string;
+  onChange: (next: string) => void;
+  /** `carrierCounts` của GET /api/warehouse/returns. */
+  counts?: Record<string, number>;
+}) {
+  const showNone = value === CARRIER_NONE_OPTION.value || (counts?.[CARRIER_NONE_OPTION.value] ?? 0) > 0;
+  return (
+    <CarrierFilter
+      value={value}
+      onChange={onChange}
+      counts={counts}
+      options={showNone ? [...CARRIER_ONLY_OPTIONS, CARRIER_NONE_OPTION] : CARRIER_ONLY_OPTIONS}
+    />
   );
 }
 
