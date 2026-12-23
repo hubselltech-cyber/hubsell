@@ -21,6 +21,7 @@ import { scanOpsAlerts } from "../services/ops-alerts";
 import { shortReasonFromMessage } from "../services/sync-alert-text";
 import { findInsufficient, normalizeBulkItems } from "../lib/inventory-bulk";
 import { LOSS_GROUPS, resolveStockReason, type LossGroupKey } from "../lib/stock-reason";
+import { countChannelProductsByChannel } from "../lib/relation-count";
 import {
   newVoucherId,
   parsePurchasePrice,
@@ -1539,16 +1540,15 @@ async function listSyncChannels(ownerId: string) {
       stockSyncEnabledAt: true,
       lastStockReconcileAt: true,
       lastStockReconcileMismatch: true,
-      _count: {
-        select: {
-          channelProducts: {
-            where: { productId: { not: null }, externalId: { not: null }, status: "ACTIVE" },
-          },
-        },
-      },
     },
     orderBy: [{ channelName: "asc" }, { shopName: "asc" }],
   });
+  // Số SKU đã nối của từng gian: đếm theo danh sách gian của shop (lib/relation-count.ts), không dùng `_count`
+  // quan hệ — câu đó gom cả bảng ChannelProduct của mọi shop (prod 23/12/2026: trung bình 1,3 s mỗi lượt).
+  const linkedByChannel = await countChannelProductsByChannel(
+    channels.map((c) => c.id),
+    { productId: { not: null }, externalId: { not: null }, status: "ACTIVE" }
+  );
   return channels.map((c) => ({
     id: c.id,
     channelName: c.channelName,
@@ -1559,7 +1559,7 @@ async function listSyncChannels(ownerId: string) {
     needsReauth: tiktokNeedsReauthForStockPush(c),
     stockSyncEnabled: c.stockSyncEnabled,
     stockSyncEnabledAt: c.stockSyncEnabledAt,
-    linkedCount: c._count.channelProducts,
+    linkedCount: linkedByChannel.get(c.id) ?? 0,
     lastReconcileAt: c.lastStockReconcileAt,
     lastReconcileMismatch: c.lastStockReconcileMismatch,
   }));

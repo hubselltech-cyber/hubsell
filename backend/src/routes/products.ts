@@ -30,6 +30,7 @@ import { loadInventoryStats } from "../services/inventory-stats";
 import { awaitingShipByProduct, NOT_BACK_WINDOW_DAYS, restockedNotBackYet } from "../services/stock-awaiting-ship";
 import { subtreeIds } from "../lib/location-tree";
 import { cleanVariantName, productGroupKey } from "../lib/product-group";
+import { countChannelProductsByProduct, countKocSamplesByProduct, countOrderItemsByProduct } from "../lib/relation-count";
 import { parseBarcodeInput } from "../lib/product-barcode";
 
 const router = Router();
@@ -865,7 +866,6 @@ const DELETE_GUARD_SELECT = {
   skuCode: true,
   quantityInStock: true,
   committedQuantity: true,
-  _count: { select: { orderItems: true, channelProducts: true, kocSamples: true } },
 } as const;
 
 type DeleteGuardRow = {
@@ -873,8 +873,32 @@ type DeleteGuardRow = {
   skuCode: string;
   quantityInStock: number;
   committedQuantity: number;
-  _count: { orderItems: number; channelProducts: number; kocSamples: number };
+  /** Số dòng đang dính vào SKU — đếm riêng cho đúng các SKU đang xét (withDeleteGuardCounts), KHÔNG dùng `_count` của Prisma. */
+  used: { orderItems: number; channelProducts: number; kocSamples: number };
 };
+
+/**
+ * Gắn số dòng đơn / SKU sàn / phiếu hàng mẫu KOC đang dính vào từng SKU. Ba câu đếm theo danh sách id
+ * (lib/relation-count.ts) thay cho `_count` quan hệ — câu đó gom CẢ bảng OrderItem + ChannelProduct của
+ * mọi shop mỗi lần khách bấm xóa một SKU. Chạy lần lượt để chỉ giữ một kết nối.
+ */
+async function withDeleteGuardCounts(
+  ownerId: string,
+  rows: Omit<DeleteGuardRow, "used">[]
+): Promise<DeleteGuardRow[]> {
+  const ids = rows.map((r) => r.id);
+  const orderItems = await countOrderItemsByProduct(ids);
+  const channelProducts = await countChannelProductsByProduct(ids);
+  const kocSamples = await countKocSamplesByProduct(ownerId, ids);
+  return rows.map((r) => ({
+    ...r,
+    used: {
+      orderItems: orderItems.get(r.id) ?? 0,
+      channelProducts: channelProducts.get(r.id) ?? 0,
+      kocSamples: kocSamples.get(r.id) ?? 0,
+    },
+  }));
+}
 
 /**
  * Lý do KHÔNG xóa được một SKU (null = xóa được): đã có dòng đơn, đang nối SKU sàn,
@@ -882,14 +906,14 @@ type DeleteGuardRow = {
  */
 function deleteBlockReason(p: DeleteGuardRow): { code: string; reason: string } | null {
   const blockers: string[] = [];
-  if (p._count.orderItems > 0) blockers.push(`đã có ${p._count.orderItems} dòng đơn hàng`);
-  if (p._count.channelProducts > 0) {
+  if (p.used.orderItems > 0) blockers.push(`đã có ${p.used.orderItems} dòng đơn hàng`);
+  if (p.used.channelProducts > 0) {
     // Số này gồm cả liên kết tới phân loại sàn ĐÃ GỠ (không hiện ở cột "Bán trên") → chỉ rõ chỗ gỡ.
     blockers.push(
-      `đang nối ${p._count.channelProducts} SKU sàn (gỡ nối ở trang Sản phẩm trên sàn — xem cả nhóm "Sàn đã gỡ")`
+      `đang nối ${p.used.channelProducts} SKU sàn (gỡ nối ở trang Sản phẩm trên sàn — xem cả nhóm "Sàn đã gỡ")`
     );
   }
-  if (p._count.kocSamples > 0) blockers.push(`đã xuất ${p._count.kocSamples} phiếu hàng mẫu KOC`);
+  if (p.used.kocSamples > 0) blockers.push(`đã xuất ${p.used.kocSamples} phiếu hàng mẫu KOC`);
   if (blockers.length) return { code: "PRODUCT_IN_USE", reason: blockers.join(", ") };
   if (p.quantityInStock !== 0 || p.committedQuantity !== 0) {
     return {
@@ -987,10 +1011,13 @@ router.post("/bulk", async (req: AuthRequest, res, next) => {
       return;
     }
 
-    const rows = await prisma.product.findMany({
-      where: { userId: ownerId, id: { in: idList } },
-      select: DELETE_GUARD_SELECT,
-    });
+    const rows = await withDeleteGuardCounts(
+      ownerId,
+      await prisma.product.findMany({
+        where: { userId: ownerId, id: { in: idList } },
+        select: DELETE_GUARD_SELECT,
+      })
+    );
     const skipped: { id: string; skuCode: string; reason: string }[] = [];
     const deletable: string[] = [];
     for (const p of rows) {
@@ -1018,14 +1045,15 @@ router.delete("/:id", async (req: AuthRequest, res, next) => {
       return;
     }
     const { id } = req.params;
-    const product = await prisma.product.findFirst({
+    const found = await prisma.product.findFirst({
       where: { id, userId: req.ownerId! },
       select: DELETE_GUARD_SELECT,
     });
-    if (!product) {
+    if (!found) {
       res.status(404).json({ error: "Không tìm thấy sản phẩm" });
       return;
     }
+    const [product] = await withDeleteGuardCounts(req.ownerId!, [found]);
     const block = deleteBlockReason(product);
     if (block) {
       res.status(409).json({

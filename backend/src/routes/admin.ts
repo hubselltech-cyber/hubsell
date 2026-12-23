@@ -32,6 +32,7 @@ import { StaleCache } from "../lib/stale-cache";
 import { countOwnersWithOrders, ownersActiveByMonth } from "../services/investor-activity";
 import { inSequence } from "../lib/in-sequence";
 import { countAllOrders } from "../lib/approx-row-count";
+import { countChannelsByOwner, countStaffAndProductsByOwner } from "../lib/relation-count";
 import {
   requirePlatformAdmin,
   requirePlatformPermission,
@@ -366,9 +367,8 @@ router.get("/users", requirePlatformPermission("hq.customers"), async (req, res,
           lastActiveAt: true,
           // googleId là dữ liệu liên kết OAuth — chỉ trả CÓ/KHÔNG, không trả giá trị.
           googleId: true,
-          _count: {
-            select: { staff: true, channels: true, products: true },
-          },
+          // Số nhân viên / gian / sản phẩm KHÔNG lấy bằng `_count` quan hệ (gom cả bảng User + Channel + Product của mọi
+          // shop — prod 23/12/2026: 2.340 lượt, trung bình 0,8 s, có lượt 14,8 s); đếm theo trang ở dưới.
           careProfile: {
             select: {
               status: true,
@@ -414,6 +414,10 @@ router.get("/users", requirePlatformPermission("hq.customers"), async (req, res,
       select: { id: true, userId: true },
     });
     const channelOwner = new Map(channels.map((c) => [c.id, c.userId]));
+    // Số gian của từng khách cộng ngay từ danh sách gian vừa nạp; nhân viên + sản phẩm đếm theo trang (lib/relation-count.ts).
+    const channelsByUser = new Map<string, number>();
+    for (const c of channels) channelsByUser.set(c.userId, (channelsByUser.get(c.userId) ?? 0) + 1);
+    const assetsByUser = await countStaffAndProductsByOwner(users.map((u) => u.id));
     const orderCounts = await prisma.order.groupBy({
       by: ["channelId"],
       where: { channelId: { in: channels.map((c) => c.id) } },
@@ -444,9 +448,9 @@ router.get("/users", requirePlatformPermission("hq.customers"), async (req, res,
         createdAt: u.createdAt,
         lastActiveAt: u.lastActiveAt,
         hasGoogle: u.googleId !== null,
-        staffCount: u._count.staff,
-        channelCount: u._count.channels,
-        productCount: u._count.products,
+        staffCount: assetsByUser.get(u.id)?.staff ?? 0,
+        channelCount: channelsByUser.get(u.id) ?? 0,
+        productCount: assetsByUser.get(u.id)?.products ?? 0,
         orderCount: ordersByUser.get(u.id) ?? 0,
         care: u.careProfile,
         plan: u.subscription
@@ -800,12 +804,13 @@ router.get(
                 subscription: {
                   select: { isTrial: true, plan: { select: { code: true, name: true } } },
                 },
-                _count: { select: { channels: true } },
               },
             },
           },
         }),
       ]);
+      // Số gian của từng tài khoản: đếm theo trang (lib/relation-count.ts), không dùng `_count` quan hệ.
+      const channelCounts = await countChannelsByOwner([...new Set(rows.map((r) => r.user.id))]);
 
       res.json({
         total,
@@ -833,7 +838,7 @@ router.get(
             planCode: r.user.subscription?.plan.code ?? null,
             planName: r.user.subscription?.plan.name ?? null,
             isTrial: r.user.subscription?.isTrial ?? false,
-            channelCount: r.user._count.channels,
+            channelCount: channelCounts.get(r.user.id) ?? 0,
           },
         })),
       });

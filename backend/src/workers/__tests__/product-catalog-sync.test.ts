@@ -1,6 +1,6 @@
 // Lịch kéo danh mục sản phẩm — phần thuần (workers/product-catalog-sync.ts, 28/09/2026).
 import { describe, expect, it } from "vitest";
-import { nextNightlySlot, NIGHTLY_WINDOW } from "../product-catalog-sync";
+import { nextNightlySlot, NIGHTLY_WINDOW, pickFewestRows } from "../product-catalog-sync";
 
 const vnHour = (d: Date) => new Date(d.getTime() + 7 * 3600_000).getUTCHours();
 const vnMin = (d: Date) => new Date(d.getTime() + 7 * 3600_000).getUTCMinutes();
@@ -123,5 +123,20 @@ describe("describeSyncMode — chữ để lọc log", () => {
     );
     expect(describeSyncMode({ mode: "full", since: null, fullReason: "chạy bóng" })).toBe("toàn bộ (chạy bóng)");
     expect(describeSyncMode({ mode: "full", since: null, fullReason: null })).toBe("toàn bộ");
+  });
+});
+
+// 23/12/2026: thứ tự nhận gian khách bấm nút không còn xếp bằng `_count` quan hệ (gom cả bảng ChannelProduct).
+describe("pickFewestRows — gian khách bấm nút: ít dòng trước, bằng nhau thì chờ lâu trước", () => {
+  const waiting = [{ id: "cho-lau-nhat" }, { id: "nho" }, { id: "nho-bam-sau" }, { id: "chua-co-dong" }];
+
+  it("gian ít dòng nhất được nhận trước; gian vắng khỏi bảng đếm = 0 dòng", () => {
+    const rows = new Map([["cho-lau-nhat", 9000], ["nho", 40], ["nho-bam-sau", 40]]);
+    expect(pickFewestRows(waiting, rows)?.id).toBe("chua-co-dong");
+    expect(pickFewestRows(waiting.slice(0, 3), rows)?.id).toBe("nho");
+  });
+
+  it("không có gian nào chờ → null", () => {
+    expect(pickFewestRows([], new Map())).toBeNull();
   });
 });

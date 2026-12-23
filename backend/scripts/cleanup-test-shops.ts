@@ -31,6 +31,7 @@
 import "dotenv/config";
 import { ChannelName } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
+import { countByChannel } from "../src/services/channel-counts";
 
 const argv = process.argv;
 const APPLY = argv.includes("--apply");
@@ -51,9 +52,10 @@ const MOCK_ORDER_CODE = /^(SHOPEE|LAZADA|TIKTOK|OFFLINE)-\d{10,}$/;
 (async () => {
   const channels = await prisma.channel.findMany({
     where: ONLY ? {} : { channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA] } },
-    include: { _count: { select: { orders: true, channelProducts: true } } },
     orderBy: [{ channelName: "asc" }, { createdAt: "asc" }],
   });
+  // Đếm theo danh sách gian (đi chỉ mục) — `_count` quan hệ gom cả bảng Order + ChannelProduct (src/lib/relation-count.ts).
+  const counts = await countByChannel(channels.map((c) => c.id));
 
   const targets = channels.filter((c) =>
     ONLY
@@ -72,7 +74,7 @@ const MOCK_ORDER_CODE = /^(SHOPEE|LAZADA|TIKTOK|OFFLINE)-\d{10,}$/;
       `${mark} ${c.channelName.padEnd(6)} "${c.shopName}" — id=${c.id}` +
         ` | externalShopId=${c.externalShopId ?? "(không)"} | status=${c.status}` +
         ` | OAuth=${c.refreshToken ? "THẬT" : "giả lập"}` +
-        ` | ${c._count.orders} đơn, ${c._count.channelProducts} SP sàn`
+        ` | ${counts.get(c.id)?.orders ?? 0} đơn, ${counts.get(c.id)?.channelProducts ?? 0} SP sàn`
     );
   }
 

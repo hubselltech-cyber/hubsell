@@ -401,16 +401,18 @@ router.delete("/:id", async (req: AuthRequest, res, next) => {
         id: true,
         name: true,
         isDefault: true,
-        _count: { select: { children: true } },
       },
     });
     if (!loc) {
       res.status(404).json({ error: "Không tìm thấy vị trí" });
       return;
     }
-    if (loc._count.children > 0) {
+    // Đếm vị trí con trong phạm vi shop (đi chỉ mục userId) — `_count` quan hệ gom cả bảng vị trí của mọi shop
+    // (lib/relation-count.ts), và parentId không có chỉ mục riêng.
+    const childCount = await prisma.stockLocation.count({ where: { userId: ownerId, parentId: loc.id } });
+    if (childCount > 0) {
       res.status(409).json({
-        error: `"${loc.name}" còn ${loc._count.children} vị trí con — xóa hoặc chuyển con đi trước`,
+        error: `"${loc.name}" còn ${childCount} vị trí con — xóa hoặc chuyển con đi trước`,
       });
       return;
     }

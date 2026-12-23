@@ -42,6 +42,7 @@
 import { ChannelName } from "@prisma/client";
 import { invalidateOwnerCostCaches, repairZeroCostLinesForChannel } from "../lib/cost-price";
 import { prisma } from "../lib/prisma";
+import { countChannelProductsByChannel } from "../lib/relation-count";
 import type { CatalogMarks } from "../marketplace/catalog-sync-plan";
 import { syncChannelProducts, type ProductSyncResult } from "../marketplace/product-sync";
 
@@ -375,6 +376,31 @@ export async function repairZeroCostLinesAfterSync(channel: {
   }
 }
 
+/**
+ * Mỗi lượt nhận việc chỉ đem ngần này gian khách bấm nút (chờ LÂU NHẤT) ra so số dòng. 20 là mặc định tự chọn:
+ * thường chỉ có 0–3 gian đang chờ; khi dồn nhiều hơn thì gian chờ lâu không bị gian nhỏ mới bấm chen mãi, và
+ * câu đếm có trần (20 gian) thay vì lớn theo cả hệ thống.
+ */
+export const REQUESTED_WINDOW = 20;
+
+/**
+ * Trong các gian khách bấm nút (đã xếp chờ lâu trước): gian ÍT DÒNG trước, bằng nhau thì gian chờ lâu hơn
+ * (giữ đúng thứ tự cũ của `orderBy: [{ channelProducts: { _count } }, { productSyncRequestedAt }]`).
+ * Gian vắng khỏi `rowsByChannel` = chưa có dòng nào = 0.
+ */
+export function pickFewestRows<T extends { id: string }>(waiting: T[], rowsByChannel: ReadonlyMap<string, number>): T | null {
+  let best: T | null = null;
+  let bestRows = Infinity;
+  for (const ch of waiting) {
+    const rows = rowsByChannel.get(ch.id) ?? 0;
+    if (rows < bestRows) {
+      best = ch;
+      bestRows = rows;
+    }
+  }
+  return best;
+}
+
 /** Nhận một gian đến hạn: khách bấm trước (gian ít dòng trước), rồi tới lịch đêm / thử lại. Null = hết việc. */
 async function claimNextDue() {
   for (;;) {
@@ -385,11 +411,17 @@ async function claimNextDue() {
       channelName: { in: ONLINE },
       nextProductSyncAt: { lte: now },
     };
+    // KHÔNG xếp bằng `orderBy: { channelProducts: { _count } }`: Prisma gom cả bảng ChannelProduct của mọi shop cho mỗi
+    // lượt nhận việc (prod 23/12/2026: có lượt 5,8–7,3 s). Lấy các gian đang chờ rồi đếm đúng các gian đó (lib/relation-count.ts).
+    const requested = await prisma.channel.findMany({
+      where: { ...dueWhere, productSyncRequestedAt: { not: null } },
+      orderBy: { productSyncRequestedAt: "asc" },
+      take: REQUESTED_WINDOW,
+    });
     const due =
-      (await prisma.channel.findFirst({
-        where: { ...dueWhere, productSyncRequestedAt: { not: null } },
-        orderBy: [{ channelProducts: { _count: "asc" } }, { productSyncRequestedAt: "asc" }],
-      })) ??
+      (requested.length > 1
+        ? pickFewestRows(requested, await countChannelProductsByChannel(requested.map((c) => c.id)))
+        : (requested[0] ?? null)) ??
       (await prisma.channel.findFirst({ where: dueWhere, orderBy: { nextProductSyncAt: "asc" } }));
     if (!due) return null;
     // Nhận gian: chỉ tiến trình đổi được lịch mới chạy (nhiều worker không đụng nhau).

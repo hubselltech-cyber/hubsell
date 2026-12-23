@@ -27,6 +27,7 @@ import { type ChannelName, InventoryLogType, Prisma } from "@prisma/client";
 import { applyCostPricesIn, COST_TX_OPTIONS, invalidateOwnerCostCaches, type OwnCostMode } from "../lib/cost-price";
 import { prisma } from "../lib/prisma";
 import { cleanVariantName, productGroupKey } from "../lib/product-group";
+import { countChannelProductsByProduct } from "../lib/relation-count";
 import { MANUAL_LIMITS } from "./listing-copy/manual";
 import { applyStockDelta } from "./stock-ledger";
 
@@ -315,7 +316,8 @@ const DETAIL_SELECT = {
   quantityInStock: true,
   isActive: true,
   imageUrl: true,
-  _count: { select: { channelProducts: true } },
+  // Số SKU sàn đã nối KHÔNG lấy bằng `_count` ở đây (câu đó gom cả bảng ChannelProduct của mọi shop —
+  // lib/relation-count.ts); familyRows đếm riêng cho đúng các SKU của mẫu.
   // SKU sàn đang có giá riêng của gian (lib/cost-price effectiveSkuCost) — đếm + giá để hộp sửa hỏi lại khi lệch.
   channelProducts: {
     where: { costPrice: { gt: 0 } },
@@ -329,7 +331,10 @@ const DETAIL_SELECT = {
   },
 } satisfies Prisma.ProductSelect;
 
-type DetailRow = Prisma.ProductGetPayload<{ select: typeof DETAIL_SELECT }>;
+type DetailRow = Prisma.ProductGetPayload<{ select: typeof DETAIL_SELECT }> & {
+  /** Số SKU sàn đang nối vào dòng này (mọi trạng thái). */
+  linkedChannels: number;
+};
 
 /** Mọi dòng Product của mẫu chứa `productId` (sản phẩm đơn = chính nó). null = không thuộc shop. */
 async function familyRows(ownerId: string, productId: string): Promise<DetailRow[] | null> {
@@ -349,9 +354,12 @@ async function familyRows(ownerId: string, productId: string): Promise<DetailRow
       422
     );
   }
+  const linked = await countChannelProductsByProduct(rows.map((r) => r.id));
   // Cùng thứ tự với bảng Tổng kho: theo phân loại, số tự nhiên (S, M, L · 3-5kg < 11-13kg).
   const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
-  return rows.sort((a, b) => collator.compare(a.variantName ?? a.skuCode, b.variantName ?? b.skuCode));
+  return rows
+    .map((r) => ({ ...r, linkedChannels: linked.get(r.id) ?? 0 }))
+    .sort((a, b) => collator.compare(a.variantName ?? a.skuCode, b.variantName ?? b.skuCode));
 }
 
 function toDetail(anchorId: string, rows: DetailRow[]): ProductGroupDetail {
@@ -370,7 +378,7 @@ function toDetail(anchorId: string, rows: DetailRow[]): ProductGroupDetail {
       quantityInStock: r.quantityInStock,
       isActive: r.isActive,
       imageUrl: r.imageUrl,
-      linkedChannels: r._count.channelProducts,
+      linkedChannels: r.linkedChannels,
       ownCostChannels: r.channelProducts.length,
       ownCosts: r.channelProducts.map((cp) => ({
         shopName: cp.channel.shopName,

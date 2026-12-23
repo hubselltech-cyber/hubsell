@@ -6,6 +6,16 @@
 
 ---
 
+## Phiên 23/12 — Khách kêu app chậm: đo lại, CHẬM THẬT → rà + sửa mọi chỗ đếm kiểu `_count` quan hệ, đã commit ở máy, CHƯA push
+
+- Nền nhanh (`/health` ~0,18 giây, CPU web < 40 %), nhưng 24 giờ tới 13:16 có 1.366 request ≥ 5 giây (17/12: 2.593) và ≈ 2.140 `P2028` (17/12: ≈ 2.250); dồn 08–11h.
+- **Chỗ khách kêu (ảnh 21:23 22/12) = màn "Sửa sản phẩm" trên app:** bốn lượt `GET /api/products/:id/group` xong sau 16,7–46,2 giây. Gốc: `_count: { channelProducts }` trong [product-group-edit.ts](backend/src/services/product-group-edit.ts) làm database gom cả bảng phân loại sàn của mọi shop (trung bình 1,3 giây, chậm nhất 46,2); đếm đúng mẫu chỉ ~10 ms. Không do lần deploy 21:17.
+- Shop khách kêu (`…t3n21y`): 88 request ≥ 5 giây trong ngày 23/12, 85 từ app. Nhiều nhất là màn Quảng cáo Shopee, trung vị 8,6 giây, vì gian có 4.768 chiến dịch / 144.925 dòng số ngày trong 30 ngày; một lượt đọc đã 3,76 giây.
+- **Anh: "rà soát kỹ và sửa, chú ý tới mô hình lớn" → ĐÃ SỬA, commit ở máy, CHƯA push:** 11 chỗ dùng `_count` quan hệ của Prisma (gom cả bảng con của mọi shop), sửa 10, giữ 1 có lý do. Đếm qua [relation-count.ts](backend/src/lib/relation-count.ts); rào bằng [no-relation-count.test.ts](backend/src/lib/__tests__/no-relation-count.test.ts). Đo prod câu mới: màn Sửa sản phẩm 1.285 ms → 3,3 ms; danh sách gian (Sao chép sản phẩm, Đồng bộ tồn) 1.320 ms → 0,14–0,5 s với shop khách; bảng khách HQ chưa đo.
+- Giới hạn còn lại: đếm phân loại sàn THEO GIAN vẫn ~3,4 s ở shop lớn nhất (65.801 dòng) — muốn hết phải lưu sẵn số đếm trên gian, chờ anh.
+- Commit chỉ gồm phần của lát này; phần Flash Sale đang dở trong `products.ts`, `inventory.ts` vẫn nằm ngoài, chưa commit.
+- ⏳ Anh chốt: (1) push lát này; (2) màn Quảng cáo Shopee cho gian nhiều chiến dịch; (3) số đếm lưu sẵn trên gian. Chi tiết: [docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md](docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md) mục 10.13.
+
 ## Phiên 22/12 (4) — Quay video trên điện thoại: khách báo thiếu ô nhập mã khi khui + Oppo không hiện mã — khảo sát + lát D1 (nhập mã, quay khui từ đơn hoàn): máy chủ LIVE `0f4d8e52` 21:17 22/12 + app ĐÃ OTA 1.6.2 / 1.6.1 / 1.6.0 (~21:30), chưa thử máy thật
 
 - Anh chuyển 2 ý khách: (1) khui hàng không có ô nhập mã vận đơn, kiện hoàn không có mã thì không quay được; (2) iPhone hiện mã vận đơn + mã đơn hàng, Oppo không.

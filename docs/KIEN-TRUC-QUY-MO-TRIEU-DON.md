@@ -734,6 +734,48 @@ Khung đo: 24 giờ tới 00:25 18/12 (trọn ngày 17/12). Log Render web đế
 
 ---
 
+### 10.13. Khách kêu app chậm — đo lại 23/12/2026 13:13–13:25 (chỉ đọc, chưa sửa gì)
+
+Khung đo: 24 giờ tới 13:16 23/12 (log Render web), `db_statement_samples`, Metrics Render, `EXPLAIN ANALYZE` một câu trên gian khách.
+
+| Chỉ số | 17/12 (10.12) | 24 giờ tới 13:16 23/12 | Đích |
+|---|---|---|---|
+| `P2028` | ≈ 2.250 | **≈ 2.140** (riêng 09h 23/12: 734) | < 20 |
+| `[Đo request]` ≥ 5 giây | 2.593 | **1.366** (app 903, web 463) | — |
+| · giờ nhiều nhất | 278 (15h) | 237 (09h 23/12) | < 30 |
+
+- **Nền không chậm:** `/health` ~0,18 giây (25 lượt, chậm nhất 0,53), trang web 0,13–0,5 giây. CPU web đỉnh dưới 40 %, RAM ~60 %. Thời gian database 07–12h 23/12 ngang hôm trước → không phải sự cố mới, là chậm kéo dài, dồn 08–11h.
+- **Shop khách kêu (`…t3n21y`, ~6.100 đơn, 2 gian Shopee + 1 TikTok):** 88 request ≥ 5 giây từ 00:00 tới 13:16, 85 từ app, 31 cái ≥ 10 giây; đứng thứ ba trong 51 shop có request chậm. 39 / 88 lượt có nhiều nhất một request khác chạy cùng → không chỉ do nghẽn chung (04:57 sáng vẫn 8,3 giây).
+- **★ Chỗ khách kêu (ảnh chụp 21:23 22/12, app đứng ở vòng xoay "Sửa sản phẩm"): `GET /api/products/:id/group`.** 21:23:49 bốn lượt của đúng khách này cùng xong sau 16,7 · 17,7 · 44,7 · 46,2 giây; chạy một mình vẫn 7–12 giây. 24 giờ: 17 dòng chậm (16 GET, 1 PUT), 5 shop. **Gốc đã chứng minh:** `DETAIL_SELECT` trong `backend/src/services/product-group-edit.ts` có `_count: { channelProducts }`, Prisma dịch thành `LEFT JOIN (SELECT productId, COUNT(*) FROM ChannelProduct WHERE 1=1 GROUP BY productId)` = gom CẢ bảng của mọi shop (~466 nghìn dòng, 242 MB) để đếm cho 13 SKU. `pg_stat_statements`: 1.192 lượt, trung bình 1.285 ms, chậm nhất 46,2 giây, ~29.400 trang mỗi lượt. Đếm riêng theo mã SKU của mẫu (`EXPLAIN ANALYZE` gian khách): ~10 ms.
+- **Không phải do lần deploy 21:17 22/12:** cùng ngày khách này đã có lượt 7,3 giây lúc 13:34, 12,1 giây lúc 16:09, 6,3 giây lúc 17:46; mẫu câu có trong tệp từ tháng 11.
+- Cùng kiểu `_count`, chưa đo: `DELETE_GUARD_SELECT` ở `backend/src/routes/products.ts` (xóa SKU; đếm cả `orderItems`), và câu `_aggr_count_staff` (2.340 lượt, trung bình 824 ms, chưa tìm nơi gọi).
+- **Màn chậm nhiều lượt nhất của khách: `GET /api/quang-cao/shopee`** — 31 dòng đo (30 dòng ≥ 5 giây), trung vị 8,6 giây, chậm nhất 25,6. Gian Shopee chính có **4.768 chiến dịch, 144.925 dòng `AdsCampaignDailyPerf` trong 30 ngày**; một lượt đọc hết mất **3,76 giây, 140.347 trang (16.336 ngoài bộ đệm)**. `computeChannelAdsInsightsNow` (`backend/src/integrations/shopee/ads-insights.ts`) chạm bảng này nhiều lượt trong một request: lọc chiến dịch đáng nạp, nạp dòng khác 0, gộp ngày đầu, gộp theo ngày. SUY LUẬN từ mã + một câu `EXPLAIN`, CHƯA đo từng câu thật của route.
+- `POST /api/finance/cash-flow/refresh` (16 lượt, trung vị 15,7 giây) gọi sàn tuần tự nhưng app chạy NGẦM, khách không phải chờ.
+- **Đề xuất:** (1) đếm liên kết theo đúng mã SKU của mẫu ở màn Sửa sản phẩm — ĐÃ LÀM, xem (b); (2) chờ anh gọi: giảm số lần quét `AdsCampaignDailyPerf` cho gian nhiều chiến dịch cũ (đo từng câu + mô phỏng số trước / sau rồi mới sửa).
+
+#### 10.13 (b). Đã sửa 23/12 ~13:25–13:50 (anh: "rà soát kỹ và sửa, chú ý tới mô hình lớn") — đã commit ở máy, CHƯA push
+
+**Luật mới:** không dùng `_count` QUAN HỆ của Prisma (`_count: { select: { <quan hệ> } }` trong select / include, `orderBy: { <quan hệ>: { _count } }`). Prisma dịch thành `LEFT JOIN (SELECT khóa ngoại, COUNT(*) FROM bảng con WHERE 1=1 GROUP BY khóa ngoại)` = gom cả bảng con của mọi shop. Lần đầu dính 28/10 (`services/channel-counts.ts`), lần này là lần hai → sửa hết + rào bằng test, không vá từng chỗ. Đếm dòng con đi qua `backend/src/lib/relation-count.ts` (đếm theo danh sách id cha, đi chỉ mục khóa ngoại).
+
+Rà toàn bộ `backend/src` + `backend/scripts`: 11 chỗ, sửa 10, giữ 1.
+
+| Chỗ | Ai gọi | Số trên prod trước sửa (`pg_stat_statements`) | Sau sửa |
+|---|---|---|---|
+| `services/product-group-edit.ts` màn Sửa sản phẩm (GET + PUT `/api/products/:id/group`) | khách, web + app | 1.192 lượt, trung bình 1.285 ms, chậm nhất 46,2 s, 29.373 trang | đo prod, kế hoạch chung, 13 SKU của khách: **3,3 ms, 20 trang** |
+| `routes/listing-copy.ts` `/channels` + `routes/inventory.ts` Đồng bộ tồn theo gian | khách | 1.155 lượt, trung bình 1.320 ms, chậm nhất 13,2 s, 42.708 trang | đo prod, 4 gian của khách (1.758 dòng): 0,14 s ấm / 0,5 s nguội, ~1.200 trang; có lọc: 0,14 / 0,36 s |
+| `routes/admin.ts` bảng khách HQ (nhân viên + gian + sản phẩm) | HQ | 2.340 lượt, trung bình 824 ms, chậm nhất 14,8 s | đếm theo trang; chưa đo prod |
+| `routes/products.ts` rào xóa SKU (xóa lẻ + hàng loạt): đếm cả `OrderItem` | khách | chưa có mẫu trong thống kê (ít gọi) — bom hẹn giờ: gom cả bảng dòng đơn | đo prod dòng đơn của 3 SKU: 3,7 ms, đi chỉ mục một phần `OrderItem_productId_idx` |
+| `workers/product-catalog-sync.ts` xếp gian khách bấm nút | worker | có lượt 5,8–7,3 s | chỉ đếm khi ≥ 2 gian cùng chờ, tối đa 20 gian chờ lâu nhất (`REQUESTED_WINDOW`, số tự chọn) |
+| `routes/admin.ts` yêu cầu hỗ trợ, `routes/stock-locations.ts` xóa vị trí, 2 script tay | HQ / khách / tay | nhẹ (1–2 ms) hoặc chưa gọi | đếm theo id |
+| `routes/admin-plans.ts` số thuê bao mỗi gói | HQ | 1 ms | GIỮ, ghi trong danh sách cho phép của test: bảng một dòng mỗi chủ shop, câu hỏi đúng là đếm cả bảng |
+
+- **Rào:** `backend/src/lib/__tests__/no-relation-count.test.ts` đọc mã bằng trình phân tích TypeScript, bắt ba dạng cấm, bỏ qua `_count` của aggregate / groupBy. Viết lại kiểu cũ là test đỏ.
+- **Test hồi quy:** `backend/src/routes/__tests__/relation-count-http-db.test.ts` (7 ca, app Express thật + DB dev): con số khách thấy giữ nguyên ở 5 đường dẫn, có shop lạ để chắc không lẫn; `product-catalog-parallel.test.ts` thêm ca "gian ít dòng trước".
+- **★ Giới hạn còn lại, đã đo:** đếm `ChannelProduct` THEO GIAN vẫn tốn theo cỡ shop. Shop lớn nhất prod (65.801 dòng, 2 gian): 3,4 s, 23.332 trang — gần bằng câu cũ. Lý do: bảng bị sửa liên tục (7,66 triệu lượt UPDATE), chỉ 2.482 / 30.982 trang còn đánh dấu "mọi dòng đều thấy được" nên quét chỉ mục vẫn phải mở từng dòng (71.585 lượt mở). Cùng tính chất với `countByChannel` của trang Kênh bán. Muốn rẻ ở shop lớn phải lưu sẵn số đếm trên `Channel` (cần migration + giữ đúng ở mọi nơi ghi) — CHƯA làm, chờ anh.
+- Hai tệp `routes/products.ts` và `routes/inventory.ts` còn phần Flash Sale đang dở: commit của lát này chỉ lấy đúng các đoạn đổi cách đếm, phần Flash Sale vẫn chưa commit.
+
+---
+
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
 
 Sáu nhóm, khoảng 40 điểm: đồng bộ đơn 3 sàn và webhook; đối soát thật và ước tính; đồng bộ hoàn trả; nhận hàng hoàn, khiếu nại, hủy tay; sửa giá vốn và vá giá vốn đơn cũ; xóa gian. Chi tiết tệp và dòng nằm trong báo cáo mũi rà số 5.

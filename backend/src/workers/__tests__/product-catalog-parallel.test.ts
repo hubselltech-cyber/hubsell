@@ -15,11 +15,30 @@ const state = vi.hoisted(() => ({
   active: 0,
   peak: 0,
   started: [] as string[],
+  /** Số dòng ChannelProduct của từng gian (vắng = 0) — để kiểm "gian ít dòng trước". */
+  rowCounts: new Map<string, number>(),
+  /** Danh sách gian mà worker đem đi đếm ở mỗi lượt nhận việc. */
+  counted: [] as string[][],
 }));
 
 vi.mock("../../lib/prisma", () => ({
   prisma: {
+    // Đếm dòng theo DANH SÁCH gian đang chờ (lib/relation-count.ts) — không còn `orderBy: { channelProducts: { _count } }`.
+    channelProduct: {
+      groupBy: async ({ where }: { where: { channelId: { in: string[] } } }) => {
+        state.counted.push([...where.channelId.in]);
+        return where.channelId.in
+          .filter((id) => state.rowCounts.has(id))
+          .map((id) => ({ channelId: id, _count: { _all: state.rowCounts.get(id)! } }));
+      },
+    },
     channel: {
+      // Làn khách bấm nút: các gian đến hạn có mốc xin, chờ lâu trước, tối đa `take`.
+      findMany: async ({ where, take }: { where: { nextProductSyncAt: { lte: Date } }; take: number }) =>
+        state.rows
+          .filter((r) => r.nextProductSyncAt && r.nextProductSyncAt <= where.nextProductSyncAt.lte && r.productSyncRequestedAt)
+          .sort((a, b) => a.productSyncRequestedAt!.getTime() - b.productSyncRequestedAt!.getTime())
+          .slice(0, take),
       findFirst: async ({ where }: { where: { productSyncRequestedAt?: unknown; nextProductSyncAt: { lte: Date } } }) =>
         state.rows.find(
           (r) =>
@@ -106,6 +125,28 @@ describe("runProductCatalogSync song song", () => {
     state.active = 0;
     state.peak = 0;
     state.started = [];
+    state.rowCounts.clear();
+    state.counted = [];
+  });
+
+  it("gian khách bấm nút: gian ÍT DÒNG được kéo trước, bằng nhau thì gian chờ lâu trước; chỉ đếm đúng các gian đang chờ", async () => {
+    const { runProductCatalogSync } = await import("../product-catalog-sync");
+    const at = (id: string, secondsAgo: number): Row => ({ ...row(id), productSyncRequestedAt: new Date(Date.now() - secondsAgo * 1000) });
+    // Chờ lâu nhất là gian 9.000 dòng; hai gian 40 dòng; một gian chưa có dòng nào; một gian lịch đêm (không bấm nút).
+    state.rows = [at("to", 50), at("nho", 40), at("nho-sau", 30), at("moi-noi", 20), { ...row("dem"), productSyncRequestedAt: null }];
+    state.rowCounts = new Map([["to", 9000], ["nho", 40], ["nho-sau", 40]]);
+    void runProductCatalogSync();
+    await tick();
+    expect(state.started).toEqual(["moi-noi", "nho", "nho-sau"]);
+    expect(state.counted[0]).toEqual(["to", "nho", "nho-sau", "moi-noi"]);
+    await finish("moi-noi");
+    expect(state.started).toEqual(["moi-noi", "nho", "nho-sau", "to"]);
+    await finish("nho");
+    // Hết gian bấm nút mới tới lịch đêm; còn một gian chờ thì không cần đếm.
+    expect(state.started).toEqual(["moi-noi", "nho", "nho-sau", "to", "dem"]);
+    expect(state.counted.every((ids) => ids.length > 1 && !ids.includes("dem"))).toBe(true);
+    for (const id of ["nho-sau", "to", "dem"]) await finish(id);
+    expect(state.active).toBe(0);
   });
 
   it("kéo tối đa MAX_PARALLEL gian; một gian kéo lâu không chặn các gian khác; hết việc thì dừng", async () => {

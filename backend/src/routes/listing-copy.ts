@@ -13,6 +13,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import express, { Router, type NextFunction, type Response } from "express";
 import { prisma } from "../lib/prisma";
+import { countChannelProductsByChannel } from "../lib/relation-count";
 import { isStorageConfigured, productImages } from "../lib/supabase-storage";
 import { pathToRoot } from "../lib/tree";
 import { getListingAdapter } from "../marketplace/listing/registry";
@@ -89,16 +90,18 @@ router.get("/channels", async (req: AuthRequest, res, next) => {
         channelName: { not: "OFFLINE" },
         ...(req.allowedChannelIds ? { id: { in: req.allowedChannelIds } } : {}),
       },
-      select: { id: true, shopName: true, channelName: true, refreshToken: true, _count: { select: { channelProducts: true } } },
+      select: { id: true, shopName: true, channelName: true, refreshToken: true },
       orderBy: [{ channelName: "asc" }, { shopName: "asc" }],
     });
+    // Đếm theo danh sách gian của shop (lib/relation-count.ts) — `_count` quan hệ gom cả bảng ChannelProduct của mọi shop.
+    const productCounts = await countChannelProductsByChannel(channels.map((c) => c.id));
     res.json({
       items: channels.map((c) => ({
         id: c.id,
         shopName: c.shopName,
         channelName: c.channelName,
         apiConnected: Boolean(c.refreshToken),
-        productCount: c._count.channelProducts,
+        productCount: productCounts.get(c.id) ?? 0,
       })),
     });
   } catch (err) {
