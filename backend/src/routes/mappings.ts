@@ -9,6 +9,7 @@ import {
   invalidateOwnerCostCaches,
   keepCostOnDetach,
 } from "../lib/cost-price";
+import { classifyAutoMatch } from "../marketplace/auto-match";
 
 const router = Router();
 
@@ -913,9 +914,10 @@ router.post("/link-batch", async (req: AuthRequest, res, next) => {
 
 /**
  * GET /api/mappings/auto-match/preview?channelId= — XEM TRƯỚC tự khớp theo mã (chỉ trùng mã chính
- * xác, luật anh Trung 22/10). Ba nhóm: sure (một dòng sàn ↔ một SKU kho, trong gian không có dòng
- * khác cùng mã) · review (cùng gian có ≥2 dòng mang cùng mã → không rõ dòng nào là thật; học Sapo
- * "chế độ an toàn") · không khớp (chỉ đếm). Không ghi gì — khách duyệt rồi gọi /link-batch.
+ * xác, luật anh Trung 22/10). Ba nhóm: sure · review · không khớp (chỉ đếm). Không ghi gì — khách duyệt
+ * rồi gọi /link-batch. Luật khớp nằm ở marketplace/auto-match.ts (so cả MÃ NGƯỜI BÁN sau khi bỏ đuôi
+ * khóa — 23/12/2026: khách đăng một mặt hàng thành nhiều bài cùng mã thì khóa nào cũng mang đuôi, bản cũ
+ * so nguyên khóa nên không khớp dòng nào).
  */
 router.get("/auto-match/preview", async (req: AuthRequest, res, next) => {
   try {
@@ -924,53 +926,31 @@ router.get("/auto-match/preview", async (req: AuthRequest, res, next) => {
       prisma.product.findMany({ where: { userId: req.ownerId! }, select: { id: true, skuCode: true, productName: true, variantName: true, isActive: true } }),
       prisma.channelProduct.findMany({
         where: { productId: null, status: "ACTIVE", ignoredAt: null, ...(channelId ? { channelId } : {}), channel: ownerScope(req) },
-        select: { id: true, channelId: true, channelSku: true, productName: true, variantName: true, channelStock: true, channel: { select: { channelName: true, shopName: true } } },
+        select: { id: true, channelId: true, channelSku: true, externalId: true, productName: true, variantName: true, channelStock: true, channel: { select: { channelName: true, shopName: true } } },
+        // Thứ tự cố định: các phân loại của một sản phẩm sàn đứng cạnh nhau trong bảng xem lại.
+        orderBy: [{ channelId: "asc" }, { externalId: "asc" }, { id: "asc" }],
         take: 5000,
       }),
     ]);
-    const productBySku = new Map(products.map((p) => [p.skuCode.toUpperCase(), p]));
-    const dupInShop = new Map<string, number>();
-    for (const cp of unlinked) {
-      const k = `${cp.channelId}:${cp.channelSku.trim().toUpperCase()}`;
-      dupInShop.set(k, (dupInShop.get(k) ?? 0) + 1);
-    }
-    const sure: unknown[] = [];
-    const review: unknown[] = [];
-    let none = 0;
-    for (const cp of unlinked) {
-      const key = cp.channelSku.trim().toUpperCase();
-      const p = key ? productBySku.get(key) : undefined;
-      if (!p) {
-        none++;
-        continue;
-      }
-      const item = {
-        channelProductId: cp.id,
-        channelId: cp.channelId,
-        channelName: cp.channel.channelName,
-        shopName: cp.channel.shopName,
-        channelSku: cp.channelSku,
-        productName: cp.productName,
-        variantName: cp.variantName,
-        channelStock: cp.channelStock,
-        productId: p.id,
-        productSku: p.skuCode,
-        productTitle: p.productName,
-        productVariant: p.variantName,
-        reason: null as string | null,
-      };
-      const dup = dupInShop.get(`${cp.channelId}:${key}`) ?? 0;
-      if (dup > 1) {
-        item.reason = `Gian này có ${dup} phân loại cùng mã ${cp.channelSku}`;
-        review.push(item);
-      } else if (p.isActive === false) {
-        item.reason = "SKU kho đang Ngừng bán";
-        review.push(item);
-      } else {
-        sure.push(item);
-      }
-    }
-    res.json({ sure, review, none, scanned: unlinked.length });
+    const matched = classifyAutoMatch(unlinked, products);
+    const toItem = (h: (typeof matched.sure)[number]) => ({
+      channelProductId: h.row.id,
+      channelId: h.row.channelId,
+      channelName: h.row.channel.channelName,
+      shopName: h.row.channel.shopName,
+      channelSku: h.row.channelSku,
+      // Mã người bán đã dùng để khớp (khóa đã bỏ đuôi "(phân loại) #id") — thứ khách nhận ra khi xem lại.
+      sellerSku: h.sellerSku,
+      productName: h.row.productName,
+      variantName: h.row.variantName,
+      channelStock: h.row.channelStock,
+      productId: h.product.id,
+      productSku: h.product.skuCode,
+      productTitle: h.product.productName,
+      productVariant: h.product.variantName,
+      reason: h.reason,
+    });
+    res.json({ sure: matched.sure.map(toItem), review: matched.review.map(toItem), none: matched.none, scanned: unlinked.length });
   } catch (err) {
     next(err);
   }

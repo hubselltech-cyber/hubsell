@@ -186,4 +186,30 @@ describe.skipIf(!dbReady)("Sản phẩm trên sàn — mỗi nhóm chỉ bày ph
     expect(linked.body.items).toHaveLength(3);
     expect(linked.body.items.every((x) => x.productId === productId && x.status === "ACTIVE")).toBe(true);
   });
+
+  // 23/12/2026 — khách đăng một mặt hàng thành nhiều sản phẩm cùng mã: khóa `channelSku` mang đuôi "(phân loại) #id",
+  // bản cũ so nguyên khóa với mã kho nên "Tự khớp mã trùng" không khớp dòng nào. Đứng CUỐI tệp vì thêm dòng vào gian.
+  it("Tự khớp mã trùng: khóa có đuôi vẫn khớp theo mã người bán; nhiều phân loại chung mã trong MỘT sản phẩm → Cần rà", async () => {
+    const mk = (key: string, externalId: string) =>
+      prisma.channelProduct.create({
+        data: { channelId, channelSku: key, productName: "TEST nhiều bài cùng mã", variantName: "Xanh", externalId, channelStock: 10 },
+        select: { id: true },
+      });
+    const a = await mk(`${TAG}-KHO (Xanh) #7001`, `8${ITEM}-7001`);
+    const b = await mk(`${TAG}-KHO (Xanh) #7002`, `7${ITEM}-7002`);
+    const s = await mk(`${TAG}-KHO (Size S)`, `6${ITEM}-7003`);
+    const m = await mk(`${TAG}-KHO (Size M)`, `6${ITEM}-7004`);
+
+    const res = await fetch(`${baseUrl}/api/mappings/auto-match/preview?channelId=${channelId}`, {
+      headers: { authorization: `Bearer ${signToken(ownerId)}` },
+    });
+    type Hit = { channelProductId: string; productId: string; sellerSku: string; reason: string | null };
+    const body = (await res.json()) as { sure: Hit[]; review: Hit[]; none: number; scanned: number };
+    expect(res.status).toBe(200);
+    expect(body.sure.map((x) => x.channelProductId).sort()).toEqual([a.id, b.id].sort());
+    expect(body.sure.every((x) => x.productId === productId && x.sellerSku === `${TAG}-KHO`)).toBe(true);
+    expect(body.review.map((x) => x.channelProductId).sort()).toEqual([s.id, m.id].sort());
+    expect(body.review[0].reason).toContain("2 phân loại cùng mã");
+    expect(body.none).toBe(0);
+  });
 });
