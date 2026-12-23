@@ -1193,7 +1193,7 @@ Gốc: `HISTORY_BACKFILL_DAYS` = 90 (đơn) còn `ADS_CADENCE.BACKFILL_DAYS` = 3
 
 **Đề xuất (chưa code):** nạp quảng cáo lần đầu 90 ngày, chia ba cửa sổ 30 ngày. Shopee `get_all_cpc` nhận ≤ 1 tháng / lệnh, lùi được 6 tháng → thêm 2 lệnh / gian, một lần duy nhất, cộng phần hiệu suất chiến dịch nếu kéo cả. TikTok báo cáo theo ngày ≤ 30 ngày / lệnh → cũng thêm 2 cửa sổ. Gian đã nối trước đó cần một lượt nạp bù riêng. Làm cùng mục 14.
 
-## 16. Một mã chiến dịch Shopee không hợp lệ làm mất số của cả lô (tìm ra 23/12/2026) — ĐÃ SỬA Ở MÁY (mục 16.1), CHƯA commit, CHƯA lên production
+## 16. Một mã chiến dịch Shopee không hợp lệ làm mất số của cả lô (tìm ra 23/12/2026) — ĐÃ SỬA, LIVE `238443d2` 18:15 23/12 (mục 16.1 + 16.2); phần app CHƯA làm
 
 Ảnh khách 23/12: 12:07 Shopee ghi chi phí hôm nay 116.596 đ, 12:10 app Hubsell ghi 0 đ (gian LinhChi.Shop360, mọi chiến dịch 0 đ).
 
@@ -1230,4 +1230,12 @@ Gốc: `HISTORY_BACKFILL_DAYS` = 90 (đơn) còn `ADS_CADENCE.BACKFILL_DAYS` = 3
 
 **Sau khi lên production:** không cần script nạp bù — lượt lịch sử kế của từng gian (≤ 6 giờ, lớp 3 ≤ 24 giờ) tự lấy lại 30 ngày; hai gian hỏng xung có số ở xung kế (≤ 30–120 phút). Kiểm: nhật ký worker tìm `sàn từ chối đọc số` (mỗi gian dính đúng một dòng) và `invalid product ads` phải hết lặp; SQL `select count(*) from "AdsCampaign" where "perfRejectedAt" is not null`.
 
-**Chưa làm / chưa kiểm:** (c) app; chưa chạy với sàn thật; chưa biết sàn có lúc nào nêu thiếu mã (đã có trần 3 lệnh cho ca đó); ô Chi phí trên app vẫn thiếu tiền GMV Max cấp gian.
+**Chưa làm / chưa kiểm:** (c) app; chưa biết sàn có lúc nào nêu thiếu mã (đã có trần 3 lệnh cho ca đó); ô Chi phí trên app vẫn thiếu tiền GMV Max cấp gian.
+
+### 16.2 Lên production 23/12/2026 (anh: "Dọn dẹp, commit và push luôn nhé")
+
+- Commit `238443d2` chỉ gồm 13 tệp của lát này (`schema.prisma` + `PROGRESS.md` tách khối, phần Flash Sale vẫn ngoài). Bản đã commit dựng sạch trên cây riêng với Prisma client sinh từ đúng schema đã commit.
+- Trước khi đẩy 18:12: database 0–2 câu đang chạy, không câu nào chờ đĩa / chờ khóa, `/health` 0,2–0,33 giây. Đẩy 18:13:05.
+- Migration áp 18:14:43, worker mới chạy 18:14:45, `/health` = `238443d2` lúc 18:15:14. Ba phút sau deploy `/health` 0,16–0,36 giây — KHÔNG nghẽn; nhật ký worker 1 giờ không có `P2028`. Chưa đếm `P2028` ở dịch vụ web, chưa nhìn biểu đồ IOPS.
+- **Chạy đúng với sàn thật:** 18:16:46 gian NHANG TRẦM BẮC CỔ TRUYỀN — `sàn từ chối đọc số 1 chiến dịch (35612570), bỏ khỏi lô, hỏi lại sau 7 ngày`, cùng giây đó xung xong: `51 campaign sống (0 mới), 50 dòng hôm nay, ví 2749108`. Database: dấu ghi đúng dòng, `status` vẫn `paused`; 50 dòng hôm nay tổng 2.413.162 đ; chi phí cấp gian 3.373.031 đ và ví cùng ghi 18:16:46 (trước đó xung của gian này hỏng mỗi lượt từ 22/11).
+- ⏳ Chưa thấy tận mắt: lượt LỊCH SỬ 30 ngày của các gian còn lại (LinhChi.Shop360 hẹn 21:39 23/12, NHANG TRẦM 20:10; gian khác theo lịch riêng, ≤ 6–24 giờ). Kiểm: `select count(*) from "AdsCampaign" where "perfRejectedAt" is not null` phải tăng dần tới khoảng 20, và nhật ký `invalid product ads` hết lặp.
