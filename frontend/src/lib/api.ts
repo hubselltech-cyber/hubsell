@@ -5126,6 +5126,8 @@ export interface AutoMatchCandidate {
   channelName: ChannelName;
   shopName: string;
   channelSku: string;
+  /** Mã người bán đã dùng để khớp (khóa `channelSku` đã bỏ đuôi "(phân loại) #id"). Máy chủ cũ không trả. */
+  sellerSku?: string;
   productName: string;
   variantName: string | null;
   channelStock: number | null;

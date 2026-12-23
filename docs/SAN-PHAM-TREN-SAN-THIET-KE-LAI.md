@@ -500,3 +500,43 @@ Kiểm: test `mappings-buckets-http-db.test.ts` 8 ca đạt (thêm ca Bán trên
 **Độ trễ đánh dấu phân loại đã gỡ (đọc mã, không sửa):** danh mục mỗi gian tự kéo một lần mỗi đêm 03:00–05:00 giờ Việt Nam; khách bấm "Lấy sản phẩm mới từ sàn" thì worker kéo trong khoảng 30 giây. Production đang chạy bóng lát 3.9 nên lượt nào cũng kéo toàn bộ và gỡ được dòng vắng mặt. ⚠️ Khi BẬT kéo tăng dần thật (lát 3.9): lượt tăng dần không gỡ theo vắng mặt, kể cả phân loại vừa bị xóa của chính sản phẩm vừa đọc về → dòng cũ nằm lại tới lượt toàn bộ 7–9 ngày sau. Phải xử lý chỗ này trước khi bật 3.9 (chưa làm).
 
 **Kiểm:** `tsc` + eslint + `npm run build` frontend sạch (máy chủ không đổi ở mục này); soi local: Tổng kho với mặc định 10 / 5 và hộp cài nhiều SKU có dòng nhắc (1440 sáng), bấm "Đổi mặc định" mở đúng hộp Đồng bộ tồn với chữ mới, hộp cài một SKU (1280 tối). Chưa xem cài đặt thật của gian khách.
+
+## 18. Khách đăng một mặt hàng thành nhiều sản phẩm cùng mã SKU: "Tự khớp mã trùng" không khớp dòng nào + phải nối từng sản phẩm (23/12/2026) — ĐÃ LÀM, bấm thử trên local; anh: "dọn dẹp, commit và push nhé" → commit + push 23/12
+
+**Khách báo (anh gửi 2 ảnh):** khách chỉ có vài mặt hàng nhưng đăng mỗi mặt hàng thành nhiều sản phẩm trên sàn (khác tên bài đăng, mã SKU giống nhau). (1) Phải mở hộp Nối kho từng sản phẩm một. (2) Nút "Tự khớp mã trùng" không hoạt động.
+
+### 18.1 Gốc (đã đọc mã + đọc dữ liệu thật của gian khách trên production, chỉ đọc)
+
+- Mã trùng trong CÙNG một gian thì đồng bộ danh mục gắn đuôi cho khóa `channelSku` để giữ duy nhất (`marketplace/sku-key.ts`, có từ 15/10). Gian khách: mã người bán `BM99-5H30`, khóa đang lưu `BM99-5H30 (Bút bé trai, Mưc Xanh) #441497173818`; mỗi gian 4 sản phẩm × 9 phân loại cùng bộ mã.
+- Mã trong Tổng kho của khách là mã trơn `BM99-5H30` (đã có tồn 998…). `/auto-match/preview` so NGUYÊN khóa với mã kho → 0 khớp. Nhánh "Cần rà: gian này có N phân loại cùng mã" của bản cũ thực tế không bao giờ chạy, vì khóa đã duy nhất trong gian.
+- Hộp Nối kho dính cùng gốc: so nguyên khóa nên không "trùng mã"; bước gần giống mã cũng hỏng vì dãy số id trong đuôi vi phạm luật "số phải khớp"; dòng nào cũng bị gắn chữ "mã máy"; từ khóa mồi tìm Tổng kho là nguyên khóa có đuôi nên không ra gì.
+- Lỗi phụ thấy khi viết test: `normName` bỏ sót chữ "Đ" hoa ("Đỏ" → "o", "đỏ" → "do").
+
+### 18.2 Đã sửa
+
+- **Luật khớp** tách ra `backend/src/marketplace/auto-match.ts` (hàm thuần `classifyAutoMatch`): so nguyên khóa trước, không ra mới so MÃ NGƯỜI BÁN (`baseSkuOf`, khóa bỏ đuôi). Vẫn chỉ trùng mã hệt, không đoán theo tên / giá.
+  - Khớp chắc = mã trỏ đúng một SKU kho đang bán. Cùng mã ở NHIỀU sản phẩm sàn (kể cả cùng gian) là khớp chắc — đó là một mặt hàng đăng nhiều bài (em tự quyết, đổi so với ý định cũ "cùng gian trùng mã thì đưa vào Cần rà").
+  - Cần rà = trong CÙNG MỘT sản phẩm sàn có từ 2 phân loại rơi vào cùng một SKU kho (bấm "áp dụng cho tất cả phân loại": nhiều size chung mã), hoặc SKU kho Ngừng bán.
+  - API trả thêm `sellerSku`; danh sách xem trước xếp theo gian → sản phẩm sàn.
+- **Hộp "Tự khớp mã trùng":** dòng phụ ghi tên phân loại + mã người bán ở ĐẦU dòng (trước đây tên phân loại nằm cuối dòng tên bài đăng, bị cắt mất nên 9 dòng trông giống hệt nhau); phía kho ghi phân loại trước tên; sửa câu mô tả; sửa chữ dính "95đã quét".
+- **Hộp Nối kho** (`shared.ts`): thêm `sellerSkuOf` (cùng luật `baseSkuOf` — sửa một bên phải sửa bên kia). Trùng mã: nguyên khóa rồi mã người bán, cả với mã kho lẫn mã của phân loại gian khác đã nối. Gần giống mã: bỏ đuôi "#id". Từ khóa mồi + nhãn "mã máy" xét theo mã người bán. `normName` nhận "Đ" hoa.
+- **NỐI NHIỀU SẢN PHẨM MỘT LẦN (anh Trung nhắn giữa lượt: "khách tích chọn và có một cái nút nối cho các SKU mà khách cho là giống nhau"):** thanh hàng loạt có nút chính **"Nối kho"** (nhóm Cần nối / Đã nối / Chưa bật đồng bộ, khi có sản phẩm đã tích còn phân loại chưa nối). Mở chính hộp Nối kho với `groups`:
+  - Vẫn chọn MỘT sản phẩm kho (máy tự chọn sẵn khi trùng mã, như ca một sản phẩm).
+  - Bảng ghép gom các phân loại CHƯA nối cùng mã người bán thành một dòng (`mergeLinesForBulkLink`), cột giữa ghi số phân loại của dòng; chọn SKU kho một lần cho cả dòng. 10 sản phẩm × 9 phân loại = 9 dòng.
+  - Mã mà một sản phẩm sàn dùng chung cho nhiều phân loại, hoặc sàn không đặt mã → gom theo mã + tên phân loại; hai phân loại của cùng một sản phẩm không bao giờ vào chung một dòng.
+  - Phân loại đã nối giữ nguyên, không bày. Gửi `/link-batch` theo lô 500 cặp; hỏng giữa chừng thì báo đã nối được bao nhiêu.
+  - Tích đúng một sản phẩm → mở hộp một sản phẩm như cũ.
+- Máy chủ KHÔNG thêm đường mới, không migration. Không tạo sản phẩm kho ở đâu cả (giữ chốt 05/11 + 05/12).
+
+### 18.3 Kiểm
+
+- Test: `auto-match.test.ts` 7 ca (khóa dựng bằng chính `resolveChannelSkuKeys`), `mappings-buckets-http-db.test.ts` thêm 1 ca tầng HTTP (9 / 9), `suggest-variant-mapping.test.ts` 27 / 27 (thêm 8 ca). `tsc` hai bên + eslint thư mục sạch.
+- Shop thử local `backend/scripts/dev-seed-noi-kho-nhieu-bai-cung-ma.ts` (3 gian, 10 sản phẩm bút × 9 phân loại, 1 sản phẩm 3 size chung mã, 1 sản phẩm chưa có trong kho; email `noi-kho-cung-ma-demo@hubsell.test`, mật khẩu sinh lại mỗi lần chạy).
+- Bấm thật trên local: hộp Nối kho một sản phẩm tự chọn kho + ghép đủ 9 dòng trùng mã; "Tự khớp mã trùng" 90 khớp chắc · 3 cần rà · 2 không khớp, bấm Áp nối đủ 90; nút Nối kho hàng loạt 10 sản phẩm → 9 dòng → nối 90 phân loại, đối chiếu database: 90 / 90 đúng SKU kho, tồn kho không đổi, lịch sử 90 dòng. Soi 1440 sáng, 1280 tối, hộp nối nhiều ở 375 (không tràn ngang).
+- Commit chỉ gồm phần của mục này: `mappings.ts`, `shared.ts`, `api.ts` tách từng khối (phần Flash Sale đang dở trong ba tệp đó nằm ngoài); bản đã commit kiểm trên cây riêng (`tsc` hai bên, test, `npm run build` máy chủ + web) trước khi push.
+- ❌ Chưa làm: soi 320 / 1920, Safari / Firefox, app mobile (không đụng).
+
+### 18.4 Điều anh nên biết
+
+- Gian khách này: 205 SKU kho, 7 SKU tồn 0, chưa đổi cách lấy tồn ban đầu (mặc định CỘNG mọi dòng sàn đã nối). SKU kho tồn 0 mà nối một lúc N sản phẩm sàn cùng mã thì kho nhận tổng N lần số sàn. Các mã bút của khách đã có tồn nên không dính. (Cách gieo tồn anh đã chốt giữ 22/12 — chỉ ghi lại, không đề xuất đổi.)
+- Dòng sàn mà khóa có đuôi vẫn hiện nguyên khóa ở bảng ngoài ("Mã SKU người bán đặt trên sàn: BM99-5H30 (…) #…") — chưa đổi cách hiện.

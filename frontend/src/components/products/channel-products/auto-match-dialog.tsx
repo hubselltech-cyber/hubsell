@@ -104,8 +104,8 @@ export function AutoMatchDialog({
             Tự khớp mã trùng — xem lại trước khi áp
           </DialogTitle>
           <DialogDescription>
-            Chỉ ghép khi mã SKU trên sàn trùng đúng một mã trong Tổng kho. Không đoán theo tên hay giá. Mã trùng ở nhiều chỗ thì đưa vào Cần rà
-            để bạn quyết.
+            Chỉ ghép khi mã SKU trên sàn trùng đúng một mã trong Tổng kho. Không đoán theo tên hay giá. Một mặt hàng đăng thành nhiều sản phẩm
+            cùng mã thì nối hết về SKU kho đó. Riêng sản phẩm có nhiều phân loại dùng chung một mã thì đưa vào Cần rà để bạn quyết.
           </DialogDescription>
         </DialogHeader>
         {loading || !data ? (
@@ -114,10 +114,10 @@ export function AutoMatchDialog({
           </p>
         ) : (
           <>
-            <MatchGroup title="Khớp chắc" note="mã sàn = đúng một SKU kho" list={data.sure} tone="ok" checked={checked} onToggle={toggle} onToggleGroup={toggleGroup} />
+            <MatchGroup title="Khớp chắc" note="mã SKU trên sàn = đúng một SKU kho" list={data.sure} tone="ok" checked={checked} onToggle={toggle} onToggleGroup={toggleGroup} />
             <MatchGroup title="Cần rà" note="mã trùng nhưng có điều đáng ngờ — bật từng dòng nếu đúng" list={data.review} tone="warn" checked={checked} onToggle={toggle} onToggleGroup={toggleGroup} />
             <p className={TEXT_SUB}>
-              Không khớp: {formatNumber(data.none)} phân loại (trong {formatNumber(data.scanned)} đã quét) — nối tay bằng nút &ldquo;Nối kho&rdquo;; hàng chưa có trong kho thì tạo ở Tổng kho trước.
+              Không khớp: {formatNumber(data.none)} phân loại (trong {formatNumber(data.scanned)}{" "}đã quét) — nối tay bằng nút &ldquo;Nối kho&rdquo;; hàng chưa có trong kho thì tạo ở Tổng kho trước.
             </p>
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <span className={cn(TEXT_SUB, "tabular-nums")}>{formatNumber(selected.length)} cặp sẽ nối</span>
@@ -180,17 +180,19 @@ function MatchGroup({
                   <td className="px-2 py-1.5">
                     <div className="truncate" title={c.productName}>
                       {c.productName}
-                      {c.variantName ? <span className="text-muted-foreground"> · {c.variantName}</span> : null}
                     </div>
-                    <div className={cn(TEXT_SUB, "truncate")}>
-                      {CHANNEL_META[c.channelName].label} · {c.shopName} · <span className="font-mono">{c.channelSku}</span>
+                    {/* Tên phân loại + mã đứng ĐẦU dòng phụ: tên bài đăng dài (và giống nhau giữa các bài) thì đây là thứ
+                        duy nhất phân biệt các dòng — để cuối dòng tên là bị cắt mất (23/12/2026). */}
+                    <div className={cn(TEXT_SUB, "truncate")} title={`${c.variantName ?? ""} · ${c.sellerSku ?? c.channelSku} · ${c.shopName}`}>
+                      {c.variantName ? <span className="text-foreground">{c.variantName} · </span> : null}
+                      <span className="font-mono">{c.sellerSku ?? c.channelSku}</span> · {CHANNEL_META[c.channelName].label} · {c.shopName}
                     </div>
                   </td>
                   <td className="w-[38%] px-2 py-1.5">
                     <div className="truncate font-mono text-xs">{c.productSku}</div>
-                    <div className={cn(TEXT_SUB, "truncate")}>
+                    <div className={cn(TEXT_SUB, "truncate")} title={`${c.productVariant ? `${c.productVariant} · ` : ""}${c.productTitle}`}>
+                      {c.productVariant ? `${c.productVariant} · ` : ""}
                       {c.productTitle}
-                      {c.productVariant ? ` · ${c.productVariant}` : ""}
                     </div>
                     {c.reason && <div className="text-xs text-amber-700">{c.reason}</div>}
                   </td>

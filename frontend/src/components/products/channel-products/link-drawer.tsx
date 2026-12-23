@@ -24,11 +24,14 @@ import { cn } from "@/lib/utils";
 import {
   groupWarehouseProducts,
   isStandardSku,
+  mergeLinesForBulkLink,
+  sellerSkuOf,
   suggestVariantMapping,
   variantLabel,
   warehouseAffinity,
   warehouseSeedTerms,
   type ChannelGroup,
+  type LinkLine,
   type WarehouseAffinity,
   type WarehouseGroup,
 } from "./shared";
@@ -64,19 +67,32 @@ import {
  *     phẩm kho giống (warehouseAffinity); có đúng MỘT sản phẩm giống thì chọn sẵn theo thứ tự trùng mã → gần giống mã →
  *     mọi phân loại ghép được theo tên. Khách gõ tìm thì chỉ tự chọn khi trùng mã hệt (như trước).
  *   · Sửa lỗi có từ 05/11: lượt mở thứ hai trở đi máy không tự chọn sản phẩm kho (xem chú thích ở chỗ setPicked).
+ *
+ * 23/12/2026 — NỐI NHIỀU SẢN PHẨM SÀN MỘT LẦN (khách đăng một mặt hàng thành hàng chục sản phẩm cùng mã SKU, phải mở
+ * hộp này từng sản phẩm; anh Trung: "khách tích chọn và có một nút nối cho các SKU mà khách cho là giống nhau"):
+ *   · Trang truyền `groups` (các sản phẩm sàn đã tích) thay cho `group`. Vẫn chọn MỘT sản phẩm kho; bảng ghép gom các
+ *     phân loại CHƯA nối cùng mã người bán thành một dòng (shared.ts › mergeLinesForBulkLink) — 31 sản phẩm × 9 phân
+ *     loại vẫn chỉ 9 dòng, chọn SKU kho một lần cho cả dòng. Phân loại đã nối giữ nguyên, không bày.
+ *   · Mọi luật gợi ý dùng lại nguyên của ca một sản phẩm, chạy trên dòng đại diện của từng dòng ghép.
  */
 type RowChoice = { kind: "keep" } | { kind: "product"; productId: string; near?: boolean } | { kind: "none" };
+
+/** Mỗi lượt gọi /link-batch nhận tối đa 500 cặp. */
+const LINK_CHUNK = 500;
 
 export function LinkDrawer({
   open,
   onOpenChange,
   group,
+  groups,
   source = "manual",
   onDone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   group: ChannelGroup | null;
+  /** Nối NHIỀU sản phẩm sàn đã tích trong một lần (thay cho `group`). */
+  groups?: ChannelGroup[] | null;
   source?: "manual" | "order";
   onDone?: () => void;
 }) {
@@ -88,25 +104,35 @@ export function LinkDrawer({
   const [choices, setChoices] = useState<Record<string, RowChoice>>({});
   const [busy, setBusy] = useState(false);
 
-  // Phân loại CHƯA nối lên đầu (ca "Nối nốt" 50/51: việc cần làm phải thấy ngay, không phải cuộn tìm).
-  const rows = useMemo(
-    () => [...(group?.rows ?? [])].sort((a, b) => Number(Boolean(a.productId)) - Number(Boolean(b.productId))),
-    [group]
-  );
+  const bulk = groups && groups.length > 0 ? groups : null;
+  /** Sản phẩm sàn lấy tên cho tiêu đề + từ khóa mồi (nối nhiều: sản phẩm đầu tiên đã tích). */
+  const head = bulk ? bulk[0] : group;
+  const openKey = bulk ? bulk.map((g) => g.key).join("|") : group?.key;
+
+  // DÒNG GHÉP. Một sản phẩm: mỗi phân loại một dòng, phân loại CHƯA nối lên đầu (ca "Nối nốt" 50/51: việc cần làm
+  // phải thấy ngay, không phải cuộn tìm). Nhiều sản phẩm: chỉ phân loại chưa nối, cùng mã người bán gom một dòng.
+  const lines = useMemo<LinkLine[]>(() => {
+    if (bulk) return mergeLinesForBulkLink(bulk);
+    return [...(group?.rows ?? [])]
+      .sort((a, b) => Number(Boolean(a.productId)) - Number(Boolean(b.productId)))
+      .map((r) => ({ id: r.id, rep: r, members: [r] }));
+  }, [bulk, group]);
+  /** Dòng đại diện của từng dòng ghép — thứ đem đi tìm sản phẩm kho và gợi ý ghép. */
+  const rows = useMemo(() => lines.map((l) => l.rep), [lines]);
 
   // Từ khóa mồi cho lúc ô tìm còn trống (mã → gốc mã → tên). Chạy ngầm, không điền vào ô.
-  const seeds = useMemo(() => (group ? warehouseSeedTerms(group.title, rows) : []), [group, rows]);
+  const seeds = useMemo(() => (head ? warehouseSeedTerms(head.title, rows) : []), [head, rows]);
   const seedKey = seeds.join("\n");
 
   // Mở lần nào dựng lại lần đó.
   useEffect(() => {
-    if (!open || !group) return;
+    if (!open || !head) return;
     setQuery("");
     setDebounced("");
     setChoices({});
     setPicked(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, group?.key]);
+  }, [open, openKey]);
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query.trim()), 300);
@@ -193,7 +219,12 @@ export function LinkDrawer({
     setChoices(next);
   }, [picked, rows]);
 
-  const pendingPairs = rows.filter((r) => choices[r.id]?.kind === "product").map((r) => ({ channelProductId: r.id, productId: (choices[r.id] as { productId: string }).productId }));
+  // Mỗi dòng ghép đã chọn SKU kho → mọi phân loại sàn của dòng đó nối về SKU ấy.
+  const pendingLines = lines.filter((l) => choices[l.id]?.kind === "product");
+  const pendingPairs = pendingLines.flatMap((l) => {
+    const productId = (choices[l.id] as { productId: string }).productId;
+    return l.members.map((m) => ({ channelProductId: m.id, productId }));
+  });
   const pendingCount = pendingPairs.length;
   /** Số dòng máy điền theo kiểu GẦN ĐÚNG mà khách chưa tự chọn lại. */
   const nearCount = rows.filter((r) => {
@@ -202,27 +233,42 @@ export function LinkDrawer({
   }).length;
   const unresolved = rows.filter((r) => choices[r.id]?.kind === "none").length;
 
-  // Cùng một SKU kho gán cho ≥2 dòng → cảnh báo (vẫn cho nối: 2 phân loại sàn cùng về một mã là ca có thật).
+  // Cùng một SKU kho gán cho ≥2 DÒNG → cảnh báo (vẫn cho nối: 2 phân loại sàn cùng về một mã là ca có thật).
+  // Đếm theo dòng ghép, không theo phân loại: một dòng gom 31 phân loại cùng mã thì không phải "trùng dòng khác".
   const dupTargets = useMemo(() => {
     const count = new Map<string, number>();
-    for (const p of pendingPairs) count.set(p.productId, (count.get(p.productId) ?? 0) + 1);
+    for (const l of pendingLines) {
+      const productId = (choices[l.id] as { productId: string }).productId;
+      count.set(productId, (count.get(productId) ?? 0) + 1);
+    }
     return new Set([...count.entries()].filter(([, n]) => n > 1).map(([id]) => id));
-  }, [pendingPairs]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, choices]);
 
   function setRow(id: string, c: RowChoice) {
     setChoices((m) => ({ ...m, [id]: c }));
   }
 
   async function confirm() {
-    if (!group || pendingCount === 0) return;
+    if (!head || pendingCount === 0) return;
     setBusy(true);
+    let linked = 0;
     try {
-      await linkMappingPairs(pendingPairs, source);
-      toast.success(`Đã nối ${formatNumber(pendingCount)} phân loại — ${group.title}`);
+      for (let i = 0; i < pendingPairs.length; i += LINK_CHUNK) {
+        linked += (await linkMappingPairs(pendingPairs.slice(i, i + LINK_CHUNK), source)).linked;
+      }
+      toast.success(
+        bulk
+          ? `Đã nối ${formatNumber(linked)} phân loại của ${formatNumber(bulk.length)} sản phẩm sàn về Tổng kho.`
+          : `Đã nối ${formatNumber(linked)} phân loại — ${head.title}`
+      );
       onDone?.();
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Không nối được", { duration: 8000 });
+      // Nối nhiều lượt mà hỏng giữa chừng: nói rõ đã nối được bao nhiêu rồi tải lại bảng, khách bấm lại là nối nốt.
+      const msg = err instanceof ApiError ? err.message : "Không nối được";
+      toast.error(linked > 0 ? `Mới nối được ${formatNumber(linked)} / ${formatNumber(pendingCount)} phân loại. ${msg}` : msg, { duration: 8000 });
+      if (linked > 0) onDone?.();
     } finally {
       setBusy(false);
     }
@@ -242,8 +288,10 @@ export function LinkDrawer({
     }
   }
 
-  if (!group) return null;
-  const meta = CHANNEL_META[group.channelName];
+  if (!head) return null;
+  const meta = CHANNEL_META[head.channelName];
+  const openRowCount = lines.reduce((n, l) => n + l.members.length, 0);
+  const shopCount = bulk ? new Set(bulk.map((g) => g.channelId)).size : 1;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -251,12 +299,26 @@ export function LinkDrawer({
         <DialogHeader>
           <DialogTitle className="flex items-start gap-2 pr-8">
             <Link2 className="mt-0.5 size-4 shrink-0 text-primary" />
-            <span className="line-clamp-2" title={group.title}>
-              Nối kho: {group.title}
-            </span>
+            {bulk ? (
+              <span>Nối kho: {formatNumber(bulk.length)} sản phẩm sàn đã chọn</span>
+            ) : (
+              <span className="line-clamp-2" title={head.title}>
+                Nối kho: {head.title}
+              </span>
+            )}
           </DialogTitle>
           <DialogDescription>
-            {meta.label} · {group.shopName} · {formatNumber(group.total)} phân loại
+            {bulk ? (
+              <>
+                {formatNumber(shopCount)} gian · {formatNumber(openRowCount)} phân loại chưa nối
+                {lines.length < openRowCount && <> — phân loại cùng mã SKU gom thành {formatNumber(lines.length)} dòng, chọn SKU kho một lần cho cả dòng</>}
+                . Chọn một sản phẩm trong Tổng kho cho tất cả.
+              </>
+            ) : (
+              <>
+                {meta.label} · {head.shopName} · {formatNumber(head.total)} phân loại
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
 
@@ -338,27 +400,37 @@ export function LinkDrawer({
             <thead className="bg-muted/40">
               <tr className={cn(TEXT_SUB, "text-left")}>
                 <th className="w-[34%] px-3 py-2 font-medium">Phân loại sàn</th>
-                <th className="w-[12%] px-2 py-2 text-right font-medium">Tồn sàn</th>
+                <th className="w-[14%] px-2 py-2 text-right font-medium">{bulk ? "Số phân loại" : "Tồn sàn"}</th>
                 <th className="px-3 py-2 font-medium">SKU kho</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => {
+              {lines.map((l) => {
+                const r = l.rep;
                 const c = choices[r.id] ?? { kind: "none" as const };
-                const std = isStandardSku(r.channelSku);
+                // Khóa có đuôi "(phân loại) #id" (mã trùng trong gian) vẫn là mã người bán đặt — xét phần mã, không gắn "mã máy".
+                const sellerSku = sellerSkuOf(r.channelSku.trim());
+                const std = isStandardSku(sellerSku);
+                // Nối nhiều: mỗi phân loại trong dòng mang một khóa riêng → ghi MÃ NGƯỜI BÁN chung của cả dòng.
+                const code = bulk ? sellerSku : r.channelSku;
                 return (
                   <tr key={r.id} className="border-t align-top">
                     <td className="px-3 py-2">
                       <div className="truncate font-medium" title={variantLabel(r)}>
-                        {variantLabel(r)}
+                        {bulk && !r.variantName ? sellerSku || "Không phân loại" : variantLabel(r)}
                       </div>
-                      <div className={cn(TEXT_SUB, "truncate font-mono")} title={r.channelSku}>
-                        {r.channelSku}
+                      <div className={cn(TEXT_SUB, "truncate font-mono")} title={code}>
+                        {code}
                         {!std && <span className="ml-1 text-amber-700"> · mã máy</span>}
                         {r.status === "DELISTED" && <span className="ml-1 text-rose-700"> · sàn đã gỡ</span>}
                       </div>
                     </td>
-                    <td className="px-2 py-2 text-right tabular-nums">{r.channelStock ?? "—"}</td>
+                    <td
+                      className="px-2 py-2 text-right tabular-nums"
+                      title={bulk ? `${l.members.length} phân loại sàn cùng mã ở các sản phẩm đã chọn — nối cả về SKU kho bên phải` : undefined}
+                    >
+                      {bulk ? formatNumber(l.members.length) : (r.channelStock ?? "—")}
+                    </td>
                     <td className="px-3 py-2">
                       {c.kind === "keep" && r.product ? (
                         <div className="flex items-center gap-2">
@@ -429,8 +501,8 @@ export function LinkDrawer({
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
           <span className={cn(TEXT_SUB, "tabular-nums")}>
-            {pendingCount > 0 ? `${pendingCount} phân loại sẽ nối` : "Chưa có phân loại nào được ghép"}
-            {unresolved > 0 && ` · ${unresolved} chưa ghép (có thể nối sau)`}
+            {pendingCount > 0 ? `${formatNumber(pendingCount)} phân loại sẽ nối` : "Chưa có phân loại nào được ghép"}
+            {unresolved > 0 && ` · ${formatNumber(unresolved)} ${bulk ? "dòng " : ""}chưa ghép (có thể nối sau)`}
           </span>
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>

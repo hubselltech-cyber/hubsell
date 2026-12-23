@@ -8,7 +8,19 @@ import { test } from "node:test";
 
 import type { ChannelProduct, Product } from "@/lib/api";
 
-import { isMachineKey, matchTokens, suggestVariantMapping, warehouseAffinity, warehouseCodeAffinity, warehouseSeedTerms, type WarehouseGroup } from "../shared";
+import {
+  isMachineKey,
+  isStandardSku,
+  matchTokens,
+  mergeLinesForBulkLink,
+  sellerSkuOf,
+  suggestVariantMapping,
+  warehouseAffinity,
+  warehouseCodeAffinity,
+  warehouseSeedTerms,
+  type ChannelGroup,
+  type WarehouseGroup,
+} from "../shared";
 
 type Link = NonNullable<Product["channelLinks"]>[number];
 
@@ -176,4 +188,94 @@ test("warehouseSeedTerms: mã chuẩn → từ chữ của gốc mã → 4 / 3 /
   assert.deepEqual(warehouseSeedTerms("[HSD 8/2027] Bánh Jumbo phủ socola", jumboRows), ["JUMBO", "Bánh Jumbo phủ socola", "Bánh Jumbo phủ", "Bánh Jumbo"]);
   assert.deepEqual(warehouseSeedTerms("Áo thun nam cổ tròn basic", [row("r", "SPE-1-2", "Đỏ")]), ["Áo thun nam cổ", "Áo thun nam", "Áo thun"]);
   assert.deepEqual(warehouseSeedTerms("Jumbo", [row("r", "SPE-1-2", "Đỏ")]), ["Jumbo"]);
+});
+
+// ===== Ca khách 23/12/2026: một mặt hàng đăng thành NHIỀU sản phẩm trên cùng gian, mã người bán giống hệt nhau =====
+// Mã trùng trong gian nên máy chủ gắn đuôi cho khóa (sku-key.ts). Khóa dưới đây chép đúng dạng đọc từ production
+// (mã + tên phân loại + id phân loại); mã kho là mã người bán trơn.
+const butWh = [wh("kx", "BM99-5H30", "Trai, Xanh"), wh("kd", "BM99-5H30TD", "Trai, Đen"), wh("kt", "BM99-5H30TT", "Trai, Tím")];
+const butRows = [
+  row("rx", "BM99-5H30 (Bút bé trai, Mưc Xanh) #441497173818", "Bút bé trai,Mưc Xanh"),
+  row("rd", "BM99-5H30TD (Bút bé trai, Mực Đen) #441497173819", "Bút bé trai,Mực Đen"),
+  row("rt", "BM99-5H30TT (Bút bé trai, Mực Tím) #441497173820", "Bút bé trai,Mực Tím"),
+];
+
+test("sellerSkuOf: bỏ đuôi '(phân loại) #id' / '#id' của khóa, mã trơn giữ nguyên", () => {
+  assert.equal(sellerSkuOf("BM99-5H30 (Bút bé trai, Mưc Xanh) #441497173818"), "BM99-5H30");
+  assert.equal(sellerSkuOf("LT075-HONG (Hồng, 3-5kg)"), "LT075-HONG");
+  assert.equal(sellerSkuOf("LT075-HONG #1734732076211733760"), "LT075-HONG");
+  assert.equal(sellerSkuOf("BM99-5H30"), "BM99-5H30");
+  // Khóa có đuôi vẫn là mã người bán đặt — không được coi là "mã máy".
+  assert.equal(isStandardSku(sellerSkuOf(butRows[0].channelSku)), true);
+});
+
+test("ca nhiều bài đăng cùng mã: khóa có đuôi vẫn ghép TRÙNG MÃ hệt (không phải gần đúng) đủ mọi phân loại", () => {
+  assert.deepEqual(pairs(butRows, butWh), { rx: "kx", rd: "kd", rt: "kt" });
+  assert.equal(warehouseCodeAffinity(butRows, group(butWh)), "exact");
+  // Từ khóa mồi đầu tiên là MÃ NGƯỜI BÁN — tìm bằng nguyên khóa có đuôi thì Tổng kho không ra gì.
+  assert.equal(warehouseSeedTerms("Combo 5 Bút Mực + Hộp 30 Ống Mực Tẩy Được", butRows)[0], "BM99-5H30");
+});
+
+test("ca nhiều bài đăng cùng mã, mã KHO khác mã sàn: bài thứ hai ăn theo bài đã nối (cùng mã người bán)", () => {
+  const whs = [
+    wh("kx", "BUT-XANH", "Xanh", [{ channelSku: "BM99-5H30 (Bút bé trai, Mưc Xanh) #396497185723", variantName: "Bút bé trai,Mưc Xanh" }]),
+    wh("kd", "BUT-DEN", "Đen", [{ channelSku: "BM99-5H30TD (Bút bé trai, Mực Đen) #396497185724", variantName: "Bút bé trai,Mực Đen" }]),
+    wh("kt", "BUT-TIM", "Tím", [{ channelSku: "BM99-5H30TT (Bút bé trai, Mực Tím) #396497185725", variantName: "Bút bé trai,Mực Tím" }]),
+  ];
+  assert.deepEqual(pairs(butRows, whs), { rx: "kx", rd: "kd", rt: "kt" });
+});
+
+test("mã người bán vốn có ngoặc: nguyên khóa trùng mã kho thì ghép theo nguyên khóa", () => {
+  const whs = [wh("a", "AO01", "M"), wh("b", "AO01 (L)", "L")];
+  assert.deepEqual(pairs([row("r", "AO01 (L)", "L")], whs), { r: "b" });
+});
+
+// ===== Nối NHIỀU sản phẩm sàn đã tích trong một lần (23/12/2026): gom phân loại cùng mã người bán thành một dòng =====
+function listing(key: string, rows: ChannelProduct[]): ChannelGroup {
+  return { key, channelId: key.split(":")[0], title: "SP sàn", rows } as unknown as ChannelGroup;
+}
+/** Kết quả gọn: mỗi dòng ghép = danh sách id phân loại, theo thứ tự dòng. */
+const merged = (groups: ChannelGroup[]) => mergeLinesForBulkLink(groups).map((l) => l.members.map((m) => m.id).join("+"));
+
+test("nối nhiều: 3 bài đăng cùng mã ở 2 gian, tên phân loại mỗi sàn viết một kiểu → mỗi mã MỘT dòng", () => {
+  const groups = [
+    listing("shopee:1", [row("a1", "BM99-5H30 (Bút bé trai, Mực Xanh) #11", "Bút bé trai,Mực Xanh"), row("a2", "BM99-5H30TD (Bút bé trai, Mực Đen) #12", "Bút bé trai,Mực Đen")]),
+    listing("shopee:2", [row("b1", "BM99-5H30 (Bút bé trai, Mực Xanh) #21", "Bút bé trai,Mực Xanh"), row("b2", "BM99-5H30TD (Bút bé trai, Mực Đen) #22", "Bút bé trai,Mực Đen")]),
+    listing("tiktok:9", [row("c1", "bm99-5h30", "Mẫu Trai, Xanh"), row("c2", "BM99-5H30TD", "Mẫu Trai, Đen")]),
+  ];
+  assert.deepEqual(merged(groups), ["a1+b1+c1", "a2+b2+c2"]);
+  // Dòng đại diện đem đi gợi ý: 2 dòng ghép khớp TRÙNG MÃ với kho → nối đủ 6 phân loại.
+  const lines = mergeLinesForBulkLink(groups);
+  const sug = suggestVariantMapping(
+    lines.map((l) => l.rep),
+    butWh
+  );
+  assert.deepEqual(
+    lines.map((l) => sug.get(l.id)?.productId),
+    ["kx", "kd"]
+  );
+});
+
+test("nối nhiều: phân loại ĐÃ nối không vào bảng; sản phẩm nối đủ không góp dòng nào", () => {
+  const groups = [
+    listing("s:1", [row("a1", "M1", "Xanh", "kho-1"), row("a2", "M2", "Đen")]),
+    listing("s:2", [row("b1", "M1", "Xanh", "kho-1"), row("b2", "M2", "Đen", "kho-2")]),
+  ];
+  assert.deepEqual(merged(groups), ["a2"]);
+});
+
+test("nối nhiều: một sản phẩm có nhiều size CHUNG một mã → không gom các size vào một dòng, gom theo mã + tên", () => {
+  const groups = [
+    listing("s:1", [row("a1", "LT075-HONG (Hồng, 3-5kg)", "Hồng,3-5kg"), row("a2", "LT075-HONG (Hồng, 5-7kg)", "Hồng,5-7kg")]),
+    listing("s:2", [row("b1", "LT075-HONG (Hồng, 3-5kg) #9", "Hồng, 3-5kg"), row("b2", "LT075-HONG (Hồng, 5-7kg) #8", "Hồng, 5-7kg")]),
+  ];
+  assert.deepEqual(merged(groups), ["a1+b1", "a2+b2"]);
+});
+
+test("nối nhiều: sàn không đặt mã (mã máy) → gom theo tên phân loại; trùng cả tên trong cùng một sản phẩm thì tách dòng", () => {
+  const groups = [
+    listing("s:1", [row("a1", "SPE-1-1", "Đỏ"), row("a2", "SPE-1-2", "Xanh")]),
+    listing("t:2", [row("b1", "1729384756012345678", "đỏ"), row("b2", "1729384756012345679", "Đỏ")]),
+  ];
+  assert.deepEqual(merged(groups), ["a1+b1", "a2", "b2"]);
 });

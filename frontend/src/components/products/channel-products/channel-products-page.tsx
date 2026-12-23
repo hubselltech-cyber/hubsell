@@ -114,6 +114,8 @@ export function ChannelProductsPage({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [drawerGroup, setDrawerGroup] = useState<ChannelGroup | null>(null);
+  // Nối NHIỀU sản phẩm sàn đã tích trong một lần (23/12/2026) — cùng hộp Nối kho, bảng ghép gom theo mã SKU.
+  const [bulkLinkGroups, setBulkLinkGroups] = useState<ChannelGroup[] | null>(null);
   const [autoOpen, setAutoOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -157,6 +159,8 @@ export function ChannelProductsPage({
   const platforms = useMemo(() => [...new Set(channels.map((c) => c.channelName))], [channels]);
   const channelChoices = channels.filter((c) => !platform || c.channelName === platform);
   const selectedGroups = groups.filter((g) => selected.has(g.key));
+  /** Sản phẩm đã tích còn phân loại chưa nối — thứ nút "Nối kho" hàng loạt làm việc với. */
+  const linkableSelected = selectedGroups.filter((g) => g.linkedCount < g.total);
   const allOnPage = groups.length > 0 && groups.every((g) => selected.has(g.key));
 
   const loadSyncSummary = useCallback(() => {
@@ -393,6 +397,17 @@ export function ChannelProductsPage({
           <span className="tabular-nums">
             Đã chọn <b>{formatNumber(selected.size)}</b> sản phẩm
           </span>
+          {/* NỐI KHO HÀNG LOẠT (anh Trung 23/12/2026): khách đăng một mặt hàng thành nhiều sản phẩm → tích các sản phẩm
+              họ cho là cùng một mặt hàng, bấm MỘT nút, chọn một sản phẩm kho, nối hết. Nút chính của thanh này. */}
+          {(bucket === "queue" || bucket === "linked" || bucket === "syncOff") && linkableSelected.length > 0 && (
+            <Button
+              size="sm"
+              title="Nối mọi sản phẩm đã chọn về MỘT sản phẩm trong Tổng kho — phân loại cùng mã SKU được ghép chung"
+              onClick={() => (linkableSelected.length === 1 ? setDrawerGroup(linkableSelected[0]) : setBulkLinkGroups(linkableSelected))}
+            >
+              <Link2 className="size-4" /> Nối kho
+            </Button>
+          )}
           {bucket === "ignored" ? (
             <Button size="sm" variant="outline" onClick={() => void setIgnored(selectedGroups, false)}>
               Bỏ cờ bỏ qua
@@ -638,11 +653,15 @@ export function ChannelProductsPage({
       )}
 
       <LinkDrawer
-        open={drawerGroup !== null}
+        open={drawerGroup !== null || bulkLinkGroups !== null}
         onOpenChange={(o) => {
-          if (!o) setDrawerGroup(null);
+          if (!o) {
+            setDrawerGroup(null);
+            setBulkLinkGroups(null);
+          }
         }}
         group={drawerGroup}
+        groups={bulkLinkGroups}
         onDone={() => void refresh()}
       />
       <SyncSettingsDialog

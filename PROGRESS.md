@@ -6,7 +6,18 @@
 
 ---
 
-## Phiên 23/12 (2) — Đối soát đơn hoàn: thêm bộ lọc ĐƠN VỊ VẬN CHUYỂN — đã soi trên local, đã commit ở máy, CHƯA push
+## Phiên 23/12 (3) — Sản phẩm trên sàn: "Tự khớp mã trùng" không khớp + nối nhiều sản phẩm sàn một lần — đã bấm thử trên local; anh: "dọn dẹp, commit và push nhé" → commit + push 23/12
+
+- Khách đăng một mặt hàng thành nhiều sản phẩm cùng mã SKU: phải nối từng sản phẩm, nút "Tự khớp mã trùng" không ra gì.
+- **Gốc (đọc mã + đọc dữ liệu gian khách trên production, chỉ đọc):** mã trùng trong gian nên khóa `channelSku` mang đuôi `BM99-5H30 (Bút bé trai, Mưc Xanh) #4414…`; mã kho là `BM99-5H30`; tự khớp + hộp Nối kho so nguyên khóa → không bao giờ khớp.
+- **Sửa:** luật khớp so thêm MÃ NGƯỜI BÁN (khóa bỏ đuôi) — [auto-match.ts](backend/src/marketplace/auto-match.ts) cho "Tự khớp mã trùng", `sellerSkuOf` trong [shared.ts](frontend/src/components/products/channel-products/shared.ts) cho hộp Nối kho. Cùng mã ở nhiều sản phẩm sàn = khớp chắc; nhiều phân loại chung mã trong MỘT sản phẩm = cần rà.
+- **Thêm theo lời anh nhắn giữa lượt** ("khách tích chọn và có một cái nút nối cho các SKU mà khách cho là giống nhau"): nút "Nối kho" ở thanh hàng loạt → hộp Nối kho cho nhiều sản phẩm đã tích, chọn một sản phẩm kho, phân loại cùng mã gom một dòng, nối một lần. Máy chủ không thêm đường mới, không migration.
+- Kiểm: test 7 + 9 + 27 đạt, `tsc` hai bên + eslint sạch; bấm thật trên local cả ba đường (hộp một sản phẩm, Tự khớp → Áp 90, Nối kho hàng loạt 10 sản phẩm → 90 phân loại, đối chiếu database đúng 90 / 90, tồn kho không đổi); soi 1440 sáng, 1280 tối, 375.
+- Commit chỉ gồm phần của lát này: `mappings.ts` / `shared.ts` / `api.ts` tách từng khối, phần Flash Sale đang dở trong ba tệp đó vẫn nằm ngoài. Bản đã commit kiểm trên cây riêng (`tsc` hai bên, test, `npm run build` máy chủ + web) trước khi push.
+- ❌ Chưa: soi 320 / 1920, Safari / Firefox, app mobile (không đụng).
+- Shop thử: `npx tsx scripts/dev-seed-noi-kho-nhieu-bai-cung-ma.ts` (in mật khẩu). Chi tiết: [docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md](docs/SAN-PHAM-TREN-SAN-THIET-KE-LAI.md) mục 18.
+
+## Phiên 23/12 (2) — Đối soát đơn hoàn: thêm bộ lọc ĐƠN VỊ VẬN CHUYỂN — LIVE `73bc2dfd` 14:44 23/12 (máy chủ + web), đã soi production
 
 - Anh khoanh vùng ô "Tất cả sàn" + ô tìm: "khảo sát và thêm bộ lọc các đơn vị vận chuyển cho khách dễ tìm".
 - Lọc theo cột `Order.carrier` (đúng cột "Vận chuyển" của bảng). Ô lọc đứng ngay trước ô "Tất cả sàn", dùng lại ô lọc viên số của màn Đơn hàng (chuyển sang `components/shared/carrier-filter.tsx`).

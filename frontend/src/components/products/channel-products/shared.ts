@@ -20,6 +20,23 @@ export function isStandardSku(sku: string): boolean {
   return Boolean(s) && !isFallbackSku(s) && SKU_PATTERN_LOOSE.test(s);
 }
 
+/**
+ * MÃ NGƯỜI BÁN của một dòng sàn = khóa `channelSku` đã bỏ đuôi. Cùng một gian có từ 2 phân loại trùng mã (một
+ * mặt hàng đăng thành nhiều bài, hay bấm "áp dụng cho tất cả phân loại") thì máy chủ gắn đuôi cho khóa duy nhất:
+ * "BM99-5H30 (Bút bé trai, Mực Xanh) #441497173818" → mã người bán là "BM99-5H30". Cùng luật với
+ * backend/src/marketplace/sku-key.ts › baseSkuOf — sửa một bên phải sửa bên kia.
+ * So mã với Tổng kho: LUÔN thử nguyên khóa trước (mã người bán vốn có ngoặc), không ra mới dùng hàm này
+ * (23/12/2026: bản cũ chỉ so nguyên khóa nên khách đăng nhiều bài cùng mã không dòng nào khớp).
+ */
+export function sellerSkuOf(key: string): string {
+  return key.replace(/\s\(.*\)(\s#[^\s]+)?$/, "").replace(/\s#[^\s]+$/, "");
+}
+
+/** Khóa đã bỏ riêng đuôi "#id phân loại" — dãy số id không mang nghĩa, đem so gần khớp là hỏng luật "số phải khớp". */
+function withoutLeafId(key: string): string {
+  return key.replace(/\s#[^\s]+$/, "");
+}
+
 /** Tên phân loại để hiện — sàn không trả tên thì lấy mã sàn. */
 export function variantLabel(r: Pick<ChannelProduct, "variantName" | "channelSku">): string {
   const v = (r.variantName ?? "").trim();
@@ -201,7 +218,8 @@ function normName(s: string | null | undefined): string {
   return (s ?? "")
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
-    .replace(/đ/g, "d")
+    // Cả "Đ" hoa: chữ này không tách dấu được, bỏ sót thì "Đỏ" thành "o" còn "đỏ" thành "do" (sửa 23/12/2026).
+    .replace(/[đĐ]/g, "d")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "");
 }
@@ -312,8 +330,10 @@ function linkedAliases(variants: Product[], field: "channelSku" | "variantName")
   const byShop = new Map<string, { id: string; text: string }[]>();
   for (const v of variants) {
     for (const l of v.channelLinks ?? []) {
-      const text = (l[field] ?? "").trim();
-      if (!text || (field === "channelSku" && isMachineKey(text))) continue;
+      const raw = (l[field] ?? "").trim();
+      // Mã: bỏ đuôi "#id" (dãy số vô nghĩa); phần "(tên phân loại)" giữ lại cho bước gần khớp.
+      const text = field === "channelSku" ? withoutLeafId(raw) : raw;
+      if (!text || (field === "channelSku" && isMachineKey(sellerSkuOf(text)))) continue;
       const key = `${l.channelName}:${l.shopName}`;
       const list = byShop.get(key) ?? [];
       list.push({ id: v.id, text });
@@ -389,17 +409,29 @@ export function suggestVariantMapping(rows: ChannelProduct[], variants: Product[
     for (const [rowId, productId] of mutualBest(scores, used)) take(rowId, productId, true);
   };
 
-  // 1. Trùng mã: mã kho, rồi mã của phân loại gian khác đã nối.
+  // 1. Trùng mã: mã kho, rồi mã của phân loại gian khác đã nối. Mỗi lượt so NGUYÊN KHÓA trước, rồi MÃ NGƯỜI BÁN
+  //    (khóa bỏ đuôi) — khách đăng một mặt hàng thành nhiều bài cùng mã thì khóa nào cũng mang đuôi.
+  const up = (s: string) => s.trim().toUpperCase();
+  const fullKey = (r: ChannelProduct) => up(r.channelSku);
+  const sellerKey = (r: ChannelProduct) => up(sellerSkuOf(r.channelSku.trim()));
   const skuAliases = linkedAliases(variants, "channelSku");
   const bySku = new Map<string, string[]>();
-  for (const v of variants) push(bySku, v.skuCode.trim().toUpperCase(), v.id);
-  exact((r) => r.channelSku.trim().toUpperCase(), bySku);
+  for (const v of variants) push(bySku, up(v.skuCode), v.id);
+  exact(fullKey, bySku);
+  exact(sellerKey, bySku);
   const byAliasSku = new Map<string, string[]>();
-  for (const list of skuAliases.values()) for (const a of list) push(byAliasSku, a.text.toUpperCase(), a.id);
-  exact((r) => (isMachineKey(r.channelSku) ? "" : r.channelSku.trim().toUpperCase()), byAliasSku);
+  for (const list of skuAliases.values()) {
+    for (const a of list) {
+      push(byAliasSku, up(a.text), a.id);
+      push(byAliasSku, up(sellerSkuOf(a.text)), a.id);
+    }
+  }
+  const real = (key: (r: ChannelProduct) => string) => (r: ChannelProduct) => (isMachineKey(sellerSkuOf(r.channelSku.trim())) ? "" : key(r));
+  exact(real(fullKey), byAliasSku);
+  exact(real(sellerKey), byAliasSku);
 
-  // 2. Gần giống mã (mã máy không mang nghĩa → bỏ qua).
-  near((r) => (isMachineKey(r.channelSku) ? null : r.channelSku), [variants.map((v) => ({ id: v.id, text: v.skuCode })), ...skuAliases.values()]);
+  // 2. Gần giống mã (mã máy không mang nghĩa → bỏ qua; đuôi "#id" của khóa cũng bỏ).
+  near((r) => (isMachineKey(sellerSkuOf(r.channelSku.trim())) ? null : withoutLeafId(r.channelSku.trim())), [variants.map((v) => ({ id: v.id, text: v.skuCode })), ...skuAliases.values()]);
 
   // 3. Trùng tên phân loại: tên kho, rồi tên phân loại gian khác đã nối.
   const nameAliases = linkedAliases(variants, "variantName");
@@ -418,6 +450,59 @@ export function suggestVariantMapping(rows: ChannelProduct[], variants: Product[
     take(rows[0].id, variants[0].id, false);
   }
   return out;
+}
+
+/**
+ * MỘT DÒNG GHÉP trong hộp Nối kho. Nối một sản phẩm sàn: mỗi phân loại một dòng (`members` đúng một phần tử).
+ * Nối NHIỀU sản phẩm sàn đã tích: các phân loại cùng mã người bán gom thành một dòng, chọn SKU kho một lần cho cả dòng.
+ */
+export interface LinkLine {
+  /** = id của dòng đại diện. */
+  id: string;
+  /** Dòng đại diện: tên phân loại + mã đem đi gợi ý ghép. */
+  rep: ChannelProduct;
+  /** Mọi phân loại sàn sẽ nối về cùng SKU kho với dòng này. */
+  members: ChannelProduct[];
+}
+
+/**
+ * NỐI NHIỀU SẢN PHẨM SÀN MỘT LẦN (anh Trung 23/12/2026: khách tích các sản phẩm họ cho là cùng một mặt hàng rồi bấm
+ * một nút nối). Lấy các phân loại CHƯA nối của những sản phẩm đã tích, gom thành dòng ghép:
+ *   · cùng MÃ NGƯỜI BÁN (khóa bỏ đuôi, không phân biệt hoa thường) → một dòng, dù tên phân loại mỗi sàn viết một kiểu;
+ *   · mã mà trong CÙNG một sản phẩm sàn có từ 2 phân loại dùng chung (bấm "áp dụng cho tất cả phân loại"), hoặc sàn
+ *     không đặt mã (mã máy) → mã không đủ phân biệt, gom theo mã + TÊN phân loại (đã chuẩn hóa);
+ *   · hai phân loại của cùng một sản phẩm sàn không bao giờ bị gom vào một dòng (vẫn trùng khóa thì tách riêng).
+ * Phân loại đã nối giữ nguyên, không vào bảng. Thứ tự dòng = thứ tự xuất hiện.
+ */
+export function mergeLinesForBulkLink(groups: ChannelGroup[]): LinkLine[] {
+  const codeOf = (r: ChannelProduct) => {
+    const s = sellerSkuOf(r.channelSku.trim());
+    return isMachineKey(s) ? "" : s.toUpperCase();
+  };
+  const open = (g: ChannelGroup) => g.rows.filter((r) => !r.productId);
+  const sharedInOneListing = new Set<string>();
+  for (const g of groups) {
+    const seen = new Map<string, number>();
+    for (const r of open(g)) {
+      const c = codeOf(r);
+      if (c) seen.set(c, (seen.get(c) ?? 0) + 1);
+    }
+    for (const [c, n] of seen) if (n > 1) sharedInOneListing.add(c);
+  }
+  const lines = new Map<string, LinkLine>();
+  for (const g of groups) {
+    const usedHere = new Set<string>();
+    for (const r of open(g)) {
+      const c = codeOf(r);
+      let key = c && !sharedInOneListing.has(c) ? `sku:${c}` : `sku:${c}|name:${normName(r.variantName)}`;
+      if (usedHere.has(key)) key = `${key}|row:${r.id}`;
+      usedHere.add(key);
+      const line = lines.get(key);
+      if (line) line.members.push(r);
+      else lines.set(key, { id: r.id, rep: r, members: [r] });
+    }
+  }
+  return [...lines.values()];
 }
 
 export type WarehouseAffinity = "exact" | "near" | "name" | null;
@@ -440,12 +525,12 @@ export function warehouseAffinity(rows: ChannelProduct[], g: WarehouseGroup): Wa
  *   và có ít nhất một phân loại ghép được theo mã · null = không dính gì theo mã.
  */
 export function warehouseCodeAffinity(rows: ChannelProduct[], g: WarehouseGroup): "exact" | "near" | null {
-  const skus = new Set(rows.map((r) => r.channelSku.trim().toUpperCase()).filter(Boolean));
+  const skus = new Set(rows.flatMap((r) => [r.channelSku.trim().toUpperCase(), sellerSkuOf(r.channelSku.trim()).toUpperCase()]).filter(Boolean));
   if (g.variants.some((v) => skus.has(v.skuCode.trim().toUpperCase()))) return "exact";
-  const real = rows.filter((r) => !isMachineKey(r.channelSku));
+  const real = rows.filter((r) => !isMachineKey(sellerSkuOf(r.channelSku.trim())));
   if (real.length === 0) return null;
   const root = (lists: string[][]) => lists[0].filter((t) => lists.every((l) => l.includes(t)));
-  const rowRoot = root(real.map((r) => matchTokens(r.channelSku)));
+  const rowRoot = root(real.map((r) => matchTokens(withoutLeafId(r.channelSku.trim()))));
   const whRoot = root(g.variants.map((v) => matchTokens(v.skuCode)));
   // Gốc mã phải chung ít nhất một TỪ CHỮ ≥ 3 ký tự, và số ở gốc hai bên không được lệch (350 ≠ 800).
   if (!rowRoot.some((t) => !isNum(t) && t.length >= 3 && whRoot.includes(t))) return null;
@@ -474,8 +559,10 @@ export function warehouseSeedTerms(title: string, rows: ChannelProduct[]): strin
     if (s && !out.some((x) => x.toUpperCase() === s.toUpperCase())) out.push(s);
   };
   const open = rows.filter((r) => !r.productId);
-  add(open.find((r) => isStandardSku(r.channelSku))?.channelSku);
-  const real = open.filter((r) => !isMachineKey(r.channelSku)).map((r) => matchTokens(r.channelSku));
+  // Mã người bán (khóa bỏ đuôi) mới là thứ nằm trong Tổng kho — tìm bằng nguyên khóa có đuôi thì không ra gì.
+  const sellerSkus = open.map((r) => sellerSkuOf(r.channelSku.trim()));
+  add(sellerSkus.find((s) => isStandardSku(s)));
+  const real = sellerSkus.filter((s) => !isMachineKey(s)).map((s) => matchTokens(s));
   if (real.length > 0) {
     const root = real[0].filter((t) => real.every((l) => l.includes(t)));
     for (const t of root.filter((x) => !isNum(x) && x.length >= 3).sort((a, b) => b.length - a.length).slice(0, 2)) add(t);
