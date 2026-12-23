@@ -785,6 +785,13 @@ model AdsCampaign {
   adviceKind   String    @default("")
   adviceKindAt DateTime?
 
+  /// SHOPEE TỪ CHỐI ĐỌC SỐ CỦA MÃ NÀY (23/12/2026, docs/ADS-NHIP-CANH-BAO.md mục 16): lúc sàn trả
+  /// "has invalid product ads campaign ids" cho mã này trong lô get_product_campaign_daily_performance.
+  /// Một mã như vậy làm sàn từ chối CẢ LÔ ≤ 100 mã → mã có dấu bị bỏ khỏi lô, hỏi lại sau
+  /// ADS_CADENCE.PERF_REJECT_RECHECK_DAYS ngày; sàn nhận lại thì gỡ dấu. NULL = bình thường.
+  /// KHÔNG đổi `status`: trạng thái vẫn là số sàn báo (chiến dịch tự động đời cũ còn "paused").
+  perfRejectedAt DateTime?
+
   lastSyncedAt DateTime @updatedAt
   createdAt    DateTime @default(now())
 

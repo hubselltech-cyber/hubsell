@@ -32,6 +32,7 @@ import { getAdsShopToggleInfo, getAdsTotalBalance } from "./client";
 import {
   ADS_AD_TYPE_GROUP,
   fetchShopeeCampaignRefs,
+  planPerfCampaigns,
   upsertShopeeCampaignPerf,
   upsertShopeeCampaignSettings,
 } from "./ads-campaigns";
@@ -89,8 +90,13 @@ export async function pulseShopeeAds(
   channel: Channel,
   opts: {
     light?: boolean;
-    /** Bước B 13.9 (gộp lệnh): lượt lịch sử vừa kéo 30 ngày (có hôm nay) ngay trước → bỏ bước 3 + 4 "hôm nay". */
-    skipToday?: boolean;
+    /**
+     * Bước B 13.9 (gộp lệnh): lượt lịch sử vừa kéo 30 ngày (có hôm nay) ngay trước → bỏ bước "hôm nay" tương ứng.
+     * TÁCH HAI CỜ từ 23/12/2026 (mục 16): lượt lịch sử lấy được chi phí cấp gian nhưng HỎNG phần số từng chiến dịch
+     * thì chỉ được bỏ bước 4; trước đó một cờ chung làm xung bỏ luôn bước 3 → màn Quảng cáo hiện 0 đ cả buổi.
+     */
+    skipPerfToday?: boolean;
+    skipSpendToday?: boolean;
     /** 13.9 A2: chạy tiếp từ bước này (SHOPEE_PULSE_STEP), bỏ qua các bước trước đã có số ở lượt dở. */
     resumeFrom?: number;
   } = {}
@@ -108,12 +114,15 @@ export async function pulseShopeeAds(
     resumedFrom: from,
   };
   let rowIdByCampaignId: Map<string, string>;
+  // Dấu "sàn từ chối đọc số mã này" (mục 16) — đọc kèm câu đọc dòng chiến dịch sẵn có, không thêm câu truy vấn.
+  let rejectedAtByCampaignId: Map<string, Date | null>;
 
   if (from <= SHOPEE_PULSE_STEP.SETTINGS) {
     const known = await prisma.adsCampaign.findMany({
       where: { channelId: channel.id },
-      select: { id: true, campaignId: true, status: true, adType: true },
+      select: { id: true, campaignId: true, status: true, adType: true, perfRejectedAt: true },
     });
+    rejectedAtByCampaignId = new Map(known.map((r) => [r.campaignId, r.perfRejectedAt] as const));
     const knownById = new Map(known.map((r) => [r.campaignId, r] as const));
     const liveKnown = known.filter((r) => !ADS_DEAD_STATUSES.includes(r.status));
     // 1. Toàn bộ id trên sàn (1 call/100) — so với DB để biết campaign mới. Chạy tiếp từ bước 2: id_list vừa có ở
@@ -140,9 +149,10 @@ export async function pulseShopeeAds(
     // Chạy tiếp từ bước ≥ 3: id_list + cấu hình đã có ở lượt dở (≤ PULSE_RESUME_TTL_MIN) → lấy dòng sống từ DB.
     const rows = await prisma.adsCampaign.findMany({
       where: { channelId: channel.id, status: { notIn: ADS_DEAD_STATUSES } },
-      select: { id: true, campaignId: true },
+      select: { id: true, campaignId: true, perfRejectedAt: true },
     });
     rowIdByCampaignId = new Map(rows.map((r) => [r.campaignId, r.id] as const));
+    rejectedAtByCampaignId = new Map(rows.map((r) => [r.campaignId, r.perfRejectedAt] as const));
     result.campaignsFound = rows.length;
   }
   result.liveCampaigns = rowIdByCampaignId.size;
@@ -153,21 +163,23 @@ export async function pulseShopeeAds(
   // sống trong DB vẫn kéo số hôm nay — mỗi id một call riêng (splitPerfBatches), không chạm setting_info.
   // Bước B 13.9 (gộp lệnh, I6): lượt lịch sử vừa kéo cửa sổ 30 ngày — có hôm nay, cả Nhóm — ngay trước xung này
   // thì bước 3 + 4 chỉ hỏi lại đúng số vừa có → bỏ (bớt 2 lệnh, trong đó có get_all_cpc là khóa chặt nhất).
-  if (!opts.skipToday) {
-    if (from <= SHOPEE_PULSE_STEP.PERF_TODAY) {
-      const groupRows = await liveShopeeGroupCampaigns(channel.id);
-      for (const [cid, rowId] of groupRows) rowIdByCampaignId.set(cid, rowId);
-      if (rowIdByCampaignId.size > 0) {
-        result.perfTodayUpserted = await pulseStep(SHOPEE_PULSE_STEP.PERF_TODAY, () =>
-          upsertShopeeCampaignPerf(access, rowIdByCampaignId, vnDayWindow(1), { groupIds: new Set(groupRows.keys()) })
-        );
-      }
+  // Mã sàn vừa từ chối (mục 16) bị bỏ khỏi lô TRƯỚC khi gọi: một mã hỏng không còn làm mất số của cả lô, và lỗi
+  // tham số ở bước 3 không còn chặn bước 4 (chi phí cấp gian) + bước 5 (ví) như trước 23/12.
+  if (!opts.skipPerfToday && from <= SHOPEE_PULSE_STEP.PERF_TODAY) {
+    const groupRows = await liveShopeeGroupCampaigns(channel.id);
+    for (const [cid, rowId] of groupRows) rowIdByCampaignId.set(cid, rowId);
+    const plan = planPerfCampaigns(rowIdByCampaignId, rejectedAtByCampaignId);
+    if (plan.ids.size > 0) {
+      const perf = await pulseStep(SHOPEE_PULSE_STEP.PERF_TODAY, () =>
+        upsertShopeeCampaignPerf(access, plan.ids, vnDayWindow(1), { groupIds: new Set(groupRows.keys()), recheckIds: plan.recheckIds })
+      );
+      result.perfTodayUpserted = perf.upserted;
     }
+  }
 
-    // 4. Chi tiêu cấp shop hôm nay — cùng ngày sàn với bước 3 (1 call).
-    if (from <= SHOPEE_PULSE_STEP.SPEND_TODAY) {
-      await pulseStep(SHOPEE_PULSE_STEP.SPEND_TODAY, () => syncShopeeAdsSpend(channel, { daysBack: 1 }));
-    }
+  // 4. Chi tiêu cấp shop hôm nay — cùng ngày sàn với bước 3 (1 call).
+  if (!opts.skipSpendToday && from <= SHOPEE_PULSE_STEP.SPEND_TODAY) {
+    await pulseStep(SHOPEE_PULSE_STEP.SPEND_TODAY, () => syncShopeeAdsSpend(channel, { daysBack: 1 }));
   }
 
   // 5. Ví ads → DB (1 call). Lỗi quyền ví không được chặn 4 bước trên.

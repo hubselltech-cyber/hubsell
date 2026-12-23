@@ -30,7 +30,7 @@ import { ADS_CADENCE } from "../config/ads-cadence";
 import { isShopeeConfigured } from "../integrations/shopee/config";
 import { isLazadaConfigured } from "../integrations/lazada/config";
 import { isTikTokConfigured } from "../integrations/tiktok/config";
-import { runAdsHistory, runAdsPulse, type AdsHistoryResult, type AdsPulseResult } from "./ads-tiers";
+import { runAdsHistory, runAdsPulse, todayCovered, type AdsHistoryResult, type AdsPulseResult } from "./ads-tiers";
 import { adsInOrderSync, withJitter } from "./order-auto-sync";
 import { historyHoursFor, refreshAdsDemand, type AdsPriority } from "../services/ads-demand";
 
@@ -250,14 +250,20 @@ async function processAdsChannel(channel: Channel): Promise<void> {
     }
     if (tiers.history) {
       // Bước B 13.9 (gộp lệnh, I6): lượt LỊCH SỬ chạy TRƯỚC — cửa sổ 30 ngày đã có hôm nay (cả Nhóm) — rồi xung bỏ
-      // 2 lệnh "hôm nay" (skipToday) mà Trợ lý vẫn đánh giá trên số tươi. Trước 21/10: xung trước, lịch sử sau →
+      // 2 lệnh "hôm nay" mà Trợ lý vẫn đánh giá trên số tươi. Trước 21/10: xung trước, lịch sử sau →
       // get_all_cpc + daily_performance gọi 2 lần/gian/lượt, chính get_all_cpc là khóa chặt nhất (H4).
+      // Mục 16 (23/12/2026): chỉ bỏ ĐÚNG phần lượt lịch sử đã lấy đủ (todayCovered) — phần hỏng thì xung tự kéo.
       historyRan = true;
       history = await runAdsHistory(channel);
       // Lịch sử bị 429 tầng shop (lát 2, Lazada) hay cổng bảo "quay lại sau" (bước A) → không gọi tiếp xung;
       // hạn xung giữ nguyên, lượt kế làm cả hai.
       if (tiers.pulse && history.rateLimited !== "shop" && history.deferMs == null) {
-        pulse = await runAdsPulse(channel, { skipToday: history.synced, resumeFrom: pulseResumeFrom(channel, Date.now()) });
+        const covered = todayCovered(history);
+        pulse = await runAdsPulse(channel, {
+          skipPerfToday: covered.perf,
+          skipSpendToday: covered.spend,
+          resumeFrom: pulseResumeFrom(channel, Date.now()),
+        });
       }
     } else if (tiers.pulse) {
       pulse = await runAdsPulse(channel, { resumeFrom: pulseResumeFrom(channel, Date.now()) });

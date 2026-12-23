@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { ChannelName } from "@prisma/client";
 import { adsCandidateOrder, adsCandidateWhere, DEFER_MIN_MS, dueAdsTiers, nextAdsSchedule, nextBackoffLevel, pulseResumeFrom, shopBackoffMs } from "../ads-lane";
-import { deferFloorMs } from "../ads-tiers";
+import { deferFloorMs, todayCovered } from "../ads-tiers";
 import { ADS_CADENCE } from "../../config/ads-cadence";
 
 const noJitter = () => 0.5; // rand=0.5 → factor 1.0
@@ -273,5 +273,26 @@ describe("13.9 bước A2 (22/10/2026) — sàn 429 xếp lại ≥ 5', chạy t
   it("config A2: sàn 429 xếp lại 5', mốc dở tươi 15'", () => {
     expect(ADS_CADENCE.DEFER_AFTER_429_MIN).toBe(5);
     expect(ADS_CADENCE.PULSE_RESUME_TTL_MIN).toBe(15);
+  });
+});
+
+// Mục 16 (23/12/2026): lượt lịch sử Shopee lấy được chi phí cấp gian nhưng HỎNG phần số từng chiến dịch từng làm xung
+// ngay sau bỏ kéo số hôm nay (một cờ skipToday theo `synced`) → màn Quảng cáo hiện 0 đ cả buổi.
+describe("todayCovered — xung chỉ bỏ đúng phần lượt lịch sử đã lấy đủ", () => {
+  const partial = { synced: true, rateLimited: null, covered: { spend: true, perf: false } } as const;
+
+  it("thiếu `covered` (Lazada / TikTok: một bước) lấy theo synced", () => {
+    expect(todayCovered(ok)).toEqual({ spend: true, perf: true });
+    expect(todayCovered(quiet)).toEqual({ spend: false, perf: false });
+  });
+  it("có `covered` thì theo đúng từng phần: chi phí về, số chiến dịch hỏng → xung phải kéo số chiến dịch", () => {
+    expect(todayCovered(partial)).toEqual({ spend: true, perf: false });
+    expect(todayCovered({ synced: true, covered: { spend: false, perf: true } })).toEqual({ spend: false, perf: true });
+  });
+  it("nextAdsSchedule không đổi vì `covered`: lượt thiếu một phần vẫn ghi mốc có số, hạn lịch sử kế và hạ cờ nạp lần đầu (cố ý — xem AdsHistoryResult.covered)", () => {
+    const r = nextAdsSchedule({ pulse: null, history: partial, historyRan: true }, now, noJitter);
+    expect(r.lastAdsSyncAt?.getTime()).toBe(now);
+    expect(r.nextAdsSyncAt?.getTime()).toBe(now + ADS_CADENCE.FULL_HOURS * 60 * MIN);
+    expect(r.adsBackfillPending).toBe(false);
   });
 });

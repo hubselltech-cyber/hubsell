@@ -1179,3 +1179,55 @@ Mốc: A2 `05971e95` boot 09:31 22/10, A3 `99691473` boot 10:07 22/10 → cửa 
 **Đề xuất (chưa code):** gian lớp 3 có `AdSpend` 2 ngày gần nhất > 0 thì tầng lịch sử chạy theo `FULL_HOURS` (6 giờ) như lớp 2. Chi phí: thêm khoảng 3 lệnh `get_all_cpc` / gian / ngày, hiện 6 gian = 18 lệnh / ngày. Phải sửa cả hồ sơ nhu cầu ở `services/ads-demand.ts` (đếm nhóm này theo nhịp 6 giờ) và thêm test. Chưa đề xuất đưa số hôm nay vào xung nhẹ (12 lệnh / gian / ngày trên khóa chặt nhất).
 
 **Đỡ tạm cho khách:** Trợ lý quảng cáo Shopee trên web → Làm mới (`requestAdsRefresh` đặt lại cả `nextAdsSyncAt` với Shopee).
+
+## 15. Gian mới nối: đơn lùi 90 ngày, chi phí quảng cáo chỉ lùi 30 ngày (ca khách 23/12/2026) — CHƯA SỬA, chờ anh chốt
+
+Khách đăng ký 08:24 23/12, nối 11 gian 08:25 → 11:51, kêu "doanh thu, quảng cáo về chưa hết". Đo prod (chỉ đọc, 17:36 → 17:50):
+
+- Đơn: cả 11 gian đã nạp xong lịch sử từ 24/09, không lỗi đồng bộ, sổ cái không còn dòng chờ tính. 9 gian có 12.985 đơn; 2 gian 0 đơn (Muzik. TikTok, Laptop360 Shopee). 119 đơn TikTok doanh thu 0 đều là đơn mẫu. Chưa đối chiếu với Seller Center.
+- Quảng cáo: 10 / 11 gian có đủ 30 ngày, sớm nhất 24/11. Tháng 11 có 303,3 triệu doanh thu nhưng chỉ 5,6 triệu quảng cáo (7 ngày cuối tháng); 24/09 → 23/11 không có đồng quảng cáo nào → lãi các kỳ đó bị tính cao.
+- Gian TikTok BÚT BI XOÁ DIỆU NHI chưa nối tài khoản quảng cáo. Gian này gần như ngày nào cũng đúng 10 đơn (giờ đơn cuối mỗi ngày khác nhau) — suy đoán TikTok giới hạn đơn gian mới, chưa kiểm.
+- Gian Shopee DieuNhi.ShopVPP rơi đúng ca mục 14 (lớp 3, vẫn tiêu 12–79 nghìn / ngày): số ngày 23/12 dừng ở 12.379 đ lúc 12:04, lượt kế 13:12 24/12.
+
+Gốc: `HISTORY_BACKFILL_DAYS` = 90 (đơn) còn `ADS_CADENCE.BACKFILL_DAYS` = 30 (quảng cáo); `tiktok-ads/sync.ts` cũng chặn trần 30. Câu báo khi nối gian chỉ nói đơn 3 tháng, không nói quảng cáo 30 ngày.
+
+**Đề xuất (chưa code):** nạp quảng cáo lần đầu 90 ngày, chia ba cửa sổ 30 ngày. Shopee `get_all_cpc` nhận ≤ 1 tháng / lệnh, lùi được 6 tháng → thêm 2 lệnh / gian, một lần duy nhất, cộng phần hiệu suất chiến dịch nếu kéo cả. TikTok báo cáo theo ngày ≤ 30 ngày / lệnh → cũng thêm 2 cửa sổ. Gian đã nối trước đó cần một lượt nạp bù riêng. Làm cùng mục 14.
+
+## 16. Một mã chiến dịch Shopee không hợp lệ làm mất số của cả lô (tìm ra 23/12/2026) — ĐÃ SỬA Ở MÁY (mục 16.1), CHƯA commit, CHƯA lên production
+
+Ảnh khách 23/12: 12:07 Shopee ghi chi phí hôm nay 116.596 đ, 12:10 app Hubsell ghi 0 đ (gian LinhChi.Shop360, mọi chiến dịch 0 đ).
+
+**Nhật ký worker:** 12:03:43 chi phí cấp gian về đủ 30 ngày; 12:03:44 `get_product_campaign_daily_performance` lỗi `error_param … has invalid product ads campaign ids- 33726429` (chiến dịch tự động chạy 12/2024, đã kết thúc); 12:03:57 xung chạy với "0 dòng hôm nay"; số hôm nay chỉ có từ 14:00. 16:17 lặp lại y hệt, 16:47 mới có lại. Tới 17:40 số từng chiến dịch của gian chỉ có ngày 23/12, 29 ngày trước trống.
+
+**Ba lỗi nối nhau:**
+1. `upsertShopeeCampaignPerf` ném lỗi cả lô khi sàn từ chối một mã; chỉ lô Nhóm được xử lý riêng.
+2. `runAdsTier` đặt `synced = true` ngay sau khi có chi phí cấp gian → phần chiến dịch hỏng vẫn hạ cờ nạp lần đầu, và xung ngay sau đó bỏ kéo "hôm nay" (`skipToday`). Không thấy tiêu tiền nên xung kế giãn 120 phút.
+3. Màn Quảng cáo của app cộng từ số chiến dịch (`summary.spend`), không có dấu hiệu "chưa có số" → hiện 0 đ.
+
+**Phạm vi:** nhật ký từ 20:55 22/12 tới 17:40 23/12 (trang chỉ nạp 50 dòng, có thể còn gian khác) có 8 gian: Trầm Hương Xưởng Mộc Việt, Kho tô giấy miền bắc, Khô Đậu Nành Đầu Vỏ Tôm Khô, NHANG TRẦM BẮC CỔ TRUYỀN, BÁNH TRÁNG TRỌNG NGHĨA, Kho Tổng Hoàng Long Diễn Châu, CHERRY STORE GIRL, LinhChi.Shop360. NHANG TRẦM + BÁNH TRÁNG hỏng cả ở xung, tức bước chi phí hôm nay + ví phía sau cũng không chạy.
+
+**App thiếu GMV Max cấp gian:** 17:19 chi phí cấp gian 188.672 đ nhưng cộng chiến dịch 125.264 đ. Web có dòng ghi chênh (`adSpendTotal`), app thì không. 30 ngày 23/11 → 22/12: GMV Max 6.273.726 đ.
+
+**Đề xuất ban đầu:** (a) đọc mã hỏng trong câu lỗi, bỏ ra rồi gọi lại phần còn lại, có trần số lần; (b) tách "có chi phí cấp gian" khỏi "có số chiến dịch": chiến dịch hỏng thì giữ cờ nạp lần đầu và không `skipToday`; (c) app dùng chi phí cấp gian cho ô Chi phí, gian chưa có số thì ghi đang nạp. (a) + (b) đã làm ở 16.1; (c) CHƯA làm.
+
+### 16.1 Bản sửa máy chủ (23/12/2026 tối, anh: "Sửa nhưng phải đảm bảo mô hình lớn, không được vì một vấn đề mà gây sập app")
+
+**Soi 20 mã bị từ chối của 8 gian trên production (chỉ đọc) trước khi viết:**
+- 5 mã là chiến dịch **tự động đời cũ** (bắt đầu 2023–2024), chưa từng có dòng số nào. Hai mã còn trạng thái `paused` (BÁNH TRÁNG TRỌNG NGHĨA, NHANG TRẦM BẮC CỔ TRUYỀN) nên nằm trong lô của MỌI xung → xung hỏng mỗi 30 phút; NHANG TRẦM nối 22/11, tức hỏng cả tháng.
+- 15 mã là chiến dịch thủ công **đã kết thúc**, từng có số rồi dừng hẳn ở một ngày (Khô Đậu Nành 28/11, Kho tô giấy 03/12, Kho Tổng Hoàng Long 09/12): từ ngày đó sàn thôi nhận mã, cả gian mất số lịch sử. Vì sao sàn thôi nhận (khách xóa hay sàn dọn) chưa kiểm.
+- Kết luận: cả hai loại đều không còn số để lấy → loại riêng mã đó là đúng. Sàn nêu ĐỦ mọi mã hỏng trong một câu lỗi (gian 10 mã nêu cả 10).
+
+**Thiết kế (bốn bất biến):**
+1. **Một mã hỏng chỉ loại đúng mã đó.** `fetchPerfBatch` đọc mã trong câu lỗi (`rejectedPerfCampaignIds`, chỉ nhận mã có trong lô vừa gửi), ghi dấu `AdsCampaign.perfRejectedAt`, gọi lại phần còn lại. KHÔNG đổi `status` (trạng thái vẫn là số sàn báo, Trợ lý vẫn nhìn thấy chiến dịch).
+2. **Không tốn lệnh hỏng mỗi lượt.** Mã có dấu bị bỏ khỏi lô TRƯỚC khi gọi (`planPerfCampaigns`) ở cả xung, lượt lịch sử, lượt nạp trọn; dấu đọc kèm câu đọc dòng chiến dịch sẵn có, không thêm câu truy vấn trên đường nóng. Sau `PERF_REJECT_RECHECK_DAYS` = 7 ngày (mặc định tự chọn, chưa có số đo) hỏi lại MỘT lần: sàn nhận thì gỡ dấu, vẫn từ chối thì dấu mới. Chi phí ở N gian dính: 1 lệnh hỏng / gian / tuần (trước: 1 lệnh hỏng / gian / lượt, tức 4–48 lệnh / ngày).
+3. **Số lệnh có trần, lỗi không lan.** Một lô gọi lại tối đa `PERF_REJECT_MAX_RETRIES` = 2 lần (3 lệnh). Lỗi tham số của một lô không chặn lô khác và không chặn bước 4 (chi phí cấp gian) + bước 5 (ví) của xung. Lỗi quá nhịp / cổng hoãn / quyền / mạng vẫn dừng ngay như cũ vì lệnh kế cũng dính — không đốt thêm lệnh.
+4. **Phần nào chưa về thì xung phải tự kéo.** `AdsHistoryResult.covered = { spend, perf }`: xung ngay sau chỉ bỏ đúng phần lượt lịch sử đã lấy đủ (`skipPerfToday` / `skipSpendToday` thay cho một cờ `skipToday` theo `synced`). Trước đó chi phí cấp gian về là xung bỏ luôn số từng chiến dịch.
+   - **Cố ý KHÔNG giữ cờ `adsBackfillPending` khi lượt chưa đủ** (đã viết rồi bỏ trong cùng buổi): cổng gọi sàn hoãn lệnh khi chờ quá 2 giây (`MAX_INLINE_WAIT_MS`); lúc khóa bị hạ nhịp, lượt nạp trọn của gian nhiều chiến dịch (48 trang × 3 bước) bị hoãn giữa chừng, giữ cờ thì lượt sau chạy lại từ trang 1 và lặp mãi, đốt thêm lệnh đúng lúc thiếu lệnh. Phần thiếu tự bù bằng đường sẵn có: xung thấy chiến dịch mới, lượt lịch sử kế kéo cửa sổ 30 ngày của chiến dịch đã biết.
+
+**Tệp:** `shopee/ads-campaigns.ts`, `shopee/ads-pulse.ts`, `shopee/ads-group-campaigns.ts`, `workers/ads-tiers.ts`, `workers/ads-lane.ts`, `config/ads-cadence.ts`, `schema.prisma` + migration `20261223190000_ads_campaign_perf_rejected_at` (một cột NULL trên `AdsCampaign`, cùng khuôn bốn migration trước của bảng này). Chiến dịch Nhóm giữ nguyên luật cũ (đóng dòng).
+
+**Test:** `ads-shopee-perf-reject.test.ts` 22 ca với client giả (đã thử làm hỏng mã hai chỗ, test bắt được cả hai), `ads-shopee-perf-reject-db.test.ts` 4 ca trên Postgres dev, `ads-lane.test.ts` + 3 ca.
+
+**Sau khi lên production:** không cần script nạp bù — lượt lịch sử kế của từng gian (≤ 6 giờ, lớp 3 ≤ 24 giờ) tự lấy lại 30 ngày; hai gian hỏng xung có số ở xung kế (≤ 30–120 phút). Kiểm: nhật ký worker tìm `sàn từ chối đọc số` (mỗi gian dính đúng một dòng) và `invalid product ads` phải hết lặp; SQL `select count(*) from "AdsCampaign" where "perfRejectedAt" is not null`.
+
+**Chưa làm / chưa kiểm:** (c) app; chưa chạy với sàn thật; chưa biết sàn có lúc nào nêu thiếu mã (đã có trần 3 lệnh cho ca đó); ô Chi phí trên app vẫn thiếu tiền GMV Max cấp gian.

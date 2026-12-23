@@ -6,6 +6,19 @@
 
 ---
 
+## Phiên 23/12 (4) — Khách mới kêu "doanh thu, quảng cáo về chưa hết": đơn ĐỦ; quảng cáo Shopee mất số vì LỖI MÃ → ĐÃ SỬA Ở MÁY, CHƯA commit, CHƯA lên production
+
+- Khách đăng ký sáng 23/12, nối 11 gian trong buổi sáng. Đơn đã nạp xong từ 24/09, không lỗi, không ngày trống bất thường; chưa đối chiếu Seller Center.
+- **Gốc:** gian mới nối nạp đơn 90 ngày nhưng quảng cáo chỉ 30 ngày. Tháng 11: 303,3 triệu doanh thu, chỉ 5,6 triệu quảng cáo → lãi bị tính cao. Áp cho MỌI gian mới nối, không riêng khách này.
+- Thêm hai chỗ: một gian TikTok chưa nối tài khoản quảng cáo; một gian Shopee lớp 3 chỉ kéo quảng cáo 24 giờ / lần (ca 05/12, vẫn chờ anh chốt).
+- **★ Anh gửi ảnh khách (12:07 Shopee 116.596 đ, 12:10 app 0 đ) → tìm ra LỖI MÃ:** một mã chiến dịch cũ không hợp lệ làm Shopee từ chối cả lô, số từng chiến dịch mất hết; máy vẫn coi là nạp xong. Ít nhất 8 gian dính trong 21 giờ, 2 gian (NHANG TRẦM BẮC CỔ TRUYỀN, BÁNH TRÁNG TRỌNG NGHĨA) hỏng cả lượt kéo hôm nay.
+- App còn thiếu tiền GMV Max cấp gian ở ô Chi phí quảng cáo (web có dòng ghi chênh).
+- **Anh: "Sửa nhưng phải đảm bảo mô hình lớn, không được vì một vấn đề mà gây sập app" → sửa máy chủ (mục 16.1):** sàn nêu mã nào thì loại đúng mã đó, ghi dấu `AdsCampaign.perfRejectedAt` (migration một cột NULL), gọi lại phần còn lại; các lượt sau bỏ sẵn mã có dấu, 7 ngày hỏi lại một lần. Một lô gọi lại tối đa 2 lần; lỗi tham số của một lô không chặn lô khác, không chặn bước chi phí + ví của xung; lỗi quá nhịp / quyền vẫn dừng ngay. Xung chỉ bỏ kéo "hôm nay" ở đúng phần lượt lịch sử đã lấy đủ.
+- Soi 20 mã bị từ chối trên production trước khi viết: 5 mã là chiến dịch tự động đời cũ (2 mã còn `paused` → xung của hai gian hỏng mỗi 30 phút, một gian hỏng từ 22/11), 15 mã là chiến dịch đã kết thúc mà sàn thôi nhận.
+- Đã viết rồi BỎ phần "giữ cờ nạp lần đầu khi chưa đủ": lúc sàn nghẽn, gian nhiều chiến dịch sẽ nạp lại từ trang 1 mãi.
+- ❌ Chưa: commit, push, chạy với sàn thật; app vẫn hiện 0 đ khi chưa có số và vẫn thiếu tiền GMV Max cấp gian ở ô Chi phí (cần bản app).
+- ⏳ Anh chốt: giờ đẩy lên (em khuyên khuya, có migration một cột trên `AdsCampaign`); sửa app; nạp quảng cáo lần đầu 90 ngày + gian lớp 3 kéo 6 giờ / lần. Chi tiết: [docs/ADS-NHIP-CANH-BAO.md](docs/ADS-NHIP-CANH-BAO.md) mục 14 + 15 + 16.
+
 ## Phiên 23/12 (3) — Sản phẩm trên sàn: "Tự khớp mã trùng" không khớp + nối nhiều sản phẩm sàn một lần — đã bấm thử trên local; anh: "dọn dẹp, commit và push nhé" → commit + push 23/12
 
 - Khách đăng một mặt hàng thành nhiều sản phẩm cùng mã SKU: phải nối từng sản phẩm, nút "Tự khớp mã trùng" không ra gì.

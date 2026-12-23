@@ -98,8 +98,8 @@ export async function addShopeeGroupCampaign(
     create: { channelId: channel.id, campaignId, ...data },
   });
   const map = new Map([[campaignId, row.id]]);
-  const perfDaysUpserted = await upsertShopeeCampaignPerf(access, map, vnDayWindow(30), { groupIds: new Set([campaignId]) });
-  return { id: row.id, campaignId, name: data.name, perfDaysUpserted };
+  const filled = await upsertShopeeCampaignPerf(access, map, vnDayWindow(30), { groupIds: new Set([campaignId]) });
+  return { id: row.id, campaignId, name: data.name, perfDaysUpserted: filled.upserted };
 }
 
 /** Bỏ theo dõi chiến dịch Nhóm (xóa dòng + số theo ngày — cascade). Chỉ dòng adType "group". */

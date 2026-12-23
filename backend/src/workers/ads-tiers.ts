@@ -63,8 +63,12 @@ export interface AdsPulseResult {
 
 /** Bước B: tùy chọn một lượt xung. */
 export interface AdsPulseOptions {
-  /** Lượt lịch sử vừa kéo cửa sổ 30 ngày (có hôm nay) ngay trước → xung bỏ 2 lệnh "hôm nay" (gộp lệnh, I6). */
-  skipToday?: boolean;
+  /**
+   * Lượt lịch sử vừa kéo cửa sổ 30 ngày (có hôm nay) ngay trước → xung bỏ lệnh "hôm nay" tương ứng (gộp lệnh, I6).
+   * Hai cờ riêng từ 23/12/2026: phần nào lượt lịch sử KHÔNG lấy được thì xung phải tự kéo (todayCovered).
+   */
+  skipPerfToday?: boolean;
+  skipSpendToday?: boolean;
   /** 13.9 A2: chạy tiếp từ bước này (Channel.adsPulseStep còn tươi). */
   resumeFrom?: number;
 }
@@ -85,6 +89,21 @@ export interface AdsHistoryResult {
   synced: boolean;
   rateLimited: AdsRateLimited;
   deferMs?: number;
+  /**
+   * Shopee (23/12/2026, mục 16): lượt lịch sử gồm HAI phần độc lập — chi phí cấp gian và số từng chiến dịch. `synced`
+   * bật ngay khi một phần về, nên trước đó phần chiến dịch hỏng vẫn làm xung ngay sau bỏ kéo số hôm nay (màn Quảng
+   * cáo hiện 0 đ cả buổi). Nay ghi rõ phần nào ĐÃ về đủ. Thiếu trường này (Lazada / TikTok: một bước) = theo `synced`.
+   *
+   * CỐ Ý không dùng trường này để giữ cờ adsBackfillPending: lượt nạp trọn bị cổng hoãn giữa chừng mà giữ cờ thì
+   * lượt sau chạy lại từ trang 1 — lúc sàn đang nghẽn, gian nhiều chiến dịch sẽ lặp mãi và đốt thêm lệnh đúng lúc
+   * thiếu lệnh. Phần thiếu tự bù: xung thấy chiến dịch mới, lượt lịch sử kế kéo cửa sổ 30 ngày của chiến dịch đã biết.
+   */
+  covered?: { spend: boolean; perf: boolean };
+}
+
+/** Phần "hôm nay" lượt lịch sử đã kéo đủ → xung ngay sau được bỏ đúng phần đó. Hàm thuần. */
+export function todayCovered(h: Pick<AdsHistoryResult, "synced" | "covered">): { spend: boolean; perf: boolean } {
+  return h.covered ?? { spend: h.synced, perf: h.synced };
 }
 
 /** Cổng gọi sàn "quay lại sau" không phải lỗi của gian cũng không phải cầu dao → không vào rateLimited. */
@@ -214,7 +233,12 @@ async function runAdsPulseTier(channel: Channel, opts: AdsPulseOptions = {}): Pr
     } else {
       // Xung nhẹ CHỈ khi DB không còn campaign nào đáng theo dõi — campaign tạm
       // dừng vẫn phải đọc lại cấu hình để thấy người bật lại.
-      const r = await pulseShopeeAds(channel, { light: watching === 0, skipToday: opts.skipToday, resumeFrom: opts.resumeFrom });
+      const r = await pulseShopeeAds(channel, {
+        light: watching === 0,
+        skipPerfToday: opts.skipPerfToday,
+        skipSpendToday: opts.skipSpendToday,
+        resumeFrom: opts.resumeFrom,
+      });
       foundNew = r.newCampaigns > 0;
       synced = r.mode === "full";
       resumeStep = 0;
@@ -426,9 +450,13 @@ async function runAdsTier(channel: Channel): Promise<AdsHistoryResult> {
   // Shopee: cửa sổ 30 ngày cùng số call với 7 ngày (một call ≤ 1 tháng) — xem ADS_CADENCE.WINDOW_DAYS_SHOPEE.
   const shopeeDaysBack = backfill ? ADS_BACKFILL_DAYS : ADS_CADENCE.WINDOW_DAYS_SHOPEE;
   let synced = false;
+  // Hai phần độc lập của lượt (mục 16): phần nào về đủ thì xung ngay sau mới được bỏ lệnh "hôm nay" của phần đó.
+  let spendOk = false;
+  let perfOk = false;
   try {
     const ads = await syncShopeeAdsSpend(channel, { daysBack: shopeeDaysBack });
     synced = true;
+    spendOk = true;
     if (ads.daysUpserted > 0 && backfill) {
       console.log(`[Auto-sync] Chi phí Ads Shopee "${channel.shopName}": ${ads.daysUpserted} ngày chi tiêu`);
     }
@@ -445,21 +473,30 @@ async function runAdsTier(channel: Channel): Promise<AdsHistoryResult> {
       (err as Error).message
     );
   }
+  let perfFailedBatches = 0;
   try {
     if (backfill) {
       const camp = await syncShopeeAdsCampaigns(channel, { daysBack: shopeeDaysBack });
       synced = true;
+      perfFailedBatches = camp.perfFailedBatches;
       console.log(
         `[Auto-sync] Backfill Ads Shopee "${channel.shopName}": ${camp.campaignsUpserted} chiến dịch, ${camp.perfDaysUpserted} dòng hiệu suất ${shopeeDaysBack} ngày`
       );
     } else {
       const w = await syncShopeeAdsPerfWindow(channel, shopeeDaysBack);
       synced = true;
+      perfFailedBatches = w.perfFailedBatches;
       if (w.perfDaysUpserted > 0) {
         console.log(
           `[Auto-sync] Lịch sử Ads Shopee "${channel.shopName}": ${w.campaigns} campaign, ${w.perfDaysUpserted} dòng hiệu suất ${shopeeDaysBack} ngày`
         );
       }
+    }
+    perfOk = perfFailedBatches === 0;
+    if (!perfOk) {
+      console.warn(
+        `[Auto-sync] Lịch sử Ads Shopee "${channel.shopName}" CHƯA ĐỦ: ${perfFailedBatches} lô hiệu suất không lấy được số, xung ngay sau tự kéo số hôm nay, lượt lịch sử kế thử lại`
+      );
     }
   } catch (err) {
     if (isApiBudgetError(err)) {
@@ -508,7 +545,7 @@ async function runAdsTier(channel: Channel): Promise<AdsHistoryResult> {
       }
     }
   }
-  return { synced, rateLimited, deferMs };
+  return { synced, rateLimited, deferMs, covered: { spend: spendOk, perf: perfOk } };
 }
 
 // ---------- Cửa vào chung cho worker (ads-lane.ts / order-auto-sync.ts) ----------

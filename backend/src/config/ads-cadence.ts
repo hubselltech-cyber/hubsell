@@ -42,6 +42,13 @@ export const ADS_CADENCE = {
   WINDOW_DAYS_SHOPEE: 30,
   /** Cửa sổ lần đầu / vừa nối Hubsell Ads (ngày). */
   BACKFILL_DAYS: 30,
+  /**
+   * Shopee từ chối một mã chiến dịch trong lô hiệu suất (AdsCampaign.perfRejectedAt, mục 16): bỏ mã ấy khỏi lô
+   * trong ngần này ngày rồi mới hỏi lại MỘT lần (sàn nhận lại → gỡ dấu, vẫn từ chối → dấu mới). 7 là mặc định
+   * TỰ CHỌN, chưa có số đo: đủ thưa để mỗi gian dính chỉ tốn 1 lệnh hỏng / tuần, đủ dày để tự lành trong một tuần
+   * nếu sàn từ chối nhầm.
+   */
+  PERF_REJECT_RECHECK_DAYS: envNum("ADS_PERF_REJECT_RECHECK_DAYS", 7),
   /** Mở trang Trợ lý mà số cũ hơn ngưỡng này (phút) → nudge xung ngay. */
   STALE_NUDGE_MIN: 30,
   /** Hai lần bấm Làm mới cách nhau dưới ngưỡng này (phút) → không kéo lại. */

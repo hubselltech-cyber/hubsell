@@ -33,6 +33,7 @@ import { isApiBudgetError } from "../../services/api-budget";
 import { fromShopeeDate } from "./ads-spend";
 import { ADS_PERF_METRICS, upsertAdsPerfBatch, type AdsPerfRow } from "../ads-perf-batch";
 import { shopeeDateParam, vnDayWindow } from "../../lib/ads-dates";
+import { ADS_CADENCE } from "../../config/ads-cadence";
 import { reconcileHubsellPauseFlags, recordMarketplaceStatusChange } from "./ads-pause-flag";
 
 export interface SyncShopeeAdsCampaignsOptions {
@@ -44,6 +45,8 @@ export interface SyncShopeeAdsCampaignsResult {
   campaignsFound: number; // số campaign sàn trả về
   campaignsUpserted: number; // số campaign ghi được vào DB
   perfDaysUpserted: number; // tổng số dòng (campaign, ngày) hiệu suất đã ghi
+  /** Số lô hiệu suất KHÔNG lấy được số (xem ShopeePerfUpsertResult) — > 0 nghĩa là lượt nạp chưa đủ. */
+  perfFailedBatches: number;
 }
 
 /** Chia mảng thành lô ≤size — giới hạn 100 id/lượt của setting_info + perf. */
@@ -198,44 +201,200 @@ export async function upsertShopeeCampaignSettings(
   return rowIdByCampaignId;
 }
 
-// ---------- Bước 3: hiệu suất theo ngày → upsert AdsCampaignDailyPerf (1 call / 100, ghi theo lô) ----------
+// ---------- Mã sàn từ chối trong lô hiệu suất (23/12/2026, docs/ADS-NHIP-CANH-BAO.md mục 16) ----------
+//
+// Shopee từ chối CẢ LÔ ≤ 100 mã khi lẫn một mã nó không nhận ("has invalid product ads campaign ids- …": chiến dịch
+// đã kết thúc rồi bị xóa, chiến dịch tự động đời cũ). Trước 23/12 lỗi ấy ném thẳng lên: số của mọi chiến dịch cùng
+// lô mất, các lô sau không chạy, và lặp lại ở MỌI lượt (đo prod: 8 gian / 21 giờ, có gian hỏng cả tháng).
+// Nay: sàn nêu mã nào → ghi dấu AdsCampaign.perfRejectedAt cho đúng mã ấy, gọi lại phần còn lại; các lượt sau bỏ
+// sẵn mã có dấu nên KHÔNG tốn lệnh hỏng mỗi lượt (planPerfCampaigns). Lỗi tham số của một lô không chặn lô khác;
+// lỗi quyền / mạng / quá nhịp vẫn ném lên vì lệnh kế cũng sẽ dính.
 
-/** `window`: khoảng NGÀY SÀN "YYYY-MM-DD" (giờ VN) — lấy từ vnDayWindow, không tự tính bằng giờ máy chủ. */
-export async function upsertShopeeCampaignPerf(
+/** Sau lệnh đầu, một lô được gọi lại tối đa chừng này lần — mỗi lần phải bỏ được ít nhất một mã sàn vừa nêu. */
+export const PERF_REJECT_MAX_RETRIES = 2;
+
+/**
+ * Mã chiến dịch sàn nêu trong câu lỗi "… has invalid product ads campaign ids- 33726429;" (nhiều mã cách nhau dấu
+ * phẩy). Chỉ nhận mã CÓ TRONG lô vừa gửi — một con số lạ trong câu lỗi không được làm loại nhầm mã khác. Hàm thuần.
+ */
+export function rejectedPerfCampaignIds(message: string, sent: readonly string[]): string[] {
+  const m = /invalid product ads campaign ids?\s*-?\s*([\d\s,]+)/i.exec(message);
+  if (!m) return [];
+  const named = new Set(m[1].split(/[\s,]+/).filter(Boolean));
+  return sent.filter((id) => named.has(id));
+}
+
+/** Lỗi THAM SỐ của riêng lệnh vừa gửi — khác lỗi quyền / mạng / quá nhịp là những lỗi lệnh kế cũng dính. Hàm thuần. */
+export function isShopeeParamError(message: string): boolean {
+  return /error_param/i.test(message);
+}
+
+/** Dấu perfRejectedAt: còn hiệu lực ("skip"), đã tới hạn hỏi lại ("recheck"), hay không có dấu ("ok"). Hàm thuần. */
+export function perfRejectState(rejectedAt: Date | null | undefined, now: number): "ok" | "skip" | "recheck" {
+  if (!rejectedAt) return "ok";
+  return now - rejectedAt.getTime() < ADS_CADENCE.PERF_REJECT_RECHECK_DAYS * 86_400_000 ? "skip" : "recheck";
+}
+
+/**
+ * Lọc mã TRƯỚC khi hỏi hiệu suất: bỏ mã sàn vừa từ chối (dấu còn hiệu lực); mã tới hạn hỏi lại được giữ và ghi vào
+ * `recheckIds` để lượt gọi gỡ dấu khi sàn nhận. Mã không có trong `rejectedAtByCampaignId` = không có dấu.
+ * Hàm thuần, không chạm DB — nơi gọi đã đọc sẵn dòng chiến dịch thì đọc kèm perfRejectedAt, không thêm câu truy vấn.
+ */
+export function planPerfCampaigns(
+  rowIdByCampaignId: ReadonlyMap<string, string>,
+  rejectedAtByCampaignId: ReadonlyMap<string, Date | null | undefined>,
+  now: number = Date.now()
+): { ids: Map<string, string>; recheckIds: Set<string>; skipped: number } {
+  const ids = new Map<string, string>();
+  const recheckIds = new Set<string>();
+  let skipped = 0;
+  for (const [campaignId, rowId] of rowIdByCampaignId) {
+    const state = perfRejectState(rejectedAtByCampaignId.get(campaignId), now);
+    if (state === "skip") {
+      skipped++;
+      continue;
+    }
+    if (state === "recheck") recheckIds.add(campaignId);
+    ids.set(campaignId, rowId);
+  }
+  return { ids, recheckIds, skipped };
+}
+
+/** Kết quả một lượt ghi hiệu suất. */
+export interface ShopeePerfUpsertResult {
+  /** Số dòng (chiến dịch, ngày) đã ghi. */
+  upserted: number;
+  /** Mã sàn từ chối ở lượt này — đã ghi dấu perfRejectedAt và bỏ khỏi lô. */
+  rejectedIds: string[];
+  /** Số lô KHÔNG lấy được số (lỗi tham số không tách được mã, hoặc hết lượt gọi lại). Các lô khác vẫn chạy. */
+  failedBatches: number;
+}
+
+type PerfWindow = { startKey: string; endKey: string };
+
+/**
+ * Hỏi hiệu suất MỘT lô thường. Sàn nêu mã không hợp lệ → ghi dấu, bỏ mã ấy, gọi lại phần còn lại (tối đa
+ * PERF_REJECT_MAX_RETRIES lần). Trả null khi lô không còn mã nào hoặc không lấy được số (đã cộng failedBatches).
+ */
+async function fetchPerfBatch(
   access: ShopeeAdsAccess,
-  rowIdByCampaignId: Map<string, string>,
-  window: { startKey: string; endKey: string },
-  opts: { groupIds?: ReadonlySet<string> } = {}
-): Promise<number> {
+  ids: string[],
+  window: PerfWindow,
+  rowIdByCampaignId: ReadonlyMap<string, string>,
+  result: ShopeePerfUpsertResult
+): Promise<{ perf: ShopeeAdsCampaignPerfData; ids: string[] } | null> {
   const { accessToken, shopId, cfg } = access;
-  let upserted = 0;
-  const groupIds = opts.groupIds ?? new Set<string>();
-  for (const batch of splitPerfBatches([...rowIdByCampaignId.keys()], groupIds)) {
-    const ids = batch.ids;
-    let perf: ShopeeAdsCampaignPerfData;
+  let rest = ids;
+  for (let attempt = 0; rest.length > 0; attempt++) {
     try {
-      perf = await getAdsCampaignDailyPerformance(
+      const perf = await getAdsCampaignDailyPerformance(
         {
           accessToken,
           shopId,
-          campaignIds: ids,
+          campaignIds: rest,
           startDate: shopeeDateParam(window.startKey),
           endDate: shopeeDateParam(window.endKey),
         },
         cfg
       );
+      return { perf, ids: rest };
     } catch (err) {
-      // Lô nhóm bị sàn từ chối id (đã xóa trên Seller Center) → đóng dòng, không chặn lô khác.
-      // Lỗi ngân sách/429 vẫn ném lên để làn Ads lùi đúng luật.
-      if (batch.group && !isApiBudgetError(err) && /error_param|invalid/i.test((err as Error).message)) {
-        const rowId = rowIdByCampaignId.get(ids[0]);
-        if (rowId) {
-          await prisma.adsCampaign.update({ where: { id: rowId }, data: { status: "closed" } });
-          console.warn(`[Ads] Chiến dịch Nhóm ${ids[0]} bị sàn từ chối → đóng dòng:`, (err as Error).message);
-        }
-        continue;
+      // Lỗi ngân sách / 429 ném lên để làn Ads lùi đúng luật — không gọi tiếp lệnh nào.
+      if (isApiBudgetError(err)) throw err;
+      const message = (err as Error).message;
+      const bad = rejectedPerfCampaignIds(message, rest);
+      if (bad.length === 0) {
+        // Không phải lỗi tham số (quyền, mạng, sàn sập) → lô kế cũng dính: dừng như cũ, không đốt thêm lệnh.
+        if (!isShopeeParamError(message)) throw err;
+        result.failedBatches++;
+        console.warn(
+          `[Ads] Shopee gian ${shopId}: sàn từ chối một lô hiệu suất ${rest.length} chiến dịch mà không nêu mã hỏng, bỏ lô này, các lô khác vẫn chạy: ${message.slice(0, 200)}`
+        );
+        return null;
       }
-      throw err;
+      const rowIds = bad.map((id) => rowIdByCampaignId.get(id)).filter((v): v is string => v != null);
+      await prisma.adsCampaign.updateMany({ where: { id: { in: rowIds } }, data: { perfRejectedAt: new Date() } });
+      result.rejectedIds.push(...bad);
+      const drop = new Set(bad);
+      rest = rest.filter((id) => !drop.has(id));
+      console.warn(
+        `[Ads] Shopee gian ${shopId}: sàn từ chối đọc số ${bad.length} chiến dịch (${bad.slice(0, 10).join(", ")}${bad.length > 10 ? ", …" : ""}), bỏ khỏi lô, hỏi lại sau ${ADS_CADENCE.PERF_REJECT_RECHECK_DAYS} ngày`
+      );
+      if (rest.length > 0 && attempt >= PERF_REJECT_MAX_RETRIES) {
+        result.failedBatches++;
+        console.warn(`[Ads] Shopee gian ${shopId}: lô hiệu suất vẫn bị từ chối sau ${attempt + 1} lệnh, dừng lô này, lượt sau thử lại`);
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/** Hỏi hiệu suất MỘT chiến dịch Nhóm (mỗi id một lô). Sàn từ chối id (đã xóa trên Seller Center) → đóng dòng, trả null. */
+async function fetchGroupPerf(
+  access: ShopeeAdsAccess,
+  campaignId: string,
+  window: PerfWindow,
+  rowIdByCampaignId: ReadonlyMap<string, string>
+): Promise<ShopeeAdsCampaignPerfData | null> {
+  const { accessToken, shopId, cfg } = access;
+  try {
+    return await getAdsCampaignDailyPerformance(
+      {
+        accessToken,
+        shopId,
+        campaignIds: [campaignId],
+        startDate: shopeeDateParam(window.startKey),
+        endDate: shopeeDateParam(window.endKey),
+      },
+      cfg
+    );
+  } catch (err) {
+    // Lỗi ngân sách/429 vẫn ném lên để làn Ads lùi đúng luật.
+    if (!isApiBudgetError(err) && /error_param|invalid/i.test((err as Error).message)) {
+      const rowId = rowIdByCampaignId.get(campaignId);
+      if (rowId) {
+        await prisma.adsCampaign.update({ where: { id: rowId }, data: { status: "closed" } });
+        console.warn(`[Ads] Chiến dịch Nhóm ${campaignId} bị sàn từ chối → đóng dòng:`, (err as Error).message);
+      }
+      return null;
+    }
+    throw err;
+  }
+}
+
+// ---------- Bước 3: hiệu suất theo ngày → upsert AdsCampaignDailyPerf (1 call / 100, ghi theo lô) ----------
+
+/**
+ * `window`: khoảng NGÀY SÀN "YYYY-MM-DD" (giờ VN) — lấy từ vnDayWindow, không tự tính bằng giờ máy chủ.
+ * `rowIdByCampaignId` nên đi qua planPerfCampaigns trước (bỏ mã sàn vừa từ chối); `recheckIds` = mã tới hạn hỏi lại.
+ */
+export async function upsertShopeeCampaignPerf(
+  access: ShopeeAdsAccess,
+  rowIdByCampaignId: ReadonlyMap<string, string>,
+  window: PerfWindow,
+  opts: { groupIds?: ReadonlySet<string>; recheckIds?: ReadonlySet<string> } = {}
+): Promise<ShopeePerfUpsertResult> {
+  const result: ShopeePerfUpsertResult = { upserted: 0, rejectedIds: [], failedBatches: 0 };
+  const groupIds = opts.groupIds ?? new Set<string>();
+  for (const batch of splitPerfBatches([...rowIdByCampaignId.keys()], groupIds)) {
+    let perf: ShopeeAdsCampaignPerfData;
+    if (batch.group) {
+      const got = await fetchGroupPerf(access, batch.ids[0], window, rowIdByCampaignId);
+      if (!got) continue;
+      perf = got;
+    } else {
+      const got = await fetchPerfBatch(access, batch.ids, window, rowIdByCampaignId, result);
+      if (!got) continue;
+      perf = got.perf;
+      // Mã tới hạn hỏi lại mà sàn vừa nhận → gỡ dấu (chỉ chạm DB khi lô có mã như vậy).
+      const healed = got.ids
+        .filter((id) => opts.recheckIds?.has(id))
+        .map((id) => rowIdByCampaignId.get(id))
+        .filter((v): v is string => v != null);
+      if (healed.length > 0) {
+        await prisma.adsCampaign.updateMany({ where: { id: { in: healed } }, data: { perfRejectedAt: null } });
+      }
     }
     // Gom cả lô sàn trả rồi ghi MỘT câu (ads-perf-batch) — trước đây mỗi (chiến
     // dịch, ngày) một upsert: 100 chiến dịch × 30 ngày = 3.000 lượt đi-về DB.
@@ -262,9 +421,9 @@ export async function upsertShopeeCampaignPerf(
         perfRows.push({ adsCampaignId: rowId, date, ...data });
       }
     }
-    upserted += await upsertAdsPerfBatch(perfRows, ADS_PERF_METRICS);
+    result.upserted += await upsertAdsPerfBatch(perfRows, ADS_PERF_METRICS);
   }
-  return upserted;
+  return result;
 }
 
 // ---------- Trọn 3 bước (lần đầu / backfill / nút cũ) ----------
@@ -283,13 +442,22 @@ export async function syncShopeeAdsCampaigns(
     campaignsFound: idToAdType.size,
     campaignsUpserted: 0,
     perfDaysUpserted: 0,
+    perfFailedBatches: 0,
   };
   if (idToAdType.size === 0) return result;
 
   const rowIdByCampaignId = await upsertShopeeCampaignSettings(channel, access, idToAdType);
   result.campaignsUpserted = rowIdByCampaignId.size;
 
-  result.perfDaysUpserted = await upsertShopeeCampaignPerf(access, rowIdByCampaignId, vnDayWindow(daysBack));
+  // Lượt nạp trọn chạy hiếm (lần đầu / nối lại) → một câu đọc riêng các dòng đang mang dấu "sàn từ chối".
+  const marked = await prisma.adsCampaign.findMany({
+    where: { channelId: channel.id, perfRejectedAt: { not: null } },
+    select: { campaignId: true, perfRejectedAt: true },
+  });
+  const plan = planPerfCampaigns(rowIdByCampaignId, new Map(marked.map((r) => [r.campaignId, r.perfRejectedAt] as const)));
+  const perf = await upsertShopeeCampaignPerf(access, plan.ids, vnDayWindow(daysBack), { recheckIds: plan.recheckIds });
+  result.perfDaysUpserted = perf.upserted;
+  result.perfFailedBatches = perf.failedBatches;
   return result;
 }
 
@@ -303,15 +471,19 @@ export async function syncShopeeAdsCampaigns(
 export async function syncShopeeAdsPerfWindow(
   channel: Channel,
   daysBack: number
-): Promise<{ campaigns: number; perfDaysUpserted: number }> {
+): Promise<{ campaigns: number; perfDaysUpserted: number; perfFailedBatches: number }> {
   const rows = await prisma.adsCampaign.findMany({
     where: { channelId: channel.id, status: { notIn: ["deleted", "closed"] } },
-    select: { id: true, campaignId: true, adType: true },
+    select: { id: true, campaignId: true, adType: true, perfRejectedAt: true },
   });
-  if (rows.length === 0) return { campaigns: 0, perfDaysUpserted: 0 };
+  if (rows.length === 0) return { campaigns: 0, perfDaysUpserted: 0, perfFailedBatches: 0 };
   const access = await resolveShopeeAdsAccess(channel);
-  const rowIdByCampaignId = new Map(rows.map((r) => [r.campaignId, r.id] as const));
+  // Bỏ sẵn mã sàn vừa từ chối (mục 16) — không thì một mã hỏng làm mất số 30 ngày của cả lô ở MỌI lượt.
+  const plan = planPerfCampaigns(
+    new Map(rows.map((r) => [r.campaignId, r.id] as const)),
+    new Map(rows.map((r) => [r.campaignId, r.perfRejectedAt] as const))
+  );
   const groupIds = new Set(rows.filter((r) => r.adType === ADS_AD_TYPE_GROUP).map((r) => r.campaignId));
-  const perfDaysUpserted = await upsertShopeeCampaignPerf(access, rowIdByCampaignId, vnDayWindow(daysBack), { groupIds });
-  return { campaigns: rows.length, perfDaysUpserted };
+  const perf = await upsertShopeeCampaignPerf(access, plan.ids, vnDayWindow(daysBack), { groupIds, recheckIds: plan.recheckIds });
+  return { campaigns: rows.length, perfDaysUpserted: perf.upserted, perfFailedBatches: perf.failedBatches };
 }
