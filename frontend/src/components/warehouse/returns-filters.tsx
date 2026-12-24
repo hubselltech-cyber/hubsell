@@ -28,7 +28,8 @@ import { cn } from "@/lib/utils";
  *   2. ReturnShippingChips — hàng chip = bộ lọc Trạng thái vận chuyển;
  *   3. ReturnSortToggle    — mũi tên nền tròn ở tiêu đề cột Thời hạn;
  *   4. ReturnDueSoonStrip  — dải nhắc một dòng "sắp hết hạn khiếu nại" (25/11/2026), bấm = lọc;
- *   5. ReturnCarrierFilter — ô lọc đơn vị vận chuyển kèm số đơn từng hãng (23/12/2026).
+ *   5. ReturnCarrierFilter — ô lọc đơn vị vận chuyển kèm số đơn từng hãng (23/12/2026); từ 24/12/2026 trang
+ *      dùng HAI ô: hãng chiều đi và hãng chiều hoàn (`direction`).
  * Trang (app/warehouse/returns/page.tsx) giữ state; tệp này chỉ vẽ.
  */
 
@@ -235,25 +236,44 @@ export function ReturnShippingChips({
  * hãng" chỉ hiện khi có đơn như vậy (hoặc đang chọn nó) — phần lớn shop không bao giờ thấy.
  */
 export function ReturnCarrierFilter({
+  direction,
   value,
   onChange,
   counts,
 }: {
+  /**
+   * outbound = hãng chở đơn ĐI (cột Vận chuyển); return = hãng đang chở kiện HOÀN về — hay khác hãng chiều đi
+   * (TikTok giao J&T, kiện khách trả đi Viettel Post). Hai ô chồng lên nhau được.
+   */
+  direction: "outbound" | "return";
   /** "" = mọi hãng; mã Carrier; "NONE" = đơn chưa rõ hãng. */
   value: string;
   onChange: (next: string) => void;
-  /** `carrierCounts` của GET /api/warehouse/returns. */
+  /** `carrierCounts` / `returnCarrierCounts` của GET /api/warehouse/returns. */
   counts?: Record<string, number>;
 }) {
-  const showNone = value === CARRIER_NONE_OPTION.value || (counts?.[CARRIER_NONE_OPTION.value] ?? 0) > 0;
   return (
     <CarrierFilter
       value={value}
       onChange={onChange}
       counts={counts}
-      options={showNone ? [...CARRIER_ONLY_OPTIONS, CARRIER_NONE_OPTION] : CARRIER_ONLY_OPTIONS}
+      options={returnCarrierOptions(value, counts)}
+      prefix={direction === "return" ? "Chiều hoàn:" : "Chiều đi:"}
+      allLabel="Tất cả hãng"
+      ariaLabel={direction === "return" ? "Lọc theo hãng vận chuyển chiều hoàn" : "Lọc theo hãng vận chuyển chiều đi"}
     />
   );
+}
+
+/**
+ * Các dòng của ô lọc hãng. Danh sách hãng đã dài (12 hãng) mà một shop thường chỉ dính 3–5 hãng → chỉ hiện hãng
+ * shop ĐANG CÓ đơn hoàn trong cảnh đang xem, cộng dòng đang chọn (để bỏ chọn được). Dòng "Chưa rõ hãng" cùng
+ * luật. Chưa có số (đang tải lần đầu, máy chủ cũ) thì hiện đủ mọi hãng.
+ */
+function returnCarrierOptions(value: string, counts?: Record<string, number>): { value: string; label: string }[] {
+  const all = [...CARRIER_ONLY_OPTIONS, CARRIER_NONE_OPTION];
+  if (!counts) return CARRIER_ONLY_OPTIONS;
+  return all.filter((o) => o.value === value || (counts[o.value] ?? 0) > 0);
 }
 
 /**

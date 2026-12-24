@@ -29,7 +29,7 @@ import {
 } from "../order-sync-write";
 import { CHANNEL_LABEL } from "../../marketplace/mockMarketplace";
 import { assertChannelSlot } from "../../services/plan-enforcement";
-import { carrierFromName } from "../../services/shipping";
+import { carrierFromName, carrierToWrite } from "../../services/shipping";
 import {
   deductStockTx,
   hasLeftWarehouse,
@@ -1019,7 +1019,8 @@ export function planLazadaOrderUpdate(
   // Điền vận chuyển khi có dữ liệu mới — sàn cấp vận đơn SAU khi tạo đơn nên
   // bản ghi cũ thường trống; không ghi đè bằng giá trị rỗng.
   if (f.trackingCode && f.trackingCode !== existing.trackingCode) data.trackingCode = f.trackingCode;
-  if (f.carrier && !existing.carrier) data.carrier = f.carrier;
+  const nextCarrier = carrierToWrite(existing.carrier, f.carrier);
+  if (nextCarrier) data.carrier = nextCarrier;
   // Tên hãng NGUYÊN VĂN là dữ kiện sàn (nguồn bắt hỏa tốc) — ghi khi khác.
   if (f.rawProvider && (always || existing.shippingCarrierName !== f.rawProvider)) {
     data.shippingCarrierName = f.rawProvider;

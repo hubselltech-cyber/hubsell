@@ -67,6 +67,12 @@ enum Carrier {
   VIETTEL_POST
   NINJA_VAN
   BEST // BEST Express
+  // 24/12/2026 — bốn hãng tách khỏi "Hãng khác" theo số thật trên production
+  // (docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md mục 23): ~87 % đơn "Hãng khác" là bốn hãng này.
+  VNPOST // Bưu điện Việt Nam (Shopee "VNPost Nhanh", TikTok "Vietnam Post")
+  AHAMOVE // Ahamove — giao tức thời
+  BE // beDelivery — giao tức thời
+  XANH_SM // Xanh SM / Green SM — giao tức thời
   KHAC // hãng khác / shop tự giao
 }
 
@@ -1749,6 +1755,12 @@ model Order {
   /// lookup phải khớp được cả hai. Null = sàn chưa cấp / hoàn kiểu giao thất
   /// bại (kiện quay đầu giữ nguyên mã chiều đi).
   returnTrackingCode String?
+  /// HÃNG CHỞ KIỆN KHÁCH TRẢ VỀ (24/12/2026, docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md mục 23) —
+  /// thường KHÁC hãng chiều giao (TikTok giao J&T, kiện trả đi Viettel Post). Ghi cùng lúc với
+  /// returnTrackingCode: tên hãng sàn trả (TikTok return_provider_name) trước, không có thì nhận theo
+  /// dạng mã vận đơn hoàn (lib/return-carrier.ts returnLegCarrierOf). Null = chưa có mã hoàn; kiện giao
+  /// thất bại quay đầu không ghi cột này (cùng hãng chiều giao — effectiveReturnCarrier tự lùi về `carrier`).
+  returnCarrier      Carrier?
 
   /// ---- SỐ CỦA SÀN VỀ YÊU CẦU HOÀN (19/08, chốt anh Trung: "không bịa giá") ----
   /// Giải pháp sàn chốt: hàng về hay khách giữ hàng. Null = chưa có yêu cầu /

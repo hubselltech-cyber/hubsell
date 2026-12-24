@@ -865,7 +865,7 @@ Migration chỉ thêm một cột nullable (khóa ACCESS EXCLUSIVE chớp mắt 
 - **Còn lại:** đơn mới thấy lần đầu đã ở `TO_RETURN` vẫn bị cắm cho tới lượt quét đơn hoàn đầu tiên (lúc đó chưa biết loại yêu cầu). Chưa đếm đơn kẹt `AWAITING` + `REFUND_ONLY` trên prod, chưa gỡ.
 - Test: `order-sync-write.test.ts` thêm 2 ca Shopee + 1 phép kiểm Lazada.
 
-## 22. Bộ lọc ĐƠN VỊ VẬN CHUYỂN (23/12/2026, anh Trung khoanh vùng ô "Tất cả sàn" + ô tìm: "khảo sát và thêm bộ lọc các đơn vị vận chuyển cho khách dễ tìm") — đã commit ở máy 23/12, CHƯA push
+## 22. Bộ lọc ĐƠN VỊ VẬN CHUYỂN (23/12/2026, anh Trung khoanh vùng ô "Tất cả sàn" + ô tìm: "khảo sát và thêm bộ lọc các đơn vị vận chuyển cho khách dễ tìm") — ✅ LIVE `73bc2dfd` 14:44 23/12 (máy chủ + web), đã soi production ở 22.5
 
 ### 22.1 Khảo sát
 
@@ -894,4 +894,91 @@ Migration chỉ thêm một cột nullable (khóa ACCESS EXCLUSIVE chớp mắt 
 
 - `routes/__tests__/warehouse-returns-carrier-db.test.ts` (Postgres thật, qua HTTP): 7 thẻ × 6 chip × 5 dòng hãng — số cạnh hãng = tổng số dòng khi bấm hãng đó; các hãng cộng lại = không lọc hãng; thêm ca có ô tìm. `lib/__tests__/return-carrier.test.ts` phần thuần. Cùng hai tệp test lọc vận chuyển cũ: 26 / 26 đạt. `tsc` máy chủ + web sạch, eslint web sạch.
 - Soi local (database máy, tài khoản 126 đơn hoàn / 6 hãng + tài khoản có 7 đơn chưa rõ hãng): bấm J&T → bảng, thẻ, chip về đúng 33 đơn; bấm thẻ "Đã nhận" rồi mở ô lọc → số từng hãng đổi theo thẻ (42 = 16 + 7 + 12 + 1 + 6). Đo 320 · 414 · 768 · 1024 · 1280 · 1366 · 1440 · 1536 · 1700 · 1920 px, sáng + tối: không tràn ngang, viên số không khuất (kể cả tên dài nhất "Hãng khác / shop tự giao"), danh sách xổ nằm trọn trong màn 320.
-- ❌ Chưa kiểm: số thật trên production (bao nhiêu đơn hoàn chưa rõ hãng, hãng nào nhiều); `EXPLAIN` câu gom có thêm chiều hãng trên production (câu vẫn đi chỉ mục `(channelId, returnStatus)` như cũ và vốn đã đọc dòng để cộng tiền đền bù, nhưng chưa đo); chưa chạy `npm run build`; Safari / Firefox / máy cảm ứng.
+- ❌ Chưa kiểm: số đơn hoàn chưa rõ hãng trên toàn hệ thống; `EXPLAIN` câu gom có thêm chiều hãng trên production (câu vẫn đi chỉ mục `(channelId, returnStatus)` như cũ và vốn đã đọc dòng để cộng tiền đền bù, nhưng chưa đo); Safari / Firefox / máy cảm ứng.
+
+### 22.5 Lên production (23/12/2026, anh Trung: "Em push phần bộ lọc lên nhé")
+
+- **Trước khi push:** chỉ commit `73bc2dfd` đi kèm (ba tệp có lẫn việc khác — `PROGRESS.md`, `docs/README.md`, `frontend/src/lib/api.ts` — chỉ commit riêng đoạn của bộ lọc). Bản đã commit dựng ra cây riêng, `tsc` máy chủ + web sạch; `npm run build` web qua trên cây làm việc. Database 14:41 còn ấm (Read IOPS 900–2.000 / trần ~3.200, IOwait 25–40 %; lần deploy 13:47 cùng ngày nghẽn ~9 phút) → em nêu cái giá, anh chốt "Push ngay".
+- **Push 14:42:40 → `/health` = `73bc2dfd` lúc 14:44:35; web có bản mới 14:45** (dò tệp JS của `app.hubsell.vn/warehouse/returns` bằng chuỗi `value:"NONE",label:"Chưa rõ hãng"`).
+- **Sau deploy, soi tới 14:48: không nghẽn.** Read IOPS đỉnh ~2.000 rồi về ~1.600, IOwait 25–40 %; các API của trang 0,2–0,75 giây (`auth/me` 741 ms, `warehouse/returns` 662 ms). Chưa đọc log Render để đếm `P2028`.
+- **Số thật, tài khoản Chủ Shop Hubsell (570 đơn hoàn):** SPX 366 · J&T 166 · Giao Hàng Nhanh 18 · Hãng khác 16 · Viettel Post 2 · BEST 2 · GHTK 0 · Ninja Van 0 = 570; không có dòng "Chưa rõ hãng". Bấm J&T: bảng 166 đơn (toàn J&T), thẻ 8 / 1 / 3 / 2 / 155, chip Hoàn thành công 163 · Đang hoàn về 3. `GET /api/warehouse/returns` 890 ms lượt đầu, 262 ms lượt sau. Ở màn 1568 px với 4 chip, cả hàng lọc nằm một dòng.
+
+## 23. Tách "Hãng khác" thành hãng cụ thể + ô lọc HÃNG CHIỀU HOÀN (24/12/2026, anh Trung khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: "Đơn đi một hãng vận chuyển, đơn hoàn lại mang theo một mã hoàn khác và đơn vị vận chuyển có thể khác") — ĐI HAI LƯỢT: lượt 1 (mọi thứ, trừ việc nhận 4 tên hãng mới) push 24/12/2026 theo lệnh anh "Dọn dẹp, commit và push phần này lên"; lượt 2 (bật nhận 4 tên hãng mới) CHƯA push — xem 23.5
+
+Hai việc anh giao: (1) rà "Khác" là hãng gì để thêm vào danh sách; (2) thêm bộ lọc hãng chiều hoàn (bộ lọc 23/12 chỉ lọc hãng chiều đi).
+
+### 23.1 Số thật (production, chỉ đọc, 13:35–13:45 24/12/2026)
+
+Đọc bằng `TABLESAMPLE SYSTEM` trên bảng `Order` (147.567 trang, ~2 triệu dòng): mẫu 1 % ≈ 1.500 trang cho tên hãng + mã chiều đi, mẫu 3 % cho mã chiều hoàn. KHÔNG chạy câu gom cả bảng (luật giờ bán 23/12). Số dưới đây là số của MẪU, không phải tổng.
+
+**"Hãng khác" (`carrier = KHAC`) là hãng gì — 135 đơn trong mẫu ~20.000 đơn (≈ 0,7 %):**
+
+| Tên sàn trả | Đơn | Thành hãng |
+|---|---|---|
+| beDelivery (Shopee "beDelivery - Hỏa Tốc - Ưu Tiên", TikTok "Instant · BeDelivery") | 50 | `BE` |
+| Ahamove (Shopee "AhaMove", "Ahamove - Trong Ngày", TikTok "Instant · Ahamove") | 35 | `AHAMOVE` |
+| Xanh SM (Shopee "Green SM", "Green SM - Hỏa Tốc - Ưu Tiên") | 18 | `XANH_SM` |
+| Bưu điện Việt Nam (Shopee "VNPost Nhanh", TikTok "Standard shipping · Vietnam Post") | 14 | `VNPOST` |
+| Shopee "Điểm nhận hàng" | 9 | giữ Hãng khác |
+| Shopee "Người bán tự vận chuyển (nội tỉnh)" | 4 | giữ Hãng khác |
+| "SPX Express" / "SPX Instant" mà hãng vẫn là Hãng khác | 3 | SPX (lỗi, xem dưới) |
+| "Đang Điều Phối ĐVVC" | 1 | chữ giữ chỗ |
+
+→ bốn hãng mới chiếm 117 / 135 ≈ 87 % số đơn "Hãng khác". Gian của anh (570 đơn hoàn): 16 đơn "Khác" = 7 VNPost Nhanh + 7 Ahamove + 1 "Điểm nhận hàng" + 1 đơn "SPX Express" kẹt. Đơn anh khoanh (`EA349255004VN`) là **VNPost Nhanh**.
+
+- Không thấy GrabExpress, Lazada LEX trong mẫu → CHƯA thêm (không có căn cứ số).
+- **Lỗi tìm ra khi rà:** hãng chỉ được ghi MỘT lần. Đơn Shopee về lúc tên còn là "Đang Điều Phối ĐVVC" bị gán Hãng khác, sau đó sàn báo "SPX Express" nhưng hãng không được sửa.
+- **Đơn chưa rõ hãng (`carrier` NULL)** trong mẫu: 460 đơn (≈ 2,3 %) — Shopee chưa có tên hãng 328, TikTok mới có tên phương thức ("Standard shipping" 98, "Next-day delivery" 28, "Bulky shipping" 5). Việc "đếm đơn chưa rõ hãng" còn treo ở 22.4 coi như đã có số ước lượng.
+
+**Hãng chiều hoàn khác hãng chiều đi — ~1.860 đơn có mã vận đơn hoàn trong mẫu 3 %:**
+
+| Sàn | Chiều đi | Mã hoàn | Đơn |
+|---|---|---|---|
+| TikTok | J&T / GHN / BEST / Viettel Post | 85 + 10 số (J&T) | 1.293 |
+| TikTok | J&T / GHN / BEST | `VTPVN…` (Viettel Post) | 215 |
+| TikTok | J&T / GHN | `VNGH…` (GHN) | 16 |
+| Shopee | SPX | `SPXVN…` | 297 |
+| Shopee | GHN / Viettel Post / Hãng khác | `SPXVN…` | 19 |
+| Shopee | SPX / GHN | mã GHN 8 ký tự | ~10 |
+
+→ khoảng 14 % kiện khách trả của TikTok đi Viettel Post trong khi chiều giao là J&T; Shopee giao GHN / Ahamove thì kiện trả về bằng SPX. Đúng điều anh nêu.
+
+**Căn cứ nhận hãng theo dạng mã** (mã chiều ĐI của đơn mà sàn đã ghi rõ tên hãng, mẫu 1 %): `SPXVN…` 1.371 đơn SPX · `VTPVN…` 185 Viettel Post · `VNGH…` 723 GHN · `TTVN…` 353 BEST · 12 chữ số 12.930 J&T · G + 7 chữ / số ~150 GHN (Shopee) · `E?` + 9 số + `VN` 15 đơn VNPost. `LEXVN…` (Lazada) đi kèm ba tên hãng khác nhau → không có luật.
+
+### 23.2 Thiết kế
+
+- **Bốn hãng mới trong enum `Carrier`:** `VNPOST`, `AHAMOVE`, `BE`, `XANH_SM`, đứng trước `KHAC`. Chữ giữ chỗ "Đang Điều Phối ĐVVC" giờ trả null (chưa rõ), không còn là Hãng khác. **Lượt 1 chỉ đưa enum + nhãn lên; `carrierFromName` (`services/shipping.ts`) CHƯA trả bốn hãng này** — đoạn nhận theo tên là lượt 2 (VNPost phải đứng trước luật "tiết kiệm" của GHTK: Shopee có kênh "VNPost Tiết Kiệm").
+- **Sửa lỗi hãng kẹt:** `carrierToWrite` — đang trống thì điền; đang là Hãng khác mà sàn nay trả tên nhận ra được thì sửa; đang là một hãng cụ thể thì không đè. Dùng ở ba lượt đồng bộ đơn + lượt hỏi lại tên hãng Shopee.
+- **Cột mới `Order.returnCarrier`** = hãng chở kiện khách trả. Ba tệp `returns-sync` ghi cùng lúc với mã vận đơn hoàn (`returnLegCarrierOf`): tên hãng sàn trả trước (TikTok `return_provider_name`, có sẵn trong `returns/search`, 0 call thêm), không có / tên lạ thì theo dạng mã; có mã mà không nhận ra → Hãng khác. Đơn cũ đã có mã mà cột còn trống: lượt quét sau gặp lại thì điền nốt.
+- **Hãng chiều hoàn dùng để lọc + hiện (`effectiveReturnCarrier`):** `returnCarrier` nếu có; kiện GIAO THẤT BẠI quay đầu (không có mã hoàn riêng) = hãng chiều đi; còn lại (khách chưa gửi kiện) = chưa rõ.
+- **Ô lọc thứ hai `?returnCarrier=`** cùng bộ giá trị với `?carrier=`, cũng thu hẹp cả trang. Hai ô chồng lên nhau được; số cạnh mỗi hãng của ô này đếm TRONG lựa chọn của ô kia (`carrierCounts`, `returnCarrierCounts`). Vẫn KHÔNG thêm câu truy vấn: câu gom thêm hai chiều (`returnCarrier`, `platformReturnStatus`), lượt đọc đơn Chờ hàng về thêm một cột.
+- **Web:** hai ô đứng cạnh nhau, chữ mờ đầu ô nói chiều ("Chiều đi:" / "Chiều hoàn:"). Danh sách chỉ hiện hãng shop ĐANG CÓ đơn hoàn trong cảnh đang xem (12 hãng mà một shop thường dính 3–5) — em tự chọn, áp cho cả ô chiều đi; màn Đơn hàng không đổi cách hiện (chỉ dài thêm 4 dòng). Cột Vận chuyển: dòng mã hoàn nêu tên hãng khi KHÁC hãng chiều đi ("Hoàn VTPost: VTPVN…"); đổi màu dòng này từ indigo sang blue vì indigo chìm vào nền ở giao diện tối.
+- **App mobile:** chỉ thêm nhãn 4 hãng (`lib/labels.ts`), đi bản build sau. App bản cũ gặp mã hãng mới thì hiện nguyên mã ("VNPOST") ở chip — không sập (`CARRIER_SHORT[x] ?? x`).
+
+### 23.3 Tệp
+
+- Máy chủ: `prisma/migrations/20261224140000_carrier_more_and_return_carrier` (4 giá trị enum + cột, không chỉ mục, không ghi đơn cũ) · `services/shipping.ts` (`carrierFromName`, `carrierToWrite`, `isCarrierUnknown` chuyển về đây) · `lib/return-carrier.ts` (`carrierFromTrackingCode`, `returnLegCarrierOf`, `effectiveReturnCarrier`, `returnLegCarrierWhere`) · `integrations/{shopee,tiktok,lazada}/returns-sync.ts` + `service.ts` · `integrations/shopee/carrier-names.ts` · `routes/warehouse.ts`.
+- Điền bù đơn cũ: `backend/scripts/carrier-backfill.ts` — mặc định chỉ xem, `--apply` mới ghi; `--pham-vi hoan` (mặc định, đi chỉ mục `(channelId, returnStatus)`) hoặc `tat-ca` (đọc hết đơn của gian, chỉ chạy ngoài giờ bán); từng gian một, có nghỉ giữa hai gian. 0 lệnh gọi sàn. Sổ cái không đọc hai cột này (trigger không theo dõi) → không tính lại sổ.
+- Web: `lib/carrier-meta.ts`, `lib/api.ts`, `components/shared/carrier-filter.tsx` (prop `prefix`, `allLabel`, `ariaLabel`), `components/warehouse/returns-filters.tsx` (`direction`, `returnCarrierOptions`), `app/warehouse/returns/page.tsx`.
+
+### 23.4 Đã kiểm / chưa kiểm
+
+- Test: `lib/__tests__/return-carrier.test.ts` (dạng mã, tên thắng mã, điều kiện database ↔ hàm thuần) · `services/__tests__/shipping-carrier.test.ts` (tên thật từng sàn, luật sửa hãng) · `routes/__tests__/warehouse-returns-carrier-db.test.ts` (Postgres thật, qua HTTP: 7 thẻ × 6 chip × 5 hãng chiều hoàn, một mình và chồng lên ô chiều đi) · thêm ca vào test lượt quét đơn hoàn TikTok + Shopee. 34 tệp test có nhắc tới hãng: 563 / 563 đạt (lượt chạy đầu có 1 ca của test tài khoản demo đỏ, chạy riêng và chạy lại cả bộ đều đạt — chập chờn khi chạy chung, không liên quan). `tsc` máy chủ + web + app sạch, eslint web sạch, `npm run build` web qua.
+- Soi local (tài khoản thử 34 đơn hoàn, đủ 12 hãng, giao J&T hoàn Viettel Post…): hai ô lọc ra đúng số, bấm "Chiều hoàn: Viettel Post" → 4 đơn (J&T ×3, BEST ×1). Đo 320 · 414 · 768 · 1024 · 1280 · 1366 · 1440 · 1536 · 1700 · 1920 px: không tràn ngang, tên trong ô không bị cắt; sáng + tối.
+- ❌ Chưa kiểm: TikTok `return_provider_name` trả chữ gì trên gian thật (chưa có payload — tên lạ thì tự lùi về dạng mã); Shopee có trả tên hãng chiều hoàn trong `get_return_detail` không (chưa đọc — đang nhận theo mã); `EXPLAIN` câu gom có thêm hai chiều trên production; Safari / Firefox / máy cảm ứng.
+
+### 23.5 Vì sao đi hai lượt + việc còn lại
+
+**Giá trị enum mới không được ghi xuống `Order.carrier` khi còn bản cũ đang chạy** — hai chỗ vỡ nếu push một lượt:
+
+- **Máy chủ bản cũ:** web và worker là hai dịch vụ Render deploy lệch nhau vài phút. Worker bản mới ghi `carrier = AHAMOVE` trong lúc web còn bản cũ → Prisma bản cũ đọc phải giá trị enum nó không biết là ném lỗi, cả trang Đơn hàng của shop đó trả 500.
+- **Tab web bản cũ:** bản web cũ tra nhãn hãng không có đường lui (`CARRIER_META[x].short`) → khách đang để mở trang từ trước lúc deploy gặp đơn mang hãng mới là sập trang tới khi tải lại. Bản mới đã có đường lui (hiện nguyên mã).
+
+→ **Lượt 1 (đã push):** enum + cột `returnCarrier` + nhãn + đường lui ở web + ô lọc chiều hoàn + sửa lỗi hãng kẹt (Hãng khác → SPX, dùng giá trị enum cũ). `carrierFromName` chưa trả 4 hãng mới nên không dòng `carrier` nào mang giá trị mới. Cột `returnCarrier` có thể mang `VNPOST` (nhận theo mã `E?…VN`) nhưng bản cũ không đọc cột này.
+
+→ **Lượt 2 (CHƯA push, ít nhất một ngày sau lượt 1, giờ vắng):** thêm lại đoạn nhận 4 tên trong `carrierFromName` + ca test. Mã lượt 2 đang là phần sửa CHƯA commit của `backend/src/services/shipping.ts` và `backend/src/services/__tests__/shipping-carrier.test.ts` ở cây làm việc. Sau lượt 2 mới chạy việc A của script điền bù.
+
+**Việc còn lại sau lượt 1:**
+
+1. **Điền bù hãng chiều hoàn cho đơn cũ (việc B của `carrier-backfill.ts`):** chưa chạy thì ô "Chiều hoàn" chỉ có kiện giao thất bại + đơn hoàn sàn cập nhật từ lúc deploy; đơn hoàn cũ nằm ở "Chưa rõ hãng". Chạy ngoài giờ bán (đọc mọi đơn hoàn của từng gian): xem trước, rồi `--apply`. Việc A ở lượt 1 chỉ sửa đơn kẹt Hãng khác mà tên là SPX…; 4 hãng mới phải chờ lượt 2.
+2. **Migration lấy khóa `ACCESS EXCLUSIVE` trên `Order` trong chớp mắt** (thêm cột) — cùng kiểu các lần thêm cột trước, có `lock_timeout` + thử lại.

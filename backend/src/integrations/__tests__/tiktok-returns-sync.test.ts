@@ -79,6 +79,23 @@ describe("planTiktokReturnUpdate", () => {
     expect(plan.itemReturns?.get("SKU-A")).toBe(2);
   });
 
+  it("hãng chiều hoàn (24/12/2026): tên hãng sàn ghi trên yêu cầu thắng dạng mã; đơn cũ có mã chưa có hãng thì điền nốt", () => {
+    const viaViettel = ro({ return_tracking_number: "VTPVN1234567890", return_provider_name: "Viettel Post" });
+    const first = planTiktokReturnUpdate([viaViettel], NONE, NOW);
+    expect(first.data.returnTrackingCode).toBe("VTPVN1234567890");
+    expect(first.data.returnCarrier).toBe("VIETTEL_POST");
+    // Sàn không ghi tên hãng → nhận theo dạng mã (kiện trả J&T của TikTok: 85 + 10 số).
+    expect(planTiktokReturnUpdate([ro({ return_tracking_number: "854158002130" })], NONE, NOW).data.returnCarrier).toBe("JT");
+    // Mã không đổi, nơi gọi không đọc cột hãng → không ghi gì thêm.
+    const saved = { ...NONE, returnStatus: ReturnStatus.AWAITING, returnRequestedAt: new Date(), returnTrackingCode: "VTPVN1234567890" };
+    const again = planTiktokReturnUpdate([viaViettel], saved, NOW);
+    expect(again.trackingSaved).toBe(false);
+    expect("returnCarrier" in again.data).toBe(false);
+    // Đơn cũ: đã có mã, cột hãng còn trống → điền; đã đúng thì thôi.
+    expect(planTiktokReturnUpdate([viaViettel], { ...saved, returnCarrier: null }, NOW).data.returnCarrier).toBe("VIETTEL_POST");
+    expect("returnCarrier" in planTiktokReturnUpdate([viaViettel], { ...saved, returnCarrier: "VIETTEL_POST" }, NOW).data).toBe(false);
+  });
+
   it("chỉ hoàn tiền → không cắm AWAITING, refund đúng số, map SKU rỗng", () => {
     const plan = planTiktokReturnUpdate(
       [ro({ return_type: "REFUND", return_tracking_number: undefined })],

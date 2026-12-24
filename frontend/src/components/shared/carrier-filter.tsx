@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /** Dòng "không lọc" — cùng chữ với khóa ALL máy chủ trả trong carrierCounts. */
 const ALL = "ALL";
-const ALL_ROW = { value: ALL, label: "Tất cả đơn vị vận chuyển" };
+const ALL_LABEL = "Tất cả đơn vị vận chuyển";
 
 /** Viên số — cùng khuôn với viên đếm trên tab (components/ui/page-tabs.tsx). */
 const PILL = "rounded-full px-1.5 py-0.5 text-xs font-semibold tabular-nums";
@@ -32,12 +32,18 @@ const PILL = "rounded-full px-1.5 py-0.5 text-xs font-semibold tabular-nums";
  * Con số không bao giờ được khuất (đo 19/12/2026 từ 320 tới 1920 px, số tới 7 chữ số): ô đóng và danh sách
  * không rộng quá chỗ chứa nó; thiếu chỗ thì TÊN HÃNG co lại bằng dấu "…", viên số và mũi tên giữ nguyên.
  * modal={false}: bản khóa cuộn trang của Base UI làm trang giật ngang 8–12 px trên màn điện thoại lúc mở.
+ *
+ * `prefix` (24/12/2026): Đối soát đơn hoàn có HAI ô lọc hãng đứng cạnh nhau (chiều đi / chiều hoàn) — chữ mờ
+ * đầu ô nói ô này lọc chiều nào, kể cả khi đã chọn một hãng. Ô hẹp thì chữ này giữ nguyên, tên hãng co.
  */
 export function CarrierFilter({
   value,
   counts,
   onChange,
   options = CARRIER_OPTIONS,
+  allLabel = ALL_LABEL,
+  prefix,
+  ariaLabel = "Lọc theo đơn vị vận chuyển",
 }: {
   /** "" = mọi hãng; còn lại là `value` của một dòng trong `options`. */
   value: string;
@@ -46,7 +52,13 @@ export function CarrierFilter({
   /** Chưa có (đang tải lần đầu, máy chủ cũ) thì ô chỉ hiện tên hãng. */
   counts?: Record<string, number>;
   onChange: (value: string) => void;
+  /** Chữ của dòng "không lọc". */
+  allLabel?: string;
+  /** Chữ mờ đứng đầu ô đóng ("Chiều hoàn") — phân biệt khi trang có hai ô lọc hãng. */
+  prefix?: string;
+  ariaLabel?: string;
 }) {
+  const ALL_ROW = { value: ALL, label: allLabel };
   const rows = [ALL_ROW, ...options];
   const current = rows.some((r) => r.value === value) ? value : ALL;
   const selected = rows.find((r) => r.value === current) ?? ALL_ROW;
@@ -55,13 +67,14 @@ export function CarrierFilter({
   return (
     <Select.Root modal={false} value={current} onValueChange={(next) => onChange(!next || next === ALL ? "" : next)}>
       <Select.Trigger
-        aria-label="Lọc theo đơn vị vận chuyển"
+        aria-label={ariaLabel}
         className={cn(
           // Cùng khuôn với NativeSelect để đứng cạnh các ô lọc khác không lệch (cao 36, viền, bo, mũi tên).
           "flex h-9 max-w-full min-w-0 shrink-0 cursor-default items-center gap-1.5 whitespace-nowrap rounded-lg border border-input bg-background pl-3 pr-2.5 text-base shadow-xs outline-none transition-colors md:text-sm",
           "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:border-ring"
         )}
       >
+        {prefix && <span className="shrink-0 text-muted-foreground">{prefix}</span>}
         <span className="min-w-0 truncate">{selected.label}</span>
         {selectedCount != null && (
           <span className={cn(PILL, "shrink-0 bg-primary text-primary-foreground")}>{formatNumber(selectedCount)}</span>

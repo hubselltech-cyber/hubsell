@@ -17,13 +17,14 @@
 // hủy đơn nằm trên trục shippingStatus, không phải trục hoàn.
 // ============================================================
 
-import type { Channel, Prisma } from "@prisma/client";
+import type { Carrier, Channel, Prisma } from "@prisma/client";
 import { ReturnSolution, ReturnStatus } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { notify } from "../../services/notifications";
 import { PLATFORM_RETURN_DONE_STATUSES } from "../invoice/adjust-order";
 import { autoAdjustOnPlatformReturn } from "../../services/invoice-requests";
 import { recordReturnCodes } from "../../services/order-return-codes";
+import { returnLegCarrierOf } from "../../lib/return-carrier";
 import {
   getReverseOrders,
   lazadaChannelSku,
@@ -136,6 +137,8 @@ export interface LazadaReturnFlagState {
   returnStatus: ReturnStatus;
   returnRequestedAt: Date | null;
   returnTrackingCode: string | null;
+  /** Hãng chiều hoàn đang lưu (24/12/2026). Không truyền = nơi gọi không đọc cột này → chỉ ghi khi mã hoàn đổi. */
+  returnCarrier?: Carrier | null;
   returnSolution?: ReturnSolution | null;
   platformRefundAmount?: number;
   platformReturnStatus?: string | null;
@@ -146,6 +149,7 @@ export interface LazadaReturnUpdatePlan {
     returnStatus?: ReturnStatus;
     returnRequestedAt?: Date | null;
     returnTrackingCode?: string | null;
+    returnCarrier?: Carrier | null;
     returnSolution?: ReturnSolution | null;
     platformRefundAmount?: number;
     platformReturnStatus?: string | null;
@@ -201,6 +205,7 @@ export function planLazadaReturnUpdate(
       plan.data.returnStatus = ReturnStatus.NONE;
       plan.data.returnRequestedAt = null;
       plan.data.returnTrackingCode = null;
+      plan.data.returnCarrier = null;
       plan.unflagged = true;
     }
     if (order.returnSolution != null) plan.data.returnSolution = null;
@@ -252,6 +257,7 @@ export function planLazadaReturnUpdate(
     plan.data.returnStatus = ReturnStatus.NONE;
     plan.data.returnRequestedAt = null;
     plan.data.returnTrackingCode = null;
+    plan.data.returnCarrier = null;
     plan.unflagged = true;
   } else if (
     order.returnStatus === ReturnStatus.AWAITING &&
@@ -260,9 +266,16 @@ export function planLazadaReturnUpdate(
   ) {
     plan.data.returnRequestedAt = new Date(requestedMs);
   }
-  if (!refundOnly && tracking && tracking !== order.returnTrackingCode) {
-    plan.data.returnTrackingCode = tracking;
-    plan.trackingSaved = true;
+  if (!refundOnly && tracking) {
+    // Hãng chiều hoàn đi cùng mã vận đơn hoàn (lib/return-carrier.ts); đơn cũ đã có mã mà chưa có hãng thì điền nốt.
+    const leg = returnLegCarrierOf({ trackingCode: tracking });
+    if (tracking !== order.returnTrackingCode) {
+      plan.data.returnTrackingCode = tracking;
+      plan.data.returnCarrier = leg;
+      plan.trackingSaved = true;
+    } else if (order.returnCarrier !== undefined && order.returnCarrier !== leg) {
+      plan.data.returnCarrier = leg;
+    }
   }
 
   // Số của sàn — chỉ ghi khi ĐỔI (idempotent).
@@ -333,6 +346,7 @@ async function applyLazadaReturnGroup(
       returnStatus: true,
       returnRequestedAt: true,
       returnTrackingCode: true,
+      returnCarrier: true,
       returnSolution: true,
       platformRefundAmount: true,
       platformReturnStatus: true,
@@ -365,6 +379,7 @@ async function applyLazadaReturnGroup(
       returnStatus: order.returnStatus,
       returnRequestedAt: order.returnRequestedAt,
       returnTrackingCode: order.returnTrackingCode,
+      returnCarrier: order.returnCarrier,
       returnSolution: order.returnSolution,
       platformRefundAmount: Number(order.platformRefundAmount),
       platformReturnStatus: order.platformReturnStatus,

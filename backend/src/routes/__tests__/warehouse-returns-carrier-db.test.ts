@@ -7,6 +7,9 @@
 // đúng đường khách đi: với MỌI tổ hợp thẻ × chip (và ô tìm), bấm từng hãng rồi so
 //   · số cạnh hãng (carrierCounts)  ===  tổng số dòng bảng hiện khi chọn hãng đó;
 //   · số trên thẻ / chip của từng hãng cộng lại  ===  số khi không lọc hãng.
+//
+// Ô lọc HÃNG CHIỀU HOÀN (24/12/2026, mục 23) đi cùng luật: `returnCarrierCounts` so với danh sách khi bấm từng
+// hãng chiều hoàn, một mình và chồng lên ô hãng chiều giao.
 // Dữ liệu tự tạo và tự dọn. Không nối được DB → cả file tự BỎ QUA.
 // ============================================================
 
@@ -44,6 +47,8 @@ interface Seed {
   daysAgo: number;
   platformReturnStatus?: string | null;
   returnTrackingCode?: string | null;
+  /** Hãng chở kiện khách trả (lượt quét đơn hoàn ghi) — thiếu = chưa có. */
+  returnCarrier?: Carrier | null;
   returnDeliveredAt?: Date | null;
   returnedAt?: Date | null;
   /** Hạn khiếu nại của sàn còn mấy giờ nữa (≤ 24 = "sắp hết hạn"). */
@@ -54,7 +59,7 @@ const SEEDS: Seed[] = [
   // SPX — đủ các nhóm vận chuyển của đơn Chờ hàng về, có đơn quá hạn lẫn chưa.
   { code: "spx-giao-that-bai-qua-han", carrier: Carrier.SPX, returnStatus: A, daysAgo: 20, platformReturnStatus: CANCELLED_AFTER_SHIP },
   { code: "spx-giao-that-bai", carrier: Carrier.SPX, returnStatus: A, daysAgo: 3, platformReturnStatus: CANCELLED_AFTER_SHIP },
-  { code: "spx-dang-hoan", carrier: Carrier.SPX, returnStatus: A, daysAgo: 5, platformReturnStatus: "PROCESSING", returnTrackingCode: "SPXVN-HOAN-1" },
+  { code: "spx-dang-hoan", carrier: Carrier.SPX, returnStatus: A, daysAgo: 5, platformReturnStatus: "PROCESSING", returnTrackingCode: "SPXVN-HOAN-1", returnCarrier: Carrier.SPX },
   { code: "spx-cho-khach", carrier: Carrier.SPX, returnStatus: A, daysAgo: 1, platformReturnStatus: "REQUESTED" },
   { code: "spx-san-bao-ve", carrier: Carrier.SPX, returnStatus: A, daysAgo: 6, platformReturnStatus: "ACCEPTED", returnDeliveredAt: ago(1), dueInHours: 5 },
   { code: "spx-da-nhan", carrier: Carrier.SPX, returnStatus: ReturnStatus.RECEIVED, daysAgo: 8, returnedAt: ago(1), dueInHours: 10 },
@@ -62,15 +67,16 @@ const SEEDS: Seed[] = [
   { code: "spx-hong", carrier: Carrier.SPX, returnStatus: ReturnStatus.DAMAGED, daysAgo: 9, returnedAt: ago(2) },
   // J&T
   { code: "jt-khong-tin-qua-han", carrier: Carrier.JT, returnStatus: A, daysAgo: 16 },
-  { code: "jt-dang-hoan-qua-han", carrier: Carrier.JT, returnStatus: A, daysAgo: 15, platformReturnStatus: "BUYER_SHIPPED_ITEM" },
-  { code: "jt-da-nhan", carrier: Carrier.JT, returnStatus: ReturnStatus.RECEIVED, daysAgo: 4, returnedAt: ago(1), dueInHours: 3 },
+  // Giao J&T, kiện khách trả đi Viettel Post — ca thật của TikTok.
+  { code: "jt-dang-hoan-qua-han", carrier: Carrier.JT, returnStatus: A, daysAgo: 15, platformReturnStatus: "BUYER_SHIPPED_ITEM", returnCarrier: Carrier.VIETTEL_POST },
+  { code: "jt-da-nhan", carrier: Carrier.JT, returnStatus: ReturnStatus.RECEIVED, daysAgo: 4, returnedAt: ago(1), dueInHours: 3, returnCarrier: Carrier.VIETTEL_POST },
   { code: "jt-da-den-bu", carrier: Carrier.JT, returnStatus: ReturnStatus.CLAIM_SETTLED, daysAgo: 40, returnedAt: ago(30) },
   { code: "jt-xoa-so", carrier: Carrier.JT, returnStatus: ReturnStatus.WRITTEN_OFF, daysAgo: 50, returnedAt: ago(40) },
   // GHN — chỉ có đơn kho đã cầm.
-  { code: "ghn-da-nhap-kho", carrier: Carrier.GHN, returnStatus: ReturnStatus.RECEIVED_INTACT, daysAgo: 12, returnedAt: ago(5) },
+  { code: "ghn-da-nhap-kho", carrier: Carrier.GHN, returnStatus: ReturnStatus.RECEIVED_INTACT, daysAgo: 12, returnedAt: ago(5), returnCarrier: Carrier.SPX },
   // Chưa rõ hãng.
   { code: "none-giao-that-bai-qua-han", carrier: null, returnStatus: A, daysAgo: 18, platformReturnStatus: CANCELLED_AFTER_SHIP, dueInHours: 8 },
-  { code: "none-da-nhan", carrier: null, returnStatus: ReturnStatus.RECEIVED, daysAgo: 2, returnedAt: ago(1) },
+  { code: "none-da-nhan", carrier: null, returnStatus: ReturnStatus.RECEIVED, daysAgo: 2, returnedAt: ago(1), returnCarrier: Carrier.JT },
   // Đơn KHÔNG hoàn — không được lọt vào số nào.
   { code: "spx-khong-hoan", carrier: Carrier.SPX, returnStatus: ReturnStatus.NONE, daysAgo: 1 },
 ];
@@ -79,6 +85,11 @@ const STATUS_FILTERS = ["", "AWAITING", "RECEIVED", "OVERDUE", "ISSUES", "RECEIV
 const SHIP_FILTERS = ["", ...RETURN_SHIPPING_FILTERS];
 /** Các dòng của ô lọc được bấm thử: hãng có đơn, hãng không có đơn (BEST), đơn chưa rõ hãng. */
 const CARRIER_KEYS = [Carrier.SPX, Carrier.JT, Carrier.GHN, Carrier.BEST, RETURN_CARRIER_NONE];
+/** Các dòng của ô lọc hãng CHIỀU HOÀN được bấm thử. */
+const RETURN_LEG_KEYS = [Carrier.SPX, Carrier.VIETTEL_POST, Carrier.JT, Carrier.BEST, RETURN_CARRIER_NONE];
+/** Hãng chiều hoàn của một đơn mẫu, viết lại độc lập với mã chạy thật: đã ghi → theo đó; giao thất bại → hãng chiều giao. */
+const legOf = (s: Seed): Carrier | null =>
+  s.returnCarrier ?? (s.platformReturnStatus === CANCELLED_AFTER_SHIP ? s.carrier : null);
 
 type Body = Record<string, any>;
 
@@ -128,6 +139,7 @@ describe.skipIf(!dbReady)("Đối soát đơn hoàn — lọc theo đơn vị v�
         returnRequestedAt: s.returnStatus === ReturnStatus.NONE ? null : ago(s.daysAgo),
         platformReturnStatus: s.platformReturnStatus ?? null,
         returnTrackingCode: s.returnTrackingCode ?? null,
+        returnCarrier: s.returnCarrier ?? null,
         returnDeliveredAt: s.returnDeliveredAt ?? null,
         returnedAt: s.returnedAt ?? null,
         returnComplaintDueAt: s.dueInHours ? new Date(Date.now() + s.dueInHours * 3_600_000) : null,
@@ -199,6 +211,60 @@ describe.skipIf(!dbReady)("Đối soát đơn hoàn — lọc theo đơn vị v�
       }
     }
   }, 120_000);
+
+  it("hãng chiều hoàn: danh sách theo hãng đang chở kiện về; giao thất bại = hãng chiều giao; NONE = chưa rõ", async () => {
+    for (const leg of [Carrier.SPX, Carrier.VIETTEL_POST, Carrier.JT]) {
+      const body = await list({ returnCarrier: leg });
+      expect(codes(body), leg).toEqual(seedCodes((s) => hasReturn(s) && legOf(s) === leg));
+      for (const o of body.items as { returnLegCarrier: string | null }[]) expect(o.returnLegCarrier, leg).toBe(leg);
+    }
+    expect(codes(await list({ returnCarrier: RETURN_CARRIER_NONE }))).toEqual(seedCodes((s) => hasReturn(s) && legOf(s) === null));
+    expect(codes(await list({ returnCarrier: "BEST" }))).toEqual([]);
+    // Giao J&T mà kiện trả đi Viettel Post: lọc chiều giao J&T vẫn thấy, lọc chiều hoàn J&T thì không.
+    expect(codes(await list({ carrier: "JT", returnCarrier: "VIETTEL_POST" }))).toEqual(["jt-da-nhan", "jt-dang-hoan-qua-han"]);
+    expect(codes(await list({ carrier: "JT", returnCarrier: "JT" }))).toEqual([]);
+  });
+
+  it("số cạnh từng hãng chiều hoàn khi chưa lọc gì", async () => {
+    const { returnCarrierCounts } = await list({});
+    expect(returnCarrierCounts).toMatchObject({
+      [RETURN_CARRIER_ALL]: 16,
+      SPX: 4,
+      VIETTEL_POST: 2,
+      JT: 1,
+      BEST: 0,
+      [RETURN_CARRIER_NONE]: 9,
+    });
+  });
+
+  it("mọi tổ hợp thẻ × chip: số cạnh hãng chiều hoàn = số dòng khi bấm hãng đó; hai ô lọc hãng chồng lên nhau vẫn khớp", async () => {
+    for (const status of STATUS_FILTERS) {
+      for (const ship of SHIP_FILTERS) {
+        const at = `thẻ "${status}" chip "${ship}"`;
+        const base = await list({ status, ship });
+        expect(base.returnCarrierCounts[RETURN_CARRIER_ALL], at).toBe(base.total);
+
+        let sum = 0;
+        for (const leg of RETURN_LEG_KEYS) {
+          const one = await list({ status, ship, returnCarrier: leg });
+          expect(one.total, `${at} chiều hoàn ${leg}`).toBe(base.returnCarrierCounts[leg]);
+          expect(one.items.length, `${at} chiều hoàn ${leg}`).toBe(one.total);
+          // Ô chiều hoàn giữ số của mình; ô chiều giao đếm TRONG hãng chiều hoàn đang chọn.
+          expect(one.returnCarrierCounts, `${at} chiều hoàn ${leg}`).toEqual(base.returnCarrierCounts);
+          expect(one.carrierCounts[RETURN_CARRIER_ALL], `${at} chiều hoàn ${leg}`).toBe(one.total);
+          sum += one.total;
+          if (ship === "") {
+            for (const carrier of [Carrier.SPX, Carrier.JT, RETURN_CARRIER_NONE]) {
+              const both = await list({ status, ship, returnCarrier: leg, carrier });
+              expect(both.total, `${at} chiều hoàn ${leg} chiều giao ${carrier}`).toBe(one.carrierCounts[carrier]);
+              expect(both.returnCarrierCounts[leg], `${at} chiều hoàn ${leg} chiều giao ${carrier}`).toBe(both.total);
+            }
+          }
+        }
+        expect(sum, at).toBe(base.total);
+      }
+    }
+  }, 180_000);
 
   it("có ô tìm: số cạnh hãng đếm trong kết quả tìm", async () => {
     for (const status of ["", "AWAITING", "OVERDUE", "DUE_SOON"]) {

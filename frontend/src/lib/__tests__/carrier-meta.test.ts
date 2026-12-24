@@ -5,7 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CARRIER_META, CARRIER_OPTIONS } from "../carrier-meta";
+import type { Carrier } from "../api";
+import { CARRIER_META, CARRIER_OPTIONS, carrierLabel, carrierShort } from "../carrier-meta";
 
 test("ô lọc: Hỏa tốc đứng đầu, rồi đủ mọi hãng theo thứ tự cố định, Hãng khác cuối", () => {
   const values = CARRIER_OPTIONS.map((o) => o.value);
@@ -15,5 +16,25 @@ test("ô lọc: Hỏa tốc đứng đầu, rồi đủ mọi hãng theo thứ t
 });
 
 test("khóa hãng khớp enum Carrier của máy chủ", () => {
-  assert.deepEqual(Object.keys(CARRIER_META), ["SPX", "GHTK", "GHN", "JT", "VIETTEL_POST", "NINJA_VAN", "BEST", "KHAC"]);
+  assert.deepEqual(Object.keys(CARRIER_META), [
+    "SPX",
+    "GHTK",
+    "GHN",
+    "JT",
+    "VIETTEL_POST",
+    "NINJA_VAN",
+    "BEST",
+    "VNPOST",
+    "AHAMOVE",
+    "BE",
+    "XANH_SM",
+    "KHAC",
+  ]);
+});
+
+test("mã hãng trang chưa biết (máy chủ đi trước) hiện nguyên mã, không ném lỗi", () => {
+  assert.equal(carrierShort("HANG_MOI" as Carrier), "HANG_MOI");
+  assert.equal(carrierLabel("HANG_MOI" as Carrier), "HANG_MOI");
+  assert.equal(carrierShort("VNPOST"), "VNPost");
+  assert.equal(carrierShort(null), "—");
 });

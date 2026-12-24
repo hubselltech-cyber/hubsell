@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { Carrier, ChannelName, Prisma, ReturnStatus, ShippingStatus } from "@prisma/client";
+import { ChannelName, Prisma, ReturnStatus, ShippingStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
 import { channelScope } from "../lib/channel-filter";
@@ -30,6 +30,9 @@ import {
   matchesReturnCarrier,
   parseReturnCarrier,
   returnCarrierWhere,
+  effectiveReturnCarrier,
+  returnLegCarrierWhere,
+  type ReturnLegSource,
 } from "../lib/return-carrier";
 import { RETURN_LEG_BATCH_MAX, getReturnLegForOrders } from "../services/order-tracking";
 import { isShopeeConfigured } from "../integrations/shopee/config";
@@ -143,7 +146,7 @@ function agingOf(
 }
 
 /**
- * GET /api/warehouse/returns?status=&ship=&carrier=&search=&page=&pageSize=&from=&to=&sort=
+ * GET /api/warehouse/returns?status=&ship=&carrier=&returnCarrier=&search=&page=&pageSize=&from=&to=&sort=
  * Danh sách đơn hoàn kèm số ngày chờ, mức cảnh báo và trạng thái vận chuyển chiều hoàn.
  *   · `from` / `to` (yyyy-mm-dd): lọc theo NGÀY SÀN BÁO HOÀN — danh sách và mọi số đếm
  *     cùng theo kỳ; không gửi = toàn bộ thời gian (đơn chưa rõ mốc chỉ hiện khi đó).
@@ -153,10 +156,13 @@ function agingOf(
  *   · `ship`: TRẠNG THÁI VẬN CHUYỂN (hàng chip) — lib/return-shipping.ts.
  *   · `carrier`: ĐƠN VỊ VẬN CHUYỂN (một mã Carrier, hoặc NONE = đơn chưa rõ hãng) — thu hẹp cả trang như
  *     lọc gian: thẻ, chip và danh sách cùng theo hãng (lib/return-carrier.ts).
+ *   · `returnCarrier`: HÃNG CHIỀU HOÀN (24/12/2026) — hãng đang chở kiện về, thường khác hãng chiều giao; cùng
+ *     bộ giá trị và cùng cách thu hẹp cả trang như `carrier`. NONE = chưa rõ (khách chưa gửi kiện).
  *   · `sort=newest`: sàn báo hoàn mới nhất trước; mặc định đơn chờ lâu nhất trước.
  * Số trên thẻ (`summary`) không đổi theo `status` / `ship`; số trên chip
  * (`shippingCounts`) đếm trong tình trạng kho đang chọn. `carrierCounts[hãng]` = số dòng bảng
- * hiện khi bấm hãng đó (giữ thẻ + chip + ô tìm + kỳ, bỏ chính lọc hãng).
+ * hiện khi bấm hãng đó (giữ thẻ + chip + ô tìm + kỳ + ô lọc hãng còn lại, bỏ chính nó);
+ * `returnCarrierCounts` cùng luật cho ô hãng chiều hoàn. Mỗi dòng trả thêm `returnLegCarrier`.
  */
 router.get("/returns", async (req: AuthRequest, res, next) => {
   try {
@@ -225,9 +231,20 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
     // hàng về đọc MỌI hãng (kèm cột hãng) rồi lọc ở đây — một lượt đọc ra cả số của hãng đang chọn lẫn số
     // cạnh từng hãng trong ô lọc.
     const carrierQ = parseReturnCarrier(req.query.carrier);
-    const inCarrier = (row: { carrier: Carrier | null }) => matchesReturnCarrier(carrierQ, row.carrier);
+    // Bộ lọc HÃNG CHIỀU HOÀN — cùng cách: hai lượt đọc kèm thêm cột `returnCarrier` (và trạng thái hoàn của sàn,
+    // để biết kiện giao thất bại quay đầu = cùng hãng chiều giao), lọc + cộng ở đây.
+    const returnCarrierQ = parseReturnCarrier(req.query.returnCarrier);
+    const inOutbound = (row: ReturnLegSource) => matchesReturnCarrier(carrierQ, row.carrier);
+    const inReturnLeg = (row: ReturnLegSource) => matchesReturnCarrier(returnCarrierQ, effectiveReturnCarrier(row));
+    const inCarrier = (row: ReturnLegSource) => inOutbound(row) && inReturnLeg(row);
     const where: Prisma.OrderWhereInput = {
-      AND: [base, returnCarrierWhere(carrierQ), statusWhere, ...(shipQ ? [returnShippingWhere(shipQ)] : [])],
+      AND: [
+        base,
+        returnCarrierWhere(carrierQ),
+        returnLegCarrierWhere(returnCarrierQ),
+        statusWhere,
+        ...(shipQ ? [returnShippingWhere(shipQ)] : []),
+      ],
     };
 
     // Đơn Chờ hàng về: vừa để đếm quá hạn cho thẻ (theo `scope`), vừa để đếm số trên
@@ -235,6 +252,7 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
     // truy vấn riêng; không thì dùng chung một lượt đọc.
     const awaitingSelect = {
       carrier: true,
+      returnCarrier: true,
       returnRequestedAt: true,
       platformReturnStatus: true,
       returnDeliveredAt: true,
@@ -283,9 +301,10 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
               take: pageSize,
               include,
             }),
-        // Đếm theo trạng thái × hãng, KHÔNG áp bộ lọc trạng thái / hãng để mọi thẻ và mọi dòng hãng đều có số
+        // Đếm theo trạng thái × hãng chiều giao × hãng chiều hoàn, KHÔNG áp bộ lọc trạng thái / hãng để mọi thẻ và
+        // mọi dòng của hai ô lọc hãng đều có số. `platformReturnStatus` đi kèm để nhận kiện giao thất bại.
         byStatus: prisma.order.groupBy({
-          by: ["returnStatus", "carrier"],
+          by: ["returnStatus", "carrier", "returnCarrier", "platformReturnStatus"],
           orderBy: { returnStatus: "asc" },
           _count: { _all: true },
           // Tổng tiền đền bù để module Tài chính hạch toán dòng tiền thu về
@@ -318,6 +337,7 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
     let rows = loaded.rows ?? [];
     // Số đơn theo hãng của lượt "sắp hết hạn khiếu nại" (đếm trên tập đã sắp theo hạn).
     let dueSoonCarrierCounts: Record<string, number> | null = null;
+    let dueSoonReturnCarrierCounts: Record<string, number> | null = null;
     if (dueSoonOnly) {
       const rank = new Map(dueSoon.map((d, i) => [d.id, i]));
       const matched = dueSoon.length
@@ -329,10 +349,13 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
                 ...(shipQ ? [returnShippingWhere(shipQ)] : []),
               ],
             },
-            select: { id: true, carrier: true },
+            select: { id: true, carrier: true, returnCarrier: true, platformReturnStatus: true },
           })
         : [];
-      dueSoonCarrierCounts = countReturnCarriers(matched);
+      dueSoonCarrierCounts = countReturnCarriers(matched.filter(inReturnLeg));
+      dueSoonReturnCarrierCounts = countReturnCarriers(
+        matched.filter(inOutbound).map((m) => ({ carrier: effectiveReturnCarrier(m) }))
+      );
       const ordered = matched
         .filter(inCarrier)
         .map((m) => m.id)
@@ -392,23 +415,33 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
           .filter((a) => !overdueOnly || agingOf(a.returnRequestedAt).agingLevel === "overdue")
           .map((a) => ({
             carrier: a.carrier,
+            returnCarrier: a.returnCarrier,
+            platformReturnStatus: a.platformReturnStatus,
             ship: returnShippingFilterOf({ ...a, returnStatus: ReturnStatus.AWAITING, returnedAt: null }),
           }))
       : [];
     for (const a of awaitingInStatus) if (inCarrier(a)) shippingCounts[a.ship]++;
 
-    // Số cạnh từng hãng trong ô lọc = số dòng bảng hiện khi bấm hãng đó: giữ thẻ + chip, bỏ lọc hãng. Đơn kho đã
-    // nhận luôn thuộc chip "Hoàn thành công" nên lấy từ câu gom; đơn Chờ hàng về lấy từ lượt đọc ở trên.
-    const carrierCounts =
-      dueSoonCarrierCounts ??
-      countReturnCarriers([
-        ...(!shipQ || shipQ === "RETURNED"
-          ? loaded.byStatus
-              .filter((g) => g.returnStatus !== ReturnStatus.AWAITING && (!statuses || statuses.includes(g.returnStatus)))
-              .map((g) => ({ carrier: g.carrier, n: g._count._all }))
-          : []),
-        ...awaitingInStatus.filter((a) => !shipQ || a.ship === shipQ),
-      ]);
+    // Số cạnh từng hãng trong ô lọc = số dòng bảng hiện khi bấm hãng đó: giữ thẻ + chip + ô lọc hãng CÒN LẠI, bỏ
+    // chính nó. Đơn kho đã nhận luôn thuộc chip "Hoàn thành công" nên lấy từ câu gom; đơn Chờ hàng về lấy từ
+    // lượt đọc ở trên.
+    const cellsInView: (ReturnLegSource & { n: number })[] = [
+      ...(!shipQ || shipQ === "RETURNED"
+        ? loaded.byStatus
+            .filter((g) => g.returnStatus !== ReturnStatus.AWAITING && (!statuses || statuses.includes(g.returnStatus)))
+            .map((g) => ({
+              carrier: g.carrier,
+              returnCarrier: g.returnCarrier,
+              platformReturnStatus: g.platformReturnStatus,
+              n: g._count._all,
+            }))
+        : []),
+      ...awaitingInStatus.filter((a) => !shipQ || a.ship === shipQ).map((a) => ({ ...a, n: 1 })),
+    ];
+    const carrierCounts = dueSoonCarrierCounts ?? countReturnCarriers(cellsInView.filter(inReturnLeg));
+    const returnCarrierCounts =
+      dueSoonReturnCarrierCounts ??
+      countReturnCarriers(cellsInView.filter(inOutbound).map((c) => ({ carrier: effectiveReturnCarrier(c), n: c.n })));
 
     // Gắn ảnh dòng hàng: SP kho gốc → fallback ảnh ChannelProduct
     const rowsWithImages = await attachItemImages(rows);
@@ -421,6 +454,8 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
         ),
         // Cột "Trạng thái vận chuyển": tính từ cột đã có, không gọi sàn.
         returnShipping: returnShippingOf(o),
+        // Hãng đang chở kiện hoàn (dòng "Hoàn: …" của cột Vận chuyển) — null = chưa rõ.
+        returnLegCarrier: effectiveReturnCarrier(o),
         // Cột "Thời hạn": hạn khiếu nại (docs/HAN-KHIEU-NAI-DON-HOAN.md) — hạn sàn trả trước, thiếu thì theo luật.
         complaintDue: complaintDueView(
           complaintDueOf({
@@ -443,6 +478,7 @@ router.get("/returns", async (req: AuthRequest, res, next) => {
       summary,
       shippingCounts,
       carrierCounts,
+      returnCarrierCounts,
       totalCompensated,
       thresholds: {
         warningDays: RETURN_WARNING_DAYS,

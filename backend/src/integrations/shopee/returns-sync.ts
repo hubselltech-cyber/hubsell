@@ -26,7 +26,7 @@
 // return_order_sn_list → get_return_detail.
 // ============================================================
 
-import type { Channel, Prisma } from "@prisma/client";
+import type { Carrier, Channel, Prisma } from "@prisma/client";
 import { ChannelName, ReturnSolution, ReturnStatus } from "@prisma/client";
 import { notify } from "../../services/notifications";
 import { prisma } from "../../lib/prisma";
@@ -34,6 +34,7 @@ import { PLATFORM_FEE_RATE } from "../../marketplace/mockMarketplace";
 import { PLATFORM_RETURN_DONE_STATUSES } from "../invoice/adjust-order";
 import { autoAdjustOnPlatformReturn } from "../../services/invoice-requests";
 import { recordReturnCodes } from "../../services/order-return-codes";
+import { returnLegCarrierOf } from "../../lib/return-carrier";
 import {
   getOrderDetail,
   getReturnDetail,
@@ -67,6 +68,8 @@ export interface ReturnFlagState {
   returnStatus: ReturnStatus;
   returnRequestedAt: Date | null;
   returnTrackingCode: string | null;
+  /** Hãng chiều hoàn đang lưu (24/12/2026). Không truyền = nơi gọi không đọc cột này → chỉ ghi khi mã hoàn đổi. */
+  returnCarrier?: Carrier | null;
   /** Số của sàn đã lưu — để chỉ ghi khi ĐỔI (idempotent). Thiếu = chưa có. */
   returnSolution?: ReturnSolution | null;
   platformRefundAmount?: number;
@@ -83,6 +86,7 @@ export interface ReturnUpdatePlan {
     returnStatus?: ReturnStatus;
     returnRequestedAt?: Date | null;
     returnTrackingCode?: string | null;
+    returnCarrier?: Carrier | null;
     returnSolution?: ReturnSolution | null;
     platformRefundAmount?: number;
     platformReturnStatus?: string | null;
@@ -215,6 +219,7 @@ export function planReturnUpdate(
       plan.data.returnStatus = ReturnStatus.NONE;
       plan.data.returnRequestedAt = null;
       plan.data.returnTrackingCode = null;
+      plan.data.returnCarrier = null;
       plan.unflagged = true;
     } else if (
       order.returnStatus === ReturnStatus.AWAITING &&
@@ -223,9 +228,16 @@ export function planReturnUpdate(
     ) {
       plan.data.returnRequestedAt = new Date(requestedSec * 1000);
     }
-    if (!refundOnly && tracking && tracking !== order.returnTrackingCode) {
-      plan.data.returnTrackingCode = tracking;
-      plan.trackingSaved = true;
+    if (!refundOnly && tracking) {
+      // Hãng chiều hoàn đi cùng mã vận đơn hoàn (lib/return-carrier.ts); đơn cũ đã có mã mà chưa có hãng thì điền nốt.
+      const leg = returnLegCarrierOf({ trackingCode: tracking });
+      if (tracking !== order.returnTrackingCode) {
+        plan.data.returnTrackingCode = tracking;
+        plan.data.returnCarrier = leg;
+        plan.trackingSaved = true;
+      } else if (order.returnCarrier !== undefined && order.returnCarrier !== leg) {
+        plan.data.returnCarrier = leg;
+      }
     }
 
     // ---- Số của sàn (chỉ ghi khi đổi) ----
@@ -277,6 +289,7 @@ export function planReturnUpdate(
       plan.data.returnStatus = ReturnStatus.NONE;
       plan.data.returnRequestedAt = null;
       plan.data.returnTrackingCode = null;
+      plan.data.returnCarrier = null;
       plan.unflagged = true;
     }
     // Yêu cầu chết hết → không còn tiền hoàn nào treo: xoá giải pháp + tiền
@@ -344,6 +357,7 @@ const RETURN_ORDER_SELECT = {
   returnStatus: true,
   returnRequestedAt: true,
   returnTrackingCode: true,
+  returnCarrier: true,
   returnSolution: true,
   platformRefundAmount: true,
   platformReturnStatus: true,
@@ -442,6 +456,7 @@ async function applyShopeeReturnGroup(
       returnStatus: order.returnStatus,
       returnRequestedAt: order.returnRequestedAt,
       returnTrackingCode: order.returnTrackingCode,
+      returnCarrier: order.returnCarrier,
       returnSolution: order.returnSolution,
       platformRefundAmount: Number(order.platformRefundAmount),
       platformReturnStatus: order.platformReturnStatus,

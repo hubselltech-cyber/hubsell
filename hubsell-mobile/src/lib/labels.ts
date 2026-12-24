@@ -174,6 +174,11 @@ export const CARRIER_SHORT: Record<string, string> = {
   VIETTEL_POST: "VTPost",
   NINJA_VAN: "Ninja",
   BEST: "BEST",
+  // 24/12/2026 — bốn hãng tách khỏi "Hãng khác" (máy chủ: enum Carrier). App bản cũ chưa có nhãn thì hiện nguyên mã.
+  VNPOST: "VNPost",
+  AHAMOVE: "Ahamove",
+  BE: "be",
+  XANH_SM: "Xanh SM",
   KHAC: "Khác",
 };
 
@@ -187,5 +192,9 @@ export const CARRIER_LABEL: Record<string, string> = {
   VIETTEL_POST: "Viettel Post",
   NINJA_VAN: "Ninja Van",
   BEST: "BEST Express",
+  VNPOST: "VNPost (Bưu điện Việt Nam)",
+  AHAMOVE: "Ahamove",
+  BE: "beDelivery",
+  XANH_SM: "Xanh SM",
   KHAC: "Hãng khác / shop tự giao",
 };

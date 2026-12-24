@@ -52,13 +52,14 @@
 // trục shippingStatus qua đồng bộ đơn, không phải trục hoàn.
 // ============================================================
 
-import type { Channel, Prisma } from "@prisma/client";
+import type { Carrier, Channel, Prisma } from "@prisma/client";
 import { ReturnSolution, ReturnStatus } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { notify } from "../../services/notifications";
 import { PLATFORM_RETURN_DONE_STATUSES } from "../invoice/adjust-order";
 import { autoAdjustOnPlatformReturn } from "../../services/invoice-requests";
 import { recordReturnCodes } from "../../services/order-return-codes";
+import { returnLegCarrierOf } from "../../lib/return-carrier";
 import { findOrdersPendingReturnLookup, markReturnLookupDone } from "../return-lookup";
 import { getReturnRecords, searchReturns, type TikTokReturnOrder, type TikTokReturnRecord } from "./client";
 import { TiktokRateLimitError } from "./rate-limit";
@@ -258,6 +259,8 @@ export interface TiktokReturnFlagState {
   returnStatus: ReturnStatus;
   returnRequestedAt: Date | null;
   returnTrackingCode: string | null;
+  /** Hãng chiều hoàn đang lưu (24/12/2026). Không truyền = nơi gọi không đọc cột này → chỉ ghi khi mã hoàn đổi. */
+  returnCarrier?: Carrier | null;
   returnSolution?: ReturnSolution | null;
   platformRefundAmount?: number;
   platformReturnStatus?: string | null;
@@ -272,6 +275,7 @@ export interface TiktokReturnUpdatePlan {
     returnStatus?: ReturnStatus;
     returnRequestedAt?: Date | null;
     returnTrackingCode?: string | null;
+    returnCarrier?: Carrier | null;
     returnSolution?: ReturnSolution | null;
     platformRefundAmount?: number;
     platformReturnStatus?: string | null;
@@ -351,6 +355,7 @@ export function planTiktokReturnUpdate(
       plan.data.returnStatus = ReturnStatus.NONE;
       plan.data.returnRequestedAt = null;
       plan.data.returnTrackingCode = null;
+      plan.data.returnCarrier = null;
       plan.unflagged = true;
     }
     if (order.returnSolution != null) plan.data.returnSolution = null;
@@ -393,11 +398,12 @@ export function planTiktokReturnUpdate(
   );
 
   const refund = alive.reduce((s, ro) => s + tiktokRefundOf(ro), 0);
-  const tracking =
+  // Yêu cầu còn sống mới nhất CÓ mã vận đơn hoàn — lấy cả tên hãng sàn ghi trên chính yêu cầu đó.
+  const trackingSource =
     [...alive]
       .sort((a, b) => toMs(b.update_time) - toMs(a.update_time))
-      .map((ro) => ro.return_tracking_number?.trim())
-      .find(Boolean) ?? null;
+      .find((ro) => ro.return_tracking_number?.trim()) ?? null;
+  const tracking = trackingSource?.return_tracking_number?.trim() ?? null;
   const requestedMs = Math.min(...alive.map((ro) => toMs(ro.create_time) || nowMs));
 
   const finishedBeforeSeen = opts.historical === true && isTiktokReturnDelivered(status);
@@ -409,13 +415,21 @@ export function planTiktokReturnUpdate(
     plan.data.returnStatus = ReturnStatus.NONE;
     plan.data.returnRequestedAt = null;
     plan.data.returnTrackingCode = null;
+    plan.data.returnCarrier = null;
     plan.unflagged = true;
   } else if (order.returnStatus === ReturnStatus.AWAITING && !order.returnRequestedAt && requestedMs) {
     plan.data.returnRequestedAt = new Date(requestedMs);
   }
-  if (!refundOnly && tracking && tracking !== order.returnTrackingCode) {
-    plan.data.returnTrackingCode = tracking;
-    plan.trackingSaved = true;
+  if (!refundOnly && tracking) {
+    // Hãng chiều hoàn đi cùng mã vận đơn hoàn (lib/return-carrier.ts); đơn cũ đã có mã mà chưa có hãng thì điền nốt.
+    const leg = returnLegCarrierOf({ providerName: trackingSource?.return_provider_name, trackingCode: tracking });
+    if (tracking !== order.returnTrackingCode) {
+      plan.data.returnTrackingCode = tracking;
+      plan.data.returnCarrier = leg;
+      plan.trackingSaved = true;
+    } else if (order.returnCarrier !== undefined && order.returnCarrier !== leg) {
+      plan.data.returnCarrier = leg;
+    }
   }
 
   if (solution !== (order.returnSolution ?? null)) plan.data.returnSolution = solution;
@@ -597,6 +611,7 @@ const RETURN_ORDER_SELECT = {
   returnStatus: true,
   returnRequestedAt: true,
   returnTrackingCode: true,
+  returnCarrier: true,
   returnSolution: true,
   platformRefundAmount: true,
   platformReturnStatus: true,
@@ -698,6 +713,7 @@ async function applyTiktokReturnGroups(
         returnStatus: order.returnStatus,
         returnRequestedAt: order.returnRequestedAt,
         returnTrackingCode: order.returnTrackingCode,
+        returnCarrier: order.returnCarrier,
         returnSolution: order.returnSolution,
         platformRefundAmount: Number(order.platformRefundAmount),
         platformReturnStatus: order.platformReturnStatus,

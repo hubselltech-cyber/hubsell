@@ -16,7 +16,7 @@ import { ChannelName, ShippingDisputeStatus, ShippingStatus } from "@prisma/clie
 import { DISCONNECT_REASON } from "../channel-disconnect";
 import { prisma } from "../../lib/prisma";
 import { AUTH_REJECT_RESET, recordRefreshFailure } from "../auth-loss";
-import { carrierFromName } from "../../services/shipping";
+import { carrierFromName, carrierToWrite } from "../../services/shipping";
 import { backfillOrderItemImagesTx } from "../order-item-images";
 import {
   decimalDiffers,
@@ -738,8 +738,9 @@ export function planTiktokOrderUpdate(
   if (f.packageId && (always || existing.platformPackageId !== f.packageId)) data.platformPackageId = f.packageId;
   // Mốc GIAO THÀNH CÔNG ghi MỘT lần (Kiểm toán phí sàn rổ #3 đếm từ đây).
   if (f.deliveredAt && !existing.deliveredAt) data.deliveredAt = f.deliveredAt;
-  // Chỉ điền hãng khi đang trống — không ghi đè lựa chọn tay của kho.
-  if (f.carrier && !existing.carrier) data.carrier = f.carrier;
+  // Điền hãng khi đang trống, sửa khi đang kẹt ở "Hãng khác" — không đè một hãng cụ thể (carrierToWrite).
+  const nextCarrier = carrierToWrite(existing.carrier, f.carrier);
+  if (nextCarrier) data.carrier = nextCarrier;
   // Tên hãng NGUYÊN VĂN là dữ kiện sàn (nguồn bắt hỏa tốc) — ghi khi khác.
   if (f.carrierName && (always || existing.shippingCarrierName !== f.carrierName)) {
     data.shippingCarrierName = f.carrierName;

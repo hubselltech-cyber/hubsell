@@ -9,7 +9,7 @@
 // ghi tên hãng biết được xuống DB. Đơn vẫn chưa rõ thì máy chờ lượt sau.
 // ============================================================
 
-import { ShippingStatus, type Carrier, type Channel } from "@prisma/client";
+import { Carrier, ShippingStatus, type Channel } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { isCarrierUnknown } from "../../lib/auto-arrange";
 import { carrierFromName } from "../../services/shipping";
@@ -94,7 +94,8 @@ export async function refreshShopeeCarrierNames(
   result.samples = [...samples];
 
   // Hãng sàn đã gán = dữ kiện sàn, ghi như luồng đồng bộ (planShopeeOrderUpdate);
-  // enum hãng chỉ điền khi trống (không đè lựa chọn tay của kho).
+  // enum hãng chỉ điền khi trống hoặc đang là "Hãng khác" (cùng luật carrierToWrite ở services/shipping.ts) —
+  // không đè một hãng cụ thể đang lưu.
   for (const [name, ids] of byCarrier) {
     await prisma.order.updateMany({
       where: { id: { in: ids }, shippingStatus: ShippingStatus.PENDING },
@@ -102,7 +103,10 @@ export async function refreshShopeeCarrierNames(
     });
     const carrier: Carrier | null = carrierFromName(name);
     if (carrier) {
-      await prisma.order.updateMany({ where: { id: { in: ids }, carrier: null }, data: { carrier } });
+      await prisma.order.updateMany({
+        where: { id: { in: ids }, OR: [{ carrier: null }, ...(carrier !== Carrier.KHAC ? [{ carrier: Carrier.KHAC }] : [])] },
+        data: { carrier },
+      });
     }
   }
   // Kênh khách chọn chỉ là tên TẠM: chỉ ghi khi ô tên còn trống / chữ giữ chỗ (lượt

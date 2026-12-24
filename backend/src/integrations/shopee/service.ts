@@ -29,7 +29,7 @@ import {
   syncWriteAlways,
   type OrderUpsertOutcome,
 } from "../order-sync-write";
-import { carrierFromName } from "../../services/shipping";
+import { carrierFromName, carrierToWrite } from "../../services/shipping";
 import {
   deductStockTx,
   hasLeftWarehouse,
@@ -934,8 +934,9 @@ export function planShopeeOrderUpdate(
   // #3 đếm "quá hạn sàn chưa trả tiền" từ mốc này); correctedDeliveredAt trả
   // null khi mốc đang có đã đúng.
   if (deliveredAt) data.deliveredAt = deliveredAt;
-  // Chỉ điền hãng khi đang trống — không ghi đè lựa chọn tay của kho.
-  if (carrier && !existing.carrier) data.carrier = carrier;
+  // Điền hãng khi đang trống, sửa khi đang kẹt ở "Hãng khác" — không đè một hãng cụ thể (carrierToWrite).
+  const nextCarrier = carrierToWrite(existing.carrier, carrier);
+  if (nextCarrier) data.carrier = nextCarrier;
   // Tên hãng NGUYÊN VĂN là dữ kiện sàn (nguồn bắt hỏa tốc) — ghi khi khác.
   if (order.shipping_carrier && (always || existing.shippingCarrierName !== order.shipping_carrier)) {
     data.shippingCarrierName = order.shipping_carrier;

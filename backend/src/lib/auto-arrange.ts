@@ -6,8 +6,11 @@
 // đúng một lý do để log đếm được.
 // ============================================================
 
-import { isExpressShipping } from "../services/shipping";
+import { isCarrierUnknown, isExpressShipping } from "../services/shipping";
 import { isNotReadyError } from "../services/fulfillment/types";
+
+// Luật "chưa rõ hãng" nằm cạnh carrierFromName (services/shipping.ts) — nơi gọi cũ vẫn lấy từ đây.
+export { isCarrierUnknown };
 
 export const AUTO_ARRANGE_STREAM = "auto-arrange";
 export const AUTO_ARRANGE_SHADOW_STREAM = "auto-arrange-shadow";
@@ -52,19 +55,6 @@ export interface SelectOptions {
    * (carrierNameRequired). Không truyền = như trước 09/11 (đơn không tên vẫn đem đi).
    */
   requireCarrierName?: boolean;
-}
-
-/**
- * Chữ Shopee ghi vào shipping_carrier khi CHƯA gán hãng ("Đang Điều Phối ĐVVC",
- * thấy trên prod 09/11/2026) — coi như chưa có tên.
- */
-const CARRIER_PENDING_KEYWORDS = ["điều phối", "dieu phoi"] as const;
-
-/** Chưa biết hãng: tên trống hoặc là chữ giữ chỗ "đang điều phối". */
-export function isCarrierUnknown(name?: string | null): boolean {
-  const s = (name ?? "").trim().toLowerCase();
-  if (!s) return true;
-  return CARRIER_PENDING_KEYWORDS.some((k) => s.includes(k));
 }
 
 /**

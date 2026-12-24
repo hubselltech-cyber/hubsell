@@ -18,6 +18,10 @@ export const CARRIER_LABEL: Record<Carrier, string> = {
   VIETTEL_POST: "Viettel Post",
   NINJA_VAN: "Ninja Van",
   BEST: "BEST Express",
+  VNPOST: "VNPost (Bưu điện Việt Nam)",
+  AHAMOVE: "Ahamove",
+  BE: "beDelivery",
+  XANH_SM: "Xanh SM",
   KHAC: "Hãng khác",
 };
 
@@ -30,14 +34,33 @@ const CARRIERS_BY_CHANNEL: Record<ChannelName, Carrier[]> = {
 };
 
 /**
+ * Chữ Shopee ghi vào shipping_carrier khi CHƯA gán hãng ("Đang Điều Phối ĐVVC",
+ * thấy trên prod 09/11/2026) — coi như chưa có tên.
+ */
+const CARRIER_PENDING_KEYWORDS = ["điều phối", "dieu phoi"] as const;
+
+/** Chưa biết hãng: tên trống hoặc là chữ giữ chỗ "đang điều phối". */
+export function isCarrierUnknown(name?: string | null): boolean {
+  const s = (name ?? "").trim().toLowerCase();
+  if (!s) return true;
+  return CARRIER_PENDING_KEYWORDS.some((k) => s.includes(k));
+}
+
+/**
  * Đoán enum Carrier từ TÊN HÃNG dạng chữ mà sàn trả về (Shopee shipping_carrier
  * "SPX Express", Lazada shipment_provider "Ninja Van VN"...). Khớp lỏng theo
  * chuỗi con vì mỗi sàn/mỗi nước viết một kiểu; không nhận ra thì KHAC — thà
  * nhãn chung còn hơn null làm bộ lọc theo hãng bỏ sót đơn.
+ *
+ * Chưa có tên / còn là chữ giữ chỗ "Đang Điều Phối ĐVVC" → null (CHƯA RÕ, không phải "Hãng khác").
+ *
+ * 24/12/2026 — enum Carrier đã có VNPOST / AHAMOVE / BE / XANH_SM nhưng hàm này CHƯA trả bốn hãng đó (lượt 1):
+ * giá trị enum mới chỉ được ghi xuống `Order.carrier` sau khi MỌI máy chủ + tab web đã chạy bản biết enum mới —
+ * bản cũ đọc phải giá trị lạ là lỗi. Lượt 2 mới bật (docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md mục 23.5).
  */
 export function carrierFromName(name?: string | null): Carrier | null {
+  if (isCarrierUnknown(name)) return null;
   const s = (name ?? "").toLowerCase();
-  if (!s.trim()) return null;
   if (s.includes("spx") || s.includes("shopee xpress") || s.includes("shopee express"))
     return Carrier.SPX;
   if (s.includes("ghtk") || s.includes("tiết kiệm") || s.includes("tiet kiem"))
@@ -50,6 +73,21 @@ export function carrierFromName(name?: string | null): Carrier | null {
   if (s.includes("ninja")) return Carrier.NINJA_VAN;
   if (s.includes("best")) return Carrier.BEST;
   return Carrier.KHAC;
+}
+
+/**
+ * Hãng ghi xuống đơn ở lượt đồng bộ: `incoming` = hãng nhận từ tên sàn vừa trả, `existing` = hãng đang lưu.
+ * Trả hãng cần ghi, hoặc undefined = giữ nguyên.
+ *   · Đang trống → điền.
+ *   · Đang là "Hãng khác" mà sàn nay trả tên của một hãng nhận ra được → sửa lại. Trước 24/12/2026 hãng chỉ ghi
+ *     MỘT lần, nên đơn Shopee về lúc tên còn là "Đang Điều Phối ĐVVC" bị kẹt ở "Hãng khác" dù sau đó sàn đã báo
+ *     "SPX Express" (thấy trên production 24/12/2026).
+ *   · Đang là một hãng cụ thể → không đè.
+ */
+export function carrierToWrite(existing: Carrier | null, incoming: Carrier | null): Carrier | undefined {
+  if (!incoming || incoming === existing) return undefined;
+  if (!existing) return incoming;
+  return existing === Carrier.KHAC ? incoming : undefined;
 }
 
 /**

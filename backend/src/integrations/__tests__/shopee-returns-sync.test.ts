@@ -58,6 +58,8 @@ describe("planReturnUpdate — gắn cờ", () => {
     expect(plan.data.returnRequestedAt).toEqual(new Date((NOW_SEC - 3600) * 1000));
     expect(plan.data.returnTrackingCode).toBe("SPXVN123");
     expect(plan.trackingSaved).toBe(true);
+    // Hãng chiều hoàn đi cùng mã (24/12/2026): Shopee không trả tên hãng → nhận theo dạng mã.
+    expect(plan.data.returnCarrier).toBe("SPX");
   });
 
   it("nhiều yêu cầu: mốc lấy yêu cầu SỚM nhất còn sống, tracking lấy yêu cầu MỚI nhất có mã", () => {

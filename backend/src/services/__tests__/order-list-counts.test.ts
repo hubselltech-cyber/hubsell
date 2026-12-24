@@ -48,6 +48,11 @@ describe("foldOrderListCounts", () => {
       VIETTEL_POST: 0,
       NINJA_VAN: 0,
       BEST: 0,
+      // Bốn hãng thêm 24/12/2026 (enum Carrier) — hãng nào cũng có ô, không đơn = 0.
+      VNPOST: 0,
+      AHAMOVE: 0,
+      BE: 0,
+      XANH_SM: 0,
       KHAC: 0,
     });
   });

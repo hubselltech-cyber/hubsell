@@ -171,6 +171,8 @@ export default function WarehouseReturnsPage() {
     useState<ChannelFilterValue>(ALL_CHANNELS);
   /** Đơn vị vận chuyển đang lọc: "" = mọi hãng. Thu hẹp cả thẻ, chip lẫn danh sách (như lọc gian). */
   const [carrier, setCarrier] = useState("");
+  /** Hãng CHIỀU HOÀN đang lọc (hãng đang chở kiện về — hay khác hãng chiều đi): "" = mọi hãng. */
+  const [returnCarrier, setReturnCarrier] = useState("");
   /** Lọc theo ngày sàn báo hoàn; null = toàn bộ thời gian (mặc định — đơn chờ về có thể rất cũ). */
   const [range, setRange] = useState<DateRange | null>(null);
   /** Sắp theo ngày sàn báo hoàn: false = cũ → mới (chờ lâu nhất trước, mặc định). */
@@ -218,6 +220,7 @@ export default function WarehouseReturnsPage() {
       status: statusFilter || undefined,
       ship: ship || undefined,
       carrier: carrier || undefined,
+      returnCarrier: returnCarrier || undefined,
       search: debounced || undefined,
       channel: channelFilterToQuery(channelFilter),
       range: rangeToQuery(range ?? undefined),
@@ -230,6 +233,7 @@ export default function WarehouseReturnsPage() {
         status: statusFilter || undefined,
         ship: ship || undefined,
         carrier: carrier || undefined,
+        returnCarrier: returnCarrier || undefined,
         search: debounced || undefined,
         channel: channelFilter,
         range,
@@ -253,6 +257,7 @@ export default function WarehouseReturnsPage() {
     statusFilter,
     ship,
     carrier,
+    returnCarrier,
     debounced,
     channelFilter,
     rangeToQuery(range ?? undefined),
@@ -430,6 +435,7 @@ export default function WarehouseReturnsPage() {
     Boolean(statusFilter) ||
     Boolean(ship) ||
     Boolean(carrier) ||
+    Boolean(returnCarrier) ||
     Boolean(search.trim()) ||
     Boolean(channelFilter.channelName) ||
     range !== null;
@@ -521,7 +527,7 @@ export default function WarehouseReturnsPage() {
           </p>
         )}
 
-        {/* ===== CHIP LỌC TRẠNG THÁI VẬN CHUYỂN (trái) + lọc hãng vận chuyển + lọc gian + ô tìm (phải) ===== */}
+        {/* ===== CHIP LỌC TRẠNG THÁI VẬN CHUYỂN (trái) + lọc hãng chiều đi / chiều hoàn + lọc gian + ô tìm (phải) ===== */}
         <div className="flex flex-wrap items-center gap-2">
           <ReturnShippingChips
             value={ship}
@@ -532,16 +538,26 @@ export default function WarehouseReturnsPage() {
             counts={returnsQ.data?.shippingCounts ?? {}}
           />
 
-          {/* Ba ô bên phải đi thành MỘT khối: thiếu chỗ thì cả khối xuống dòng và dồn phải — không để ô tìm
+          {/* Bốn ô bên phải đi thành MỘT khối: thiếu chỗ thì cả khối xuống dòng và dồn phải — không để ô tìm
               rơi một mình sang trái. min-w-0: màn hẹp thì ô lọc hãng co TÊN hãng bằng "…", con số không khuất. */}
           <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:ml-auto sm:w-auto sm:max-w-full sm:justify-end">
             <ReturnCarrierFilter
+              direction="outbound"
               value={carrier}
               onChange={(next) => {
                 setCarrier(next);
                 setPage(1);
               }}
               counts={returnsQ.data?.carrierCounts}
+            />
+            <ReturnCarrierFilter
+              direction="return"
+              value={returnCarrier}
+              onChange={(next) => {
+                setReturnCarrier(next);
+                setPage(1);
+              }}
+              counts={returnsQ.data?.returnCarrierCounts}
             />
             <ChannelFilter
               value={channelFilter}
@@ -733,8 +749,14 @@ export default function WarehouseReturnsPage() {
                                 bằng mắt là so với dòng này */}
                             {o.returnTrackingCode &&
                               o.returnTrackingCode !== o.trackingCode && (
-                                <p className={cn(TEXT_SUB, "font-mono text-indigo-700")}>
-                                  Hoàn: {o.returnTrackingCode}
+                                // Thang blue, không indigo: indigo chưa được lật ở giao diện tối (chữ chìm vào nền).
+                                <p className={cn(TEXT_SUB, "font-mono text-blue-700")}>
+                                  {/* Kiện trả đi hãng KHÁC hãng chiều đi thì nêu tên hãng — đó là hãng shop phải đòi kiện. */}
+                                  Hoàn
+                                  {o.returnLegCarrier && o.returnLegCarrier !== o.carrier && (
+                                    <span className="font-sans font-semibold"> {carrierShort(o.returnLegCarrier)}</span>
+                                  )}
+                                  : {o.returnTrackingCode}
                                 </p>
                               )}
                           </TableCell>

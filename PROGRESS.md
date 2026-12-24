@@ -6,6 +6,18 @@
 
 ---
 
+## Phiên 24/12 (2) — Đối soát đơn hoàn: "Hãng khác" là hãng gì + ô lọc hãng CHIỀU HOÀN — lượt 1 push 24/12, lượt 2 (bật nhận 4 tên hãng mới) CHƯA push
+
+Anh khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: đơn đi một hãng, kiện hoàn mang mã khác và có thể đi hãng khác. Chi tiết + bảng số: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 23.
+
+- **Số thật (production, chỉ đọc bằng mẫu 1–3 % bảng đơn, không quét cả bảng):** "Hãng khác" ≈ 0,7 % số đơn; 87 % trong đó là beDelivery, Ahamove, Xanh SM, VNPost. Đơn anh khoanh là VNPost Nhanh. Khoảng 14 % kiện khách trả của TikTok đi Viettel Post dù chiều giao là J&T; Shopee giao GHN / Ahamove thì kiện trả về bằng SPX.
+- **Lỗi tìm ra khi rà:** hãng chỉ ghi một lần → đơn Shopee về lúc tên còn là "Đang Điều Phối ĐVVC" kẹt ở Hãng khác dù sau đó sàn báo SPX Express. Đã sửa (`carrierToWrite`).
+- **Đã dựng:** 4 hãng mới trong enum `Carrier` (`VNPOST`, `AHAMOVE`, `BE`, `XANH_SM`); cột `Order.returnCarrier` (lượt quét đơn hoàn ghi cùng mã vận đơn hoàn — tên hãng TikTok trả, không có thì theo dạng mã); `GET /api/warehouse/returns?returnCarrier=` + `returnCarrierCounts`, không thêm câu truy vấn; web hai ô lọc "Chiều đi:" / "Chiều hoàn:", cột Vận chuyển nêu tên hãng hoàn khi khác hãng đi; nhãn 4 hãng trên app (đi bản build sau); script điền bù `backend/scripts/carrier-backfill.ts` (mặc định chỉ xem).
+- **Đã kiểm:** 563 / 563 test của 34 tệp có nhắc tới hãng (gồm bảng chéo trên Postgres thật); `tsc` ba nơi sạch; `npm run build` web qua; soi local 320 → 1920 px, sáng + tối.
+- **Chưa kiểm:** tên hãng TikTok trả trong `return_provider_name` trên gian thật; Shopee có trả tên hãng chiều hoàn không; `EXPLAIN` production.
+- **Đi hai lượt (mục 23.5; anh: "Dọn dẹp, commit và push phần này lên"):** giá trị enum mới không được ghi xuống `Order.carrier` khi còn bản cũ đang chạy — web Render bản cũ đọc phải là Prisma ném lỗi, tab web bản cũ thì sập trang. Lượt 1 = mọi thứ trừ đoạn nhận 4 tên hãng mới trong `carrierFromName`; lượt 2 = bật đoạn đó (mã đang là phần sửa chưa commit của `services/shipping.ts` + test), push ít nhất một ngày sau, giờ vắng.
+- **Còn lại:** lượt 2; chạy `carrier-backfill.ts` trên production ngoài giờ bán (chưa chạy thì đơn hoàn cũ nằm ở "Chưa rõ hãng" của ô Chiều hoàn, đơn "Khác" cũ chưa đổi); anh nhận xét cách hiện (hai ô lọc, chỉ hiện hãng có đơn).
+
 ## Phiên 24/12 (1) — Rà 3 thư có hạn chót (TikTok OAuth, TikTok GMV Max API, MISA thuế GTGT) + cảnh báo Cloudflare Workers
 
 Chỉ đọc mã và thư, KHÔNG sửa mã, không gửi / bỏ cờ thư nào.
@@ -61,7 +73,10 @@ Chỉ đọc mã và thư, KHÔNG sửa mã, không gửi / bỏ cờ thư nào.
 - Không thêm câu truy vấn: thêm chiều hãng vào câu gom theo tình trạng + lượt đọc đơn Chờ hàng về ([return-carrier.ts](backend/src/lib/return-carrier.ts)).
 - Sửa kèm bố cục: ba ô bên phải (hãng · sàn · ô tìm) đi thành một khối, thiếu chỗ thì cả khối xuống dòng — không còn cảnh ô tìm rơi một mình sang trái.
 - Kiểm: test HTTP trên Postgres thật đi mọi tổ hợp thẻ × chip × hãng ([warehouse-returns-carrier-db.test.ts](backend/src/routes/__tests__/warehouse-returns-carrier-db.test.ts)), 26 / 26 đạt; `tsc` hai bên + eslint web sạch; soi local 320 → 1920 px, sáng + tối.
-- ❌ Chưa kiểm: số thật + `EXPLAIN` trên production (không đo trong giờ bán), `npm run build`, Safari / Firefox / cảm ứng. App mobile chưa đụng.
+- **Anh: "Em push phần bộ lọc lên nhé" → push 14:42, `/health` = `73bc2dfd` lúc 14:44, web lên ~14:45.** Trước khi push: chỉ một commit đi kèm; bản đã commit kiểm kiểu sạch trên cây riêng (máy chủ + web), `npm run build` web qua. Database lúc 14:41 còn ấm (Read IOPS 900–2.000, IOwait 25–40 %) → em báo có thể nghẽn vài phút, anh chốt "Push ngay".
+- Sau deploy (soi tới 14:48): KHÔNG nghẽn — Read IOPS đỉnh ~2.000 rồi về ~1.600 (trần ~3.200), các API của trang 0,2–0,75 giây. Chưa đọc log Render đếm `P2028`.
+- Soi production tài khoản Chủ Shop Hubsell (570 đơn hoàn): SPX 366 · J&T 166 · GHN 18 · Hãng khác 16 · Viettel Post 2 · BEST 2, cộng đủ 570, không có đơn chưa rõ hãng; bấm J&T → bảng 166 đơn, năm thẻ 8 / 1 / 3 / 2 / 155; `GET /api/warehouse/returns` 262–890 ms.
+- ❌ Chưa kiểm: `EXPLAIN` câu gom trên production, số đơn chưa rõ hãng toàn hệ thống (không đo trong giờ bán), Safari / Firefox / cảm ứng. App mobile chưa đụng. Mấy dòng ghi chép sau khi push này chưa commit.
 - Chi tiết: [docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md](docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md) mục 22.
 
 ## Phiên 23/12 — Khách kêu app chậm: đo lại, CHẬM THẬT → rà + sửa mọi chỗ đếm kiểu `_count` quan hệ, đã commit ở máy, CHƯA push

@@ -13,6 +13,11 @@ export const CARRIER_META: Record<Carrier, { label: string; short: string }> = {
   VIETTEL_POST: { label: "Viettel Post", short: "VTPost" },
   NINJA_VAN: { label: "Ninja Van", short: "Ninja" },
   BEST: { label: "BEST Express", short: "BEST" },
+  // 24/12/2026 — bốn hãng tách khỏi "Hãng khác" (docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md mục 23).
+  VNPOST: { label: "VNPost (Bưu điện Việt Nam)", short: "VNPost" },
+  AHAMOVE: { label: "Ahamove", short: "Ahamove" },
+  BE: { label: "beDelivery", short: "be" },
+  XANH_SM: { label: "Xanh SM", short: "Xanh SM" },
   KHAC: { label: "Hãng khác / shop tự giao", short: "Khác" },
 };
 
@@ -37,11 +42,14 @@ export const CARRIER_OPTIONS: { value: Carrier | typeof EXPRESS_FILTER_VALUE; la
  */
 export const CARRIER_NONE_OPTION = { value: "NONE", label: "Chưa rõ hãng" } as const;
 
-/** Nhãn an toàn cho đơn chưa được gán hãng vận chuyển. */
+/**
+ * Nhãn an toàn cho đơn chưa được gán hãng vận chuyển. Mã hãng trang này chưa biết (máy chủ thêm hãng trong lúc
+ * tab còn mở bản cũ) thì hiện nguyên mã — không được làm sập cả bảng.
+ */
 export function carrierLabel(carrier: Carrier | null): string {
-  return carrier ? CARRIER_META[carrier].label : "Chưa gán";
+  return carrier ? (CARRIER_META[carrier]?.label ?? carrier) : "Chưa gán";
 }
 
 export function carrierShort(carrier: Carrier | null): string {
-  return carrier ? CARRIER_META[carrier].short : "—";
+  return carrier ? (CARRIER_META[carrier]?.short ?? carrier) : "—";
 }
