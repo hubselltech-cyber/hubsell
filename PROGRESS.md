@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 24/12 (2) — Đối soát đơn hoàn: "Hãng khác" là hãng gì + ô lọc hãng CHIỀU HOÀN — ✅ lượt 1 LIVE `223b99e0` 14:36 24/12; ✅ điền bù hãng chiều hoàn đơn cũ ĐÃ CHẠY 14:45–14:52 24/12; ⏳ lượt 2 (bật nhận 4 tên hãng mới) CHƯA push
+## Phiên 24/12 (2) — Đối soát đơn hoàn: "Hãng khác" là hãng gì + ô lọc hãng CHIỀU HOÀN — ✅ lượt 1 LIVE `223b99e0` 14:36 24/12; ✅ điền bù hãng chiều hoàn đơn cũ ĐÃ CHẠY 14:45–14:52; ✅ lượt 2 LIVE `5ca0b2b3` 15:00 24/12 + đơn hoàn "Khác" cũ đã đổi sang hãng mới
 
 Anh khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: đơn đi một hãng, kiện hoàn mang mã khác và có thể đi hãng khác. Chi tiết + bảng số: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 23.
 
@@ -18,7 +18,8 @@ Anh khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: đơn đi m�
 - **Đi hai lượt (mục 23.5; anh: "Dọn dẹp, commit và push phần này lên"):** giá trị enum mới không được ghi xuống `Order.carrier` khi còn bản cũ đang chạy — web Render bản cũ đọc phải là Prisma ném lỗi, tab web bản cũ thì sập trang. Lượt 1 = mọi thứ trừ đoạn nhận 4 tên hãng mới trong `carrierFromName`; lượt 2 = bật đoạn đó (mã đang là phần sửa chưa commit của `services/shipping.ts` + test), push ít nhất một ngày sau, giờ vắng.
 - **★ Lượt 1 LÊN PROD 14:36 24/12 — commit `223b99e0` (docs 23.6):** push 14:33, web mới 14:35, `/health` 14:36. Sau deploy: enum đủ 12 giá trị, cột `returnCarrier` có, 0 phiên chờ khóa, IOPS / CPU như trước lúc push, API đơn hoàn ~240 ms. Gian của anh: 413 / 563 đơn hoàn có mã hoàn mà chưa có hãng chiều hoàn (chờ điền bù). ❌ chưa nhìn số thật trên giao diện một gian có đơn hoàn (Chrome đang ở tài khoản điều hành), chưa đọc log Render.
 - **★ Điền bù đơn cũ ĐÃ CHẠY trên production 14:45–14:52 24/12 (anh: "Chạy hết đi em"; docs 23.7):** Render Shell worker, `carrier-backfill.ts --moi-gian --nghi-ms 500 --apply`, ≈ 6,5 phút, thoát mã 0. Hãng chiều hoàn ghi cho 34.762 đơn ở 423 / 572 gian (J&T 25.488 · SPX 4.932 · Viettel Post 3.593 · GHN 435 · Hãng khác 294 · VNPost 20); 21 đơn chiều đi kẹt Hãng khác được sửa về SPX / GHN. Không tính lại sổ (trigger không theo dõi hai cột). Read IOPS chạm trần khoảng một phút lúc bắt đầu rồi về 800–2.300; không nghẽn. Ba gian của anh: không còn đơn có mã hoàn mà thiếu hãng. Thấy thêm hai tên viết tắt "VTP / VNP - Hàng Cồng Kềnh" → đã thêm vào mã lượt 2.
-- **Còn lại:** lượt 2 (mã ở cây làm việc, chưa commit) rồi chạy điền bù phạm vi `tat-ca` cho đơn "Khác" cũ, ngoài giờ bán; anh nhận xét cách hiện (hai ô lọc, chỉ hiện hãng có đơn).
+- **★ Lượt 2 LÊN PROD 15:00 24/12 — commit `5ca0b2b3` (anh: "Push ngay"; docs 23.8):** bật nhận VNPost / Ahamove / beDelivery / Xanh SM theo tên + hai tên viết tắt "VNP / VTP - Hàng Cồng Kềnh". Push 14:58, worker live 14:59, web trước 15:00. Rồi chạy điền bù lần hai (15:02–15:08, phạm vi đơn hoàn): 148 đơn hoàn "Khác" cũ ở 40 gian đổi sang đúng hãng (Ahamove 63 · Xanh SM 28 · beDelivery 26 · VNPost 24 · Viettel Post 7). Đơn anh khoanh lúc đầu (`EA349255004VN`) giờ là VNPost. Rủi ro còn lại đã báo anh: tab web mở từ trước 14:35 gặp đơn mang hãng mới sẽ báo lỗi tới khi tải lại.
+- **Còn lại:** đơn KHÔNG hoàn đang "Khác" từ trước — chạy `carrier-backfill.ts --pham-vi tat-ca` ngoài giờ bán; anh nhận xét cách hiện (hai ô lọc, chỉ hiện hãng có đơn).
 
 ## Phiên 24/12 (1) — Rà 3 thư có hạn chót (TikTok OAuth, TikTok GMV Max API, MISA thuế GTGT) + cảnh báo Cloudflare Workers
 
