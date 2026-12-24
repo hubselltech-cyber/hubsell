@@ -2,7 +2,7 @@
 
 > Tệp HIỆN TRẠNG ngắn của tính năng. Số đo trên gian thật, API ba sàn, đối thủ, lý do từng quyết định: [FLASH-SALE-TU-DONG-KHAO-SAT.md](FLASH-SALE-TU-DONG-KHAO-SAT.md).
 >
-> **Dựng 23–24/12/2026 theo mô hình CHIẾN DỊCH MỘT KHUNG GIỜ; commit 24/12 tối (anh: "Dọn dẹp, commit và push lên nhé"). Trên production mặc định CHẠY THỬ: tính và ghi lại từng đợt, KHÔNG gửi lệnh ghi lên sàn cho tới khi đặt `FLASH_SALE_MODE=live` cho worker (⛔ em không tự bật). Phép thử sát giờ trên gian nhà đã xong (mục 0), tham số chốt theo số đo (mục 2), kết quả từng đợt ở mục 7b.**
+> **Dựng 23–24/12/2026 theo mô hình CHIẾN DỊCH MỘT KHUNG GIỜ; LIVE `df5c5c09` 22:27 24/12/2026 (anh: "Dọn dẹp, commit và push lên nhé"). Trên production đang CHẠY THỬ: tính và ghi lại từng đợt, KHÔNG gửi lệnh ghi lên sàn cho tới khi đặt `FLASH_SALE_MODE=live` cho worker (⛔ em không tự bật). Phép thử sát giờ trên gian nhà đã xong (mục 0), tham số chốt theo số đo (mục 2), kết quả từng đợt ở mục 7b.**
 > Anh Trung 23/12 tối: "Chia thiết kế, phần nào làm được trước thì làm còn các phần phải đợi kết quả đo thì làm sau. Làm trên local, code gọn gàng sạch sẽ, bao quát chuẩn, tuân thủ mô hình tree, đặc biệt chú trọng tới vấn đề mô hình lớn để tránh vì một vấn đề mà sập cả app".
 
 ## 0. Phép thử sát giờ trên gian nhà — ĐÃ XONG 24/12/2026, không còn việc treo trên production
@@ -195,7 +195,7 @@ Bản dựng đầu (23/12 sáng: bật công tắc theo gian, chạy mãi, ba t
 1. Xem bản local mới; nói có / không với công tắc "Lặp lại mỗi ngày" và cách xử lý ngày sale (chiến dịch ngày thường tự nghỉ, tạo riêng cho khung ngày sale).
 2. Lazada: tab "chưa mở" hay ẩn hẳn như hiện giờ.
 3. TikTok: bật scope Promotion Modify (việc trên tài khoản Partner Center của anh).
-4. Lên production: commit + push (có BỐN migration, chỉ thêm cột có mặc định + bảng mới; đã chạy thử cả bốn trên DB local trong một giao dịch rồi hoàn tác) → mặc định chạy thử → soi → đặt `FLASH_SALE_MODE=live` cho worker.
+4. ~~Lên production~~ — LIVE `df5c5c09` 22:27 24/12/2026: worker áp cả BỐN migration trong một giây (22:26:43), web lên 22:27; worker ghi "[Flash-sale] BẬT — chế độ chạy thử"; trang mở được trên app.hubsell.vn (tài khoản Chủ Shop Hubsell: 2 gian Shopee, 3 gian TikTok, chưa có chiến dịch); 5 phút sau deploy không có lỗi `P2028` mới, `/health` 0,2 giây. Còn lại: mặc định chạy thử → soi → đặt `FLASH_SALE_MODE=live` cho worker.
 5. App mobile đang chạy sẽ hiện "bán được −6" dạng chữ thường ngay khi máy chủ lên bản này; tô đỏ + phần Flash Sale trên app đi bản build sau.
 6. Chưa làm: báo kết quả từng đợt bằng tiền; gói nào được dùng (hiện mọi gói).
 7. ~~Khách tắt chiến dịch lúc đợt đang chạy~~ — anh chốt 24/12 "Dừng luôn đợt", đã làm ở local (mục 2). Em áp luôn cho XÓA chiến dịch (đợt mất chủ mà vẫn chạy thì khó hiểu) — anh không ưng thì nói, sửa một dòng điều kiện ở `run.ts`.
