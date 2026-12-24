@@ -312,6 +312,13 @@ chuỗi `QUEUE_DATABASE_URL`), gom tín hiệu dồn dập trong 100 ms, listene
 - **Đã kiểm:** tsc backend + frontend sạch; test mới 18 / 18 (`shopee-settlement-skip-db` 15 ca: thêm dấu vết hoàn, tiền hoàn vào muộn gỡ "sàn trả thiếu", sàn trả lệch nhất thời, luồng khác ghi lên đơn; `tiktok-settlement-batch-read-db` 3 ca: thêm bản kê thật chen giữa lô không bị ghi đè); 6 tệp cũ liên quan 79 / 79; bộ rộng xem kết quả ở PROGRESS phiên 24/12.
 - **CHƯA kiểm:** prod (5 việc đo ở 8.13 giữ nguyên; riêng việc 1 chỉ thấy ở lượt có ít nhất một đơn được hỏi). Tỷ lệ đơn Shopee có dấu vết hoàn trên prod (quyết định còn bao nhiêu lượt hỏi mỗi giờ) — chưa đếm.
 
+**8.15. LÊN PROD 24/12/2026 10:20 (anh: "Dọn dẹp, commit và push") — commit `17628bb4`, push 10:19:00.**
+- Trước khi push: `npm run build` backend + `tsc` frontend chạy trên ĐÚNG bản commit (xuất riêng ra thư mục tạm) — bắt được một lỗi mà cây làm việc che mất: mảnh `api.ts` tách bằng `git apply --unidiff-zero` rơi sai chỗ, đã dựng lại từ HEAD. Bộ test rộng: `workers` + `services` + `lib` 2.188 / 2.188; `integrations` 1.971 đạt, 8 đỏ = 7 ca sổ cái / xóa gian đỏ sẵn + `tax-ledger-db` đỏ khi chạy chen (chạy riêng 4 / 4).
+- Render: web `/health` trả `17628bb4` lúc 10:20:53; worker "Deploy live for 17628bb" 10:20. Vercel: `success` (GitHub commit status).
+- **Log worker bản mới, 10:21 → 10:24 (đã thấy chạy với sàn thật, không dòng lỗi đối soát nào):** Shopee vòng đầu đúng thiết kế — hỏi đủ, hầu hết không ghi: 4 gian = 16 đơn ghi, 795 giữ nguyên, 0 không hỏi lại (trước deploy cùng loại dòng là "173 đơn nhận số phí thật (173 đơn giải ngân)": ghi 100 %). TikTok: "20 đơn nhận số phí thật, 1254 giữ nguyên", "0 / 342 giữ nguyên" → cách đọc bằng SQL thô cho đúng kiểu dữ liệu như Prisma (sai kiểu thì mọi đơn đã bị coi là khác). Cảnh báo "N đơn CHƯA cộng được bản kê cũ" có từ trước deploy với mức tương tự (10:19–10:22 máy cũ: 42, 11, 148) — không do bản này, chưa tra gốc.
+- **Nghẽn lúc deploy:** log web có `P2028` 10:20 (2), 10:21 (5), 10:23 (22, dòng cuối 10:23:03), sau đó hết (xem lại 10:25); số đếm trong 50 dòng log hiển thị nên là cận dưới. 10:24 `/health` 0,3 giây.
+- **CHƯA đo (làm từ giờ thứ ba sau deploy, tức sau ~12:30):** 5 việc ở 8.13 — số "không hỏi lại" trong log Shopee, chênh `pg_stat_statements` ≥ 1 giờ, biểu đồ băng thông worker 24–48 giờ (mốc ≈ 236 MB / giờ), `order_ledger_audit` đêm 24/12, Kiểm toán phí sàn.
+
 ## 7. Nhật ký
 
 - 12/10/2026 sáng: lập kế hoạch bản 1 (NOTIFY cho lưới quét); đã bỏ cờ 2 thư
