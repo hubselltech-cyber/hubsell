@@ -54,24 +54,36 @@ export function isCarrierUnknown(name?: string | null): boolean {
  *
  * Chưa có tên / còn là chữ giữ chỗ "Đang Điều Phối ĐVVC" → null (CHƯA RÕ, không phải "Hãng khác").
  *
- * 24/12/2026 — enum Carrier đã có VNPOST / AHAMOVE / BE / XANH_SM nhưng hàm này CHƯA trả bốn hãng đó (lượt 1):
- * giá trị enum mới chỉ được ghi xuống `Order.carrier` sau khi MỌI máy chủ + tab web đã chạy bản biết enum mới —
- * bản cũ đọc phải giá trị lạ là lỗi. Lượt 2 mới bật (docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md mục 23.5).
+ * 24/12/2026 — bốn hãng tách khỏi KHAC theo tên thật trên production (mẫu ~20.000 đơn,
+ * docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md mục 23.1):
+ *   Shopee "VNPost Nhanh" · TikTok "Standard shipping · Vietnam Post"                     → VNPOST
+ *   Shopee "AhaMove", "Ahamove - Trong Ngày" · TikTok "Instant · Ahamove"                 → AHAMOVE
+ *   Shopee "beDelivery - Hỏa Tốc - Ưu Tiên" · TikTok "Instant · BeDelivery"               → BE
+ *   Shopee "Green SM", "Green SM - Hỏa Tốc - Ưu Tiên"                                     → XANH_SM
+ *   Shopee "VNP - Hàng Cồng Kềnh" → VNPOST · "VTP - Hàng Cồng Kềnh" → VIETTEL_POST (tên viết tắt)
+ * VNPost đứng TRƯỚC luật "tiết kiệm" của GHTK: Shopee có kênh "VNPost Tiết Kiệm".
  */
 export function carrierFromName(name?: string | null): Carrier | null {
   if (isCarrierUnknown(name)) return null;
   const s = (name ?? "").toLowerCase();
   if (s.includes("spx") || s.includes("shopee xpress") || s.includes("shopee express"))
     return Carrier.SPX;
+  // "VNP - Hàng Cồng Kềnh" (Shopee) — tên viết tắt, thấy lúc điền bù production 24/12/2026.
+  if (s.includes("vnpost") || s.includes("vn post") || s.includes("vietnam post") || s.includes("bưu điện") || /\bvnp\b/.test(s))
+    return Carrier.VNPOST;
   if (s.includes("ghtk") || s.includes("tiết kiệm") || s.includes("tiet kiem"))
     return Carrier.GHTK;
   if (s.includes("ghn") || s.includes("giao hàng nhanh") || s.includes("giao hang nhanh"))
     return Carrier.GHN;
   if (s.includes("j&t") || s.includes("jnt") || s.includes("j-t") || s.startsWith("jt"))
     return Carrier.JT;
-  if (s.includes("viettel")) return Carrier.VIETTEL_POST;
+  // "VTP - Hàng Cồng Kềnh" (Shopee) — Viettel Post viết tắt, thấy lúc điền bù production 24/12/2026.
+  if (s.includes("viettel") || /\bvtp\b/.test(s)) return Carrier.VIETTEL_POST;
   if (s.includes("ninja")) return Carrier.NINJA_VAN;
   if (s.includes("best")) return Carrier.BEST;
+  if (s.includes("ahamove")) return Carrier.AHAMOVE;
+  if (s.includes("bedelivery") || s.includes("be delivery")) return Carrier.BE;
+  if (s.includes("green sm") || s.includes("xanh sm")) return Carrier.XANH_SM;
   return Carrier.KHAC;
 }
 

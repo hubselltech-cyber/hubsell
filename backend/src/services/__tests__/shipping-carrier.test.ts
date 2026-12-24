@@ -15,11 +15,19 @@ describe("carrierFromName", () => {
       ["Standard shipping · J&T Express", Carrier.JT],
       ["Next-day delivery · BEST Express", Carrier.BEST],
       ["Tủ nhận hàng - Viettel Smartbox", Carrier.VIETTEL_POST],
-      // Lượt 1 (24/12/2026): bốn hãng mới CHƯA được nhận theo tên — vẫn là "Hãng khác" tới lượt 2.
-      ["VNPost Nhanh", Carrier.KHAC],
-      ["Instant · Ahamove", Carrier.KHAC],
-      ["beDelivery - Hỏa Tốc - Ưu Tiên", Carrier.KHAC],
-      ["Green SM", Carrier.KHAC],
+      ["VTP - Hàng Cồng Kềnh", Carrier.VIETTEL_POST],
+      ["VNP - Hàng Cồng Kềnh", Carrier.VNPOST],
+      // Bốn hãng tách khỏi "Hãng khác" 24/12/2026
+      ["VNPost Nhanh", Carrier.VNPOST],
+      ["VNPost Tiết Kiệm", Carrier.VNPOST],
+      ["Standard shipping · Vietnam Post", Carrier.VNPOST],
+      ["AhaMove", Carrier.AHAMOVE],
+      ["Ahamove - Trong Ngày  ", Carrier.AHAMOVE],
+      ["Hỏa tốc · Instant - Ahamove", Carrier.AHAMOVE],
+      ["beDelivery - Hỏa Tốc - Ưu Tiên", Carrier.BE],
+      ["Instant · BeDelivery", Carrier.BE],
+      ["Green SM", Carrier.XANH_SM],
+      ["Green SM - Hỏa Tốc - Ưu Tiên", Carrier.XANH_SM],
       // Vẫn là "Hãng khác": không phải tên một hãng
       ["Điểm nhận hàng", Carrier.KHAC],
       ["Người bán tự vận chuyển (nội tỉnh)", Carrier.KHAC],
@@ -44,6 +52,7 @@ describe("carrierToWrite — hãng ghi xuống đơn ở lượt đồng bộ", 
 
   it("đang kẹt ở Hãng khác mà sàn nay trả tên hãng nhận ra được → sửa lại", () => {
     expect(carrierToWrite(Carrier.KHAC, Carrier.SPX)).toBe(Carrier.SPX);
+    expect(carrierToWrite(Carrier.KHAC, Carrier.VNPOST)).toBe(Carrier.VNPOST);
   });
 
   it("đang là một hãng cụ thể, sàn chưa trả tên, hoặc không đổi → giữ nguyên", () => {
