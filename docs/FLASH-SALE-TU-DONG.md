@@ -37,6 +37,7 @@ Anh 23/12 tối: "Em cứ thử đo trên darkman đi"; 24/12: "Đo lại đi em
 | Khung ngày sale | "khung giờ ngày thường và ngày sale trên sàn có thể khác nhau" — đo 23/12: khác HẲN (khảo sát mục 7.7) |
 | Đưa lên sàn sát giờ | "Có đặt được thời gian lên flash sale để tránh việc lên quá sớm dẫn tới giữ tồn kho dài không" · "Ví dụ lên trước 5 phút hoặc 10 phút" |
 | Tắt chiến dịch lúc đợt đang chạy (24/12) | "Dừng luôn đợt" — tắt hoặc xóa chiến dịch thì Hubsell dừng đợt đang chạy trên sàn; chỉ SỬA chiến dịch thì đợt đang chạy giữ nguyên |
+| Câu ở tab sàn chưa mở (24/12, anh xem bản production) | "Cảnh báo màu vàng kia cứ nói là Sắp ra mắt là được rồi" — không nêu lý do kỹ thuật cho khách; lý do thật ghi ở chú thích `data.ts › PLATFORM_NOTE` |
 | Kho | "Hiện số âm" · "Mọi sản phẩm" · "Làm chung Flash Sale" — Có thể bán hiện số âm cho mọi sản phẩm, số gửi sàn vẫn kẹp 0 |
 
 Đề xuất của em đã dựng vào bản local, **anh chưa nói có / không**: công tắc "Lặp lại mỗi ngày" (mặc định bật — giữ tính tự động, cách các bên khác gọi là "tự động gia hạn"); chiến dịch ngày thường tự nghỉ vào ngày sale, khách tạo / sao chép chiến dịch riêng cho khung ngày sale (Hubsell không tự ghép sang khung khác).

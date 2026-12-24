@@ -318,7 +318,7 @@ router.get(
 router.post(
   "/channels/:id/campaigns",
   withChannel(async (req, channel) => {
-    if (!supported(channel)) throw new CampaignInputError(PLATFORM_NOTE[channel.channelName] ?? "Sàn này chưa hỗ trợ tạo Flash Sale tự động.");
+    if (!supported(channel)) throw new CampaignInputError("Sàn này chưa hỗ trợ tạo Flash Sale tự động.");
     const saved = await saveCampaign(channel, null, (req.body ?? {}) as Record<string, unknown>);
     return { id: saved.id };
   })

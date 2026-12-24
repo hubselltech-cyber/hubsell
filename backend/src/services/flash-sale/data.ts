@@ -16,14 +16,18 @@ import { availableToPush, getSafetyStockDefault, stockSyncOn } from "../../integ
 import { PLATFORM_FEE_RATE } from "../../marketplace/mockMarketplace";
 import { type DiscountMode, type LeafInput, type ProductInput } from "./rules";
 
-/** Sàn đã chạy được tính năng. TikTok / Lazada: xem PLATFORM_NOTE (chưa mở, có lý do cụ thể). */
+/** Sàn đã chạy được tính năng. TikTok / Lazada chưa mở: khách thấy câu ở PLATFORM_NOTE. */
 export const FLASH_SALE_PLATFORMS: ChannelName[] = [ChannelName.SHOPEE];
 
-/** Vì sao một sàn chưa bật được — hiện nguyên văn cho khách, không nói chung chung "sắp có". */
+/**
+ * Câu hiện cho khách ở sàn chưa bật được. Anh Trung 24/12/2026 (xem bản production): "cứ nói là Sắp ra mắt
+ * là được rồi" — KHÔNG nêu lý do kỹ thuật cho khách. Lý do thật, để người làm biết:
+ *   TikTok  cần scope Promotion Modify trên Partner Center, bật xong gian phải kết nối lại.
+ *   Lazada  chưa gọi thử lệnh tạo Flash Sale nào trên gian thật.
+ */
 export const PLATFORM_NOTE: Partial<Record<ChannelName, string>> = {
-  [ChannelName.TIKTOK]:
-    "Chưa mở cho TikTok: sàn yêu cầu thêm quyền Quản lý khuyến mãi, gian phải kết nối lại sau khi Hubsell bật quyền này.",
-  [ChannelName.LAZADA]: "Chưa mở cho Lazada: Hubsell chưa kiểm xong lệnh tạo Flash Sale của Lazada trên gian thật.",
+  [ChannelName.TIKTOK]: "Sắp ra mắt",
+  [ChannelName.LAZADA]: "Sắp ra mắt",
 };
 
 /** id sản phẩm sàn hợp lệ: chỉ chữ số (Shopee / TikTok / Lazada đều là số) — chặn ký tự lọt vào câu tra. */
