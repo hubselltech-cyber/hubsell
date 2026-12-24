@@ -10,7 +10,7 @@
 //      là NGUỒN SỰ THẬT tiền về ví — bucket phí chỉ phục vụ cột hiển thị,
 //      lệch phân loại không làm sai dòng tiền.
 //
-// Idempotent: escrow là ảnh chụp cuối cùng của sàn, chạy lặp ghi đè cùng bộ số.
+// Idempotent: escrow là ảnh chụp cuối cùng của sàn, chạy lặp ra cùng bộ số — số không đổi thì không ghi.
 // ============================================================
 
 import type { Channel } from "@prisma/client";
@@ -33,11 +33,18 @@ const MAX_PAGES = 200; // chốt chặn phân trang vô tận (quota 10k call/ng
 export interface SyncShopeeSettlementsOptions {
   /** Quét đơn giải ngân trong bao nhiêu ngày gần nhất. Mặc định 90. */
   daysBack?: number;
+  /**
+   * true = nhịp giờ của worker: đơn đã quyết toán mà "dấu" (escrowCheckMark) không đổi kể từ lần
+   * hỏi trước thì không hỏi sàn nữa. Mặc định false = hỏi đủ mọi đơn (nút tay, gian mới nạp lịch sử).
+   */
+  skipUnchanged?: boolean;
 }
 
 export interface SyncShopeeSettlementsResult {
   transactions: number; // số đơn giải ngân đọc được từ escrow_list
-  ordersUpdated: number; // số Order được ghi số phí thật
+  ordersUpdated: number; // số Order có số KHÁC số đang lưu → đã ghi số phí thật
+  ordersUnchanged: number; // đã hỏi sàn, số đúng bằng số đang lưu → không ghi
+  ordersSkipped: number; // dấu không đổi từ lần hỏi trước → không hỏi sàn (chỉ khi skipUnchanged)
   ordersNotFound: number; // sàn báo giải ngân nhưng đơn chưa đồng bộ về Hubsell
   pages: number;
 }
@@ -433,6 +440,94 @@ export function computePayoutShortfall(
   return { shortfall: Math.min(accusedTotal, gap), detail };
 }
 
+// ============================================================
+// KHÔNG HỎI LẠI, KHÔNG GHI LẠI ĐƠN KHÔNG ĐỔI (24/12/2026 — docs/BANG-THONG-WORKER-CO-VIEC-THI-GOI.md 8.12)
+//
+// Trước đó mỗi giờ MỌI đơn giải ngân trong 7 ngày bị gọi get_escrow_detail + SELECT + UPDATE dù số
+// không đổi (đo prod 24/12: 34–37 nghìn đơn / giờ). Hai lớp:
+//   1. Trước khi hỏi: get_escrow_list (vẫn đọc mỗi giờ) đã cho mốc giải ngân + số tiền trả của từng
+//      đơn. Ghép với trạng thái giao + tiền về đang lưu + ngày VN thành một "dấu"; dấu giống lần hỏi
+//      trước thì bỏ qua. Sàn sửa tiền / đổi mốc, đơn đổi trạng thái, luồng khác ghi lên đơn → dấu
+//      đổi → hỏi lại ngay lượt đó. Ngày VN nằm trong dấu nên mỗi đơn vẫn được hỏi lại ít nhất một
+//      lần / ngày (lưới đỡ cho ca sàn đổi cách chia phí mà tổng tiền giữ nguyên).
+//      ĐƠN CÓ DẤU VẾT HOÀN (hasReturnTrace) KHÔNG BAO GIỜ được bỏ qua — hỏi mỗi giờ như trước: tiền
+//      hoàn có thể vào escrow nhiều giờ sau lần đổi trạng thái cuối, và luồng quét đơn hoàn tự ghi
+//      số phí lên đơn đã quyết toán mà KHÔNG sửa cột "sàn trả thiếu" (returns-sync.ts) — chỉ lượt
+//      hỏi ở đây mới gỡ được cảnh báo oan đó.
+//   2. Sau khi hỏi: so trước khi ghi (rowDiffers), giống thì không UPDATE.
+// Dấu chỉ được ghi khi lần hỏi cho ra ĐÚNG số đang lưu (hai lần liên tiếp sàn trả cùng một số): đơn
+// vừa quyết toán, đơn vừa đổi số, lần sàn trả lệch nhất thời đều được hỏi lại ở lượt kế.
+// Dấu nhớ trong RAM: khởi động lại hoặc chạy nhiều worker thì cùng lắm hỏi THỪA một lượt, không bao
+// giờ hỏi thiếu. Mỗi gian chỉ giữ các đơn của cửa sổ đang quét.
+// Đường lui: SYNC_WRITE_ALWAYS=1 → hỏi và ghi lại mọi đơn như trước.
+// ============================================================
+
+interface ReleasedEscrow {
+  /** null = sàn không trả mốc giải ngân. */
+  releasedAt: Date | null;
+  payoutAmount: number | null;
+}
+
+/** Cột nhẹ đủ để quyết định có hỏi sàn không (đọc bằng SQL thô, xem readEscrowCheckRows). */
+export interface EscrowCheckRow {
+  orderCode: string;
+  isSettled: boolean;
+  shippingStatus: string;
+  returnStatus: string;
+  platformReturnStatus: string | null;
+  refundedAmount: Prisma.Decimal | number;
+  actualPayout: Prisma.Decimal | number;
+}
+
+/**
+ * Đọc cột nhẹ của một lô mã đơn. SQL thô với MỘT tham số mảng: chữ câu lệnh cố định dù lô dài ngắn
+ * thế nào. Viết bằng `in: [...]` của Prisma thì mỗi độ dài lô là một câu khác, lấn bộ nhớ 100 câu
+ * của kết nối và làm phình pg_stat_statements. Prod 24/12: kế hoạch chung = Index Scan trên
+ * Order_channelId_orderCode_key.
+ */
+async function readEscrowCheckRows(channelId: string, orderCodes: string[]): Promise<Map<string, EscrowCheckRow>> {
+  const rows = await prisma.$queryRaw<EscrowCheckRow[]>`
+    SELECT "orderCode", "isSettled", "shippingStatus"::text AS "shippingStatus",
+           "returnStatus"::text AS "returnStatus", "platformReturnStatus", "refundedAmount", "actualPayout"
+    FROM "Order"
+    WHERE "channelId" = ${channelId} AND "orderCode" = ANY(${orderCodes}::text[])`;
+  return new Map(rows.map((r) => [r.orderCode, r]));
+}
+
+/** Đơn đã từng có yêu cầu hoàn / tiền hoàn: số escrow còn có thể đổi sau giải ngân → luôn hỏi lại. */
+export function hasReturnTrace(
+  row: Pick<EscrowCheckRow, "returnStatus" | "platformReturnStatus" | "refundedAmount">
+): boolean {
+  return row.returnStatus !== "NONE" || row.platformReturnStatus != null || Number(row.refundedAmount) !== 0;
+}
+
+/** Dấu của một đơn đã giải ngân — đổi bất kỳ vế nào là phải hỏi lại get_escrow_detail. */
+export function escrowCheckMark(
+  row: Pick<EscrowCheckRow, "shippingStatus" | "actualPayout">,
+  released: ReleasedEscrow,
+  now: Date = new Date()
+): string {
+  return [
+    vnDateKeyOf(now),
+    released.releasedAt?.getTime() ?? "",
+    released.payoutAmount ?? "",
+    row.shippingStatus,
+    // Tiền về ĐANG LƯU: luồng khác (quét đơn hoàn, sửa tay) ghi lên đơn thì dấu đổi theo.
+    Number(row.actualPayout),
+  ].join("|");
+}
+
+/** Gian → (mã đơn → dấu của lần hỏi gần nhất). */
+const escrowMarks = new Map<string, Map<string, string>>();
+
+/** Chỉ dùng cho test: quên mọi dấu như vừa khởi động lại worker. */
+export function resetEscrowMarks(): void {
+  escrowMarks.clear();
+}
+
+/** Số mã đơn đọc cột nhẹ mỗi câu. */
+const CHECK_READ_CHUNK = 500;
+
 /**
  * Kéo đối soát thật của MỘT gian Shopee: escrow_list (đơn đã giải ngân trong
  * daysBack ngày) → escrow_detail từng đơn → ghi cột GĐ2 của Order.
@@ -447,12 +542,14 @@ export async function syncShopeeSettlements(
   const result: SyncShopeeSettlementsResult = {
     transactions: 0,
     ordersUpdated: 0,
+    ordersUnchanged: 0,
+    ordersSkipped: 0,
     ordersNotFound: 0,
     pages: 0,
   };
 
-  // Gom (order_sn → thời điểm giải ngân) trên toàn lượt chạy rồi mới ghi DB.
-  const released = new Map<string, Date>();
+  // Gom (order_sn → mốc + số tiền giải ngân) trên toàn lượt chạy rồi mới ghi DB.
+  const released = new Map<string, ReleasedEscrow>();
 
   const nowSec = Math.floor(Date.now() / 1000);
   const startFrom = nowSec - daysBack * 24 * 60 * 60;
@@ -481,12 +578,10 @@ export async function syncShopeeSettlements(
       for (const row of list) {
         if (!row.order_sn) continue;
         result.transactions++;
-        released.set(
-          row.order_sn,
-          row.escrow_release_time
-            ? new Date(row.escrow_release_time * 1000)
-            : new Date()
-        );
+        released.set(row.order_sn, {
+          releasedAt: row.escrow_release_time ? new Date(row.escrow_release_time * 1000) : null,
+          payoutAmount: row.payout_amount ?? null,
+        });
       }
 
       more = data.response?.more === true && list.length > 0;
@@ -494,29 +589,50 @@ export async function syncShopeeSettlements(
     }
   }
 
-  // Chi tiết từng đơn đã giải ngân → cột GĐ2. Lỗi MỘT đơn không chặn đơn khác.
-  for (const [orderSn, releasedAt] of released) {
-    const order = await prisma.order.findUnique({
-      where: { channelId_orderCode: { channelId: channel.id, orderCode: orderSn } },
-      // affiliateFee: mẫu số phí AMS cho chế độ tương thích bên dưới — chỉ
-      // còn là GIÁ TRỊ ƯỚC TÍNH khi đơn CHƯA settle (isSettled phân xử).
-      select: {
-        id: true,
-        expectedPayout: true,
-        expectedIncome: true,
-        affiliateFee: true,
-        isSettled: true,
-      },
-    });
-    if (!order) {
-      result.ordersNotFound++;
-      continue;
+  // Đơn nào phải hỏi sàn: chưa quyết toán, có dấu vết hoàn, hoặc dấu khác lần hỏi trước.
+  const always = syncWriteAlways();
+  const skipUnchanged = opts.skipUnchanged === true && !always;
+  const prevMarks = escrowMarks.get(channel.id);
+  const marks = new Map<string, string>(); // dấu của lượt này — thay hẳn bộ cũ khi xong
+  const toAsk: { orderSn: string; mark: string }[] = [];
+  const codes = [...released.keys()];
+  for (let i = 0; i < codes.length; i += CHECK_READ_CHUNK) {
+    const chunk = codes.slice(i, i + CHECK_READ_CHUNK);
+    const rows = await readEscrowCheckRows(channel.id, chunk);
+    for (const orderSn of chunk) {
+      const row = rows.get(orderSn);
+      if (!row) {
+        result.ordersNotFound++;
+        continue;
+      }
+      const mark = escrowCheckMark(row, released.get(orderSn)!);
+      if (skipUnchanged && row.isSettled && !hasReturnTrace(row) && prevMarks?.get(orderSn) === mark) {
+        marks.set(orderSn, mark);
+        result.ordersSkipped++;
+        continue;
+      }
+      toAsk.push({ orderSn, mark });
     }
+  }
 
+  // Chi tiết từng đơn đã giải ngân → cột GĐ2. Lỗi MỘT đơn không chặn đơn khác.
+  for (const { orderSn, mark } of toAsk) {
     try {
       const detail = await getEscrowDetail({ accessToken, shopId, orderSn });
       const income = detail.response?.order_income;
       if (!income) continue;
+
+      // Đọc dòng đang lưu NGAY TRƯỚC khi so / ghi (sau lệnh gọi sàn): số ước tính mới nhất làm mẫu
+      // số "sàn trả thiếu", và phép so không dùng dữ liệu cũ. Một câu cố định mỗi đơn — đơn phải hỏi
+      // sàn giờ chỉ còn ít nên không cần đọc theo lô.
+      const order: SettledEscrowRow | null = await prisma.order.findUnique({
+        where: { channelId_orderCode: { channelId: channel.id, orderCode: orderSn } },
+        select: SETTLED_ESCROW_SELECT,
+      });
+      if (!order) continue; // đơn vừa bị xóa
+      // Sàn không trả mốc: giữ mốc đang lưu của đơn đã quyết toán, không thì mỗi lượt mốc lại trôi.
+      const releasedAt =
+        released.get(orderSn)?.releasedAt ?? (order.isSettled ? order.settledAt : null) ?? new Date();
 
       // KIỂM TOÁN PHÍ SÀN rổ #2 "sàn trả thiếu": diff snapshot ước tính CỦA
       // CHÍNH SÀN với bản quyết toán, TỪNG THÀNH PHẦN (computePayoutShortfall
@@ -552,19 +668,31 @@ export async function syncShopeeSettlements(
         }
       }
 
-      await prisma.order.update({
-        where: { id: order.id },
-        select: { id: true },
-        data: {
-          ...mapShopeeEscrowToOrder(income, releasedAt),
-          payoutShortfall: audit.shortfall,
-          payoutShortfallDetail:
-            audit.detail === null
-              ? Prisma.DbNull
-              : (audit.detail as unknown as Prisma.InputJsonValue),
-        },
+      // So bằng null trần (rowDiffers coi null = null); DbNull chỉ dùng lúc ghi.
+      const data = { ...mapShopeeEscrowToOrder(income, releasedAt), payoutShortfall: audit.shortfall };
+      const differs = rowDiffers(order as unknown as Record<string, unknown>, {
+        ...data,
+        payoutShortfallDetail: audit.detail,
       });
-      result.ordersUpdated++;
+      if (always || differs) {
+        await prisma.order.update({
+          where: { id: order.id },
+          select: { id: true },
+          data: {
+            ...data,
+            payoutShortfallDetail:
+              audit.detail === null
+                ? Prisma.DbNull
+                : (audit.detail as unknown as Prisma.InputJsonValue),
+          },
+        });
+        result.ordersUpdated++;
+      } else {
+        result.ordersUnchanged++;
+        // Chỉ ghi dấu khi sàn trả ĐÚNG số đang lưu. Vừa ghi (đơn mới quyết toán, sàn đổi số, nhánh
+        // tương thích ở trên tính khác giữa lần đầu và lần sau) thì lượt kế hỏi lại để xác nhận.
+        marks.set(orderSn, mark);
+      }
     } catch (err) {
       console.error(
         `[Shopee Settle] Lỗi escrow_detail đơn ${orderSn} (gian "${channel.shopName}"):`,
@@ -573,6 +701,8 @@ export async function syncShopeeSettlements(
     }
   }
 
+  // Chỉ nhịp giờ dùng dấu; lượt hỏi đủ (nút tay, nạp lịch sử) không động vào.
+  if (skipUnchanged) escrowMarks.set(channel.id, marks);
   return result;
 }
 
@@ -665,6 +795,21 @@ const ESCROW_ESTIMATE_SELECT = {
 } satisfies Prisma.OrderSelect;
 
 type EscrowEstimateRow = Prisma.OrderGetPayload<{ select: typeof ESCROW_ESTIMATE_SELECT }>;
+
+/**
+ * Cột đang lưu của đơn ĐÃ GIẢI NGÂN cần đọc để tính "sàn trả thiếu" và so trước khi ghi. affiliateFee
+ * còn là mẫu số phí AMS của nhánh tương thích (chỉ là số ước tính khi đơn CHƯA settle). `satisfies`
+ * buộc đủ mọi cột của mapper: thêm cột mới mà quên là tsc báo đỏ.
+ */
+const SETTLED_ESCROW_SELECT = {
+  ...ESCROW_ESTIMATE_SELECT,
+  isSettled: true,
+  settledAt: true,
+  payoutShortfall: true,
+  payoutShortfallDetail: true,
+} as const satisfies Prisma.OrderSelect & Record<keyof ReturnType<typeof mapShopeeEscrowToOrder>, true>;
+
+type SettledEscrowRow = Prisma.OrderGetPayload<{ select: typeof SETTLED_ESCROW_SELECT }>;
 
 /** Bản ghi ước tính từ order_income — KHÔNG đụng isSettled/settledAt. */
 export function escrowEstimateData(income: ShopeeOrderIncome) {

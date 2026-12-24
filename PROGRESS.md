@@ -6,6 +6,25 @@
 
 ---
 
+## Phiên 24/12 (1) — Rà 3 thư có hạn chót (TikTok OAuth, TikTok GMV Max API, MISA thuế GTGT) + cảnh báo Cloudflare Workers
+
+Chỉ đọc mã và thư, KHÔNG sửa mã, không gửi / bỏ cờ thư nào.
+
+- **TikTok OAuth (hạn 31/01/2027):** chỉ áp cho API Organic / TTO / Business Messaging dùng ủy quyền người dùng. Hubsell đi ủy quyền nhà quảng cáo (`/oauth2/access_token/`, token dài hạn, không refresh) → không dính.
+- **TikTok GMV Max API (15/01 + 28/02/2027):** các trường / lệnh bị bỏ (`custom_anchor_video_list`, `/gmv_max/custom_anchor_video_list/get/`, đổi trạng thái GMV Max bằng lệnh chiến dịch thường) Hubsell không gọi. Mã chỉ gọi `/gmv_max/store/list/`, `/gmv_max/campaign/get/`, `/gmv_max/report/get/`, `/campaign/gmv_max/creative/update/`.
+- **MISA, hết giảm thuế GTGT 8 % từ 01/01/2027:** thuế quảng cáo Shopee đã có mốc sẵn; hóa đơn bán gói HQ mặc định KCT (giá trị prod chưa kiểm); hóa đơn của khách: shop còn để thuế suất 8 (mặc định hoặc ở sản phẩm) sẽ bị meInvoice từ chối từ 01/01 (`TaxReductionDateInValid`). **Chưa đếm** số shop đang để 8 trên prod.
+- **Cloudflare Workers vượt 100.000 request / ngày (23–24/12):** repo không có Worker nào, tên miền Hubsell không đi qua tài khoản Cloudflare này, R2 không tính vào trần Workers → chưa biết Worker nào, phải xem bảng điều khiển.
+- **Render build failed 04/12:** `/health` đang trả `238443d2` → hai thư đó đã cũ.
+- **Lượt hai, qua Chrome của anh (chỉ đọc):**
+  - Cloudflare: vượt trần KHÔNG phải Hubsell mà là máy chủ key của extension Daddy Tool (Worker `hubsell-license` + trang Pages `hubsell-lic` = `lic.hubsell.tech`, mã ở `D:\FatherBot\TelegramBot\cloudflare`, lên Cloudflare 19/12). Worker 55,4 nghìn lượt / 24 giờ, extension gọi mỗi phút / máy, mỗi lượt đi Pages → Worker nên bị tính hai lần. Extension fail-open. Chờ anh chọn cách xử lý.
+  - Render: tháng 12 đã 163 GB / 5 GB, tiền vượt 23,85 USD, dự kiến cả tháng 55,85 USD (tháng 11: 68,15). Chỉ tính tiền, không chặn.
+  - Supabase: 3 shop có cấu hình hóa đơn, 2 shop để mặc định 8 %, không shop nào tự phát hành, không sản phẩm nào khai thuế suất riêng; hóa đơn HQ đang `KCT`.
+- **Lượt ba (anh: "Làm các phần này em nhé" cho 4 mục TikTok + Render):** băng thông Render sau lát 1 giảm khoảng một nửa theo số hóa đơn (01–20/11 ≈ 9,8 GB / ngày → 21–30/11 ≈ 5,0; tháng 12 ≈ 7,0 GB / ngày khi đơn gấp đôi, ước ≈ 32 USD băng thông cả tháng); đã bỏ cờ 6 thư trên Zoho bằng `tools/mail-digest/unflag.js` (4 Render, 2 TikTok), còn 3 thư Cloudflare giữ cờ.
+- **Anh hỏi nâng gói Render hay giữ:** giữ Hobby rẻ nhất (tháng 11: 68,15 so với Pro 90,15, Scale 531 USD); số ở `docs/BANG-THONG-WORKER-CO-VIEC-THI-GOI.md` mục 8.7.
+- **★ Giảm băng thông worker, phương án A + B ĐÃ CODE ở máy (anh: "Sửa đi em"), CHƯA commit / push:** đối soát Shopee không hỏi lại + không ghi lại đơn không đổi (dấu theo mốc giải ngân, số tiền trả, trạng thái, ngày VN); đối soát TikTok đọc đơn theo lô 100. Đo ở máy: Shopee 549 → 35 B / đơn và 300 → 0 lượt gọi sàn, TikTok 203 → 67 B / đơn. Test mới 13 / 13, tsc sạch. Chi tiết + việc đo sau khi lên prod: `docs/BANG-THONG-WORKER-CO-VIEC-THI-GOI.md` mục 8.12–8.13.
+- **Rà soát lại phần giảm băng thông (anh: "Rà soát lại một lượt tổng quát"), đã sửa ở máy, CHƯA commit:** tìm ra 2 lỗi thật + 1 điểm kém hiệu quả + 1 lỗ hổng nới rộng (docs BANG-THONG 8.14): đơn Shopee có dấu vết hoàn giờ luôn được hỏi mỗi giờ (không thì "sàn trả thiếu" oan nằm tới 24 giờ); dấu chỉ ghi khi số đã ổn định; câu đọc theo lô chuyển sang SQL thô một dạng câu; đọc lại ngay trước khi ghi. Đo 26 gian: Shopee 553 → 38, TikTok 206 → 69 B / đơn. Test mới 18 / 18.
+- **Việc của anh:** ký hóa đơn meInvoice, gọi khách, chọn cách xử lý Cloudflare, quyết có nhắn 2 shop để 8 %.
+
 ## Phiên 23/12 (4) — Khách mới kêu "doanh thu, quảng cáo về chưa hết": đơn ĐỦ; quảng cáo Shopee mất số vì LỖI MÃ → ĐÃ SỬA, LIVE `238443d2` 18:15 23/12, không nghẽn; phần app CHƯA làm
 
 - Khách đăng ký sáng 23/12, nối 11 gian trong buổi sáng. Đơn đã nạp xong từ 24/09, không lỗi, không ngày trống bất thường; chưa đối chiếu Seller Center.

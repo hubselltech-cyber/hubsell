@@ -989,12 +989,13 @@ async function runHourlyTier(
   } else if (channel.channelName === ChannelName.SHOPEE) {
     // Bọc try riêng (25/08): đối soát ném lỗi không được nuốt rút ví + cảnh báo.
     try {
-      const s = await syncShopeeSettlements(channel, { daysBack: settleDays });
+      // Nhịp giờ thường: đơn đã quyết toán mà sàn không đổi gì thì không hỏi / ghi lại (24/12/2026).
+      const s = await syncShopeeSettlements(channel, { daysBack: settleDays, skipUnchanged: regular });
       settlementsOk = true;
       if (regular) unknownOrders = s.ordersNotFound;
-      if (s.ordersUpdated > 0) {
+      if (s.ordersUpdated > 0 || s.ordersUnchanged > 0) {
         console.log(
-          `[Auto-sync] Đối soát Shopee "${channel.shopName}": ${s.ordersUpdated} đơn nhận số phí thật (${s.transactions} đơn giải ngân)`
+          `[Auto-sync] Đối soát Shopee "${channel.shopName}": ${s.ordersUpdated} đơn nhận số phí thật, ${s.ordersUnchanged} giữ nguyên, ${s.ordersSkipped} không hỏi lại (${s.transactions} đơn giải ngân)`
         );
       }
     } catch (err) {

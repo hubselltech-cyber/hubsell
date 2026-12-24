@@ -5004,6 +5004,8 @@ export interface SyncSettlementsResult {
   statements: number;
   transactions: number;
   ordersUpdated: number;
+  /** Shopee / TikTok: đơn sàn trả đúng số đang lưu → không ghi lại. */
+  ordersUnchanged?: number;
   ordersNotFound: number;
   pages: number;
   /** TikTok: dòng cấp shop không gắn đơn + số cửa sổ thời gian đã quét. */

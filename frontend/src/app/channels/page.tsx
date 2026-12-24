@@ -1056,7 +1056,9 @@ export default function ChannelsPage() {
       toast.success(
         `Đồng bộ đối soát: cập nhật ${formatNumber(
           r.ordersUpdated
-        )} đơn (${formatNumber(r.transactions)} giao dịch).`
+        )} đơn${
+          r.ordersUnchanged ? `, ${formatNumber(r.ordersUnchanged)} đơn đã đúng số` : ""
+        } (${formatNumber(r.transactions)} giao dịch).`
       );
       load();
     } catch (err) {

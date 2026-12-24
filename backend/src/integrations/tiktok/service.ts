@@ -1202,21 +1202,69 @@ const SETTLED_ORDER_COLS = {
   actualPayout: true,
 } as const satisfies Record<keyof TiktokOrderCols, true>;
 
+/**
+ * Cột đọc sẵn của một đơn cho CẢ HAI luồng (bản kê thật + số ước tính): đủ để xét điều kiện
+ * (đã quyết toán, hủy trước khi giao) và so mọi cột sắp ghi. Dùng chung một bộ cột để câu đọc
+ * theo lô chỉ có một dạng.
+ */
 const SETTLED_ORDER_SELECT = {
   id: true,
+  orderCode: true, // khóa ghép dòng đọc theo lô với mã đơn trên bản kê
   shippingDisputeStatus: true,
   isSettled: true,
   settledAt: true,
+  shippingStatus: true,
+  returnStatus: true,
+  trackingCode: true,
+  expectedPayout: true,
   ...SETTLED_ORDER_COLS,
   tiktokSettlement: true,
 } as const satisfies Prisma.OrderSelect;
 
 type SettledOrderRow = Prisma.OrderGetPayload<{ select: typeof SETTLED_ORDER_SELECT }>;
-/** Dòng đang lưu của một đơn lúc lập kế hoạch ghi bản kê thật. */
+
+/** Cột kiểu enum: SQL thô phải ép về chữ để nhận đúng giá trị như Prisma trả. */
+const SETTLED_ORDER_ENUM_COLS = new Set(["shippingDisputeStatus", "shippingStatus", "returnStatus"]);
+const SETTLED_ORDER_SQL_COLS = Prisma.raw(
+  Object.keys(SETTLED_ORDER_SELECT)
+    .filter((k) => k !== "tiktokSettlement")
+    .map((k) => (SETTLED_ORDER_ENUM_COLS.has(k) ? `"${k}"::text AS "${k}"` : `"${k}"`))
+    .join(", ")
+);
+
+/**
+ * Đọc đơn + bản kê đang lưu của một lô mã đơn (24/12/2026) — trước đó mỗi đơn một đến hai câu,
+ * ~35 nghìn đơn / giờ trên prod. Hai câu SQL thô, mỗi câu MỘT tham số mảng: chữ câu lệnh cố định
+ * dù lô dài ngắn thế nào. Viết bằng `in: [...]` của Prisma thì mỗi độ dài lô là một câu khác, lấn
+ * bộ nhớ 100 câu của kết nối và làm phình pg_stat_statements. Prod 24/12: kế hoạch chung của cả
+ * hai câu là Index Scan (Order_channelId_orderCode_key, tiktok_order_settlements_orderId_key).
+ * Bảng bản kê không có cột nào đổi tên (@map) nên SELECT * trả đúng tên trường của Prisma.
+ */
+async function readOrdersWithSettlement(channelId: string, orderCodes: string[]): Promise<Map<string, SettledOrderRow>> {
+  const map = new Map<string, SettledOrderRow>();
+  if (orderCodes.length === 0) return map;
+  const orders = await prisma.$queryRaw<Omit<SettledOrderRow, "tiktokSettlement">[]>`
+    SELECT ${SETTLED_ORDER_SQL_COLS} FROM "Order"
+    WHERE "channelId" = ${channelId} AND "orderCode" = ANY(${orderCodes}::text[])`;
+  if (orders.length === 0) return map;
+  const settlements = await prisma.$queryRaw<NonNullable<SettledOrderRow["tiktokSettlement"]>[]>`
+    SELECT * FROM "tiktok_order_settlements" WHERE "orderId" = ANY(${orders.map((o) => o.id)}::text[])`;
+  const byOrderId = new Map(settlements.map((s) => [s.orderId, s]));
+  for (const o of orders) map.set(o.orderCode, { ...o, tiktokSettlement: byOrderId.get(o.id) ?? null });
+  return map;
+}
+
+/**
+ * Dòng đang lưu của một đơn, đọc sẵn để so trước khi ghi. rowDiffers coi cột thiếu là
+ * "khác" → sót cột thì ghi thừa chứ không bỏ sót số.
+ */
 type StoredSettlement = {
-  order: Omit<SettledOrderRow, "tiktokSettlement">;
+  order: Record<string, unknown>;
   settlement: SettledOrderRow["tiktokSettlement"];
 };
+
+/** Số đơn đọc mỗi lô (dòng bản kê rộng nên không lấy lô lớn hơn). */
+const SETTLED_READ_CHUNK = 100;
 
 type SettlementAcc = { lines: TikTokTxBreakdown[]; time?: number; statementId?: string; statementIds: Set<string> };
 /** Một lô: mã đơn → mọi dòng của đơn đã gom từ các bản kê đang đọc. */
@@ -1246,13 +1294,19 @@ async function flushSettlementBatch(
     plan: SettlementWritePlan;
   }[] = [];
   const wantedByStatement = new Map<string, Set<string>>(); // bản kê cũ → các mã đơn cần đọc lại
-  for (const [orderCode, acc] of byOrder) {
-    // Cùng MỘT lượt đọc này vừa quyết định cách ghi (statementIds) vừa là "dòng
-    // đang lưu" để so trước khi ghi (20/11/2026) — không thêm câu đọc nào.
-    const order = await prisma.order.findUnique({
-      where: { channelId_orderCode: { channelId: channel.id, orderCode } },
-      select: SETTLED_ORDER_SELECT,
-    });
+  // Cùng MỘT lượt đọc này vừa quyết định cách ghi (statementIds) vừa là "dòng
+  // đang lưu" để so trước khi ghi (20/11/2026) — không thêm câu đọc nào. Đọc theo
+  // lô: mọi câu đọc của bước (a) xong trước câu ghi đầu tiên ở (c), mỗi mã đơn chỉ
+  // có một lần trong byOrder → số thấy được y như đọc từng đơn.
+  const entries = [...byOrder];
+  let rows = new Map<string, SettledOrderRow>();
+  for (let i = 0; i < entries.length; i++) {
+    const [orderCode, acc] = entries[i];
+    if (i % SETTLED_READ_CHUNK === 0) {
+      const chunk = entries.slice(i, i + SETTLED_READ_CHUNK).map(([code]) => code);
+      rows = await readOrdersWithSettlement(channel.id, chunk);
+    }
+    const order = rows.get(orderCode);
     if (!order) {
       result.ordersNotFound++;
       continue;
@@ -1371,16 +1425,15 @@ async function fetchOrderLinesFromStatements(
  */
 /**
  * Trả về số đã ghi (0–2: bản kê chi tiết, cột gộp Order). SO VỚI DÒNG ĐANG LƯU
- * TRƯỚC KHI GHI — số không đổi thì không UPSERT/UPDATE:
- *   · Bản kê ƯỚC TÍNH (unsettled, mỗi giờ mọi đơn chưa quyết toán 45 ngày): tự
- *     đọc dòng đang lưu (lát B 12/10/2026).
- *   · Bản kê THẬT (20/11/2026): nơi gọi truyền `stored` — dòng nó vừa đọc để lập
- *     kế hoạch ghi. Trước đó nhánh này ghi vô điều kiện với giả định "một lần mỗi
- *     đơn", nhưng lượt đối soát giờ đọc lại bản kê 7 ngày nên mỗi đơn bị ghi lại
- *     ~21 lần/ngày (prod 20/11: 826 nghìn upsert/ngày trên 38.641 đơn), và trigger
+ * TRƯỚC KHI GHI — số không đổi thì không UPSERT/UPDATE. `stored` = dòng nơi gọi vừa
+ * đọc theo lô (24/12/2026), hàm này không tự đọc database:
+ *   · Bản kê ƯỚC TÍNH (unsettled, mỗi giờ mọi đơn chưa quyết toán 45 ngày): so từ
+ *     lát B 12/10/2026.
+ *   · Bản kê THẬT (20/11/2026): trước đó nhánh này ghi vô điều kiện với giả định "một
+ *     lần mỗi đơn", nhưng lượt đối soát giờ đọc lại bản kê 7 ngày nên mỗi đơn bị ghi
+ *     lại ~21 lần/ngày (prod 20/11: 826 nghìn upsert/ngày trên 38.641 đơn), và trigger
  *     sổ cái trên bảng bản kê không có WHEN nên mỗi lần ghi kéo sổ cái tính lại
- *     (docs/BANG-THONG-WORKER-CO-VIEC-THI-GOI.md mục 8). Không truyền `stored` =
- *     ghi như cũ.
+ *     (docs/BANG-THONG-WORKER-CO-VIEC-THI-GOI.md mục 8).
  * Đường lui chung: SYNC_WRITE_ALWAYS=1.
  */
 async function writeTiktokSettlement(
@@ -1397,7 +1450,9 @@ async function writeTiktokSettlement(
     /** Đơn hủy khi kiện chưa rời shop → số ước tính của sàn không có giá trị, ghi 0 (cancelled-before-ship.ts). */
     cancelledBeforeShip?: boolean;
   },
-  stored?: StoredSettlement
+  stored: StoredSettlement,
+  /** checkOnly = chỉ trả số lượt SẼ ghi, không ghi và không in cảnh báo. */
+  opts: { checkOnly?: boolean } = {}
 ): Promise<number> {
   const mapped = mapTiktokBreakdownToSettlement(lines);
   const { detail, order: cols } =
@@ -1406,7 +1461,7 @@ async function writeTiktokSettlement(
   // + chiết khấu NBH (29/10/2026). Lệch quá 1đ = bản kê có dòng lạ → cảnh báo
   // kèm mã đơn sàn để đọc payload thô; số vẫn ghi nguyên như sàn trả.
   const identityGap = tiktokRevenueIdentityGap(lines);
-  if (identityGap !== null && Math.abs(identityGap) > 1) {
+  if (!opts.checkOnly && identityGap !== null && Math.abs(identityGap) > 1) {
     console.warn(
       `[TikTok] Bản kê đơn ${lines[0]?.order_id ?? lines[0]?.adjustment_order_id ?? order.id}: revenue_amount dòng ORDER lệch (giá gốc + chiết khấu NBH) ${identityGap}đ — giá trong giỏ ở Lãi/Lỗ có thể sai, đọc payload thô`
     );
@@ -1438,21 +1493,11 @@ async function writeTiktokSettlement(
 
   let writeDetail = true;
   let writeOrder = true;
-  if (meta.estimated && !syncWriteAlways()) {
-    const stored = await prisma.order.findUnique({
-      where: { id: order.id },
-      select: {
-        ...(Object.fromEntries(Object.keys(orderData).map((k) => [k, true])) as Prisma.OrderSelect),
-        tiktokSettlement: true,
-      },
-    });
-    const { tiktokSettlement, ...storedOrder } = (stored ?? {}) as { tiktokSettlement?: unknown } & Record<string, unknown>;
-    writeDetail = rowDiffers(tiktokSettlement as Record<string, unknown> | null, detailData);
-    writeOrder = rowDiffers(storedOrder, orderData);
-  } else if (!meta.estimated && stored && !syncWriteAlways()) {
+  if (!syncWriteAlways()) {
     writeDetail = rowDiffers(stored.settlement as Record<string, unknown> | null, detailData);
-    writeOrder = rowDiffers(stored.order as Record<string, unknown>, orderData);
+    writeOrder = rowDiffers(stored.order, orderData);
   }
+  if (opts.checkOnly) return (writeDetail ? 1 : 0) + (writeOrder ? 1 : 0);
 
   if (writeDetail) {
     // Cột JSON nullable: Prisma không nhận null trần → DbNull. Việc SO với dòng đang lưu ở trên dùng null
@@ -1609,18 +1654,17 @@ export async function syncTiktokUnsettledEstimates(
     pageToken = data.next_page_token || undefined;
   } while (pageToken && !truncated && result.pages < maxPages);
 
-  for (const [orderId, lines] of byOrder) {
-    const order = await prisma.order.findUnique({
-      where: { channelId_orderCode: { channelId: channel.id, orderCode: orderId } },
-      select: {
-        id: true,
-        shippingDisputeStatus: true,
-        isSettled: true,
-        shippingStatus: true,
-        returnStatus: true,
-        trackingCode: true,
-      },
-    });
+  // Đọc theo lô, kèm sẵn dòng đang lưu để so trước khi ghi (24/12/2026): trước đó mỗi
+  // đơn hai lượt đọc riêng (đơn, rồi đơn + bản kê), mỗi giờ, dù số không đổi.
+  const entries = [...byOrder];
+  let rows = new Map<string, SettledOrderRow>();
+  for (let i = 0; i < entries.length; i++) {
+    const [orderId, lines] = entries[i];
+    if (i % SETTLED_READ_CHUNK === 0) {
+      const chunk = entries.slice(i, i + SETTLED_READ_CHUNK).map(([code]) => code);
+      rows = await readOrdersWithSettlement(channel.id, chunk);
+    }
+    const order = rows.get(orderId);
     if (!order) {
       result.ordersNotFound++;
       continue;
@@ -1630,12 +1674,36 @@ export async function syncTiktokUnsettledEstimates(
       continue;
     }
     const first = lines.find((l) => l.type === "ORDER") ?? lines[0];
-    const writes = await writeTiktokSettlement(order, lines, {
-      estimated: true,
-      estimatedSettlementAt: parseEstimatedSettlement(first?.estimated_settlement),
-      unsettledReason: first?.unsettled_reason ?? null,
-      cancelledBeforeShip: isCancelledBeforeShip(order),
-    });
+    const write = (o: SettledOrderRow, checkOnly: boolean) =>
+      writeTiktokSettlement(
+        o,
+        lines,
+        {
+          estimated: true,
+          estimatedSettlementAt: parseEstimatedSettlement(first?.estimated_settlement),
+          unsettledReason: first?.unsettled_reason ?? null,
+          cancelledBeforeShip: isCancelledBeforeShip(o),
+        },
+        { order: o, settlement: o.tiktokSettlement },
+        { checkOnly }
+      );
+    // Dòng đọc theo lô chỉ dùng để LOẠI NHANH đơn không đổi (đại đa số). Đơn có vẻ cần ghi thì đọc
+    // lại riêng đơn đó ngay trước khi ghi, như trước 24/12: bản kê thật vừa về (nút tay trên web) hay
+    // webhook vừa hủy đơn chen vào giữa lô không bị số ước tính tính từ dòng cũ ghi đè.
+    if ((await write(order, true)) === 0) {
+      result.ordersUnchanged++;
+      continue;
+    }
+    const fresh = await prisma.order.findUnique({ where: { id: order.id }, select: SETTLED_ORDER_SELECT });
+    if (!fresh) {
+      result.ordersNotFound++;
+      continue;
+    }
+    if (fresh.isSettled) {
+      result.skippedSettled++;
+      continue;
+    }
+    const writes = await write(fresh, false);
     if (writes > 0) result.ordersUpdated++;
     else result.ordersUnchanged++;
   }
