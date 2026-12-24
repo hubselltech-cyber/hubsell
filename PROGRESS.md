@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 24/12 (2) — Đối soát đơn hoàn: "Hãng khác" là hãng gì + ô lọc hãng CHIỀU HOÀN — lượt 1 push 24/12, lượt 2 (bật nhận 4 tên hãng mới) CHƯA push
+## Phiên 24/12 (2) — Đối soát đơn hoàn: "Hãng khác" là hãng gì + ô lọc hãng CHIỀU HOÀN — ✅ lượt 1 LIVE `223b99e0` 14:36 24/12; ⏳ lượt 2 (bật nhận 4 tên hãng mới) CHƯA push; ⏳ điền bù đơn cũ CHƯA chạy
 
 Anh khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: đơn đi một hãng, kiện hoàn mang mã khác và có thể đi hãng khác. Chi tiết + bảng số: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 23.
 
@@ -16,6 +16,7 @@ Anh khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: đơn đi m�
 - **Đã kiểm:** 563 / 563 test của 34 tệp có nhắc tới hãng (gồm bảng chéo trên Postgres thật); `tsc` ba nơi sạch; `npm run build` web qua; soi local 320 → 1920 px, sáng + tối.
 - **Chưa kiểm:** tên hãng TikTok trả trong `return_provider_name` trên gian thật; Shopee có trả tên hãng chiều hoàn không; `EXPLAIN` production.
 - **Đi hai lượt (mục 23.5; anh: "Dọn dẹp, commit và push phần này lên"):** giá trị enum mới không được ghi xuống `Order.carrier` khi còn bản cũ đang chạy — web Render bản cũ đọc phải là Prisma ném lỗi, tab web bản cũ thì sập trang. Lượt 1 = mọi thứ trừ đoạn nhận 4 tên hãng mới trong `carrierFromName`; lượt 2 = bật đoạn đó (mã đang là phần sửa chưa commit của `services/shipping.ts` + test), push ít nhất một ngày sau, giờ vắng.
+- **★ Lượt 1 LÊN PROD 14:36 24/12 — commit `223b99e0` (docs 23.6):** push 14:33, web mới 14:35, `/health` 14:36. Sau deploy: enum đủ 12 giá trị, cột `returnCarrier` có, 0 phiên chờ khóa, IOPS / CPU như trước lúc push, API đơn hoàn ~240 ms. Gian của anh: 413 / 563 đơn hoàn có mã hoàn mà chưa có hãng chiều hoàn (chờ điền bù). ❌ chưa nhìn số thật trên giao diện một gian có đơn hoàn (Chrome đang ở tài khoản điều hành), chưa đọc log Render.
 - **Còn lại:** lượt 2; chạy `carrier-backfill.ts` trên production ngoài giờ bán (chưa chạy thì đơn hoàn cũ nằm ở "Chưa rõ hãng" của ô Chiều hoàn, đơn "Khác" cũ chưa đổi); anh nhận xét cách hiện (hai ô lọc, chỉ hiện hãng có đơn).
 
 ## Phiên 24/12 (1) — Rà 3 thư có hạn chót (TikTok OAuth, TikTok GMV Max API, MISA thuế GTGT) + cảnh báo Cloudflare Workers

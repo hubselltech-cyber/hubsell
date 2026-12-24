@@ -903,7 +903,7 @@ Migration chỉ thêm một cột nullable (khóa ACCESS EXCLUSIVE chớp mắt 
 - **Sau deploy, soi tới 14:48: không nghẽn.** Read IOPS đỉnh ~2.000 rồi về ~1.600, IOwait 25–40 %; các API của trang 0,2–0,75 giây (`auth/me` 741 ms, `warehouse/returns` 662 ms). Chưa đọc log Render để đếm `P2028`.
 - **Số thật, tài khoản Chủ Shop Hubsell (570 đơn hoàn):** SPX 366 · J&T 166 · Giao Hàng Nhanh 18 · Hãng khác 16 · Viettel Post 2 · BEST 2 · GHTK 0 · Ninja Van 0 = 570; không có dòng "Chưa rõ hãng". Bấm J&T: bảng 166 đơn (toàn J&T), thẻ 8 / 1 / 3 / 2 / 155, chip Hoàn thành công 163 · Đang hoàn về 3. `GET /api/warehouse/returns` 890 ms lượt đầu, 262 ms lượt sau. Ở màn 1568 px với 4 chip, cả hàng lọc nằm một dòng.
 
-## 23. Tách "Hãng khác" thành hãng cụ thể + ô lọc HÃNG CHIỀU HOÀN (24/12/2026, anh Trung khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: "Đơn đi một hãng vận chuyển, đơn hoàn lại mang theo một mã hoàn khác và đơn vị vận chuyển có thể khác") — ĐI HAI LƯỢT: lượt 1 (mọi thứ, trừ việc nhận 4 tên hãng mới) push 24/12/2026 theo lệnh anh "Dọn dẹp, commit và push phần này lên"; lượt 2 (bật nhận 4 tên hãng mới) CHƯA push — xem 23.5
+## 23. Tách "Hãng khác" thành hãng cụ thể + ô lọc HÃNG CHIỀU HOÀN (24/12/2026, anh Trung khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: "Đơn đi một hãng vận chuyển, đơn hoàn lại mang theo một mã hoàn khác và đơn vị vận chuyển có thể khác") — ĐI HAI LƯỢT: ✅ lượt 1 LIVE `223b99e0` 14:36 24/12/2026 (mọi thứ, trừ việc nhận 4 tên hãng mới; anh: "Dọn dẹp, commit và push phần này lên"), đã soi production ở 23.6; ⏳ lượt 2 (bật nhận 4 tên hãng mới) CHƯA push; ⏳ điền bù đơn cũ CHƯA chạy — xem 23.5
 
 Hai việc anh giao: (1) rà "Khác" là hãng gì để thêm vào danh sách; (2) thêm bộ lọc hãng chiều hoàn (bộ lọc 23/12 chỉ lọc hãng chiều đi).
 
@@ -982,3 +982,12 @@ Hai việc anh giao: (1) rà "Khác" là hãng gì để thêm vào danh sách; 
 
 1. **Điền bù hãng chiều hoàn cho đơn cũ (việc B của `carrier-backfill.ts`):** chưa chạy thì ô "Chiều hoàn" chỉ có kiện giao thất bại + đơn hoàn sàn cập nhật từ lúc deploy; đơn hoàn cũ nằm ở "Chưa rõ hãng". Chạy ngoài giờ bán (đọc mọi đơn hoàn của từng gian): xem trước, rồi `--apply`. Việc A ở lượt 1 chỉ sửa đơn kẹt Hãng khác mà tên là SPX…; 4 hãng mới phải chờ lượt 2.
 2. **Migration lấy khóa `ACCESS EXCLUSIVE` trên `Order` trong chớp mắt** (thêm cột) — cùng kiểu các lần thêm cột trước, có `lock_timeout` + thử lại.
+
+### 23.6 Lượt 1 lên production (24/12/2026, anh Trung: "Dọn dẹp, commit và push phần này lên nhé")
+
+- **Trước khi push:** chỉ commit `223b99e0` đi kèm. Bốn tệp có lẫn việc khác (`schema.prisma`, `PROGRESS.md`, `docs/README.md`, `frontend/src/lib/api.ts`) chỉ commit riêng đoạn của việc này. Bản đã commit dựng ra cây riêng: `tsc` máy chủ + web sạch; 34 tệp test có nhắc tới hãng 563 / 563 đạt trên cây làm việc ở trạng thái lượt 1. Database 14:32: CPU trung bình 46 %, Read IOPS quanh 1.300 / trần 3.000 (ấm như hôm 23/12).
+- **Bẫy lúc tách commit:** lần đầu lọc đoạn bằng `git diff -U0` + `git apply --cached --unidiff-zero` — bỏ bớt đoạn phía trước thì các đoạn sau bị đặt LỆCH DÒNG (git đặt theo số dòng mới), `api.ts` thành sai cú pháp; cây riêng + `tsc` bắt được trước khi push. Cách đúng: dựng nội dung = bản gốc + các đoạn chọn theo số dòng CŨ rồi ghi thẳng blob vào chỉ mục (`git hash-object -w` + `git update-index --cacheinfo`).
+- **Push 14:33:11 → web có bản mới 14:35:52** (dò tệp JS của `app.hubsell.vn/warehouse/returns` bằng chuỗi `Chiều hoàn:`) **→ `/health` = `223b99e0` lúc 14:36.**
+- **Sau deploy (14:37–14:40):** enum `Carrier` trên production đủ 12 giá trị đúng thứ tự, cột `Order.returnCarrier` có; 0 phiên chờ khóa; Read IOPS 700–2.300, CPU ~50 % — không nghẽn. `GET /api/warehouse/returns` trả 200 trong ~240 ms, trang hiện hai ô "Chiều đi:" / "Chiều hoàn:".
+- **Gian của anh lúc 14:38:** 563 đơn hoàn, 413 đơn có mã vận đơn hoàn mà `returnCarrier` còn trống → đúng như dự tính, đơn cũ chờ điền bù (23.5).
+- ❌ **Chưa nhìn số thật trên giao diện của một gian có đơn hoàn:** Chrome lúc soi đang đăng nhập tài khoản điều hành (0 đơn hoàn), em không đổi tài khoản. Chưa đọc log Render (`P2028`, dòng lượt quét đơn hoàn ghi hãng). Chưa thấy `return_provider_name` thật.
