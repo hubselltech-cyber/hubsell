@@ -55,6 +55,7 @@ import { startListingCopyReviewWorker } from "./listing-copy-review";
 import { startReadLanes } from "./read-lanes";
 import { startAdsLane } from "./ads-lane";
 import { startAutoArrangeLane } from "./auto-arrange-lane";
+import { startFlashSaleWorker } from "./flash-sale";
 
 export type HubsellRole = "all" | "web" | "worker";
 
@@ -170,4 +171,8 @@ export function startAllWorkers(): void {
   // quét bù đơn đã giao / gian không còn hoạt động mỗi 2 phút, đối chiếu mỗi ngày. Chưa màn nào đọc,
   // số đẩy sàn không dùng; tắt STOCK_COMMITTED_OFF=1.
   startStockCommittedWorker();
+  // Tạo flash sale tự động (23/12/2026, docs/FLASH-SALE-TU-DONG.md): vé theo gian ở flash_sale_channels,
+  // tới mốc của từng chiến dịch mới đưa lên sàn. Mặc định CHẠY THỬ (không gửi lệnh ghi lên sàn) — FLASH_SALE_MODE=live mới
+  // gửi thật; tắt hẳn FLASH_SALE_OFF=1.
+  startFlashSaleWorker();
 }

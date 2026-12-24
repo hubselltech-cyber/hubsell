@@ -20,7 +20,7 @@ import { ChannelName, StockSyncStatus } from "@prisma/client";
 import type { Channel } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { isQueueReady, QUEUES, upsertQueued } from "../../lib/queue";
-import { availableToPush } from "../inventory-push";
+import { channelPushValue } from "../inventory-push";
 import {
   getItemBaseInfo,
   getModelList,
@@ -114,6 +114,7 @@ export async function syncShopeeStockForProducts(
         quantityInStock: true,
         holdQuantity: true,
         safetyStock: true,
+        promoHoldQuantity: true,
       },
     });
     if (products.length === 0) return summary;
@@ -144,6 +145,7 @@ export async function syncShopeeStockForProducts(
         externalId: true,
         productId: true,
         channelStockLocationId: true,
+        channelReservedStock: true,
         channel: true,
       },
     });
@@ -188,11 +190,14 @@ export async function syncShopeeStockForProducts(
         const ids = parseShopeeExternalId(mp.externalId);
         if (!ids) continue; // mapping cũ chưa có externalId chuẩn — bỏ qua
 
-        // Tồn khả dụng = tồn − hold − tồn an toàn; âm nghĩa là ĐÃ bán vượt,
-        // availableToPush tự chặn sàn 0 (sàn không nhận tồn âm).
-        const pushValue = availableToPush(
+        // Tồn khả dụng = tồn − hold − phần các gian giữ cho Flash Sale − tồn an toàn; âm nghĩa là ĐÃ bán
+        // vượt, bể chung tự chặn sàn 0 (sàn không nhận tồn âm). Gian được tính phần giữ nhận thêm phần
+        // chính nó giữ (channelPushValue).
+        const pushValue = channelPushValue(
           product,
-          safetyDefaultByOwner.get(product.userId) ?? 0
+          safetyDefaultByOwner.get(product.userId) ?? 0,
+          mp,
+          mp.channel
         );
         const available = pushValue;
 
@@ -437,6 +442,7 @@ export async function verifyStockPush(
       quantityInStock: true,
       holdQuantity: true,
       safetyStock: true,
+      promoHoldQuantity: true,
     },
   });
   if (!channel || !product) return { outcome: "gone" };
@@ -446,7 +452,12 @@ export async function verifyStockPush(
     where: { userId: product.userId },
     select: { safetyStockDefault: true },
   });
-  const expected = availableToPush(product, setting?.safetyStockDefault ?? 0);
+  const link = await prisma.channelProduct.findUnique({
+    where: { channelId_channelSku: { channelId: payload.channelId, channelSku: payload.channelSku } },
+    select: { channelReservedStock: true },
+  });
+  if (!link) return { outcome: "gone" };
+  const expected = channelPushValue(product, setting?.safetyStockDefault ?? 0, link, channel);
   const { accessToken, shopId } = await getValidShopeeAccessToken(channel);
 
   // Đọc tồn thực tế: sản phẩm có phân loại nằm ở get_model_list, đơn ở base_info.

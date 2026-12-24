@@ -29,7 +29,7 @@ import type { StockPushJob } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { withDbLock } from "../lib/db-lock";
 import { STOCK_PUSH_LEASE_SECONDS } from "../lib/queue-config";
-import { availableToPush, stockSyncOn } from "./inventory-push";
+import { channelPushValue, stockSyncOn } from "./inventory-push";
 import {
   createSyncAlert,
   parseShopeeExternalId,
@@ -230,6 +230,7 @@ async function pushClaimedJobs(
         channelSku: true,
         channelStockLocationId: true,
         stockSyncEnabled: true,
+        channelReservedStock: true,
       },
     });
     if (!mapping?.productId || !mapping.externalId) {
@@ -249,14 +250,16 @@ async function pushClaimedJobs(
     }
     const product = await prisma.product.findUnique({
       where: { id: mapping.productId },
-      select: { quantityInStock: true, holdQuantity: true, safetyStock: true },
+      select: { quantityInStock: true, holdQuantity: true, safetyStock: true, promoHoldQuantity: true },
     });
     if (!product) {
       await prisma.stockPushJob.deleteMany({ where: { id: job.id } });
       continue;
     }
 
-    const pushValue = availableToPush(product, safetyDefault);
+    // Số gửi cho CHÍNH phân loại này: bể chung, cộng phần gian này đang giữ cho Flash Sale nếu gian
+    // được tính phần giữ (sàn coi phần giữ nằm trong con số mình đẩy — xem channelPushValue).
+    const pushValue = channelPushValue(product, safetyDefault, mapping, channel);
 
     try {
       if (channel.channelName === ChannelName.SHOPEE && shopeeAuth) {

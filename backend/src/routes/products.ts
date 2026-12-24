@@ -7,7 +7,8 @@ import { prisma } from "../lib/prisma";
 import { canSeeFinancials, type AuthRequest } from "../middleware/auth";
 import { applyCostPrice, COST_TX_OPTIONS, invalidateOwnerCostCaches, settleWarehouseCostIn } from "../lib/cost-price";
 import {
-  availableToPush,
+  availableNet,
+  channelPushValue,
   checkLowStockLater,
   enqueueStockPush,
   finishStockPush,
@@ -280,8 +281,10 @@ router.get("/", async (req: AuthRequest, res, next) => {
           status: true,
           // Công tắc đồng bộ tồn riêng của phân loại (06/11/2026) — null = theo gian.
           stockSyncEnabled: true,
+          // Phần gian đang giữ cho Flash Sale (23/12/2026) — vào "Đang giữ" + số gửi riêng của gian đó.
+          channelReservedStock: true,
           channel: {
-            select: { channelName: true, shopName: true, stockSyncEnabled: true },
+            select: { channelName: true, shopName: true, stockSyncEnabled: true, reservedStockCounted: true },
           },
         },
       },
@@ -411,8 +414,15 @@ router.get("/", async (req: AuthRequest, res, next) => {
         // liên kết đã gỡ đang bật đồng bộ thì báo "lệch tồn" mãi (sàn không còn nhận số để mà khớp). Số liên kết
         // cũ trả riêng ở `delistedLinkCount` để hộp "Bán trên" nói ra, không lẫn vào số đang bán.
         const channelProducts = allLinks.filter((c) => c.status === "ACTIVE");
-        // "CÓ THỂ BÁN" = số Hubsell đẩy lên mọi gian — cột chính của hub.
-        const availableToSell = availableToPush(p, safetyDefault);
+        // "CÓ THỂ BÁN" — cột chính của hub. ĐƯỢC ÂM từ 23/12/2026 (anh Trung: "Hiện số âm", mọi sản phẩm):
+        // âm = số cái sẽ bán vượt nếu đơn đang giữ + phần các gian giữ cho Flash Sale bán hết. Số GỬI lên
+        // từng gian là expectedOf bên dưới (bể chung kẹp 0, cộng phần gian đó đang giữ).
+        const availableToSell = availableNet(p, safetyDefault);
+        const expectedOf = (c: (typeof channelProducts)[number]) => channelPushValue(p, safetyDefault, c, c.channel);
+        // Phần từng gian đang giữ cho Flash Sale — để ô "Đang giữ" tách được "đơn" với "Flash Sale ở gian nào".
+        const promoHolds = channelProducts
+          .filter((c) => c.channel.reservedStockCounted && c.channelReservedStock > 0)
+          .map((c) => ({ shopName: c.channel.shopName, channelName: c.channel.channelName, quantity: c.channelReservedStock }));
         // Lệch với số sàn đang giữ (theo lần đẩy/đọc gần nhất) ở phân loại ĐANG BẬT
         // đồng bộ, và không có job chờ đẩy → lệch thật, cần nhìn tới.
         const stockMismatch = channelProducts.some(
@@ -421,7 +431,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
             c.externalId &&
             PUSHABLE_CHANNELS.includes(c.channel.channelName) &&
             c.channelStock !== null &&
-            c.channelStock !== availableToSell &&
+            c.channelStock !== expectedOf(c) &&
             !pendingKeys.has(`${c.channelId}:${c.channelSku}`)
         );
         // BA NGĂN (kho chuẩn quốc tế): hàng TRONG KHO = sổ (tồn bán) + đang giữ cho đơn đã chốt + ô
@@ -437,7 +447,8 @@ router.get("/", async (req: AuthRequest, res, next) => {
           // xuất, in tem, app mobile…) đều biết "Tồn kho" là số nào mà không phải hỏi thêm.
           stockModel: stockSettings.stockModel,
           onHand: p.quantityInStock + p.committedQuantity + unsellableQuantity,
-          heldQuantity: p.committedQuantity + p.holdQuantity,
+          heldQuantity: p.committedQuantity + p.holdQuantity + p.promoHoldQuantity,
+          promoHolds,
           unsellableQuantity,
           availableToSell,
           // Chờ giao: đã trừ sổ cho đơn đã chốt, chưa giao ship (chỉ có khi ?awaiting=1).
@@ -467,7 +478,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
                     ? "off"
                     : c.channelStock === null
                       ? "unknown"
-                      : c.channelStock === availableToSell
+                      : c.channelStock === expectedOf(c)
                         ? "match"
                         : "mismatch";
             // Mã sản phẩm / mã phân loại trên sàn — cùng cách tách với bảng
@@ -484,6 +495,9 @@ router.get("/", async (req: AuthRequest, res, next) => {
               modelId: modelId || null,
               stockSyncEnabled: stockSyncOn(c, c.channel),
               channelStock: c.channelStock,
+              // Số Hubsell gửi cho phân loại này + phần gian đang giữ cho Flash Sale (đã nằm trong số gửi).
+              expectedStock: expectedOf(c),
+              reservedStock: c.channel.reservedStockCounted ? c.channelReservedStock : 0,
               state,
             };
           }),

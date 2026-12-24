@@ -26,6 +26,7 @@ import {
 import { getValidShopeeAccessToken } from "../integrations/shopee/service";
 import { parseShopeeExternalId } from "../integrations/shopee/inventory-sync";
 import { getProductAdapter } from "./registry";
+import { writeChannelReserved } from "../services/flash-sale/reserved";
 
 const BASE_INFO_BATCH = 50;
 const PACE_MS = 250;
@@ -47,7 +48,7 @@ export async function refreshLinkedChannelStock(channel: Channel): Promise<Stock
       externalId: { not: null },
       status: "ACTIVE",
     },
-    select: { id: true, channelSku: true, externalId: true, channelStock: true, channelStockLocationId: true },
+    select: { id: true, channelSku: true, externalId: true, channelStock: true, channelStockLocationId: true, channelReservedStock: true },
   });
   if (linked.length === 0) return { refreshed: 0, missing: 0 };
 
@@ -93,6 +94,7 @@ interface LinkedRow {
   externalId: string | null;
   channelStock: number | null;
   channelStockLocationId: string | null;
+  channelReservedStock: number;
 }
 
 async function refreshShopee(channel: Channel, linked: LinkedRow[]): Promise<StockRefreshResult> {
@@ -121,6 +123,13 @@ async function refreshShopee(channel: Channel, linked: LinkedRow[]): Promise<Sto
       data: { channelStock: stock, channelStockLocationId: locationId, lastSyncedAt: now },
     });
   };
+  // PHẦN SÀN ĐANG GIỮ cho khuyến mãi (23/12/2026) nằm ngay trong câu trả lời đọc tồn này → ghi luôn, không
+  // thêm lệnh gọi sàn. Gom lại ghi MỘT lượt cuối hàm qua cửa chung (nó tính lại "Đang giữ" của Tổng kho).
+  const reservedUpdates: { channelProductId: string; reserved: number }[] = [];
+  const noteReserved = (row: LinkedRow, info?: { summary_info?: { total_reserved_stock?: number } }) => {
+    const reserved = Number(info?.summary_info?.total_reserved_stock ?? 0) || 0;
+    if (reserved !== row.channelReservedStock) reservedUpdates.push({ channelProductId: row.id, reserved });
+  };
   const itemIds = [...new Set([...itemLevel.keys(), ...modelLevel.keys()])];
 
   const now = new Date();
@@ -139,6 +148,7 @@ async function refreshShopee(channel: Channel, linked: LinkedRow[]): Promise<Sto
         if (stock === null) missing++;
         else {
           await writeStock(itemRow, stock, shopeeStockLocationId(info.stock_info_v2));
+          noteReserved(itemRow, info.stock_info_v2);
           refreshed++;
         }
       }
@@ -156,10 +166,17 @@ async function refreshShopee(channel: Channel, linked: LinkedRow[]): Promise<Sto
             continue;
           }
           await writeStock(mRow, stock, shopeeStockLocationId(m.stock_info_v2));
+          noteReserved(mRow, m.stock_info_v2);
           refreshed++;
         }
       }
     }
+  }
+
+  if (reservedUpdates.length > 0) {
+    await writeChannelReserved(reservedUpdates, `Đối soát tồn — ${channel.shopName}`).catch((err) =>
+      console.warn(`[Stock-refresh] Không ghi được phần sàn giữ của gian ${channel.id}: ${(err as Error).message?.slice(0, 200)}`)
+    );
   }
 
   // SKU nối nhưng sàn không còn trả item/model đó (đã xóa/ẩn) → coi như thiếu số.

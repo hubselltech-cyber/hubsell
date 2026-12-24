@@ -140,9 +140,25 @@ export function shopAuthExpireAt(info: Pick<ShopeeShopInfo, "expire_time">): Dat
   return Number.isFinite(sec) && sec > 0 ? new Date(sec * 1000) : null;
 }
 
+/**
+ * Lý do TỪNG DÒNG khi sàn báo lỗi ở lớp ngoài mà để chi tiết trong response.failure_list (update_stock:
+ * "Update stock failed, please check failure_list for detailed reason"). Trước 23/12/2026 lớp ngoài ném
+ * ngay nên lý do thật (vd "stock less than reserved stock" khi sàn đang giữ tồn cho Flash Sale) bị rơi,
+ * bộ phân loại cảnh báo đẩy tồn không nhận ra (đo 22/12 — docs/FLASH-SALE-TU-DONG-KHAO-SAT.md mục 6.2).
+ */
+export function shopeeFailureDetail(json: unknown): string {
+  const list = (json as { response?: { failure_list?: { failed_reason?: unknown }[] } } | null)?.response?.failure_list;
+  if (!Array.isArray(list)) return "";
+  return [...new Set(list.map((f) => (typeof f?.failed_reason === "string" ? f.failed_reason.trim() : "")).filter(Boolean))]
+    .slice(0, 3)
+    .join("; ")
+    .slice(0, 300);
+}
+
 export function ensureOk<T extends ShopeeEnvelope>(json: T, ctx: string): T {
   if (json.error) {
-    throw new Error(`Shopee ${ctx} lỗi: ${json.error} — ${json.message || "không rõ"}`);
+    const detail = shopeeFailureDetail(json);
+    throw new Error(`Shopee ${ctx} lỗi: ${json.error} — ${json.message || "không rõ"}${detail ? ` — ${detail}` : ""}`);
   }
   return json;
 }
@@ -450,6 +466,11 @@ export interface ShopeeOrderItem {
   model_original_price?: number;
   /** Ảnh phân loại/sản phẩm — get_order_detail trả kèm trong item_list. */
   image_info?: { image_url?: string };
+  /**
+   * Khuyến mãi áp trên dòng: nhiều nhất một khuyến mãi cấp sản phẩm + một cấp gói. Loại "in_shop_flash_sale"
+   * = Flash Sale của Shop, promotion_id = mã đợt (flash_sale_id) — đo trên đơn thật 24/12/2026.
+   */
+  promotion_list?: { promotion_type?: string; promotion_id?: number | string }[];
 }
 
 /**

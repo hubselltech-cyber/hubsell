@@ -129,6 +129,11 @@ export const RATE_LIMITS: {
     // (khóa không trần = hệ số nhân với 0). 2/s burst 2 là TỰ CHỌN — chưa endpoint nào ngoài get_all_cpc thấy 429;
     // cổng tự hạ (× 0,5, hồi 60') nếu sai. Đo lại ở bước A (24 h) rồi Đ1.
     "SHOPEE /api/v2/ads/": { perSec: envNum("GATEWAY_SHOPEE_ADS_PER_SEC", 2), burst: 2 },
+    // Tạo flash sale tự động (23/12/2026, docs/FLASH-SALE-TU-DONG.md): mọi gian chung giờ khung của sàn nên lệnh
+    // tạo đợt dồn vào vài phút trước mỗi khung, mà trần gọi Shopee tính theo APP, dùng chung với đơn và tồn. Trần
+    // riêng cho nhóm lệnh này (mỗi lệnh một xô, cả app) để Flash Sale không bao giờ ăn hết lượt của đơn / tồn; dính
+    // 429 thì cổng tự hạ nhịp RIÊNG nhóm này. 10/s là SỐ TỰ CHỌN (sàn không công bố trần) — chỉnh bằng env.
+    "SHOPEE /api/v2/shop_flash_sale/": { perSec: envNum("GATEWAY_SHOPEE_FLASH_SALE_PER_SEC", 10), burst: 10 },
   },
   shopEndpoint: {
     // get_all_cpc: 95/106 lần 429 ngày 22/10; một gian thử lại 4 lần trong 3'20" đều dính, qua sau ~4' → khởi điểm

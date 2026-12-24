@@ -113,3 +113,17 @@ export async function countChannelsByOwner(ownerIds: string[]): Promise<Map<stri
   const rows = await prisma.channel.groupBy({ by: ["userId"], where: { userId: { in: ownerIds } }, _count: { _all: true } });
   return toCountMap(rows, "userId");
 }
+
+/**
+ * Số sản phẩm của từng chiến dịch Flash Sale. Đi chỉ mục duy nhất
+ * flash_sale_campaign_products(campaignId, itemId). Chiến dịch chưa có sản phẩm thì vắng khỏi Map.
+ */
+export async function countProductsByCampaign(campaignIds: string[]): Promise<Map<string, number>> {
+  if (campaignIds.length === 0) return new Map();
+  const rows = await prisma.flashSaleCampaignProduct.groupBy({
+    by: ["campaignId"],
+    where: { campaignId: { in: campaignIds } },
+    _count: { _all: true },
+  });
+  return toCountMap(rows, "campaignId");
+}

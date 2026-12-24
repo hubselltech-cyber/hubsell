@@ -3,7 +3,7 @@ import { ChannelName, InventoryLogType, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import type { AuthRequest } from "../middleware/auth";
 import { setStockAbsolute } from "../services/stock-ledger";
-import { availableToPush, dropPendingStockPushJobs, enqueueStockPush, getSafetyStockDefault } from "../integrations/inventory-push";
+import { availableNet, channelPushValue, dropPendingStockPushJobs, enqueueStockPush, getSafetyStockDefault } from "../integrations/inventory-push";
 import {
   backfillOrderLinesByProducts,
   invalidateOwnerCostCaches,
@@ -26,9 +26,9 @@ const router = Router();
 /** Đưa dữ liệu ra ngoài kèm thông tin gian hàng và sản phẩm gốc đã nối. */
 const INCLUDE = {
   // stockSyncEnabled của gian + ba số tồn của SKU kho: cho công tắc đồng bộ tồn theo phân loại (06/11/2026).
-  channel: { select: { id: true, channelName: true, shopName: true, stockSyncEnabled: true } },
+  channel: { select: { id: true, channelName: true, shopName: true, stockSyncEnabled: true, reservedStockCounted: true } },
   product: {
-    select: { id: true, skuCode: true, productName: true, quantityInStock: true, holdQuantity: true, safetyStock: true },
+    select: { id: true, skuCode: true, productName: true, quantityInStock: true, holdQuantity: true, safetyStock: true, promoHoldQuantity: true },
   },
 } as const;
 
@@ -180,7 +180,11 @@ router.get("/", async (req: AuthRequest, res, next) => {
     res.json({
       items: items.map((r) => ({
         ...r,
-        product: r.product ? { ...r.product, availableToSell: availableToPush(r.product, safetyDefault) } : null,
+        // availableToSell = "Có thể bán" của SKU kho (được âm, 23/12/2026); expectedChannelStock = số Hubsell
+        // gửi cho CHÍNH phân loại này (bể chung, cộng phần gian đang giữ cho Flash Sale nếu có) — so với
+        // channelStock để biết lệch tồn.
+        product: r.product ? { ...r.product, availableToSell: availableNet(r.product, safetyDefault) } : null,
+        expectedChannelStock: r.product ? channelPushValue(r.product, safetyDefault, r, r.channel) : null,
       })),
       total,
       page,

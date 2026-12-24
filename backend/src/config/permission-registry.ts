@@ -80,6 +80,7 @@ export const PERMISSION_TREE: PermissionNode[] = [
       // trong Phản hồi đánh giá + quyền ghi PUT /review-auto/config.
       { key: "operations.ai-rules", label: "Cấu hình tự động (đánh giá)" },
       { key: "operations.copy-listing", label: "Sao chép sản phẩm" },
+      { key: "operations.flash-sale", label: "Tạo flash sale tự động" },
     ],
   },
   { key: "koc", label: "Mạng lưới KOC & Marketing" },

@@ -339,14 +339,19 @@ export interface Product {
   stockModel?: StockModel;
   /** Hàng TRONG KHO = sổ + đang giữ cho đơn đã chốt + ô không bán (số của cột Tồn kho ở cách ON_HAND). */
   onHand?: number;
-  /** Đang giữ = đơn đã chốt chưa giao + đơn chưa thanh toán (cột Đang giữ ở cách ON_HAND). */
+  /**
+   * Đang giữ = đơn đã chốt chưa giao + đơn chưa thanh toán + phần các gian đang giữ cho Flash Sale
+   * (cột Đang giữ ở cách ON_HAND).
+   */
   heldQuantity?: number;
+  /** Phần từng gian đang giữ cho Flash Sale (đã nằm trong heldQuantity) — để ô Đang giữ nói rõ là của gian nào. */
+  promoHolds?: { shopName: string; channelName: ChannelName; quantity: number }[];
   /** Hàng ở các ô "không bán" (hàng lỗi / chờ kiểm). */
   unsellableQuantity?: number;
   createdAt: string;
   /**
-   * "CÓ THỂ BÁN" = tồn − đang giữ − tồn an toàn: số Hubsell đẩy lên MỌI gian
-   * đã nối. Cột chính của hub Hàng hóa (mô hình trung tâm điều tiết).
+   * "CÓ THỂ BÁN" = tồn − đang giữ − tồn an toàn. ĐƯỢC ÂM từ 23/12/2026 (âm = số cái sẽ bán vượt nếu phần
+   * đang giữ bán hết). Số Hubsell GỬI lên từng gian nằm ở channelLinks[].expectedStock (không bao giờ âm).
    */
   availableToSell?: number;
   /**
@@ -377,6 +382,10 @@ export interface Product {
     stockSyncEnabled?: boolean;
     /** Số sàn đang hiện (lần đẩy/đọc gần nhất) — chip "DarkMan 479". */
     channelStock?: number | null;
+    /** Số Hubsell gửi cho phân loại này: bể chung (không âm), cộng phần gian đang giữ cho Flash Sale. */
+    expectedStock?: number;
+    /** Phần gian này đang giữ cho Flash Sale (đã nằm trong expectedStock); 0 = không giữ. */
+    reservedStock?: number;
     state?: ChannelStockState;
   }[];
   /** Số liên kết còn giữ tới phân loại sàn ĐÃ GỠ — không phải nơi đang bán, chỉ nhắc trong hộp "Bán trên". */
@@ -4081,9 +4090,11 @@ export interface ChannelProduct {
     skuCode: string;
     productName: string;
     quantityInStock: number;
-    /** "Có thể bán" = tồn − đang giữ − tồn an toàn: con số sàn sẽ nhận khi bật đồng bộ tồn. */
+    /** "Có thể bán" = tồn − đang giữ − tồn an toàn (được âm từ 23/12/2026). */
     availableToSell?: number;
   } | null;
+  /** Số sàn sẽ nhận cho CHÍNH phân loại này khi bật đồng bộ tồn (không âm; gồm phần gian đang giữ cho Flash Sale). */
+  expectedChannelStock?: number | null;
 }
 
 /**
@@ -12011,4 +12022,248 @@ export async function fetchPrintTemplatePreviewPdf(body: {
     throw new ApiError(res.status, message);
   }
   return res.blob();
+}
+
+// ============================================================
+// TẠO FLASH SALE TỰ ĐỘNG (23/12/2026) — /api/flash-sale, docs/FLASH-SALE-TU-DONG.md
+// Mục con của Trợ lý vận hành. Cây: Gian → Chiến dịch (MỘT khung giờ) → Sản phẩm sàn → Phân loại (lá),
+// danh tính là ID sàn. Giá / tồn khuyến mãi / lãi do máy chủ tính (cùng hàm với worker) — màn hình chỉ hiển thị.
+// ============================================================
+
+/** live = đang gửi lệnh tạo đợt lên sàn thật; shadow = chạy thử (tính và ghi lại, chưa gửi sàn). */
+export type FlashSaleMode = "live" | "shadow";
+export type FlashSaleDiscountMode = "PERCENT" | "AMOUNT";
+
+export interface FlashSaleChannelRow {
+  id: string;
+  shopName: string;
+  channelName: ChannelName;
+  /** Sàn đã chạy được tính năng. false thì `note` nói rõ vì sao chưa. */
+  supported: boolean;
+  note: string | null;
+  hibernated: boolean;
+  campaignCount: number;
+  enabledCount: number;
+}
+
+/** Bộ khung giờ của sàn theo kiểu ngày. Khung tính bằng phút trong ngày, giờ Việt Nam (1440 = 24:00). */
+export interface FlashSaleSlotPattern {
+  kind: "normal" | "sale";
+  /** Các ngày ("2026-12-25") sàn mở bộ khung này trong tầm nhìn hiện có. */
+  dates: string[];
+  slots: { startMin: number; endMin: number }[];
+}
+
+export interface FlashSaleCampaignRow {
+  id: string;
+  name: string;
+  slotStartMin: number;
+  slotEndMin: number;
+  repeatDaily: boolean;
+  runDate: string | null;
+  leadMinutes: number;
+  purchaseLimit: number;
+  enabled: boolean;
+  productCount: number;
+  /** Lần chạy kế: khung của sàn + lúc Hubsell đưa lên sàn. null = sàn chưa mở khung này trong tầm nhìn. */
+  next: { startAt: string; endAt: string; createAt: string } | null;
+}
+
+/**
+ * Kết quả một đợt đã lên sàn, gom từ đơn có mã đợt của sàn. Đơn = mọi đơn kể cả đơn hủy / hoàn; số bán,
+ * doanh thu, lãi chỉ tính đơn không hủy / hoàn. Lãi ƯỚC TÍNH = doanh thu − phí sàn − giá vốn (cùng công
+ * thức với rào không lỗ trên form); null = người xem không có quyền xem số tài chính.
+ */
+export interface FlashSaleSessionResult {
+  orders: number;
+  cancelledOrders: number;
+  units: number;
+  revenue: number;
+  profit: number | null;
+  /** Số cái đã bán mà dòng đơn chưa có giá vốn (lãi đang coi giá vốn 0 đ). */
+  missingCostUnits: number;
+}
+
+export interface FlashSaleSessionRow {
+  id: string;
+  campaignId: string | null;
+  startAt: string;
+  endAt: string;
+  /** SHADOW chạy thử · CREATED đã lên sàn · STALE đang dựng lại · FAILED · SKIPPED · ENDED · STOPPED đã dừng giữa khung. */
+  status: string;
+  productCount: number;
+  leafCount: number;
+  failedCount: number;
+  reason: string | null;
+  /** null = đợt chưa từng lên sàn (chạy thử / bỏ khung / lỗi). */
+  result: FlashSaleSessionResult | null;
+}
+
+export interface FlashSaleChannelDetail {
+  mode: FlashSaleMode;
+  channel: { id: string; shopName: string; channelName: ChannelName; supported: boolean; note: string | null };
+  fee: { rate: number; source: "settled" | "default" };
+  limits: { productsPerCampaign: number; campaignsPerChannel: number; nameMax: number; leadMinutesOptions: number[]; leadMinutesDefault: number };
+  seesCost: boolean;
+  /** synthetic = khung DỰ KIẾN (chưa hỏi được sàn). */
+  slots: { synthetic: boolean; patterns: FlashSaleSlotPattern[] };
+  lastRun: { at: string | null; status: string | null; error: string | null };
+  campaigns: FlashSaleCampaignRow[];
+  sessions: FlashSaleSessionRow[];
+}
+
+/** Một sản phẩm của chiến dịch: đúng các ô khách đặt. */
+export interface FlashSaleProductDraft {
+  itemId: string;
+  discountMode: FlashSaleDiscountMode;
+  discountValue: number;
+  promoStock: number;
+  allowLoss: boolean;
+  /** Chỉ các phân loại khách ghi đè riêng. */
+  leaves: { externalId: string; promoPrice: number | null; promoStock: number | null; excluded: boolean }[];
+}
+
+export interface FlashSaleLeafPlan {
+  externalId: string;
+  variantName: string | null;
+  channelSku: string;
+  listPrice: number;
+  promoPrice: number;
+  discountPercent: number;
+  promoStock: number;
+  /** Số còn bán được lúc tính. */
+  available: number;
+  /** null = người xem không có quyền tài chính. */
+  cost: number | null;
+  /** Giá hòa vốn; null = chưa có giá vốn (hoặc không có quyền xem). */
+  floorPrice: number | null;
+  profit: number | null;
+  linked: boolean;
+  ok: boolean;
+  reason: string | null;
+  reasonText: string | null;
+  belowFloor: boolean;
+}
+
+/** Kết quả máy chủ tính cho một sản phẩm của chiến dịch. */
+export interface FlashSaleProductPlan {
+  itemId: string;
+  name: string;
+  imageUrl: string | null;
+  okLeaves: number;
+  needsLossConfirm: boolean;
+  inSession: boolean;
+  reason: string | null;
+  leaves: FlashSaleLeafPlan[];
+}
+
+export interface FlashSalePreview {
+  feeRate: number;
+  feeSource: "settled" | "default";
+  products: FlashSaleProductPlan[];
+}
+
+export interface FlashSaleCampaignDetail extends FlashSalePreview {
+  id: string;
+  name: string;
+  slotStartMin: number;
+  slotEndMin: number;
+  repeatDaily: boolean;
+  runDate: string | null;
+  leadMinutes: number;
+  purchaseLimit: number;
+  enabled: boolean;
+  drafts: FlashSaleProductDraft[];
+}
+
+export interface FlashSaleCampaignBody {
+  name: string;
+  slotStartMin: number;
+  slotEndMin: number;
+  repeatDaily: boolean;
+  runDate: string | null;
+  leadMinutes: number;
+  purchaseLimit: number;
+  enabled: boolean;
+  products: FlashSaleProductDraft[];
+}
+
+export interface FlashSaleCandidate {
+  itemId: string;
+  name: string;
+  imageUrl: string | null;
+  leaves: number;
+  minPrice: number;
+  maxPrice: number;
+  stock: number;
+}
+
+export interface FlashSaleSessionDetail extends Omit<FlashSaleSessionRow, "campaignId"> {
+  skipped: { itemId: string; name: string; reason: string }[];
+  products: {
+    itemId: string;
+    name: string;
+    leaves: {
+      externalId: string;
+      variantName: string | null;
+      listPrice: number;
+      promoPrice: number;
+      promoStock: number;
+      profit: number | null;
+      /** Số cái đã bán trong đợt (không tính đơn hủy / hoàn); null = đợt chưa lên sàn. */
+      sold: number | null;
+      state: "ok" | "rejected" | "released";
+      reason?: string;
+    }[];
+  }[];
+}
+
+const flashSaleBase = (channelId: string) => `/api/flash-sale/channels/${channelId}`;
+
+export function fetchFlashSaleChannels() {
+  return apiFetch<{ mode: FlashSaleMode; channels: FlashSaleChannelRow[] }>("/api/flash-sale");
+}
+
+export function fetchFlashSaleChannel(channelId: string) {
+  return apiFetch<FlashSaleChannelDetail>(flashSaleBase(channelId));
+}
+
+export function fetchFlashSaleCandidates(channelId: string, opts: { search?: string; page?: number } = {}) {
+  const q = new URLSearchParams();
+  if (opts.search) q.set("search", opts.search);
+  if (opts.page) q.set("page", String(opts.page));
+  return apiFetch<{ items: FlashSaleCandidate[]; page: number; hasMore: boolean }>(`${flashSaleBase(channelId)}/candidates${q.size ? `?${q}` : ""}`);
+}
+
+/** Tính thử giá / tồn / lãi cho form đang gõ (không lưu gì). */
+export function previewFlashSale(channelId: string, products: FlashSaleProductDraft[]) {
+  return apiFetch<FlashSalePreview>(`${flashSaleBase(channelId)}/preview`, { method: "POST", body: JSON.stringify({ products }) });
+}
+
+export function fetchFlashSaleCampaign(channelId: string, campaignId: string) {
+  return apiFetch<FlashSaleCampaignDetail>(`${flashSaleBase(channelId)}/campaigns/${campaignId}`);
+}
+
+/** Lưu trọn một chiến dịch: `campaignId` null = tạo mới. */
+export function saveFlashSaleCampaign(channelId: string, campaignId: string | null, body: FlashSaleCampaignBody) {
+  return apiFetch<{ id: string }>(`${flashSaleBase(channelId)}/campaigns${campaignId ? `/${campaignId}` : ""}`, {
+    method: campaignId ? "PUT" : "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function setFlashSaleCampaignEnabled(channelId: string, campaignId: string, enabled: boolean) {
+  return apiFetch<{ enabled: boolean }>(`${flashSaleBase(channelId)}/campaigns/${campaignId}`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+}
+
+export function copyFlashSaleCampaign(channelId: string, campaignId: string, slots: { startMin: number; endMin: number }[]) {
+  return apiFetch<{ created: number; skipped: number }>(`${flashSaleBase(channelId)}/campaigns/${campaignId}/copy`, { method: "POST", body: JSON.stringify({ slots }) });
+}
+
+export function deleteFlashSaleCampaign(channelId: string, campaignId: string) {
+  return apiFetch<{ deleted: true }>(`${flashSaleBase(channelId)}/campaigns/${campaignId}`, { method: "DELETE" });
+}
+
+export function fetchFlashSaleSession(channelId: string, sessionId: string) {
+  return apiFetch<FlashSaleSessionDetail>(`${flashSaleBase(channelId)}/sessions/${sessionId}`);
 }

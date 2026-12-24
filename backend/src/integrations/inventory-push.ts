@@ -53,6 +53,8 @@ export interface StockFields {
   quantityInStock: number;
   holdQuantity: number;
   safetyStock: number | null;
+  /** Phần các gian đang giữ cho Flash Sale (Product.promoHoldQuantity) — xem channelPushValue. */
+  promoHoldQuantity: number;
 }
 
 /**
@@ -71,10 +73,38 @@ export const STOCK_SYNC_ON_WHERE = {
   OR: [{ stockSyncEnabled: true }, { stockSyncEnabled: null, channel: { stockSyncEnabled: true } }],
 } satisfies Prisma.ChannelProductWhereInput;
 
-/** Tồn khả dụng đẩy lên sàn — âm nghĩa là đã bán vượt, đẩy 0 để chặn bán thêm. */
-export function availableToPush(p: StockFields, safetyStockDefault: number): number {
+/**
+ * "CÓ THỂ BÁN" THẬT của một SKU kho — ĐƯỢC ÂM (anh Trung chốt 23/12/2026: "Hiện số âm", cho MỌI sản
+ * phẩm): tồn − giữ cho đơn − phần các gian đang giữ cho Flash Sale − tồn an toàn. Âm = số cái sẽ bán
+ * vượt nếu các phần đang giữ bán hết → màn Tổng kho hiện đúng số này để khách biết thiếu bao nhiêu.
+ * KHÔNG gửi số này lên sàn: số gửi sàn đi qua availableToPush / channelPushValue (kẹp ở bước cuối).
+ */
+export function availableNet(p: StockFields, safetyStockDefault: number): number {
   const safety = p.safetyStock ?? safetyStockDefault;
-  return Math.max(0, p.quantityInStock - p.holdQuantity - safety);
+  return p.quantityInStock - p.holdQuantity - p.promoHoldQuantity - safety;
+}
+
+/** Tồn khả dụng của BỂ CHUNG đẩy lên sàn — âm nghĩa là đã bán vượt, đẩy 0 để chặn bán thêm. */
+export function availableToPush(p: StockFields, safetyStockDefault: number): number {
+  return Math.max(0, availableNet(p, safetyStockDefault));
+}
+
+/**
+ * SỐ GỬI LÊN MỘT PHÂN LOẠI SÀN (23/12/2026, docs/FLASH-SALE-TU-DONG-KHAO-SAT.md mục 6.2).
+ * Gian thường nhận bể chung. Gian có phần giữ được tính vào "Đang giữ" (Channel.reservedStockCounted)
+ * nhận bể chung + phần CHÍNH NÓ giữ: Shopee tính phần giữ nằm TRONG con số mình đẩy (thử ghi thật
+ * 22/12/2026), đẩy riêng bể chung thì phần giữ bị trừ hai lần; và đẩy thấp hơn phần giữ thì sàn từ chối
+ * → bể chung kẹp 0 nên số gửi không bao giờ thấp hơn phần giữ.
+ * MỌI chỗ so "tồn sàn có khớp Hubsell không" (đẩy, đối soát, chip Tổng kho) phải dùng hàm này.
+ */
+export function channelPushValue(
+  p: StockFields,
+  safetyStockDefault: number,
+  link: { channelReservedStock: number },
+  channel: { reservedStockCounted: boolean }
+): number {
+  const pool = availableToPush(p, safetyStockDefault);
+  return channel.reservedStockCounted ? pool + Math.max(0, link.channelReservedStock) : pool;
 }
 
 /**
@@ -173,7 +203,7 @@ async function writePushRows(
           productId: true,
           channel: { select: { userId: true } },
           product: {
-            select: { quantityInStock: true, holdQuantity: true, safetyStock: true },
+            select: { quantityInStock: true, holdQuantity: true, safetyStock: true, promoHoldQuantity: true },
           },
         },
       }))

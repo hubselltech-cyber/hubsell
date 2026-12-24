@@ -41,6 +41,7 @@ import {
 } from "../order-stock";
 import { stageStockPush, type StockPushTicket } from "../inventory-push";
 import { lineKey, resolveOrderLineRows, shopeeLineExternalId } from "../order-line-keys";
+import { shopeeFlashSaleLines } from "./order-promo";
 import type { StockSyncRequest } from "./inventory-sync";
 import type { SyncCompleteness } from "../sync-contract";
 import { noteNewOrder } from "../../services/new-order-notify";
@@ -1108,6 +1109,14 @@ export async function upsertShopeeOrderTx(
         costPriceAtSale: String(costAtSaleForLine(line, mp)),
       },
     });
+  }
+
+  // Dòng mua trong đợt Flash Sale của Shop → bảng thưa riêng, để báo kết quả từng đợt (số đơn, hủy, lãi)
+  // mà không phải thêm cột vào bảng dòng đơn. Sàn ghi sẵn mã đợt trên dòng đơn — không gọi thêm lệnh nào.
+  const promoLines = shopeeFlashSaleLines(order);
+  if (promoLines.length > 0) {
+    const orderedAt = order.create_time ? new Date(order.create_time * 1000) : new Date();
+    await tx.flashSaleOrderLine.createMany({ data: promoLines.map((l) => ({ channelId: channel.id, orderId: created.id, orderedAt, ...l })) });
   }
 
   if (isShopeeCancelRequested(order.order_status)) {

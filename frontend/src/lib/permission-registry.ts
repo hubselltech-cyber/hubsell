@@ -74,6 +74,7 @@ export const PERMISSION_TREE: PermissionNode[] = [
       // trong Phản hồi đánh giá (+ quyền ghi cấu hình ở backend).
       { key: "operations.ai-rules", label: "Cấu hình tự động (đánh giá)" },
       { key: "operations.copy-listing", label: "Sao chép sản phẩm" },
+      { key: "operations.flash-sale", label: "Tạo flash sale tự động" },
     ],
   },
   { key: "koc", label: "Mạng lưới KOC & Marketing" },
@@ -233,6 +234,7 @@ export const HOME_PRIORITY: { key: string; path: string }[] = [
   //   { key: "operations.loss-orders", path: "/operations-assistant/loss-orders" },
   { key: "operations.ai-rules", path: "/operations-assistant/reviews?tab=auto" },
   { key: "operations.copy-listing", path: "/operations-assistant/copy-listing" },
+  { key: "operations.flash-sale", path: "/operations-assistant/flash-sale" },
   { key: "finance.analytics", path: "/finance/analytics" },
   { key: "finance.realized-pnl", path: "/finance/realized-pnl" },
   { key: "finance.fee-audit", path: "/finance/fee-audit" },

@@ -5,6 +5,7 @@ import type { AuthRequest } from "../middleware/auth";
 import { syncShopeeStockForProducts } from "../integrations/shopee/inventory-sync";
 import {
   availableToPush,
+  channelPushValue,
   countPendingJobs,
   enqueueStockPushForChannel,
   enqueueStockPushForOwner,
@@ -1320,8 +1321,10 @@ router.get("/sync-alerts", async (req: AuthRequest, res, next) => {
           select: {
             channelId: true,
             channelSku: true,
+            channelReservedStock: true,
+            channel: { select: { reservedStockCounted: true } },
             product: {
-              select: { quantityInStock: true, holdQuantity: true, safetyStock: true },
+              select: { quantityInStock: true, holdQuantity: true, safetyStock: true, promoHoldQuantity: true },
             },
           },
         })
@@ -1332,7 +1335,7 @@ router.get("/sync-alerts", async (req: AuthRequest, res, next) => {
     const availableByKey = new Map(
       mappings.map((m) => [
         `${m.channelId}:${m.channelSku}`,
-        m.product ? availableToPush(m.product, safetyDefault) : null,
+        m.product ? channelPushValue(m.product, safetyDefault, m, m.channel) : null,
       ])
     );
 
@@ -1418,7 +1421,7 @@ router.post("/sync-alerts/:id/force-sync", async (req: AuthRequest, res, next) =
       select: {
         productId: true,
         product: {
-          select: { quantityInStock: true, holdQuantity: true, safetyStock: true },
+          select: { quantityInStock: true, holdQuantity: true, safetyStock: true, promoHoldQuantity: true },
         },
       },
     });
@@ -1768,6 +1771,7 @@ router.post("/sync-channels/:id/preview", async (req: AuthRequest, res, next) =>
           channelSku: true,
           productName: true,
           channelStock: true,
+          channelReservedStock: true,
           lastSyncedAt: true,
           product: {
             select: {
@@ -1776,6 +1780,7 @@ router.post("/sync-channels/:id/preview", async (req: AuthRequest, res, next) =>
               quantityInStock: true,
               holdQuantity: true,
               safetyStock: true,
+              promoHoldQuantity: true,
             },
           },
         },
@@ -1794,7 +1799,7 @@ router.post("/sync-channels/:id/preview", async (req: AuthRequest, res, next) =>
 
     type PreviewState = "match" | "up" | "down" | "unknown";
     const items = rows.map((r) => {
-      const hubsell = availableToPush(r.product!, safetyDefault);
+      const hubsell = channelPushValue(r.product!, safetyDefault, r, channel);
       const onChannel = r.channelStock;
       let state: PreviewState = "unknown";
       if (onChannel !== null) {

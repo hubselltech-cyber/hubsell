@@ -277,6 +277,8 @@ const NAV_ITEMS: NavItem[] = [
       // 29/10/2026: chép 1 sản phẩm (gian đã nối / kho) lên nhiều gian 3 sàn — docs/SAO-CHEP-SAN-PHAM.md.
       // Nhãn "(demo)" đã bỏ tối 29/10 sau khi Shopee DarkMan + TikTok ANO đăng thật thành công (anh Trung chốt).
       { href: "/operations-assistant/copy-listing", label: "Sao chép sản phẩm", perm: "operations.copy-listing" },
+      // 23/12/2026 (anh Trung đặt tên + vị trí 21/12): mục con thứ ba — docs/FLASH-SALE-TU-DONG.md.
+      { href: "/operations-assistant/flash-sale", label: "Tạo flash sale tự động", perm: "operations.flash-sale" },
     ],
   },
   {
@@ -452,6 +454,7 @@ const PAGE_TITLES: { prefix: string; title: string }[] = [
   // ai-rules = route cũ chỉ chuyển hướng (29/10/2026) — giữ tiêu đề cho nửa giây nhấp nháy
   { prefix: "/operations-assistant/ai-rules", title: "Phản hồi đánh giá đa kênh" },
   { prefix: "/operations-assistant/copy-listing", title: "Sao chép sản phẩm lên nhiều gian" },
+  { prefix: "/operations-assistant/flash-sale", title: "Tạo flash sale tự động" },
   { prefix: "/koc-marketing/overview", title: "Tổng quan Net-ROI Đa kênh" },
   { prefix: "/koc-marketing/tiktok", title: "TikTok Affiliate & MCN" },
   { prefix: "/koc-marketing/shopee", title: "Shopee Affiliate (AMS)" },

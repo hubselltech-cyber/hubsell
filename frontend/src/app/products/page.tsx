@@ -34,6 +34,7 @@ import {
   Printer,
   Search,
   Upload,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -62,7 +63,7 @@ import {
   awaitingShipTitle,
   groupAwaitingShip,
 } from "@/components/products/awaiting-ship";
-import { HELD_GROUP_TITLE, groupHeld, heldShown, heldTitle, stockShown } from "@/lib/stock-model";
+import { HELD_GROUP_TITLE, groupHeld, heldShown, heldTitle, promoHeld, stockShown } from "@/lib/stock-model";
 import { OnHandNotice } from "@/components/products/on-hand-notice";
 import { ImportExcelDialog } from "@/components/products/import-excel-dialog";
 import { InventoryLogTable } from "@/components/products/inventory-log-table";
@@ -660,7 +661,7 @@ export default function ProductsHubPage() {
             className="text-center"
             title={
               onHandModel
-                ? "Hàng đã có đơn, còn trong kho: đơn đã chốt chưa giao cho vận chuyển và đơn chưa thanh toán. Nằm TRONG Tồn kho."
+                ? "Hàng đã có đơn, còn trong kho: đơn đã chốt chưa giao cho vận chuyển và đơn chưa thanh toán; cộng phần các gian đang giữ cho Flash Sale. Nằm TRONG Tồn kho."
                 : "Hàng của đơn đã chốt nhưng chưa giao cho đơn vị vận chuyển. Đã trừ khỏi Tồn kho, hàng vẫn còn trong kho."
             }
           >
@@ -674,6 +675,18 @@ export default function ProductsHubPage() {
               title={onHandModel ? heldTitle(row.original) : awaitingShipTitle(row.original)}
               held={onHandModel}
             />
+            {/* Phần các gian đang giữ cho Flash Sale (23/12/2026): tia chớp + số, nghĩa ở chú thích — ô chỉ
+                rộng cỡ 59px chữ nên không viết thành lời (xem AwaitingShip). */}
+            {onHandModel && promoHeld(row.original) > 0 && (
+              <span
+                className="mx-auto mt-0.5 flex w-fit items-center gap-0.5 text-xs text-slate-500 tabular-nums"
+                title={heldTitle(row.original)}
+              >
+                <Zap className="size-3 shrink-0" aria-hidden />
+                <span className="sr-only">trong đó giữ cho Flash Sale</span>
+                {formatNumber(promoHeld(row.original))}
+              </span>
+            )}
           </div>
         ),
       });
@@ -864,17 +877,19 @@ export default function ProductsHubPage() {
           const held = heldShown(p);
           const unsellable = onHandModel ? (p.unsellableQuantity ?? 0) : 0;
           const safety = p.safetyStockEffective ?? 0;
-          const available = p.availableToSell ?? Math.max(0, qty - held - unsellable - safety);
+          // ĐƯỢC ÂM từ 23/12/2026 (anh Trung: "Hiện số âm", mọi sản phẩm): âm = số cái sẽ bán vượt nếu phần
+          // đang giữ (đơn + Flash Sale của các gian) bán hết. Số gửi lên sàn vẫn kẹp ở 0.
+          const available = p.availableToSell ?? qty - held - unsellable - safety;
           const linked = (p.channelLinks ?? []).length > 0;
           return (
             <div
               className="text-center"
-              title={`${onHandModel ? "Tồn kho" : "Tồn"} ${formatNumber(qty)} − ${onHandModel ? "đang giữ" : "giữ"} ${formatNumber(held)}${unsellable > 0 ? ` − không bán ${formatNumber(unsellable)}` : ""} − an toàn ${formatNumber(safety)}${safety > 0 && p.safetyStock == null ? " (mặc định cả shop)" : ""} = ${formatNumber(available)}${linked ? " — số này được đẩy lên mọi gian đã nối" : ""}`}
+              title={`${onHandModel ? "Tồn kho" : "Tồn"} ${formatNumber(qty)} − ${onHandModel ? "đang giữ" : "giữ"} ${formatNumber(held)}${unsellable > 0 ? ` − không bán ${formatNumber(unsellable)}` : ""} − an toàn ${formatNumber(safety)}${safety > 0 && p.safetyStock == null ? " (mặc định cả shop)" : ""} = ${formatNumber(available)}${available < 0 ? ` — đang thiếu ${formatNumber(-available)} so với hàng đã có đơn / đã giữ cho Flash Sale; lên sàn Hubsell gửi 0` : linked ? " — số này được đẩy lên mọi gian đã nối" : ""}`}
             >
               <span
                 className={cn(
                   "text-sm font-semibold tabular-nums",
-                  available === 0 ? "text-rose-700" : "text-foreground"
+                  available <= 0 ? "text-rose-700" : "text-foreground"
                 )}
               >
                 {formatNumber(available)}
@@ -1059,8 +1074,7 @@ export default function ProductsHubPage() {
     const available = rows.reduce(
       (s, p) =>
         s +
-        (p.availableToSell ??
-          Math.max(0, p.quantityInStock - (p.holdQuantity ?? 0) - (p.safetyStockEffective ?? 0))),
+        (p.availableToSell ?? p.quantityInStock - (p.holdQuantity ?? 0) - (p.safetyStockEffective ?? 0)),
       0
     );
     const inactiveCount = rows.filter((p) => p.isActive === false).length;
@@ -1185,7 +1199,7 @@ export default function ProductsHubPage() {
         {onHandModel && heldOrAwaitingCell}
         <TableCell className={cn("text-center", CELL_PAD.availableToSell)}>
           <span
-            className={cn("text-sm font-semibold tabular-nums", available === 0 ? "text-rose-700" : "text-foreground")}
+            className={cn("text-sm font-semibold tabular-nums", available <= 0 ? "text-rose-700" : "text-foreground")}
             title="Tổng có thể bán các phân loại"
           >
             {formatNumber(available)}

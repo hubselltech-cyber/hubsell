@@ -40,16 +40,26 @@ export function groupHeld(rows: StockFields[]): number {
 }
 
 /** Chú thích khi rê chuột vào số "Đang giữ" của một mã (cách ON_HAND). */
-export function heldTitle(p: StockFields & Pick<Product, "awaitingShipOrders">): string {
+export function heldTitle(p: StockFields & Pick<Product, "awaitingShipOrders" | "promoHolds">): string {
   const unpaid = p.holdQuantity ?? 0;
-  const held = heldShown(p);
+  const promo = promoHeld(p);
+  const forOrders = heldShown(p) - promo;
   const orders = p.awaitingShipOrders ?? 0;
+  const n = (v: number) => v.toLocaleString("vi-VN");
+  // Phần giữ cho Flash Sale (23/12/2026) nói riêng, mỗi gian một dòng — khách phải thấy "ai đang giữ".
+  const promoLines = (p.promoHolds ?? []).map((h) => `\n• ${h.shopName} đang giữ ${n(h.quantity)} cho Flash Sale`).join("");
   return (
-    `${held.toLocaleString("vi-VN")} sản phẩm đã có đơn, còn trong kho` +
-    (orders > 0 ? ` (${orders.toLocaleString("vi-VN")} đơn đã chốt chưa giao cho vận chuyển)` : "") +
-    (unpaid > 0 ? `, trong đó ${unpaid.toLocaleString("vi-VN")} của đơn chưa thanh toán` : "") +
-    ". Nằm TRONG Tồn kho; giao cho vận chuyển thì Tồn kho mới giảm."
+    `${n(forOrders)} sản phẩm đã có đơn, còn trong kho` +
+    (orders > 0 ? ` (${n(orders)} đơn đã chốt chưa giao cho vận chuyển)` : "") +
+    (unpaid > 0 ? `, trong đó ${n(unpaid)} của đơn chưa thanh toán` : "") +
+    ". Nằm TRONG Tồn kho; giao cho vận chuyển thì Tồn kho mới giảm." +
+    (promo > 0 ? `${promoLines}\nHàng giữ cho Flash Sale chỉ gian đó bán; hết khung không bán hết thì tự về lại Có thể bán.` : "")
   );
+}
+
+/** Phần các gian đang giữ cho Flash Sale của một mã (đã nằm trong "Đang giữ"). */
+export function promoHeld(p: Pick<Product, "promoHolds">): number {
+  return (p.promoHolds ?? []).reduce((s, h) => s + h.quantity, 0);
 }
 
 export const HELD_GROUP_TITLE =

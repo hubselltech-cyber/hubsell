@@ -41,6 +41,7 @@ import taxRouter from "./routes/tax";
 import testMisaSandboxRouter from "./routes/test-misa-sandbox";
 import operationsRouter from "./routes/operations";
 import listingCopyRouter from "./routes/listing-copy";
+import flashSaleRouter from "./routes/flash-sale";
 import { LOCAL_UPLOAD_DIR, LOCAL_UPLOAD_ENABLED } from "./services/listing-copy/images";
 import kocRouter from "./routes/koc";
 import referralRouter from "./routes/referral";
@@ -318,6 +319,16 @@ export function createApp() {
     requirePlanUnlocked,
     requireChannel,
     listingCopyRouter
+  );
+
+  // Tạo flash sale tự động (23/12/2026, docs/FLASH-SALE-TU-DONG.md) — mục con của Trợ lý vận hành.
+  app.use(
+    "/api/flash-sale",
+    requireAuth,
+    requirePermission("operations.flash-sale"),
+    requirePlanUnlocked,
+    requireChannel,
+    flashSaleRouter
   );
 
   // Mạng lưới KOC & Affiliate: đọc dữ liệu affiliate THẬT từ đối soát sàn

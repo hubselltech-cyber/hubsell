@@ -22,7 +22,7 @@
 import type { Channel } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import {
-  availableToPush,
+  channelPushValue,
   enqueueStockPush,
   getSafetyStockDefault,
   PUSHABLE_CHANNELS,
@@ -154,8 +154,9 @@ export async function reconcileChannelStock(
         channelStock: true,
         productId: true,
         stockSyncEnabled: true,
+        channelReservedStock: true,
         product: {
-          select: { quantityInStock: true, holdQuantity: true, safetyStock: true },
+          select: { quantityInStock: true, holdQuantity: true, safetyStock: true, promoHoldQuantity: true },
         },
       },
     }),
@@ -171,7 +172,7 @@ export async function reconcileChannelStock(
   const mismatches: { channelSku: string; productId: string; hubsell: number; onChannel: number; syncOn: boolean }[] = [];
   for (const r of rows) {
     if (!r.product || pendingSkus.has(r.channelSku)) continue;
-    const hubsell = availableToPush(r.product, safetyDefault);
+    const hubsell = channelPushValue(r.product, safetyDefault, r, channel);
     if (hubsell !== r.channelStock) {
       mismatches.push({
         channelSku: r.channelSku,

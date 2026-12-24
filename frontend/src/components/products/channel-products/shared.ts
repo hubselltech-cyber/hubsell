@@ -81,14 +81,16 @@ export function stockSyncChanges(rows: ChannelProduct[]): StockSyncChange[] {
   const out: StockSyncChange[] = [];
   for (const r of rows) {
     if (!r.product || r.channelStock == null || r.product.availableToSell == null) continue;
-    if (r.channelStock === r.product.availableToSell) continue;
+    // Số sàn sẽ nhận cho chính phân loại này (không âm; gồm phần gian đang giữ cho Flash Sale).
+    const target = r.expectedChannelStock ?? Math.max(0, r.product.availableToSell);
+    if (r.channelStock === target) continue;
     out.push({
       id: r.id,
       label: `${r.productName}${r.variantName ? ` · ${r.variantName}` : ""}`,
       shopName: r.channel.shopName,
       skuCode: r.product.skuCode,
       from: r.channelStock,
-      to: r.product.availableToSell,
+      to: target,
     });
   }
   return out;

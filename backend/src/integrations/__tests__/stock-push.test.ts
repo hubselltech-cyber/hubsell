@@ -16,7 +16,7 @@ import "./load-env";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ChannelName, StockPushStatus } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
-import { availableToPush, dropPendingStockPushJobs, enqueueStockPush, stockSyncOn } from "../inventory-push";
+import { availableNet, availableToPush, channelPushValue, dropPendingStockPushJobs, enqueueStockPush, stockSyncOn } from "../inventory-push";
 import { describeReconcile } from "../../workers/stock-reconcile";
 import { upsertLazadaOrderTx } from "../lazada/service";
 import type { LazadaOrder, LazadaOrderItem } from "../lazada/client";
@@ -26,12 +26,34 @@ import { createStockFixture, type StockFixture } from "./fixtures";
 
 describe("availableToPush — công thức tồn khả dụng", () => {
   it("trừ đủ ba tầng: tồn − hold − tồn an toàn, chặn sàn 0", () => {
-    const base = { quantityInStock: 10, holdQuantity: 3, safetyStock: null };
+    const base = { quantityInStock: 10, holdQuantity: 3, safetyStock: null, promoHoldQuantity: 0 };
     expect(availableToPush(base, 0)).toBe(7); // không đặt tồn an toàn
     expect(availableToPush(base, 2)).toBe(5); // dùng mặc định toàn shop
     expect(availableToPush({ ...base, safetyStock: 6 }, 2)).toBe(1); // per-SKU đè mặc định
     expect(availableToPush({ ...base, safetyStock: 0 }, 2)).toBe(7); // per-SKU 0 ≠ null
     expect(availableToPush({ ...base, quantityInStock: 2 }, 5)).toBe(0); // âm → 0
+  });
+
+  // 23/12/2026 — phần các gian giữ cho Flash Sale (docs/FLASH-SALE-TU-DONG-KHAO-SAT.md mục 6.2 + 7.6).
+  it("phần gian giữ cho Flash Sale trừ khỏi bể chung; Có thể bán được âm, số gửi sàn thì không", () => {
+    // Ví dụ của anh Trung: tồn 50, một đơn chờ giao, Shopee A giữ 20, Shopee B giữ 10.
+    const p = { quantityInStock: 50, holdQuantity: 1, safetyStock: null, promoHoldQuantity: 30 };
+    expect(availableNet(p, 0)).toBe(19);
+    expect(availableToPush(p, 0)).toBe(19);
+    const counted = { reservedStockCounted: true };
+    expect(channelPushValue(p, 0, { channelReservedStock: 20 }, counted)).toBe(39); // A: 19 + 20
+    expect(channelPushValue(p, 0, { channelReservedStock: 10 }, counted)).toBe(29); // B: 19 + 10
+    expect(channelPushValue(p, 0, { channelReservedStock: 0 }, counted)).toBe(19); // lá không nằm trong đợt
+    // Gian không được tính phần giữ (không dùng tính năng): y như trước, kể cả khi sàn có giữ.
+    expect(channelPushValue(p, 0, { channelReservedStock: 7 }, { reservedStockCounted: false })).toBe(19);
+
+    // TikTok bán nhanh 25 cái → giữ cho đơn 26 → Có thể bán −6: hiện số âm, gửi sàn kẹp ở bước cuối.
+    const over = { ...p, holdQuantity: 26 };
+    expect(availableNet(over, 0)).toBe(-6);
+    expect(availableToPush(over, 0)).toBe(0);
+    // Gian đang giữ KHÔNG bao giờ nhận số thấp hơn phần nó giữ (sàn từ chối — thử ghi thật 22/12/2026).
+    expect(channelPushValue(over, 0, { channelReservedStock: 20 }, counted)).toBe(20);
+    expect(channelPushValue(over, 0, { channelReservedStock: 10 }, counted)).toBe(10);
   });
 });
 

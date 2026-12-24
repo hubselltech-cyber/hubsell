@@ -133,8 +133,13 @@ export function ChannelLinksPopover({
             {links.length > shopCount && <span className="font-normal text-muted-foreground"> · {formatNumber(links.length)} phân loại sàn</span>}
           </div>
           <div className={TEXT_SUB}>
-            Kho có thể bán <b className="tabular-nums text-foreground">{formatNumber(available)}</b>, gian bật đồng bộ
-            giữ đúng số này.
+            Kho có thể bán{" "}
+            <b className={cn("tabular-nums", available < 0 ? "text-rose-700" : "text-foreground")}>{formatNumber(available)}</b>
+            {available < 0
+              ? ", đang thiếu hàng so với phần đã hứa: gian bật đồng bộ nhận 0 (gian đang giữ cho Flash Sale nhận đúng phần nó giữ)."
+              : links.some((l) => (l.reservedStock ?? 0) > 0)
+                ? ", gian bật đồng bộ giữ đúng số này; gian đang giữ cho Flash Sale cộng thêm phần nó giữ."
+                : ", gian bật đồng bộ giữ đúng số này."}
           </div>
         </div>
         <ul className="max-h-72 overflow-y-auto py-1">
@@ -142,9 +147,12 @@ export function ChannelLinksPopover({
             group.map((l, i) => {
               const meta = CHANNEL_META[channelName as keyof typeof CHANNEL_META];
               const st = l.state ?? "unknown";
-              const hint = stateHint(st, available);
+              // Số gian này phải giữ: bể chung, cộng phần chính nó đang giữ cho Flash Sale (23/12/2026).
+              const target = l.expectedStock ?? Math.max(0, available);
+              const reserved = l.reservedStock ?? 0;
+              const hint = stateHint(st, target);
               const bad = st === "mismatch" || st === "alert";
-              const num = st === "pending" ? available : (l.channelStock ?? null);
+              const num = st === "pending" ? target : (l.channelStock ?? null);
               const differentSku = l.channelSku.trim().toUpperCase() !== skuUpper;
               return (
                 <li
@@ -172,6 +180,11 @@ export function ChannelLinksPopover({
                         </span>
                       )}
                     </span>
+                    {reserved > 0 && (
+                      <span className="block text-xs text-muted-foreground" title="Sàn tính phần giữ cho Flash Sale nằm trong số tồn của gian, nên gian này nhận Có thể bán cộng phần nó đang giữ.">
+                        trong đó {formatNumber(reserved)} giữ cho Flash Sale
+                      </span>
+                    )}
                     {(l.itemId || l.modelId) && (
                       <span className="flex flex-wrap items-center gap-x-2 font-mono text-xs text-muted-foreground">
                         {l.itemId && (

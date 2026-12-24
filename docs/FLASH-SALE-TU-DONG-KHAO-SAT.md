@@ -2,7 +2,7 @@
 
 > 21/12/2026 — anh Trung: "cần em khảo sát ngay để bổ sung cho một tính năng mới 'Tạo flash sale tự động'. Phần này bên shipxanh họ có cho tất cả các sàn… kiểm tra một cách nghiêm túc, kỹ xem có các API hỗ trợ không? Và Hubsell có thể làm gì để hiệu quả hơn không?"
 >
-> **CHƯA CODE tính năng.** Tệp này là khảo sát + đề xuất, chờ anh chốt mục 8. Đã có script đo chỉ đọc (mục 7.1), chưa chạy.
+> **23/12/2026: ĐÃ DỰNG tính năng ở máy local** (anh: "Em làm local và hoàn thiện tính năng mới này nhé") — hiện trạng, luật đang chạy, đã kiểm / chưa kiểm ở [FLASH-SALE-TU-DONG.md](FLASH-SALE-TU-DONG.md). Tệp này giữ phần khảo sát: API ba sàn, số đo trên gian thật, đối thủ, lý do từng quyết định. Các câu "chưa code / chờ anh chốt" bên dưới là của thời điểm viết.
 >
 > **Tên + vị trí (anh chốt 21/12):** "Phần này anh đặt tên là 'Tạo flash sale tự động' là một phần con của 'Trợ lý vận hành'. Khi làm em nhớ mô hình tree để cấu trúc chuẩn nhé" → mục con thứ ba của nhóm **Trợ lý vận hành** trên sidebar (cạnh Phản hồi đánh giá, Sao chép sản phẩm); cấu trúc dữ liệu theo mô hình cây — mục 6.1.
 
@@ -132,6 +132,94 @@ Luật kéo theo:
 - **Sản phẩm đăng lại** (item_id mới) = sản phẩm khác trong cấu hình; không tự chuyển cấu hình sang tin mới.
 - Một lá chỉ một dòng cấu hình trong gian (B2) → khóa duy nhất `(channelId, externalId)`.
 
+### 6.2 Sản phẩm đã nối kho: sàn giữ tồn cho Flash Sale thì Tổng kho làm gì (22/12, anh hỏi — ĐỀ XUẤT, anh chưa chốt)
+
+Anh: "khi tạo flash sale thì sàn sẽ giữ tồn số lượng chạy flash sale. Như vậy thì sản phẩm đã liên kết với sản phẩm kho cần làm gì hay để nhận biết hay cần giữ số lượng trong tổng kho hay không".
+
+**Đã biết chắc (Shopee):**
+- Phần sàn giữ nằm TRONG số tồn Hubsell đẩy lên, không lấy thêm từ kho (đo 22/12, mục 7.4). Đơn Flash Sale về vẫn là một đơn thường, trừ Tổng kho như mọi đơn.
+- Tài liệu `v2.product.update_stock` (đọc 22/12), nguyên văn: "Whenever there is a promotion ongoing or upcoming, the total stock must be larger than or equal to real-time 'reserved_stock' promotion stock"; mã lỗi "Can not update item with stock less than reserved stock". → **Hubsell đẩy tồn THẤP HƠN phần sàn đang giữ thì sàn TỪ CHỐI**, tồn trên Shopee đứng ở số cũ (cao hơn thật) đúng lúc hàng sắp hết → nguy cơ bán vượt.
+- Mã Hubsell đã nhận diện được lỗi này (`sync-alert-text.ts`, loại `promotion`: "đang trong chương trình khuyến mãi giữ chỗ, sàn không cho hạ tồn") nhưng mới dừng ở cảnh báo, bảo khách tự sửa trên Seller Centre.
+- Production 30 ngày tới 22/12: **0 cảnh báo loại này** trên 106 cảnh báo đẩy tồn (7 cái còn mở) → hiện chưa khách nào dính, khớp với việc các gian chạy Flash Sale dày đều chưa nối kho. Sẽ dính khi tính năng của mình chạy trên sản phẩm đã nối kho, nhất là sản phẩm bán nhiều kênh (kênh khác bán gần hết trong khi Shopee còn giữ).
+
+> ⚠️ **Anh phản biện 22/12 (chưa ngã ngũ):** "giữ 10 cái trên sàn cho flash sale, khi đẩy 5 cái lên thì anh nghĩ vẫn là đẩy 5 cái lên sàn bình thường và sàn vẫn giữ 10 cái trước đó". Tức số Hubsell đẩy có thể là phần BÁN THƯỜNG, sàn cộng thêm phần giữ ở ngoài — khác câu "sàn từ chối" em rút từ tài liệu. Hai cách hiểu cho hai hệ quả ngược nhau:
+> - **Cách tài liệu (số đẩy = TỔNG, gồm phần giữ):** đẩy 5 khi sàn giữ 10 → sàn từ chối; Hubsell không phải trừ gì, chỉ lo ca tồn thấp hơn phần giữ.
+> - **Cách anh nghĩ (số đẩy = phần bán thường, cộng thêm phần giữ):** đẩy 5 → sàn có 5 + 10 = 15 trong khi kho chỉ 5 → LÚC NÀO cũng thừa đúng bằng phần giữ → Hubsell phải đẩy `tồn − phần sàn giữ`.
+>
+> **Chứng cứ có tới 22/12 (nghiêng về cách tài liệu, CHƯA quyết định được):**
+> - Chắc: lúc tạo đợt, phần giữ được CẮT RA từ số đã đẩy chứ không cộng thêm (DarkMan lá …787: Hubsell đẩy 70 lúc 04:32, sau khi anh tạo đợt đọc lại vẫn 70 = 60 bán thường + 10 giữ).
+> - Nghiêng: 09:44 Hubsell đẩy 69 cho lá đó khi sàn đang giữ 10, 13:49 đẩy 54 cho lá …907 giữa lúc đợt đang chạy — cả hai THÀNH CÔNG, và bước đối soát sau 3 phút (so số đẩy với `seller_stock`) không báo lệch, 3 ngày không có cảnh báo nào ở gian này. Nếu sàn cộng thêm phần giữ thì đối soát phải thấy lệch đúng bằng phần giữ. Tối 22/12 lá …907 đọc lại = 54 = Tổng kho.
+> - Điểm yếu: em không chắc các lá đó còn nằm trong đợt lúc đẩy (anh đang cài lại), và CHƯA có lần nào đẩy số THẤP HƠN phần giữ — đúng ca anh nêu.
+>
+> **Cách thử dứt điểm (2 phút, trên gian nhà, không cần em gọi lệnh ghi riêng):** anh tạo một đợt SẮP chạy cho một phân loại đã nối kho, tồn khuyến mãi 5; rồi ở Tổng kho Hubsell sửa tồn sản phẩm đó xuống 3 (Hubsell tự đẩy 3 lên). Em đọc nhật ký đẩy tồn + tồn trên sàn: bị từ chối = cách tài liệu; nhận và sàn thành 3 + 5 = cách anh nghĩ. Xong sửa tồn về như cũ. **Phương án dưới đây chỉ đúng nếu kết quả là cách tài liệu; nếu là cách anh nghĩ thì phải viết lại.**
+
+> ✅ **ĐÃ THỬ THẬT 22/12 ~22:40 trên DarkMan (anh: "Em tự thử") — kết quả: ĐÚNG THEO TÀI LIỆU, số đẩy là TỔNG.** Một phân loại đã nối kho (…787, tồn 68 = Tổng kho). Chỉ đụng đúng phân loại này; đợt đặt ở khung xa nhất (21:00 ngày 05/01/2027, còn 13,9 ngày) nên không thể kịp chạy; xong đã xóa đợt, tồn trả về 68, đọc lại DarkMan còn 0 đợt sắp chạy.
+>
+> | Bước | Lệnh | Sàn trả | Đọc lại: tồn người bán / đang giữ / còn bán thường |
+> | --- | --- | --- | --- |
+> | Trước khi thử | — | — | 68 / 0 / 68 |
+> | Tạo đợt, thêm phân loại với tồn khuyến mãi 5 | `create_shop_flash_sale` + `add_shop_flash_sale_items` | được | 68 / 5 / 63 |
+> | **A: đẩy 3 (thấp hơn phần giữ)** | `update_stock` | **TỪ CHỐI** — `product.error_busi_update_stock_failed: Update stock failed, please check failure_list for detailed reason` | 68 / 5 / 63 (không đổi) |
+> | **B: đẩy 67 (lớn hơn phần giữ)** | `update_stock` | nhận | **67 / 5 / 62** → số đẩy là tổng, phần giữ nằm trong |
+> | Xóa đợt | `delete_shop_flash_sale` | được | 67 / 0 / 67 (sàn nhả tồn trong vòng 3 giây) |
+> | Trả tồn | `update_stock` 68 | nhận | 68 / 0 / 68 |
+>
+> Thấy thêm khi thử:
+> - **Lệnh GHI của mô-đun Flash Sale chạy được với app 2040029** (tạo đợt, thêm sản phẩm, xóa đợt) — lần đầu gọi thật.
+> - **Vừa tạo đợt xong phải chờ vài giây:** lượt đầu em gọi thêm sản phẩm ngay sau khi tạo → sàn báo `shop_flash_sale_not_exist`, lệnh xóa cũng vậy; ~40 giây sau đợt có trong danh sách và xóa được. Lượt hai chờ 10 giây thì trơn. → mã thật phải chờ + thử lại sau bước tạo, và luôn có bước dọn đợt rỗng.
+> - Giá khuyến mãi 68.000 (giá đang bán 75.000, giảm ~9 %) được nhận.
+> - **Hubsell đang làm rơi lý do chi tiết của lỗi đẩy tồn:** sàn trả lỗi cấp trên cùng "please check failure_list", hàm gọi sàn ném lỗi ngay nên không đọc `failure_list` → câu lỗi không có chữ "reserved" → bộ phân loại ở `sync-alert-text.ts` KHÔNG nhận ra là "khuyến mãi giữ chỗ". Vì vậy con số "0 cảnh báo loại giữ chỗ / 30 ngày" ở trên KHÔNG chứng minh là chưa có ca nào: cùng kỳ có 5 cảnh báo mang đúng câu chung chung này ở 2 gian (đã đóng hết, gần nhất 12/12) — không biết lý do thật của chúng. CHƯA sửa (thuộc mã đẩy tồn, chờ anh).
+>
+> Phép thử dùng một script có lệnh ghi, chạy một lần trên Shell worker rồi xóa; không đưa vào repo.
+
+**Đề xuất (phép thử 22/12 đã xác nhận nền của nó): KHÔNG giữ riêng số lượng trong Tổng kho; phải NHẬN BIẾT số sàn đang giữ và tự NHẢ khi tồn thấp.**
+
+| Việc | Làm thế nào | Ghi chú |
+| --- | --- | --- |
+| Nhận biết | Lưu `total_reserved_stock` theo lá (cột mới trên dòng sản phẩm sàn), lấy từ chính câu trả lời đọc tồn Hubsell đang gọi sẵn → không thêm lệnh gọi sàn | Hiện ở Sản phẩm trên sàn / Tổng kho: "Shopee đang giữ N cho Flash Sale" |
+| Chặn từ đầu | Khi Hubsell tạo đợt: tồn khuyến mãi mỗi lá chỉ là một phần tồn khả dụng của Tổng kho, lá tồn thấp thì bỏ khỏi đợt; tạo cuốn chiếu nên tổng sàn giữ chỉ bằng 1–2 đợt | Tỷ lệ cụ thể là số tự chọn, chờ anh |
+| Tự nhả | Tồn khả dụng Tổng kho xuống gần phần sàn giữ → Hubsell gỡ lá đó khỏi các đợt SẮP chạy trước, rồi mới đẩy tồn thấp xuống (nhả trước, hạ sau) | Phải đo: gỡ lá khỏi đợt thì sàn nhả tồn ngay không. Đợt ĐANG chạy không sửa được → chỉ cảnh báo |
+| Đợt khách tạo ngoài Hubsell | Không tự gỡ hộ; cảnh báo nêu rõ số sàn đang giữ và số Hubsell muốn đẩy | Giữ nguyên tắc cảnh báo, không tự ý sửa việc khách làm ở chỗ khác |
+
+**Ví dụ của anh (22/12 đêm) làm em ĐỔI khuyến nghị — "đang có 50 trong tổng kho và đẩy lên 3 gian mỗi gian 50, tạo flash sale ở shopee giữ 20, vậy tiktok bán 40 thì sao?"**
+
+Tổng kho 50 → Shopee 50 (20 giữ + 30 bán thường), TikTok 50, Lazada 50. TikTok bán 40 → Tổng kho còn 10.
+
+| | Shopee sau cùng | Bán vượt được tối đa | Mất gì |
+| --- | --- | --- | --- |
+| **Hiện nay (không làm gì)** | Các lượt đẩy từ 49 xuống 20 được nhận; từ 19 trở xuống bị TỪ CHỐI → Shopee đứng ở 20, toàn bộ là hàng Flash Sale, kho chỉ còn 10. Nếu các lượt đẩy bị dồn (đẩy thẳng 10 khi sàn còn 35) thì Shopee đứng ở 35 | 10 cái, hoặc tới 25 nếu bị dồn | Khách chỉ thấy cảnh báo "đẩy tồn lỗi" không rõ lý do |
+| **A — nhả trước, hạ sau** | Khi tồn xuống gần 20, Hubsell gỡ sản phẩm khỏi đợt SẮP chạy → Shopee về 10 như các gian khác | 0 nếu đợt chưa chạy; đợt ĐANG chạy thì chưa chắc gỡ được (chưa đo) | Sản phẩm mất suất Flash Sale đã lên lịch |
+| **B — giữ riêng trong Tổng kho** | Hubsell đẩy TikTok / Lazada = 50 − 20 = 30 ngay từ lúc sàn giữ. TikTok chỉ bán được 30 → kho còn 20 = đúng phần Shopee giữ, không lượt đẩy nào bị từ chối | 0 | TikTok lỡ 10 đơn nếu Flash Sale Shopee không bán hết |
+
+Phần "đẩy bị dồn" là suy từ cách hàng đợi đẩy tồn gộp việc, chưa đo trên ca thật.
+
+**Khuyến nghị sau ví dụ này (thay cho câu "không giữ riêng" ở trên): làm B cho đợt do HUBSELL tạo, giữ A làm lưới đỡ.** Lý do: bán vượt trên Shopee là hủy đơn + điểm phạt, nặng hơn nhiều so với lỡ vài đơn ở kênh khác; và vì Hubsell tạo cuốn chiếu nên phần giữ nhỏ (5–20 cái), cái giá của B nhỏ. Với đợt khách tạo NGOÀI Hubsell mà giữ rất nhiều (đo được tới 510 cái / phân loại): không tự áp B (kênh khác sẽ hết hàng ảo) — chỉ hiện số đang bị giữ và để khách bật công tắc. A vẫn cần cho ca tồn bị sửa tay xuống thấp hơn phần giữ.
+
+**Hiện ở đâu + đẩy thế nào (anh hỏi 22/12 đêm kèm ảnh Tổng kho: "nó sẽ ở cột 'Đang giữ' khi cài flash sale à? … Sau đó sẽ có một lượt đẩy tồn số lượng có thể bán lên các shop. Còn trường hợp cùng một sku nhưng tạo flash sale trên nhiều shop, nhiều sàn nữa") — ĐỀ XUẤT, anh chưa chốt:**
+
+Nghĩa hiện tại trong mã (`frontend/src/app/products/page.tsx`, `integrations/inventory-push.ts`), shop cách kho chuẩn (ON_HAND): Tồn kho = hàng trong kho; Đang giữ = hàng đã có đơn còn nằm trong kho; **Có thể bán = Tồn kho − Đang giữ − tồn an toàn = số Hubsell đẩy lên MỌI gian đã nối**.
+
+- **Cột:** phần sàn giữ cho Flash Sale cộng vào **Đang giữ** là đúng chỗ (vẫn đọc từ trái sang là một phép trừ). Ví dụ tồn 50, một đơn Shopee chưa giao, Shopee giữ 20 → Đang giữ 21, Có thể bán 29. Rê vào số thì tách: "Đơn chờ giao 1 · Flash Sale 20 (tên gian)".
+- **Đẩy — một chỗ PHẢI khác hiện nay:** gian KHÔNG có Flash Sale nhận đúng Có thể bán (29). **Gian đang giữ phải nhận Có thể bán + phần chính nó giữ (29 + 20 = 49)**, vì Shopee tính phần giữ nằm TRONG con số mình đẩy (thử thật 22/12). Đẩy 29 cho chính Shopee thì nó chỉ còn 9 cái bán thường — phần giữ bị trừ hai lần.
+- **Nhiều gian / nhiều sàn cùng một SKU:** Đang giữ = đơn + TỔNG phần giữ của mọi gian. Tồn 50, đơn 1, Shopee A giữ 20, Shopee B giữ 10 → Đang giữ 31, Có thể bán 19. Đẩy: A = 19 + 20 = 39, B = 19 + 10 = 29, TikTok / Lazada = 19. Phần 19 là bể chung như hiện nay; phần giữ là riêng của từng gian.
+- **Trần khi tạo đợt:** tồn khuyến mãi của đợt mới ≤ Có thể bán lúc đó (đã trừ phần các gian khác đang giữ). Không đủ thì bỏ sản phẩm khỏi đợt và nói rõ lý do — không để tổng phần giữ vượt hàng thật.
+- **Khi có đơn Flash Sale:** sàn tự giảm phần giữ 1, đơn tăng 1 → Đang giữ và Có thể bán KHÔNG đổi → không phải đẩy lại cho các gian khác. Nếu Hubsell chưa kịp biết phần giữ đã giảm thì Có thể bán thấp hơn thật 1 cái cho tới lượt đọc sau — lệch về phía an toàn.
+- **Khi khung kết thúc:** hàng Flash Sale không bán hết về lại bể chung → phải đọc lại phần giữ đúng giờ kết thúc khung rồi đẩy lại mọi gian.
+- **Nguồn số:** phần giữ lấy từ số SÀN trả (`total_reserved_stock`), không lấy từ số Hubsell đã gửi.
+
+Chưa xong: shop chưa chuyển cách kho chuẩn không có cột Đang giữ (chỉ có "Chờ giao") → chưa có chỗ hiện; đợt khách tạo ngoài Hubsell có tính vào Đang giữ mặc định không (tính thì đúng thực tế trên sàn nhưng kênh khác tụt tồn đột ngột); TikTok / Lazada có giữ tồn kiểu này không. Đây là đổi luật đẩy tồn — thuộc mã kho, chỉ làm khi anh gọi.
+
+> **▶ ĐIỂM DỪNG 22/12 đêm — anh: "Vậy thì mai phải khảo sát lại việc tiktok có giữ tồn hay không. Và chắc phải để cho kho bán vượt âm nữa thì mới ổn. Hôm nay cứ ghi lại tài liệu mai tính".** Chưa chốt gì ở mục 6.2. Việc ngày mai, theo thứ tự:
+> 1. **Đo TikTok có giữ tồn cho Flash Sale không** (và Lazada nếu kịp). Cần: gian TikTok nhà and.not.or có một đợt Flash Sale sắp chạy trên một SKU đã nối kho → đọc tồn trước / sau khi tạo đợt, rồi thử đẩy tồn thấp hơn số lượng của đợt như đã làm với Shopee. Phần `tiktok` của script đo mới chỉ đọc danh sách đợt + phí, CHƯA có bước đọc tồn theo SKU → phải viết thêm. Tạo đợt TikTok qua API cần scope Promotion Modify (chưa bật) → hoặc anh tạo tay trên Seller Center, hoặc bật scope trước.
+> 2. **Ý của anh "để cho kho bán vượt âm":** em hiểu (CÁCH HIỂU CỦA EM, mai hỏi lại anh) là cho Có thể bán / tồn của Tổng kho được xuống số âm khi tổng phần các gian đang giữ + đơn vượt hàng thật, thay vì kẹp ở 0 như hiện nay (`availableToPush` đang lấy `max(0, …)`), để con số phơi ra phần đang thiếu. Phải rà cùng luật đẩy theo gian ở trên và nguyên tắc cũ "đơn đã phát sinh thì không chặn, tồn âm phơi bày bán vượt, số đẩy lên sàn kẹp 0".
+> 3. Sau hai việc trên mới chốt mục 6.2 (giữ riêng theo gian, cột Đang giữ, luật đẩy) rồi tới mục 8.
+>
+> **→ 23/12 ĐÃ LÀM việc 1 và 2 (mục 7.5, 7.6). Tóm tắt để chốt:** (a) TikTok KHÔNG giữ tồn cho Flash Sale shop tự tạo → phần "giữ riêng theo gian" chỉ cần cho SHOPEE (và cho chương trình của sàn / nhà sáng tạo trên TikTok nếu muốn làm trọn); (b) em đồng ý phải cho số âm đi qua phép tính và hiện ra ở Có thể bán, chỉ kẹp ở bước gửi sàn — theo cách em hiểu ý anh, cần anh xác nhận; (c) BigSeller + Anchanto làm đúng hướng này. Lazada chưa đo. Còn chờ anh chốt, chưa viết mã.
+
+**Vì sao trước đó em nghiêng về không giữ riêng (phương án B, nay chỉ còn đúng cho đợt tạo sẵn hàng trăm khung):** giữ riêng nghĩa là các kênh khác chỉ được bán `tồn − phần Shopee giữ`. Với gian tạo sẵn hàng trăm đợt (510 cái / lá) thì các kênh khác hết hàng ảo; với cách cuốn chiếu (5–10 cái) thì lợi ích quá nhỏ so với việc đụng vào mô hình tồn một bể đang chạy. Chỉ nên làm thành công tắc riêng nếu sau này có khách cần "bảo đảm đủ hàng cho Flash Sale".
+
+**Chưa biết:** TikTok và Lazada giữ tồn thế nào (tài liệu TikTok cho thấy Flash Sale thường chỉ đặt TRẦN số lượng, không nói giữ tồn — chưa đo); gỡ lá khỏi đợt Shopee thì tồn nhả lúc nào.
+
 ## 7. Giả thuyết phải đo trên gian thật TRƯỚC khi viết mã
 
 Tất cả là lệnh CHỈ ĐỌC trừ mục G6. Làm bằng một script `backend/scripts/flash-sale-probe.ts` chạy trên gian nhà.
@@ -169,12 +257,12 @@ Chạy trên Render Shell worker (bản `d415359`), bản rút gọn chỉ có p
 | Giả thuyết | Kết quả | Mức chắc |
 | --- | --- | --- |
 | **G1** app 2040029 gọi được mô-đun ShopFlashSale ở VN | **ĐẠT.** `get_time_slot_id`, `get_item_criteria`, `get_shop_flash_sale_list` đều trả kết quả ở cả hai gian | Đo thật (lệnh đọc). Lệnh GHI chưa thử |
-| **G2** số khung / ngày | **8 khung / ngày thường, phủ kín 24 giờ:** 00–02, 02–09, 09–12, 12–15, 15–17, 17–19, 19–21, 21–24. Ngày 25/12 có **12 khung** | Đo thật, 7 ngày tới |
+| **G2** số khung / ngày | **8 khung / ngày thường, phủ kín 24 giờ:** 00–02, 02–09, 09–12, 12–15, 15–17, 17–19, 19–21, 21–24. Ngày 25/12 có **12 khung** (⚠️ 23/12 đo lại: 12 khung này là bộ khung KHÁC HẲN, không phải 8 khung cũ thêm 4 — mục 7.7) | Đo thật, 7 ngày tới |
 | **G2** lấy xa được bao nhiêu | Xin 30 hay 90 ngày đều chỉ trả **133 khung, xa nhất 05/01/2027 = 15,4 ngày tới** → qua API KHÔNG tạo sẵn "cả tháng" được, tối đa ~15 ngày | Đo thật |
 | **G7** mã khung có chung giữa các gian | **CÓ.** 60 / 60 `timeslot_id` của 7 ngày giống hệt nhau giữa hai gian → hỏi khung một lần cho cả hệ thống | Đo thật trên 2 gian cùng chủ; chưa thử gian khác ngành hàng |
 | **G2** trần sản phẩm mỗi đợt | CHƯA ĐO — hai gian không có đợt nào | — |
 | **G3** tồn khuyến mãi so với `seller_stock` | CHƯA ĐO — `get_shop_flash_sale_list` ±30 ngày trả tổng 0 ở cả hai gian | — |
-| **G4** mã khuyến mãi trên dòng đơn | CHƯA ĐO — cùng lý do | — |
+| **G4** mã khuyến mãi trên dòng đơn | CHƯA ĐO — cùng lý do (ĐÃ ĐO 24/12, xem mục 7.9: `promotion_id` = `flash_sale_id`, có loại riêng `in_shop_flash_sale`) | — |
 
 Điều kiện sản phẩm (`get_item_criteria`, hai gian giống nhau, 2 bộ):
 
@@ -268,6 +356,155 @@ Cách đo: thêm chế độ `shopee --find [n]` vào script (bản vá chuyển
 - Mỗi đợt tối đa 10 sản phẩm → khách chọn hơn 10 sản phẩm thì phải chia đợt / xoay vòng; đây là luật của sàn, hiện rõ cho khách.
 - Khi tính tồn khuyến mãi gửi sàn: lấy `seller_stock` − `total_reserved_stock` làm trần, đọc ngay trước khi tạo đợt.
 - Điểm bán hàng rõ nhất so với công cụ tạo sẵn cả tháng: **không khóa tồn** (510 cái bị giữ so với 5–10 cái).
+
+### 7.5 TikTok có giữ tồn cho Flash Sale không (23/12/2026 — anh: "Em kiểm tra 2 việc trên đi nhé. Cần thiết thì khảo sát thêm các bên đối thủ nữa")
+
+**Tài liệu (partner.tiktokshop.com, đọc 23/12):**
+- TikTok CÓ khái niệm khóa tồn, nhưng cho hai thứ khác: **chiến dịch của SÀN** (`campaign_lock`: "A seller joins a platform marketing campaign, and inventory is locked for the campaign") và **phân riêng cho nhà sáng tạo** (`creator_lock`). Nguồn: webhook 71 "Inventory Changed By Shop".
+- Lệnh tra tồn `POST /product/202309/inventory/search` trả cho từng SKU: `total_available_quantity` (đã GỒM phần khóa), `total_committed_quantity` (đơn chưa giao), và bảng chia `campaign_inventory[]` · `creator_inventory[]` · `in_shop_inventory` (= available − khóa chiến dịch − khóa nhà sáng tạo).
+- Lệnh đẩy tồn `inventory/update`: `quantity` = tổng tồn có sẵn của kho; mã lỗi 12052165 "would leave insufficient inventory to cover campaign reservations", 12052393 "Product locked for Promotion and stock can't be updated below current stock" → cùng luật với Shopee: số đẩy là TỔNG, không được thấp hơn phần khóa. (Theo tài liệu, CHƯA thử bằng lệnh ghi.)
+- Flash Sale shop tự tạo (Promotion API, `FLASHSALE`): chỉ có `quantity_limit` = giới hạn số lượng bán, tài liệu không nói khóa tồn.
+
+**Đo gian thật 23/12 (chỉ đọc; script tạm trên Shell worker, xong đã xóa, cây mã máy worker sạch; chỉ ghi 6 số cuối mã gian):**
+
+| | Số |
+| --- | --- |
+| Gian TikTok đang nối, quét được | 252 (1 gian lỗi token) |
+| Đang có Flash Sale shop TỰ TẠO sắp / đang chạy | **70 (28 %)** |
+| Dòng SKU đọc được trong các đợt đó | 625 |
+| SKU KHÔNG đặt giới hạn số lượng (`quantity_limit = −1`) | 622 |
+| SKU có đặt giới hạn (đều = 1 cái, 1 gian) | 3 → tồn khóa cho chiến dịch = 0, `in_shop` = `available` (904 = 904) |
+| SKU có tồn bị khóa cho chiến dịch | 11 (1 gian): khóa 5 cái / SKU, tên chiến dịch "[VN] Flash Sale--Mega Mall PayDay 12…" = chương trình Flash Sale CỦA SÀN; `in_shop` = `available` − 5 (95 → 90) |
+| SKU có tồn khóa cho nhà sáng tạo | 6 (1 gian): khóa 300 cái / SKU |
+
+**Kết luận:**
+- **Flash Sale shop tự tạo trên TikTok KHÔNG giữ tồn** — kể cả khi có đặt giới hạn số lượng (mẫu có giới hạn chỉ 3 SKU, đều giới hạn 1 cái; đủ để thấy không có khóa, chưa đủ để nói cho mọi mức giới hạn). Đây đúng là loại đợt tính năng của mình sẽ tạo → **với TikTok, Tổng kho không phải giữ riêng gì cho đợt Hubsell tạo**; hàng Flash Sale bán từ bể chung.
+- **TikTok chỉ giữ tồn khi shop đăng ký chương trình CỦA SÀN hoặc phân hàng cho nhà sáng tạo** — hai thứ này Hubsell không tạo, nhưng nếu khách có thì luật đẩy tồn y như Shopee (số Hubsell đang lưu = `available`, đã gồm phần khóa: 95 = 95). Muốn xử lý trọn thì cùng một cơ chế "phần sàn giữ theo gian" dùng được cho cả hai sàn; nguồn số của TikTok là `campaign_inventory` + `creator_inventory`.
+- 28 % gian TikTok đang tự chạy Flash Sale (Shopee 19 %) → nhu cầu ở TikTok còn lớn hơn.
+- Lazada: CHƯA đo.
+
+### 7.6 Cho kho "bán vượt âm" — hiện trạng mã + đối thủ (23/12)
+
+**Mã đang làm gì (đọc 23/12):**
+
+| Chỗ | Hiện nay |
+| --- | --- |
+| Sổ tồn khi có đơn | CHO ÂM — `order-stock.ts`: "CHO PHÉP tồn về âm để phơi bày tình trạng bán vượt kho thay vì âm thầm chặn — đơn đã phát sinh thật trên sàn rồi" |
+| Số đẩy lên sàn | KẸP 0 — `availableToPush` = `max(0, tồn − đang giữ − an toàn)` |
+| Cột "Có thể bán" trên Tổng kho | KẸP 0, số 0 tô đỏ — không cho thấy đang thiếu BAO NHIÊU |
+| Tài liệu kho chuẩn (mục 1.3) | "Đang giữ > Tồn kho là dấu hiệu nợ hàng"; ngành không có đồng thuận (Shopify cho Available âm khi bật bán tiếp, NetSuite không bao giờ âm, Odoo cho On Hand âm) |
+
+**Vì sao khi có "phần sàn giữ" thì phải cho số âm đi qua phép tính (em đồng ý với anh):** ví dụ tồn 50, Shopee A giữ 20, Shopee B giữ 10, một đơn chờ giao; TikTok bán nhanh 25 cái → Đang giữ = 1 + 25 + 30 = 56 → Có thể bán thật = **−6**.
+- Nếu kẹp 0 TRƯỚC khi cộng phần riêng của gian: A nhận 0 + 20 = 20, B nhận 0 + 10 = 10, kênh khác 0 — màn hình ghi "Có thể bán 0", không ai biết hai gian Shopee đang hứa 30 cái trong khi chỉ còn 24 cái chưa có chủ.
+- Nếu giữ số âm: màn hình ghi **"Có thể bán −6"** = đúng số cái sẽ bán vượt nếu Flash Sale bán hết → khách biết phải nhập thêm 6 hoặc rút bớt khỏi đợt; và phép tính cho gian đang giữ ra 14 và 4 (dưới phần sàn giữ) → đó chính là tín hiệu để chạy bước "nhả trước, hạ sau". Số GỬI lên sàn vẫn phải kẹp: gian thường `max(0, …)`, gian đang giữ `max(phần nó giữ, …)` vì sàn từ chối số thấp hơn.
+- Tức: **cho âm ở sổ và ở con số hiển thị / tính toán; chỉ kẹp ở bước cuối khi gửi sàn.** Đây là đổi hiển thị cột Có thể bán cho MỌI khách (kể cả không dùng Flash Sale: 151 sản phẩm âm sổ ở 14 shop, số đo 03/12) → phải anh chốt riêng.
+
+✅ **Anh xác nhận 23/12: "Hiện số âm"** — ý "để cho kho bán vượt âm" = cho Có thể bán HIỆN số âm (và số âm đi qua phép tính), KHÔNG phải đẩy lên sàn nhiều hơn hàng thật kiểu "kho ảo" của Sapo. Số gửi sàn vẫn kẹp ở bước cuối. ✅ **Anh chốt tiếp 23/12: "Mọi sản phẩm"** — số âm hiện cho MỌI sản phẩm của Tổng kho (kể cả 151 sản phẩm / 14 shop đang âm sổ không liên quan Flash Sale, số đo 03/12), không chỉ sản phẩm có phần sàn giữ. Hệ quả khi làm: (a) API + web + app bỏ kẹp 0 ở con số Có thể bán HIỂN THỊ (`availableToSell`), số âm tô đỏ; (b) `availableToPush` (số gửi sàn) GIỮ kẹp 0 — không đổi hành vi đẩy tồn; (c) rà mọi chỗ đang đọc Có thể bán để lọc / đếm / cảnh báo "hết hàng" (so `=== 0` phải thành `<= 0`); (d) app mobile đi bản build sau. ✅ **Anh chốt thời điểm 23/12: "Làm chung Flash Sale"** — KHÔNG tách thành lát làm ngay; đổi hiển thị số âm đi cùng lát kho của tính năng Flash Sale (lúc cột Đang giữ có thêm phần sàn giữ để khách thấy luôn lý do). Chưa viết mã.
+
+**Đối thủ (đọc trang công khai 23/12):**
+
+| Bên | Cách làm | Nguồn |
+| --- | --- | --- |
+| **BigSeller** | Có mục "Promotion Reserved Inventory": On Hand = Allocated + Available + Promotion Reserved; **số đẩy lên gian có khuyến mãi = Promotion Reserved + Available**. Shopee tự đồng bộ đợt + phần giữ; **Lazada / TikTok / Tokopedia phải tạo tay**. Đợt đang chạy không sửa được phần giữ; tự tay nhả phần giữ "may lead to overselling"; có tùy chọn giữ thêm 24 giờ sau đợt | help.bigseller.pro mục 2722, 2724 |
+| **Anchanto** | Từ 10/2022 tự đồng bộ phần Shopee giữ thành "Flash Sale – Stock Reservation" trong kho trung tâm; "remaining stock (total stock minus reserved stock)" dùng cho kênh khác; các sàn khác phải giữ tay | support.anchanto.com |
+| **OneCart** | Có quy trình "Stock Reservation → During the Flash Sale → Post-Sale Stock Restoration" và một mục tên **"Don't Worry About Negative Quantities"** — chỉ đọc được TIÊU ĐỀ, nội dung trang không tải ra | getonecart.com/help |
+| **Sapo** | Công thức công khai: Có thể bán = Tồn thực − Đã giữ (− dự phòng); số đồng bộ lên sàn = Có thể bán × % + **"kho ảo"** (cho hiện trên sàn NHIỀU hơn hàng thật); gợi ý phân bổ cố định theo sàn. Không thấy nói về phần Shopee giữ cho Flash Sale | sapo.vn (blog + cập nhật tính năng) |
+| KiotViet, Nhanh, ShipXanh | Không tìm được trang nào nói về hai điểm này | — |
+
+→ Hai bên quốc tế làm kho đa sàn nghiêm túc (BigSeller, Anchanto) đều làm đúng hướng mục 6.2: **giữ riêng phần khuyến mãi trong kho trung tâm, gian đang giữ nhận Available + phần giữ, kênh khác nhận phần còn lại; tự động chỉ cho Shopee** — khớp với số đo: TikTok không giữ tồn cho Flash Sale shop tự tạo. Chưa bên nào trong số đọc được kết hợp việc này với TẠO Flash Sale tự động + rào giá.
+
+### 7.7 Khung giờ ngày thường KHÁC ngày sale (đo 23/12/2026 tối — anh: "Em cần kiểm tra lại khung giờ. khung giờ ngày thường và ngày sale trên sàn có thể khác nhau đó")
+
+Một lệnh đọc `get_time_slot_id` cho 16 ngày tới trên gian nhà DarkMan (script tạm trên Shell worker, xong đã xóa, cây mã máy worker sạch). Sàn trả 120 khung của 14 ngày (24/12 → 06/01/2027).
+
+| Loại ngày | Ngày trong cửa sổ đo | Khung (giờ Việt Nam) |
+| --- | --- | --- |
+| Ngày thường — 8 khung | 12 ngày còn lại | 00:00–02:00 · 02:00–09:00 · 09:00–12:00 · 12:00–15:00 · 15:00–17:00 · 17:00–19:00 · 19:00–21:00 · 21:00–24:00 |
+| Ngày sale — 12 khung | **25/12** và **01/01** | 00:00–00:30 · 00:30–01:00 · 01:00–09:00 · 09:00–10:00 · 10:00–12:00 · 12:00–12:30 · 12:30–13:00 · 13:00–15:00 · 15:00–18:00 · 18:00–21:00 · 21:00–22:00 · 22:00–24:00 |
+
+**Anh đúng: ngày sale KHÔNG phải "ngày thường thêm vài khung" mà là một bộ khung KHÁC HẲN.** Chỉ 0 / 8 khung ngày thường còn nguyên trong ngày sale (không khung nào trùng cả giờ bắt đầu lẫn giờ kết thúc); có khung chỉ dài 30 phút; hai ngày sale đo được dùng cùng một bộ 12 khung. Câu "ngày sale có thêm khung" ở mục 7.2 là SAI (lúc đó chỉ đếm số khung, không in từng khung).
+
+**Hệ quả:**
+- Một khung phải được nhận diện bằng **giờ bắt đầu + giờ kết thúc**, không bằng giờ bắt đầu. Bản dựng 23/12 sáng (`rules.ts › slotWindow`, `config.ts › cleanSlotHours`) khớp theo GIỜ BẮT ĐẦU → ngày sale sẽ ghép "12 giờ" vào khung 12:00–12:30 (30 phút), "15 giờ" vào 15:00–18:00, "21 giờ" vào 21:00–22:00, còn 17 và 19 giờ thì không có khung. **Đây là lỗi của bản dựng, chưa sửa** — sửa cùng lúc dựng lại theo mô hình chiến dịch.
+- Với mô hình anh chốt (một chiến dịch = một khung giờ): chiến dịch "12:00–15:00 lặp lại mỗi ngày" KHÔNG chạy vào ngày sale vì hôm đó không có khung ấy. Muốn chạy ngày sale phải có chiến dịch cho khung của ngày sale → nút "Sao chép sang khung giờ khác" phải liệt kê cả khung ngày sale.
+- Đề xuất của em (⏳ anh chưa chốt): bước chọn khung chia hai nhóm lấy từ số SÀN trả, "Ngày thường" và "Ngày sale (25/12, 01/01…)"; lặp lại = chạy vào MỌI ngày sàn mở đúng khung đó; khi sắp tới ngày sale mà gian chưa có chiến dịch cho khung ngày sale thì Hubsell nhắc trước, kèm nút sao chép. Không tự ghép chiến dịch ngày thường sang khung ngày sale (khung khác độ dài, và ngày sale shop thường đặt giá khác).
+- Ngày nào là ngày sale chỉ biết được trong khoảng 15 ngày sàn trả khung → không viết cứng danh sách ngày, đọc từ sàn mỗi ngày.
+- Chưa đo: ngày sale lớn (ngày đôi 1/1 đã có; 15, 25 hằng tháng thì mới thấy 25/12) có luôn dùng đúng bộ 12 khung này không; TikTok không có khung của sàn.
+
+### 7.8 Phép thử sát giờ: tạo đợt trước giờ chạy 10 phút và 5 phút (đo 24/12/2026 16:44–17:01 — anh: "Em cứ thử đo trên darkman đi", "Đo lại đi em")
+
+**Vì sao đo:** sàn giữ tồn từ lúc đợt được tạo, anh muốn đưa lên sát giờ ("lên trước 5 phút hoặc 10 phút") → phải biết sàn có nhận đợt tạo sát giờ không và các lệnh mất bao lâu.
+
+**Cách đo:** script có lệnh GHI (để ở scratchpad, không vào repo) chạy trên máy worker, gian nhà …600269, một phân loại (item …3218, lá …787), tồn khuyến mãi 1, giới hạn mua 1, giá 75.000 → 67.500 đ, khung 17:00–19:00 (timeslot 535847548571791). Hai lần hẹn trước (đêm 23/12, 15:00 ngày 24/12) mất vì máy worker deploy lại.
+
+| Giờ | Việc | Kết quả |
+| --- | --- | --- |
+| 16:44:01 | Đọc trước khi thử | tồn 65, sàn giữ 0, giá 75.000; khung chưa có đợt nào |
+| 16:50:00 | MỐC 10 PHÚT: `create_shop_flash_sale` | được, 268 ms |
+| 16:50:00 | `add_shop_flash_sale_items` gọi ngay | được ngay, tổng 0,9 giây kể từ lúc bắt đầu tạo, không thử lại |
+| 16:50:05 | Đọc | tồn 65, sàn giữ 1; lá …787 status 1 (bật), tồn khuyến mãi 1; đợt ở danh sách "sắp chạy", status 1, 1 / 1 sản phẩm bật |
+| 16:50:05 | `delete_shop_flash_sale` (đợt chưa chạy) | được |
+| 16:50:10 | Đọc | tồn **66**, sàn giữ **1** — 5 giây sau khi xóa sàn chưa nhả xong (số đang chuyển tiếp) |
+| 16:55:00 | MỐC 5 PHÚT: tạo lại + thêm | được, tạo 276 ms, tổng 0,9 giây |
+| 16:55:05 | Đọc | tồn 65, sàn giữ 1; lá …787 status 1 |
+| 17:01:00 | Đợt có chạy không | danh sách "đang chạy" có đợt, status 1, 1 / 1 bật; lá status 1; tồn 65, giữ 1, giá đang bán 67.500 |
+| 17:01:01 | `update_shop_flash_sale` status 2 (tắt đợt đang chạy) | được |
+| 17:01:06 | Đọc | tồn 65, sàn giữ 0, giá về 75.000 |
+| 17:01:06 | `delete_shop_flash_sale` (đợt đang chạy đã tắt) | LỖI `shop_flash_sale_param_error` |
+
+Lớp gọi sàn trong lượt: 16 lệnh, trung vị 110 ms, p95 513 ms, 0 lỗi, 0 lần vượt hạn mức.
+
+**Kết luận (chắc — đo một gian, một phân loại, một khung):**
+1. Sàn nhận đợt tạo trước giờ chạy 10 phút và 5 phút; đợt tạo ở mốc 5 phút vẫn chạy đúng giờ.
+2. Tạo + thêm một phân loại mất ~1 giây. Lần này gọi thêm ngay sau khi tạo là được (22/12 phải chờ 10 giây) → hai lần đo hai kết quả, giữ thang thử lại.
+3. Phân loại bật ngay sau khi thêm, không qua bước chờ duyệt, lúc đợt chạy vẫn bật.
+4. Đợt đang chạy: TẮT được, nhả tồn + trả giá cũ trong 5 giây; KHÔNG xóa được. Đợt tắt nằm lại trong danh sách tới hết khung (dấu vết phép thử đêm 23/12 cũng vậy: đợt khung 00:00 ngày 24/12, đã kết thúc, status 2, 0 / 1 bật).
+5. Xóa đợt chưa chạy: được, nhưng sàn nhả tồn KHÔNG đều — 22/12 trong 3 giây, 24/12 giây thứ 5 vẫn chưa. Mã không được đọc phần giữ một lần ngay sau khi gỡ rồi tin (đã sửa `run.ts › refreshReserved` 24/12).
+
+**Chưa đo:** tạo dưới 5 phút trước giờ chạy; bật lại đợt đã tắt (status 1 sau status 2); thời gian nhả chậm nhất sau khi xóa; gỡ một sản phẩm khỏi đợt chưa chạy (`delete_shop_flash_sale_items`) thì nhả lúc nào; đợt nhiều sản phẩm / có phân loại bị từ chối; ngày sale.
+
+### 7.9 Hiệu quả từng đợt: số đơn, đơn hủy, lợi nhuận (24/12/2026 ~21:15 — anh: "Có cách nào để lấy được hiệu quả của chiến dịch không? Kiểu xem chi tiết từng phiên chạy xem ra bao nhiêu đơn, hủy bao nhiêu, lợi nhuận bao nhiêu")
+
+**Đã kiểm trong mã:** đồng bộ đơn Shopee đang xin `item_list` trong `get_order_detail` (`shopee/client.ts › orderDetailFields`) → `promotion_type` / `promotion_id` của từng dòng hàng về SẴN trong câu trả lời, lưu thêm không tốn lệnh gọi sàn nào. Hubsell hiện không lưu hai trường này. Dòng đơn (`OrderItem`) đã có: id lá sàn (`externalId`), giá bán lúc phát sinh đơn, giá niêm yết, số lượng. Dòng đợt (`flash_sale_sessions.payload`) đã có từng lá: giá khuyến mãi, tồn khuyến mãi, lãi ước tính mỗi cái.
+
+**Rà API của sàn (anh 24/12 ~21:20: "Anh nghĩ em nên kiểm tra thêm từ API của sàn") — đọc tài liệu Shopee Open Platform bản đang đăng:**
+
+| Chỗ | Có gì | Dùng được cho báo kết quả đợt |
+| --- | --- | --- |
+| `get_shop_flash_sale` / `_list` / `_items` | Trạng thái đợt, số sản phẩm, `remindme_count` (lượt nhắc), `click_count` (lượt bấm), mỗi phân loại `campaign_stock` + `stock` | KHÔNG có số đơn, số bán, doanh thu. Chỉ lấy được lượt nhắc + lượt bấm |
+| Cả danh mục 519 lệnh | Báo cáo hiệu quả chỉ có cho quảng cáo, tiếp thị liên kết, video, livestream; `business_insights` chỉ mở cho Brazil | Sàn KHÔNG có lệnh báo kết quả theo đợt Flash Sale → phải tự gom từ đơn |
+| `get_order_detail` › `item_list[]` | `promotion_type` + `promotion_id` (kiểu cũ, chỉ một khuyến mãi theo thứ tự ưu tiên, `flash_sale` ưu tiên THẤP nhất); `promotion_list[]` (mới hơn: mỗi dòng một khuyến mãi cấp sản phẩm + một cấp gói, có loại RIÊNG `in_shop_flash_sale` = Flash Sale của Shop, khác `flash_sale` / `brand_flash_sale` của sàn); `cancelled_qty`, `cancel_requested_qty`, `returned_qty`, `return_requested_qty`, `active_qty` theo từng dòng | CÓ — đây là đường chính. Hubsell đang gọi lệnh này với `item_list` nên các trường về sẵn |
+| `get_escrow_detail` › `order_income.items[]` | Cũng có `promotion_list[]` cùng bộ loại; `activity_type` / `activity_id` chỉ cho combo và mua kèm | Có, nhưng không cần: đã có ở chi tiết đơn |
+| `product.get_item_promotion` | Khuyến mãi đang / sắp chạy của sản phẩm + tồn đang giữ | Không có số bán |
+
+**G4 ĐÃ ĐO (24/12 21:35, gian nhà …600269, script chỉ đọc để ở scratchpad, 1 lệnh danh sách + 3 lệnh sản phẩm đợt + 1 lệnh chi tiết đơn):** ba đợt đã chạy xong ngày 22/12; chỉ đợt 15:00–17:00 (mã …312539) có đơn mua đúng giá khuyến mãi: 1 đơn lúc 16:13, giá 249.000 (niêm yết 300.000), đang giao. Dòng đơn đó trả `promotion_type = flash_sale`, `promotion_id` = ĐÚNG mã đợt (`flash_sale_id`), và `promotion_list = in_shop_flash_sale:<mã đợt>`; không trùng `timeslot_id`. `cancelled_qty` = 0, `returned_qty` = 0 có trả về. → Ghép đơn vào đợt bằng MÃ CỦA SÀN được, và tách được Flash Sale của Shop với của sàn. Mức chắc: MỘT đơn, một gian.
+
+Hai điều thấy thêm trong lượt đo:
+- Đợt hết khung thì `enabled_item_count` về 0 và `campaign_stock` không cho biết đã bán bao nhiêu (đợt có 1 đơn vẫn hiện các phân loại 2/7, 50/54…) → không suy số bán từ lệnh đợt được.
+- Đơn 17:34 hôm nay nằm trong khung đợt thử, đúng phân loại, nhưng `promotion_type` rỗng, `promotion_id` = 0: đợt đã bị TẮT lúc 17:01 nên là đơn giá thường. Tức mã trên đơn phản ánh đúng thực tế; còn "đơn trong khung + đúng phân loại" thì KHÔNG đủ để coi là đơn Flash Sale.
+
+Chưa đo: đơn có nhiều khuyến mãi cùng lúc (mã giảm giá của shop + Flash Sale) thì trường kiểu cũ ghi gì; đơn bị hủy / hoàn một phần thì các ô số lượng theo dòng đổi thế nào; TikTok.
+
+**TikTok (anh 24/12 ~21:45: "Với tiktok thì sao?") — rà tài liệu Partner Center 24/12; trường mã khuyến mãi trên đơn ĐÃ ĐO từ 29/10/2026 (xem dưới bảng):**
+
+| Chỗ | Có gì | Dùng được không |
+| --- | --- | --- |
+| `Get Activity` / `Search Activities` | Cấu hình đợt (giá, giới hạn mua, trạng thái) | Không có số đơn, số bán, doanh thu |
+| `Get Order Detail` › `line_items[]` | `sale_price`, `original_price`, `seller_discount`, `platform_discount`, lý do hủy theo dòng | KHÔNG có mã khuyến mãi / mã đợt trên dòng hàng |
+| `Get Order Price Details` (`/order/202407/orders/{id}/price_detail`, 1 lệnh / đơn) | Mới thêm `line_items[].seller_funded_product_promotions[]`: `activity_id`, `discount_amount`, `discount_type` (COUPON / ACTIVITY) | Đúng thứ cần, nhưng thông báo của TikTok ghi "For the US Market". Hubsell ĐANG gọi lệnh này cho đơn đã có bản kê (`tiktok/price-detail.ts`, lấy mã giảm giá của shop) → nếu đơn VN cũng trả thì không tốn lệnh thêm. Phải đo trên đơn VN |
+| Analytics (`Get Shop / Product / SKU Performance`) | Số theo ngày, giờ, sản phẩm, SKU, video, LIVE | Không có chiều "theo đợt khuyến mãi" |
+
+**Đã đo rồi, em sót khi trả lời lần đầu (anh 24/12 ~22:00: "Tiktok em cần thử không?"):** ngày 29/10/2026, lúc làm tách mã giảm giá TikTok, đã gọi `price_detail` trên khoảng 20 đơn thật của nhiều gian, có đơn mang giảm giá của shop — payload Việt Nam KHÔNG có `seller_funded_product_promotions` (`DONG-TIEN-TONG-GIA-TRI-SAN-PHAM-KHAO-SAT-29-10.md` dòng "Payload VN không có…"; script `backend/scripts/tiktok-price-detail-probe.ts`). Thông báo của TikTok về trường này (đăng sau đó, đầu tháng 11) cũng ghi chỉ cho thị trường Mỹ. → KHÔNG cần thử lại lúc này.
+
+Kết luận TikTok: hiện không có mã đợt trên đơn VN. Khi làm Flash Sale TikTok: (1) chạy lại script trên một lần (chỉ đọc, ~20 lệnh một gian) để xem TikTok đã mở trường đó cho VN chưa; (2) chưa mở thì ước theo khung giờ của đợt + SKU + giá bán = giá của đợt, và ghi rõ trên màn là số ước. Việc này xếp sau khi TikTok được bật scope Promotion Modify.
+
+**ĐÃ DỰNG Ở LOCAL 24/12 ~21:50 (anh: "Rà soát xong cứ dựng local em nhé") — phần Shopee, theo đề xuất dưới đây với một chỗ đổi:** tính lúc đọc bằng một câu gom thay cho "worker tính rồi ghi vào dòng đợt" (đơn hủy / hoàn tới sau, số lưu sẵn sẽ cũ). Hiện trạng + định nghĩa từng con số: `FLASH-SALE-TU-DONG.md` mục 7b.
+
+**Đề xuất (anh chưa chốt):**
+1. (SỬA sau khi đo G4) Ghép đơn vào đợt bằng MÃ CỦA SÀN: lưu trên dòng đơn Shopee mã đợt lấy từ `promotion_list` loại `in_shop_flash_sale` (không có thì lấy `promotion_type = flash_sale` + `promotion_id`), lúc đồng bộ đơn, 0 lệnh gọi thêm. Đơn của đợt = dòng đơn có mã đợt trùng `platformId` của dòng đợt.
+2. Đơn ĐÃ về trước khi có cột mới (và đợt khách tự tạo tay) thì không có mã → không điền bù bằng cách gọi lại sàn; chỉ báo kết quả cho đợt chạy sau khi lên bản này. Cách ghép bằng khung giờ + lá + giá chỉ giữ làm phép kiểm chéo trong test.
+3. Số hiện cho mỗi đợt: số đơn, số cái bán / số cái đặt cho đợt, doanh thu, đơn hủy + hoàn, lãi (ước tính lúc đầu theo đúng công thức rào không lỗ, đổi sang số thật khi đơn quyết toán — `lib/net-profit.ts`); thêm lượt nhắc + lượt bấm của sàn (`remindme_count`, `click_count`, 1 lệnh đọc / gian sau khi đợt hết).
+4. Quy mô: KHÔNG tính lúc khách mở màn. Worker tính một lần khi đợt hết rồi tính lại vài mốc (đơn hủy và quyết toán tới sau), ghi số vào dòng đợt; câu truy vấn bó theo gian + khoảng giờ của khung.
 
 ## 8. Lộ trình đề xuất + việc chờ anh
 
