@@ -149,7 +149,7 @@ export interface NavItem {
 //   Quản lý Kho         ├ Tổng kho · Bán tại quầy · Sản phẩm trên sàn · Đối soát đơn hoàn · Đối soát phí ship
 //   Quản lý Tài chính   ├ Báo cáo dòng tiền · Lãi/Lỗ Thực Hiện · Kiểm toán phí sàn · Thu chi vận hành · Cấu hình Giá vốn
 //   Trợ lý quảng cáo    ├ Shopee · Lazada · TikTok
-//   Trợ lý vận hành     ├ Phản hồi đánh giá · Sao chép sản phẩm   (Cảnh báo & P&L Sản phẩm: đóng băng 27/11)
+//   Trợ lý vận hành     ├ Phản hồi đánh giá · Sao chép sản phẩm · Tạo flash sale tự động · Tính giá bán   (Cảnh báo & P&L Sản phẩm: đóng băng 27/11)
 //   Hóa đơn & Thuế      ├ Kết nối & Xuất hóa đơn · Lịch sử & Báo cáo thuế · Thuế bổ sung
 //   Kênh bán
 //   Nhân viên
@@ -279,6 +279,8 @@ const NAV_ITEMS: NavItem[] = [
       { href: "/operations-assistant/copy-listing", label: "Sao chép sản phẩm", perm: "operations.copy-listing" },
       // 23/12/2026 (anh Trung đặt tên + vị trí 21/12): mục con thứ ba — docs/FLASH-SALE-TU-DONG.md.
       { href: "/operations-assistant/flash-sale", label: "Tạo flash sale tự động", perm: "operations.flash-sale" },
+      // 25/12/2026 (anh Trung): máy tính giá bán theo phí ba sàn, tính trong trình duyệt — docs/TINH-GIA-BAN.md.
+      { href: "/operations-assistant/pricing", label: "Tính giá bán", perm: "operations.pricing" },
     ],
   },
   {
@@ -455,6 +457,7 @@ const PAGE_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/operations-assistant/ai-rules", title: "Phản hồi đánh giá đa kênh" },
   { prefix: "/operations-assistant/copy-listing", title: "Sao chép sản phẩm lên nhiều gian" },
   { prefix: "/operations-assistant/flash-sale", title: "Tạo flash sale tự động" },
+  { prefix: "/operations-assistant/pricing", title: "Tính giá bán" },
   { prefix: "/koc-marketing/overview", title: "Tổng quan Net-ROI Đa kênh" },
   { prefix: "/koc-marketing/tiktok", title: "TikTok Affiliate & MCN" },
   { prefix: "/koc-marketing/shopee", title: "Shopee Affiliate (AMS)" },
