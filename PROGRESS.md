@@ -6,6 +6,18 @@
 
 ---
 
+## Phiên 25/12 (4) — "Tính giá bán" (Trợ lý vận hành): khảo sát + lát 1 — WEB LIVE `c653d817` 21:05 25/12; lá quyền nhân viên CHƯA push
+
+Hiện trạng: `docs/TINH-GIA-BAN.md`. Khảo sát: `docs/TINH-GIA-BAN-KHONG-LO-KHAO-SAT.md`.
+
+- Chiều tối: khảo sát công cụ tương tự + biểu phí ba sàn, trình phương án 3 lát và hình mẫu.
+- **~20:30 anh: làm, đặt trong Trợ lý vận hành, theo mô hình cây, không gọi gì nên không ảnh hưởng quy mô lớn.** Dựng lát 1: trang `/operations-assistant/pricing`, mục menu "Tính giá bán".
+- Lấy được tệp phí theo ngành CHÍNH THỨC của cả ba sàn (Shopee 1.520, TikTok 2.039, Lazada 2.824 ngành; Shopee + Lazada là mức từ 01/01/2027). Công cụ bóc: `tools/bang-phi-san/`.
+- Tính trong trình duyệt, không gọi máy chủ, không gọi sàn.
+- **~20:57 anh: "Thêm một dòng Phí khác để khách tự nhập"** → mỗi thẻ sàn có dòng Phí khác (% giá bán, riêng từng sàn, tính vào nhóm phí sàn); bản lưu cũ thiếu trường này vẫn mở được.
+- **~21:00 anh: "Dọn dẹp, commit và push lên trước".** Đã xóa tệp tạm của phiên; `npm run build` qua, 14 ca test, tsc, eslint sạch. Commit `c653d817` (21 tệp, KHÔNG có tệp máy chủ), em tự push 21:03; 21:05:30 `app.hubsell.vn/operations-assistant/pricing` trả 200 (trước đó 404). Chưa mở production bằng tài khoản thật để nhìn màn.
+- **⏳ Lá quyền `operations.pricing` cho NHÂN VIÊN còn ở máy, chưa commit:** `frontend/src/lib/permission-registry.ts` + `backend/src/config/permission-registry.ts` (phải đi cùng nhau). Push phần này làm Render dựng lại web + worker giữa giờ bán nên em giữ lại, chờ anh chốt giờ. Tới lúc đó chủ shop dùng được màn, nhân viên chưa thấy mục trên menu.
+- Còn mở (docs mục 7): Voucher Xtra của Mall, bậc PLUS của TikTok, mức TikTok 2027; lát 2 + 3 chờ anh gọi. Chưa thử Safari / Firefox / điện thoại thật.
 ## Phiên 25/12 (3) — Khách LinhChi.Shop360 kêu chi phí quảng cáo trên app sai — đã đo + đã sửa; LIVE 25/12: web `d55d8277`, OTA app 1.6.2 / 1.6.1 / 1.6.0
 
 Chi tiết + bảng số: `docs/ADS-NHIP-CANH-BAO.md` mục 16.3. Đo production chỉ đọc 19:15–19:20 25/12.

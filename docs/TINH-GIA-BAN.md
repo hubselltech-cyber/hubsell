@@ -1,7 +1,7 @@
 # Tính giá bán — hiện trạng
 
 > Mục con của **Trợ lý vận hành** (anh Trung chốt 25/12/2026). Khảo sát và lý do: [TINH-GIA-BAN-KHONG-LO-KHAO-SAT.md](TINH-GIA-BAN-KHONG-LO-KHAO-SAT.md).
-> **Trạng thái 25/12/2026: lát 1 (màn + menu) đã commit và push tối 25/12, chủ shop dùng được.** Lá quyền `operations.pricing` cho NHÂN VIÊN (hai tệp `permission-registry.ts`, web + máy chủ) còn ở máy, chưa push: push phần này làm máy chủ khởi động lại nên chờ anh chốt giờ. Tới lúc đó nhân viên chưa thấy mục này trên menu.
+> **Trạng thái 25/12/2026: lát 1 (màn + menu) WEB LIVE `c653d817` 21:05 25/12/2026, chủ shop dùng được.** Lá quyền `operations.pricing` cho NHÂN VIÊN (hai tệp `permission-registry.ts`, web + máy chủ) còn ở máy, chưa push: push phần này làm máy chủ khởi động lại nên chờ anh chốt giờ. Tới lúc đó nhân viên chưa thấy mục này trên menu.
 
 ## 1. Khách thấy gì
 
