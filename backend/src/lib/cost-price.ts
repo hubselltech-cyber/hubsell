@@ -178,23 +178,242 @@ const OWN_COST_EXISTS = Prisma.sql`EXISTS (
  * file nhiều mức giá vượt trần giao dịch 120 giây và khách nhận "Lỗi máy chủ nội bộ". Bằng nhau thì Postgres băm được.
  *
  * `lines`: CTE dòng đơn đang 0 (id, productId, externalId, channelSku, channelId).
- * `source`: bảng con bí danh `cp`, có channelId, channelSku, externalId, cost.
+ * `leaves`: TÊN một CTE các lá sàn cấp giá (channelId, channelSku, externalId, cost). Phải là CTE đã dựng sẵn, không
+ * phải câu con chép vào từng nhánh: khi `lines` ít dòng, Postgres ghép vòng lặp và chạy lại câu con cho TỪNG dòng
+ * đơn (đo hàng rào 25/12/2026: 13.200 / 17.758 trang của một lượt lưu 200 mã nằm ở hai nhánh mã dự phòng).
  */
-const linesMatchingSku = (source: Prisma.Sql) => Prisma.sql`
+const linesMatchingSku = (leaves: "priced" | "owned") => {
+  const cp = Prisma.raw(`${leaves} AS cp`);
+  return Prisma.sql`
   SELECT l."id", cp."cost", 1 AS pri
-    FROM lines AS l JOIN ${source} ON cp."channelId" = l."channelId" AND l."externalId" = cp."externalId"
+    FROM lines AS l JOIN ${cp} ON cp."channelId" = l."channelId" AND l."externalId" = cp."externalId"
   UNION ALL
   SELECT l."id", cp."cost", 2
-    FROM lines AS l JOIN ${source} ON cp."channelId" = l."channelId" AND l."channelSku" = cp."channelSku"
+    FROM lines AS l JOIN ${cp} ON cp."channelId" = l."channelId" AND l."channelSku" = cp."channelSku"
     WHERE l."externalId" IS NULL
   UNION ALL
   SELECT l."id", cp."cost", 3
-    FROM lines AS l JOIN ${source} ON cp."channelId" = l."channelId" AND l."channelSku" = split_part(cp."externalId", '-', 2)
+    FROM lines AS l JOIN ${cp} ON cp."channelId" = l."channelId" AND l."channelSku" = split_part(cp."externalId", '-', 2)
     WHERE l."externalId" IS NULL
   UNION ALL
   SELECT l."id", cp."cost", 4
-    FROM lines AS l JOIN ${source} ON cp."channelId" = l."channelId" AND l."channelSku" = 'SPE-' || cp."externalId"
+    FROM lines AS l JOIN ${cp} ON cp."channelId" = l."channelId" AND l."channelSku" = 'SPE-' || cp."externalId"
     WHERE l."externalId" IS NULL`;
+};
+
+// ============================================================
+// VÁ ĐƠN CŨ KHI KHÁCH LƯU GIÁ / NỐI KHO — hai cách tìm dòng đơn còn 0 (25/12/2026,
+// docs/GIA-VON-VA-DON-CU-THEO-MA-THIET-KE.md).
+//
+// Câu vá có một khuôn (backfillSql): `lines` (dòng đơn còn 0 có thể nhận giá) + `priced` (các lá cấp giá) → `hit`
+// (dòng, giá) → ghi. Luật khớp nằm hết ở `hit` (linesMatchingSku) và không đổi; hai cách chỉ khác ở chỗ `lines`
+// lấy từ đâu:
+//   · QUÉT THEO GIAN (zeroLinesByScan): mọi dòng còn 0 của các gian. Tốn theo cỡ shop — production đo 250–650 MB
+//     đọc cho MỖI lượt lưu để sửa trung bình 15–20 dòng. Hợp cho lượt lưu rất nhiều mã (nhập tệp, nối kho cả lô).
+//   · THEO KHÓA (zeroLinesByKeys): chỉ dòng mang khóa của các mã vừa sửa, đi chỉ mục OrderItem(externalId) /
+//     (channelSku) / (productId). Tốn theo số dòng của chính các mã đó. `lines` chỉ cần là TẬP BAO của các dòng
+//     `hit` sẽ nhận (dòng thừa bị chính `hit` loại), nên hai cách cho cùng kết quả — test cost-backfill-keyed-db.
+//
+// Chọn cách bằng biến COST_BACKFILL_MODE, đọc lúc gọi (đường lui = xóa biến, không cần deploy mã):
+//   (trống)   quét theo gian, như trước 25/12/2026;
+//   "shadow"  vẫn GHI bằng cách quét, kèm tính thử theo khóa (chỉ đọc) rồi ghi log khớp / lệch;
+//   "keyed"   ghi theo khóa.
+// Lượt lưu quá KEYED_MAX_LEAVES mã sàn thì luôn quét theo gian.
+// ============================================================
+
+type BackfillMode = "scan" | "shadow" | "keyed";
+
+function backfillMode(): BackfillMode {
+  const v = process.env.COST_BACKFILL_MODE;
+  return v === "shadow" || v === "keyed" ? v : "scan";
+}
+
+/**
+ * Trần số mã sàn của một lượt lưu còn được vá theo khóa. Căn cứ (production 25/12/2026, OrderItem 2,74 triệu dòng,
+ * EXPLAIN với 200 / 600 / 1.500 / 4.000 khóa id): Postgres còn đi chỉ mục tới khoảng 4.000 khóa (chi phí ước 35 /
+ * 93 / 175 / 212 nghìn, quét cả bảng ~206 nghìn). 200 cách điểm đó 20 lần và phủ mọi lượt lưu tay: một mã, một nhóm
+ * phân loại, một ngăn nối kho.
+ */
+export const KEYED_MAX_LEAVES = 200;
+
+/** Khóa khớp của các lá sàn: `ids` cho dòng đơn có id lá, `codes` cho dòng chưa có id (ba vế phải của linesMatchingSku). */
+export interface LeafKeys {
+  ids: string[];
+  codes: string[];
+}
+
+type LeafKeyRow = { id: string | null; sku: string | null; skuId: string | null; spe: string | null };
+
+/**
+ * Khóa của các lá thỏa `leaf` (điều kiện trên "ChannelProduct" AS c). Ba khóa mã tính ngay trong SQL bằng đúng
+ * biểu thức của linesMatchingSku, để hai nơi không bao giờ lệch nhau. Lấy dư một dòng để biết lượt lưu quá trần.
+ */
+export const leafKeysSql = (leaf: Prisma.Sql) => Prisma.sql`
+  SELECT c."externalId" AS "id", c."channelSku" AS "sku",
+         split_part(c."externalId", '-', 2) AS "skuId", 'SPE-' || c."externalId" AS "spe"
+  FROM "ChannelProduct" AS c
+  WHERE ${leaf}
+  LIMIT ${KEYED_MAX_LEAVES + 1}`;
+
+/** null = quá KEYED_MAX_LEAVES lá → lượt này quét theo gian. */
+export function leafKeysFrom(rows: LeafKeyRow[]): LeafKeys | null {
+  if (rows.length > KEYED_MAX_LEAVES) return null;
+  const distinct = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => x != null))];
+  return { ids: distinct(rows.map((r) => r.id)), codes: distinct(rows.flatMap((r) => [r.sku, r.skuId, r.spe])) };
+}
+
+/** Khóa cho lượt lưu này; null khi đang ở chế độ quét (khỏi tốn một câu đọc) hoặc lượt lưu quá trần. */
+async function keysForSave(db: Db, leaf: Prisma.Sql): Promise<LeafKeys | null> {
+  if (backfillMode() === "scan") return null;
+  return leafKeysFrom(await db.$queryRaw<LeafKeyRow[]>(leafKeysSql(leaf)));
+}
+
+const ZERO_LINE = Prisma.sql`oi."id", oi."productId", oi."externalId", oi."channelSku", o."channelId"`;
+
+/**
+ * Khoanh đơn theo GIAN trước (Order(channelId) có chỉ mục), lọc bằng MẢNG gian: lọc bằng câu con làm Postgres đoán
+ * sai và quét đơn của mọi khách (prod 28/09: 8 giây → P2028; 03/11: 48,8 giây so với 0,15 giây khi lọc bằng mảng).
+ */
+export const zeroLinesByScan = (channelIds: string[]) => Prisma.sql`
+  SELECT ${ZERO_LINE}
+  FROM "Order" AS o JOIN "OrderItem" AS oi ON oi."orderId" = o."id"
+  WHERE o."channelId" = ANY(${channelIds}::text[])
+    AND oi."costPriceAtSale" = 0
+    AND ${LINE_MAY_TAKE_LEAF_COST}`;
+
+/** Mỗi nhánh một phép bằng trên một cột có chỉ mục; `productIds` chỉ dùng cho câu vá theo sản phẩm kho. */
+export const zeroLinesByKeys = (channelIds: string[], keys: LeafKeys, productIds: string[] = []) => {
+  const arm = (cond: Prisma.Sql) => Prisma.sql`
+    SELECT k."id", k."orderId", k."productId", k."externalId", k."channelSku", k."price", k."productName"
+    FROM "OrderItem" AS k
+    WHERE k."costPriceAtSale" = 0 AND ${cond}`;
+  const arms = [
+    arm(Prisma.sql`k."externalId" = ANY(${keys.ids}::text[])`),
+    arm(Prisma.sql`k."externalId" IS NULL AND k."channelSku" = ANY(${keys.codes}::text[])`),
+    ...(productIds.length > 0 ? [arm(Prisma.sql`k."productId" = ANY(${productIds}::text[])`)] : []),
+  ];
+  // OFFSET 0 giữ phép tra đơn theo KHÓA CHÍNH cho từng dòng ứng viên. Để Postgres tự chọn thì kế hoạch chung băm
+  // mọi đơn của gian (đo hàng rào 25/12/2026: 1.673 trang cho gian 60.000 đơn) — lại thành tốn theo cỡ shop.
+  return Prisma.sql`
+  SELECT ${ZERO_LINE}
+  FROM (${Prisma.join(arms, " UNION ")}) AS oi
+  JOIN LATERAL (SELECT x."channelId" FROM "Order" AS x WHERE x."id" = oi."orderId" OFFSET 0) AS o
+    ON o."channelId" = ANY(${channelIds}::text[])
+  WHERE ${LINE_MAY_TAKE_LEAF_COST}`;
+};
+
+/** Bảng con (channelId, channelSku, externalId, cost) của các lá sàn, lấy từ "ChannelProduct" AS c. */
+const leafCosts = (cost: Prisma.Sql, from: Prisma.Sql) =>
+  Prisma.sql`SELECT c."channelId", c."channelSku", c."externalId", ${cost} AS "cost" FROM ${from}`;
+
+interface BackfillParts {
+  /** Các lá cấp giá cho lượt vá này. */
+  priced: Prisma.Sql;
+  /** Nguồn giá đứng TRƯỚC các lá (ưu tiên 0): dòng đơn mang productId nhận thẳng giá kho. */
+  direct?: Prisma.Sql;
+  /** Các lá có giá RIÊNG của gian: dòng khớp một lá này thì giá kho không được đè (giá gian thắng). */
+  owned?: Prisma.Sql;
+}
+
+/**
+ * Câu vá. `write = false` chỉ tính tập (dòng, giá) SẼ vá, không ghi — cho chạy bóng và scripts/plan-fence.ts.
+ * Trả số dòng + mã băm của tập (dòng, giá): hai lượt ra cùng `n` và cùng `digest` = cùng một tập.
+ */
+export function backfillSql(lines: Prisma.Sql, { priced, direct, owned }: BackfillParts, write: boolean): Prisma.Sql {
+  const done = write
+    ? Prisma.sql`
+      UPDATE "OrderItem" AS oi
+      SET "costPriceAtSale" = p."cost"
+      FROM pick AS p
+      WHERE oi."id" = p."id" AND oi."costPriceAtSale" = 0
+      RETURNING oi."id", oi."costPriceAtSale" AS "cost"`
+    : Prisma.sql`SELECT p."id", p."cost" FROM pick AS p`;
+  return Prisma.sql`
+    WITH lines AS MATERIALIZED (${lines}),
+    priced AS MATERIALIZED (${priced}),
+    ${owned ? Prisma.sql`owned AS MATERIALIZED (${owned}), own AS MATERIALIZED (${linesMatchingSku("owned")}),` : Prisma.empty}
+    hit AS (${direct ? Prisma.sql`${direct} UNION ALL` : Prisma.empty} ${linesMatchingSku("priced")}),
+    pick AS (
+      SELECT h."id", h."cost"
+      FROM (SELECT DISTINCT ON ("id") "id", "cost" FROM hit ORDER BY "id", pri) AS h
+      ${owned ? Prisma.sql`WHERE NOT EXISTS (SELECT 1 FROM own WHERE own."id" = h."id")` : Prisma.empty}
+    ),
+    done AS (${done})
+    SELECT count(*)::int AS "n",
+           COALESCE(sum(hashtextextended("id" || ':' || round("cost", 2)::text, 0)), 0)::text AS "digest"
+    FROM done`;
+}
+
+/** Vá theo giá RIÊNG CỦA GIAN của các mã sàn cho trước. */
+export const channelCostParts = (channelProductIds: string[]): BackfillParts => ({
+  priced: leafCosts(
+    Prisma.sql`c."costPrice"`,
+    Prisma.sql`"ChannelProduct" AS c WHERE c."id" = ANY(${channelProductIds}::text[]) AND c."costPrice" > 0`
+  ),
+});
+
+/** Vá theo giá KHO của các sản phẩm cho trước: dòng mang productId, hoặc dòng khớp một mã sàn đã nối về sản phẩm đó. */
+export const warehouseCostParts = (productIds: string[], ownerId: string, channelIds: string[]): BackfillParts => ({
+  priced: leafCosts(
+    Prisma.sql`q."costPrice"`,
+    Prisma.sql`"ChannelProduct" AS c JOIN "Product" AS q ON q."id" = c."productId"
+      WHERE q."id" = ANY(${productIds}::text[]) AND q."userId" = ${ownerId} AND q."costPrice" > 0`
+  ),
+  direct: Prisma.sql`
+    SELECT l."id", p."costPrice" AS "cost", 0 AS pri
+    FROM lines AS l JOIN "Product" AS p ON p."id" = l."productId"
+    WHERE p."id" = ANY(${productIds}::text[]) AND p."userId" = ${ownerId} AND p."costPrice" > 0`,
+  owned: leafCosts(
+    Prisma.sql`c."costPrice"`,
+    Prisma.sql`"ChannelProduct" AS c WHERE c."channelId" = ANY(${channelIds}::text[]) AND c."costPrice" > 0`
+  ),
+});
+
+interface BackfillResult {
+  n: number;
+  digest: string;
+}
+
+/**
+ * Chạy một câu CHỈ ĐỌC mà lỗi của nó không được làm hỏng lượt lưu của khách (chạy bóng). Trong giao dịch, một câu
+ * lỗi làm Postgres từ chối mọi câu sau, nên bọc bằng điểm lưu; ngoài giao dịch thì bắt lỗi là đủ.
+ */
+export async function quietly<T>(db: Db, run: () => Promise<T>): Promise<T | null> {
+  const inTx = !("$transaction" in db);
+  try {
+    if (inTx) await db.$executeRaw`SAVEPOINT cost_backfill_shadow`;
+    const out = await run();
+    if (inTx) await db.$executeRaw`RELEASE SAVEPOINT cost_backfill_shadow`;
+    return out;
+  } catch (err) {
+    if (inTx) await db.$executeRaw`ROLLBACK TO SAVEPOINT cost_backfill_shadow`.catch(() => undefined);
+    console.error("[Vá giá vốn bóng] câu tính thử theo khóa LỖI — lượt lưu của khách vẫn chạy bằng cách quét:", err);
+    return null;
+  }
+}
+
+/** Một lượt vá theo chế độ đang bật. `keyed = null`: lượt này quét theo gian (chế độ quét, hoặc quá nhiều mã). */
+async function runBackfill(
+  db: Db,
+  what: string,
+  parts: BackfillParts,
+  channelIds: string[],
+  keyed: Prisma.Sql | null
+): Promise<number> {
+  const exec = async (lines: Prisma.Sql, write: boolean) =>
+    (await db.$queryRaw<BackfillResult[]>(backfillSql(lines, parts, write)))[0];
+  const mode = keyed ? backfillMode() : "scan";
+  if (keyed && mode === "keyed") return (await exec(keyed, true)).n;
+  const tried = keyed && mode === "shadow" ? await quietly(db, () => exec(keyed, false)) : null;
+  const done = await exec(zeroLinesByScan(channelIds), true);
+  if (tried) {
+    const same = tried.n === done.n && tried.digest === done.digest;
+    const line = `[Vá giá vốn bóng] ${same ? "KHỚP" : "LỆCH"} ${what}: quét ${done.n} dòng, theo khóa ${tried.n} dòng`;
+    if (same) console.log(line);
+    else console.error(`${line} (mã băm ${done.digest} / ${tried.digest})`);
+  }
+  return done.n;
+}
 
 /**
  * Vá giá vốn cho dòng hàng đã bán của các SẢN PHẨM GỐC cho trước: dòng đang
@@ -219,47 +438,17 @@ export async function backfillOrderLinesByProducts(
   ownerId: string
 ): Promise<number> {
   if (productIds.length === 0) return 0;
-  // Khoanh đơn theo GIAN của chủ shop trước (Order(channelId) có index): không có
-  // dòng này planner quét toàn bộ OrderItem×Order của MỌI khách rồi mới thử
-  // EXISTS — prod 28/09 15:00 mất ~8s → transaction 5s hết hạn (P2028), khách
-  // nhập giá vốn nhận "Lỗi máy chủ nội bộ" 13 lần.
-  // Lấy danh sách gian TRƯỚC rồi lọc đơn bằng mảng. Lọc bằng câu con làm Postgres đoán sai và quét hết đơn của
-  // mọi khách: đo prod 03/11 mất 48,8 giây, lọc bằng mảng 0,15 giây (lượt nhập 4.313 dòng của khách mất 54 giây).
   const channels = await db.channel.findMany({ where: { userId: ownerId }, select: { id: true } });
   const channelIds = channels.map((c) => c.id);
   if (channelIds.length === 0) return 0;
-  const linked = Prisma.sql`(
-    SELECT c."channelId", c."channelSku", c."externalId", q."costPrice" AS "cost"
-    FROM "ChannelProduct" AS c JOIN "Product" AS q ON q."id" = c."productId"
-    WHERE q."id" = ANY(${productIds}::text[]) AND q."userId" = ${ownerId} AND q."costPrice" > 0
-  ) AS cp`;
-  const ownCost = Prisma.sql`(
-    SELECT c."channelId", c."channelSku", c."externalId", c."costPrice" AS "cost"
-    FROM "ChannelProduct" AS c
-    WHERE c."channelId" = ANY(${channelIds}::text[]) AND c."costPrice" > 0
-  ) AS cp`;
-  return db.$executeRaw`
-    WITH lines AS MATERIALIZED (
-      SELECT oi."id", oi."productId", oi."externalId", oi."channelSku", o."channelId"
-      FROM "Order" AS o JOIN "OrderItem" AS oi ON oi."orderId" = o."id"
-      WHERE o."channelId" = ANY(${channelIds}::text[])
-        AND oi."costPriceAtSale" = 0
-        AND ${LINE_MAY_TAKE_LEAF_COST}
-    ),
-    own AS MATERIALIZED (${linesMatchingSku(ownCost)}),
-    hit AS (
-      SELECT l."id", p."costPrice" AS "cost", 0 AS pri
-        FROM lines AS l JOIN "Product" AS p ON p."id" = l."productId"
-        WHERE p."id" = ANY(${productIds}::text[]) AND p."userId" = ${ownerId} AND p."costPrice" > 0
-      UNION ALL
-      ${linesMatchingSku(linked)}
-    )
-    UPDATE "OrderItem" AS oi
-    SET "costPriceAtSale" = h."cost"
-    FROM (SELECT DISTINCT ON ("id") "id", "cost" FROM hit ORDER BY "id", pri) AS h
-    WHERE oi."id" = h."id"
-      AND oi."costPriceAtSale" = 0
-      AND NOT EXISTS (SELECT 1 FROM own WHERE own."id" = h."id")`;
+  const keys = await keysForSave(db, Prisma.sql`c."productId" = ANY(${productIds}::text[])`);
+  return runBackfill(
+    db,
+    "theo sản phẩm kho",
+    warehouseCostParts(productIds, ownerId, channelIds),
+    channelIds,
+    keys && zeroLinesByKeys(channelIds, keys, productIds)
+  );
 }
 
 /**
@@ -272,30 +461,18 @@ export async function backfillOrderLinesByChannelProducts(
   channelProductIds: string[]
 ): Promise<number> {
   if (channelProductIds.length === 0) return 0;
-  // Danh sách gian lấy trước, cùng lý do với backfillOrderLinesByProducts.
   const channelRows = await db.$queryRaw<{ channelId: string }[]>`
     SELECT DISTINCT c."channelId" FROM "ChannelProduct" AS c WHERE c."id" = ANY(${channelProductIds}::text[])`;
   const channelIds = channelRows.map((c) => c.channelId);
   if (channelIds.length === 0) return 0;
-  const chosen = Prisma.sql`(
-    SELECT c."channelId", c."channelSku", c."externalId", c."costPrice" AS "cost"
-    FROM "ChannelProduct" AS c
-    WHERE c."id" = ANY(${channelProductIds}::text[]) AND c."costPrice" > 0
-  ) AS cp`;
-  return db.$executeRaw`
-    WITH lines AS MATERIALIZED (
-      SELECT oi."id", oi."externalId", oi."channelSku", o."channelId"
-      FROM "Order" AS o JOIN "OrderItem" AS oi ON oi."orderId" = o."id"
-      WHERE o."channelId" = ANY(${channelIds}::text[])
-        AND oi."costPriceAtSale" = 0
-        AND ${LINE_MAY_TAKE_LEAF_COST}
-    ),
-    hit AS (${linesMatchingSku(chosen)})
-    UPDATE "OrderItem" AS oi
-    SET "costPriceAtSale" = h."cost"
-    FROM (SELECT DISTINCT ON ("id") "id", "cost" FROM hit ORDER BY "id", pri) AS h
-    WHERE oi."id" = h."id"
-      AND oi."costPriceAtSale" = 0`;
+  const keys = await keysForSave(db, Prisma.sql`c."id" = ANY(${channelProductIds}::text[])`);
+  return runBackfill(
+    db,
+    "theo mã sàn",
+    channelCostParts(channelProductIds),
+    channelIds,
+    keys && zeroLinesByKeys(channelIds, keys)
+  );
 }
 
 /**

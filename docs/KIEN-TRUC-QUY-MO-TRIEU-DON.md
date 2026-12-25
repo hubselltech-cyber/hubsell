@@ -774,6 +774,125 @@ Rà toàn bộ `backend/src` + `backend/scripts`: 11 chỗ, sửa 10, giữ 1.
 - **★ Giới hạn còn lại, đã đo:** đếm `ChannelProduct` THEO GIAN vẫn tốn theo cỡ shop. Shop lớn nhất prod (65.801 dòng, 2 gian): 3,4 s, 23.332 trang — gần bằng câu cũ. Lý do: bảng bị sửa liên tục (7,66 triệu lượt UPDATE), chỉ 2.482 / 30.982 trang còn đánh dấu "mọi dòng đều thấy được" nên quét chỉ mục vẫn phải mở từng dòng (71.585 lượt mở). Cùng tính chất với `countByChannel` của trang Kênh bán. Muốn rẻ ở shop lớn phải lưu sẵn số đếm trên `Channel` (cần migration + giữ đúng ở mọi nơi ghi) — CHƯA làm, chờ anh.
 - Hai tệp `routes/products.ts` và `routes/inventory.ts` còn phần Flash Sale đang dở: commit của lát này chỉ lấy đúng các đoạn đổi cách đếm, phần Flash Sale vẫn chưa commit.
 
+### 10.14. Cùng khách kêu app điện thoại chậm lần nữa — đo 25/12/2026 16:36–17:00 (chỉ đọc, chưa sửa gì)
+
+Anh gửi `hoaphamsoc2510@…` (không có tài khoản); đúng là shop `…t3n21y` của 10.13. Máy khách: iPhone 16 Pro Max, app 1.6.2, mở gần nhất 15:42 25/12.
+
+Khung đo: log web Render 24 giờ tới ~16:45 25/12, lọc theo shop. Log chỉ ghi request ≥ 5 giây hoặc làm RSS tăng ≥ 20 MB, nên số giữa dưới đây là của các lượt ĐÃ bị ghi, không phải của mọi lượt.
+
+| Request của shop này | Lượt được ghi | ≥ 5 giây | Giữa | Chậm nhất | ≥ 5 giây khi có tối đa 1 request khác |
+|---|---|---|---|---|---|
+| `GET /api/quang-cao/shopee` | 78 | 77 | 8,8 s | 64,9 s | 54 |
+| `POST /api/finance/cash-flow/refresh` (app chạy ngầm) | 43 | 43 | 16,2 s | 46,1 s | 40 |
+| `GET /api/orders` | 14 | 12 | 6,0 s | 16,9 s | 1 |
+
+- **Tổng 186 request ≥ 5 giây**, nhiều nhất 11h (42) và 13h (23).
+- **Màn Quảng cáo chậm riêng ở shop này:** đếm lại ở (b): 77 / 123 lượt `/api/quang-cao/shopee` ≥ 5 giây trong 24 giờ là của shop này, 19 shop còn lại mỗi shop 1–6 lượt.
+- **Giả thuyết (CHƯA đo từng bước, xem (b)):** gian `Socshop-NHABE` có 4.833 chiến dịch, chỉ 25 `ongoing`, 4.705 `ended`. `campaignsWorthLoading` dò từng chiến dịch cũ xem 30 ngày qua có số khác 0 không (`EXPLAIN`: quét `AdsCampaign` theo gian + SubPlan từng chiến dịch trên `AdsCampaignDailyPerf_adsCampaignId_date_key`), rồi hai câu gộp đọc lại cả dòng toàn 0. Khớp số 23/12: một lượt đọc hết 3,76 giây. CHƯA đo từng câu trong một request thật.
+- **App nhân lên:** `hubsell-mobile/src/app/(admin)/home.tsx` dựng cả ba trang Tổng quan / Tài chính / Quảng cáo khi mở app; lượt tải ĐẦU của `AdsPage`, `FinancePage` không qua cửa "trang đang xem" (14/12 chỉ chặn lượt tải LẠI). Log khớp: phần lớn lượt quảng cáo đi cặp với `cash-flow/refresh` trong cùng phút (06:19, 06:33, 06:44, 08:23…). Suy từ mã + log, chưa chạy lại trên máy.
+- **Các đợt cả app đứng:** 11:37–11:38 (29 request ngoài quảng cáo / dòng tiền ≥ 5 giây, chậm nhất 39 s), 13:48 (9 cái, 19,9 s), 18:42–18:43 24/12 (14 cái, 45,4 s). Hai đợt 25/12 trùng `P2028` toàn hệ thống (11:37 = 28, 11:38 = 12, 13:48 = 11) và không trùng lần deploy nào. CHƯA tìm ra câu nào gây hai đợt này.
+- **Đề xuất, chờ anh:** (1) máy chủ: `/api/quang-cao/shopee` không dò lại chiến dịch đã kết thúc không còn số (cách làm chưa chốt; phải so số trước / sau từng chiến dịch, đẩy giờ vắng); (2) app: trang Tài chính / Quảng cáo chỉ tải khi khách vuốt tới, làm SAU (1), không thì khách vuốt sang vẫn chờ ~9 giây.
+
+#### 10.14 (b). Anh hỏi lại: quy mô lớn thế nào, vì sao khách này, khách khác có bị không, đang sửa hay vá — đo chiều 25/12, sau 16:50 (chỉ đọc)
+
+**Toàn hệ thống (log web 24 giờ, mọi shop):** 1.569 request ≥ 5 giây, 52 shop, 1.067 từ app (23/12: 1.366; 17/12: 2.593). Shop này đứng thứ ba (186); hai shop nặng hơn: `…o30wnl` 285, `…wtiicf` 233.
+
+| Đường dẫn | ≥ 5 giây | Số shop | Giữa |
+|---|---|---|---|
+| `GET /api/orders` | 253 | 24 | 9,8 s |
+| `POST /api/finance/cash-flow/refresh` (ngầm) | 239 | 35 | 13,2 s |
+| `GET /api/quang-cao/shopee` | 123 (77 của shop này) | 20 | 7,9 s |
+| `GET /api/finance/analytics` | 118 | 22 | 8,4 s |
+| `GET /api/subscription/me` | 93 | 23 | 7,3 s |
+| `GET /api/orders/lookup` (quét mã tra đơn) | 81 | 9 | **64 s**, lâu nhất 120 s |
+
+- **★ MỚI, chưa tra:** `GET /api/orders/lookup` giữa 64 giây; `…wtiicf` 40 lượt (giữa 69 s), `…o30wnl` 28 lượt. 54 / 81 lượt xảy ra khi có tối đa một request khác.
+- **Chiến dịch theo gian (`AdsCampaign` 46.722 dòng, 380 gian):** giữa 25, p90 150, 18 gian ≥ 300, 6 gian ≥ 1.000. Gian Shopee: `…fvutvd` 5.000 (đã ngắt kết nối), **`…t3n21y` 4.833**, kế tiếp 985 · 691 · 676 · 574. Một gian này giữ 10 % số chiến dịch và ~13 % số dòng `AdsCampaignDailyPerf` (1,09 triệu dòng, 359 MB, 41,5 triệu lượt UPDATE) của cả hệ thống.
+- **Vì sao gian này:** khách tạo 10–46 chiến dịch MỚI mỗi ngày, thủ công, một sản phẩm, chạy ~1 ngày (đếm theo ngày ghi 26/11 → 25/12). Lúc nối 25/11: 3.970; một tháng sau 4.833. Chi quảng cáo 7 ngày gần nhất: 7.633.849 đ. Không phải "tự nhiên": màn này nặng từ ngày nối (25/11 web hết bộ nhớ vì chính gian này, `DONG-BO-GIAI-DOAN-3.md` mục 8) và nặng thêm mỗi ngày.
+- **Gian Shopee lớn khác không có dòng chậm ở màn Quảng cáo vì chủ shop không mở màn đó** trong 24 giờ (`…mr7rqw`, `…t53052`, `…yli0p4`: 0 dòng log) — không kết luận được là họ nhanh.
+- **★ Trần 5.000 chiến dịch cắt mất chiến dịch MỚI NHẤT, im lặng** (`MAX_CAMPAIGNS` ở `integrations/shopee/ads-campaigns.ts`, vòng lặp chỉ `break`). Bằng chứng: gian `…fvutvd` đúng 5.000 dòng, chiến dịch mới nhất Hubsell biết bắt đầu 13/11/2025, kết thúc muộn nhất 14/01/2026, nhưng `AdSpend` của gian còn tiền chi tới 22/11/2026. Một mẫu; chưa gọi sàn để xác nhận thứ tự danh sách. Gian `…t3n21y` còn 167 chỗ, ~30 chiến dịch / ngày → chạm trần khoảng 30–31/12/2026; sau đó chiến dịch mới (thứ duy nhất đang chạy) có thể không hiện.
+- **Chưa đo:** thời gian từng bước trong một lượt `/api/quang-cao/shopee` của gian này (dò chiến dịch · nạp dòng số · hai câu gộp · biên lãi ~900 nhóm · phần tính ở Node, máy web 0,5 CPU). Không đo trong giờ bán (luật 10.13 (c)); phải đo đêm. Xung quảng cáo có phải lật hết ~49 trang danh sách mã mỗi lượt cho gian này không: chưa kiểm.
+
+**Đây là lần thứ tư cùng một thiết kế gây sự cố** — ba lần trước đều thu hẹp phần ĐỌC, không đổi thiết kế:
+
+| Lần | Triệu chứng | Đã làm |
+|---|---|---|
+| 03/11 | web hết bộ nhớ, gian 5.000 chiến dịch | không nạp chiến dịch đã kết thúc không có số |
+| 25/11 | web hết bộ nhớ, chính gian `…t3n21y` | chỉ nạp dòng khác 0 + gộp lượt trùng; Gợi ý cộng trong database |
+| 23/12 | khách kêu chậm | đo, chưa sửa |
+| 25/12 | khách kêu chậm lần nữa | đề xuất (1) ở trên = thu hẹp lần nữa → là VÁ, rút lại |
+
+Giả định sai: "một gian có vài chục chiến dịch sống lâu". Chi phí mỗi lượt mở màn, mỗi lượt đồng bộ và trần 5.000 đều tính theo TỔNG số chiến dịch từng có, không theo số đang chạy.
+
+**Quy trình đề xuất (chờ anh):** (1) đo đêm từng bước của một lượt tải ở gian này; (2) trình thiết kế sửa gốc — chi phí theo số chiến dịch đang chạy / có số, trần 5.000 không cắt chiến dịch mới và không im lặng; (3) so số trước / sau từng chiến dịch; (4) test với gian giả ≥ 5.000 chiến dịch kiểu "30 chiến dịch một ngày"; (5) lên giờ vắng; (6) nghiệm thu bằng log: màn này của gian `…t3n21y` hết lượt ≥ 5 giây. Trần 5.000 phải xử lý trước ~30/12.
+
+#### 10.14 (c). Anh hỏi: "có phải do mấy hôm nay mình update không?" — đo chiều 25/12, khoảng 17:00–17:10 (chỉ đọc)
+
+**Trả lời: gốc thì không, phần nặng thêm 4 ngày gần đây thì có liên quan.**
+
+Màn Quảng cáo Shopee của shop `…t3n21y` theo ngày (log Render chỉ giữ 7 ngày; "một mình" = có tối đa một request khác cùng chạy):
+
+| Ngày | Request ≥ 5 giây của shop | Trong đó màn Quảng cáo | Giữa, lúc một mình |
+|---|---|---|---|
+| 25/11 (ngày nối gian) | — | — | ~5 s (một lượt, `DONG-BO-GIAI-DOAN-3.md` 8.1) |
+| 19/12 | 88 | 40 | 6,0 s |
+| 20/12 | 98 | 58 | 5,8 s |
+| 21/12 | 115 | 50 | ~6,7 s |
+| 22/12 | 139 | 60 | 8,8 s |
+| 23/12 | 211 | 53 | 8,9 s |
+| 24/12 | 142 | 59 | 7,5 s |
+| 25/12 | 186 | 77 | 8,8 s (06h vắng vẫn 5,8–6,7 s) |
+
+- **Mã không đổi:** phần đọc màn này (`ads-insights.ts`, `ads-margin-source.ts`, `routes/ads.ts`) lần sửa cuối có ảnh hưởng là `9d9706e1` 25/11 (`4301b6ce` 08/12 chỉ thêm một trường hiển thị). App: `home.tsx` / `AdsPage.tsx` / `useAutoRefresh` lần cuối `e123ffb0` 14/12 và `f6b32d11` 18/12, đều theo hướng GIẢM số lượt gọi. Migration 21/12 và 23/12 chỉ thêm cột rỗng, không ghi lại bảng.
+- **Database đọc đĩa nhiều hơn từ 21–22/12** (`db_statement_samples`, tổng mỗi giờ; số lượt câu lệnh gần như không đổi, 13–14,7 triệu / ngày): 13–20/12 là 470–670 GB / ngày (riêng 12/12: 956), 21/12: 711, 22/12: 869, 23/12: 887. Biểu đồ Supabase 7 ngày khớp: Read IOPS và IOwait cao hơn từ ~22–23/12.
+- **Câu tăng đọc đĩa nhiều nhất** (trung bình GB / ngày, 18–20/12 → 22–24/12; bảng chỉ giữ nhóm câu đứng đầu mỗi giờ nên đây là cận dưới):
+
+| Câu | Trước | Sau | Lượt / ngày |
+|---|---|---|---|
+| Vá giá vốn đơn cũ (`WITH lines AS MATERIALIZED …`) | 90,6 | 159,3 | 178 → 264 |
+| Cùng câu, dạng có `productId` | 2,8 | 46,0 | 2 → 36 |
+| `ledgerFreshness` (đếm dòng sổ bẩn) | 5,6 | 29,4 | 882 → 1.437 |
+| Số đơn theo hãng vận chuyển (hai dạng; có từ `4d70697a` 19/12, `73bc2dfd` 23/12) | 10,4 | 32,0 | 1.516 → 3.020 |
+| Đếm đơn của danh sách Đơn hàng (hai dạng) | 19,0 | 41,5 | — |
+| Đọc dòng `AdsCampaign` | 0 | 9,2 | 0 → 2.444 |
+| Đếm thông báo | 17,3 | 25,3 | — |
+
+- **Mức chắc:** CHẮC — màn này của gian đã ≥ 5 giây từ trước mọi bản tuần này; database đọc đĩa tăng ~40 % từ 21–22/12. SUY TỪ DẠNG CÂU, chưa chứng minh — câu nào tăng do mã mới, câu nào do khách dùng nhiều hơn (câu số đơn theo hãng chắc chắn là mã mới; dạng `productId` của câu vá giá vốn nghi từ các bản nối kho 22–23/12; lát 3.10 nạp lịch sử bật 21/12 chưa thấy trong nhóm đứng đầu).
+- Chưa lấy được số tổng 24–25/12 (lưới kết quả cắt); toàn hệ thống 25/12 có 1.569 request ≥ 5 giây, thấp hơn 17/12 (2.593).
+
+#### 10.14 (d). Anh: "Tra tiếp đi" — câu nào làm database đọc đĩa tăng, có phải mã mới không (chiều 25/12, khoảng 17:10–17:20, chỉ đọc)
+
+**Kết luận: phần lớn KHÔNG do mã mới. Do khách nhập giá vốn / nối kho từng món, trên một thiết kế cũ: mỗi lần lưu quét lại mọi dòng đơn chưa có giá vốn của cả shop.** Mã mới (số đơn theo hãng, 19/12) góp khoảng 10–13 %.
+
+Đọc đĩa theo ngày của từng câu (`db_statement_samples`, GB; trong ngoặc = số lượt; bảng chỉ giữ nhóm câu đứng đầu mỗi giờ nên là cận dưới; 19–20/12 là thứ Bảy, Chủ nhật; 25/12 chưa hết ngày):
+
+| Ngày | A. Vá giá vốn theo SKU sàn | B. Vá giá vốn theo SP kho | C. `ledgerFreshness` | D. Số đơn theo hãng | E. Đếm đơn | Câu khác trong mẫu (đếm thông báo + phần chưa phân loại) |
+|---|---|---|---|---|---|---|
+| 15/12 | 19 (169) | 5 (4) | 20 | — | 60 | 247 |
+| 16/12 | 13 (36) | 6 (5) | 25 | — | 73 | 223 |
+| 17/12 | 40 (96) | 12 (10) | 27 | — | 71 | 267 |
+| 18/12 | 79 (144) | 6 (5) | 18 | — | 79 | 220 |
+| 19/12 | 176 (327) | 1 | 6 | 10 | 86 | 196 |
+| 20/12 | 17 (62) | 1 | 2 | 22 | 64 | 206 |
+| 21/12 | 88 (317) | 0 | 33 | 28 | 86 | 246 |
+| 22/12 | **309 (392)** | 4 (3) | 33 | 31 | 85 | 219 |
+| 23/12 | 118 (278) | **53 (42)** | 64 | 41 | 107 | 243 |
+| 24/12 | 50 (123) | **81 (64)** | 20 | 24 | 96 | 255 |
+| 25/12 | 11 (19) | 62 (45) | 23 | 20 | 58 | 174 |
+
+- **A = `backfillOrderLinesByChannelProducts`, B = `backfillOrderLinesByProducts`** (`backend/src/lib/cost-price.ts`, lần sửa cuối 27/11 → không phải mã mới). Cả hai mở đầu bằng `WITH lines AS MATERIALIZED (… Order JOIN OrderItem … costPriceAtSale = 0)` = gom MỌI dòng đơn chưa có giá vốn của mọi gian của chủ shop, rồi mới khớp với mã vừa sửa. ~0,8–1,3 GB đọc đĩa và 10–13 giây cho MỖI lần lưu.
+- **A đi đúng theo số lần khách lưu giá vốn** (`PATCH /api/finance/update-cost`, `update-cost-bulk`; log request ≥ 5 giây): 18/12: 56 · 19/12: 156 · 20/12: 13 · 21/12: 75 · **22/12: 257** · 23/12: 109 · 24/12: 45 · 25/12: 11. Ngày 22/12 riêng shop `…00zhyj` lưu 183 lần, mỗi lần 9,9 giây → câu A đọc 309 GB, hơn một phần ba đọc đĩa cả ngày. Shop khác cùng kiểu: `…yc0gs6` (18–23/12), `…ywgsop` (23–24/12), `…fd3emw`.
+- **B tăng từ 23/12 vì khách nối kho** (`POST /api/mappings/link-batch`): `…in8j01` 35 · 32 · 44 lượt / ngày (23 → 25/12, mỗi lượt ~13 giây), `…o30wnl` 20 lượt ngày 24/12 (~21 giây). Trước 23/12 gần như không có. Đường mã `link-batch` + câu vá không đổi; khách bắt đầu nối kho sau các bản nối kho 22–23/12 hay vì lý do khác: chưa biết.
+- **C tăng theo A / B** (sửa giá vốn làm bẩn dòng sổ → câu đếm dòng bẩn nặng hơn): suy luận, chưa chứng minh.
+- **D là mã mới** (`services/order-list-counts.ts`, `4d70697a` 19/12): 20–41 GB và 16–80 phút thời gian database mỗi ngày, 2.200–3.600 lượt. E không giảm tương ứng (số lượt 17–19 nghìn → 13–14 nghìn, GB không giảm). Câu này chưa từng được `EXPLAIN` trên production.
+- **Đính chính (c):** câu đọc `AdsCampaign` KHÔNG tăng (12–16 GB / ngày suốt 15–25/12; "0 → 9,2" là do đổi dạng câu). Hai ngày "trước" em lấy làm mốc có thứ Bảy, Chủ nhật; so cùng thứ trong tuần: 15–16/12 là 577 · 569 GB, 22–23/12 là 869 · 887 GB.
+- **Phần tăng so cùng thứ (GB / ngày):** 22/12: +292, trong đó A +290. 23/12: +318, trong đó A +105 · B +47 · D +41 · C +39 · E +34.
+- **Giả thuyết chưa kiểm:** thư "Lãi lỗ đơn hàng" gửi dần từ 16/12 kéo khách quay lại nhập giá vốn.
+
+**Vì sao đây là lỗi thiết kế:** chi phí một lần lưu giá vốn / nối kho = cỡ cả shop, không theo số mã vừa sửa; chạy ngay trong request của khách; khách nhập 183 mã là 183 lần quét. Càng nhiều khách chịu khó thiết lập thì database càng nghẽn, và chính khách đó cũng chờ 10–13 giây mỗi lần lưu. Đã thấy từ 17/12 (10.12 (e): 96 lượt, 43 GB) nhưng chưa xử lý (mã giá vốn: không tự sửa). ⏳ chờ anh.
+
+**Bản thiết kế sửa (25/12 ~17:30, anh: "Trình thiết kế"):** `docs/GIA-VON-VA-DON-CU-THEO-MA-THIET-KE.md`. Đo thêm: câu A 25.219 lượt, 20,5 dòng sửa / lượt, 31.821 trang / lượt; câu B 1.387 lượt, 14,5 dòng / lượt, 83.953 trang / lượt. Câu viết theo hướng mới với 3 mã thật: 210 trang. Một câu lấy mã mẫu của em bị cắt ở hạn 10 giây (viết vụng, đã viết lại). **25/12 ~17:35–18:00 anh: "Em cứ làm hết đi" → ĐÃ CODE + test + đo ở máy, chưa commit / chưa lên production:** mục 9 của tệp thiết kế. Ghi chú: các mốc giờ của mục 10.14 (b)–(d) ban đầu em ghi theo ước lượng và lệch muộn hơn thật 1–1,5 giờ; đã sửa lại theo giờ máy.
+
 ---
 
 ## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn

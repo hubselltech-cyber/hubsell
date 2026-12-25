@@ -42,6 +42,27 @@ Chi tiết + bảng số: `docs/ADS-NHIP-CANH-BAO.md` mục 16.3. Đo production
 - **OTA production 19:55–19:59, ba gói soát sạch:** 1.6.2 `8f2c5369` (rút = republish `3b3bc420`) · 1.6.1 `bb6295a6` (rút `ad8cc30b`) · 1.6.0 `4a78b8a3` (rút `05d48279`). Cây tạm đã xóa, junction đã gỡ. Chưa thử máy thật.
 - Tab Supabase SQL Editor trong Chrome còn mở (câu chỉ đọc chưa lưu, trang hỏi xác nhận nên em không đóng được).
 
+## Phiên 25/12 (2) — Khách hoaphamsoc2025 lại kêu app điện thoại chậm — chỉ đo, chưa sửa
+
+Chi tiết + bảng số: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.14.
+
+- Chậm thật, 186 request ≥ 5 giây / 24 giờ. Nặng nhất: số Quảng cáo Shopee (77 lượt, giữa 8,8 giây) vì gian có 4.833 chiến dịch mà chỉ 25 đang chạy; app lại tải ngầm trang này mỗi lần mở.
+- Hai đợt cả app đứng 11:37 và 13:48 trùng nghẽn database toàn hệ thống, chưa rõ câu nào gây ra.
+- **Kiểm lại theo câu hỏi của anh (docs 10.14 (b)):** không chỉ khách này — 1.569 request ≥ 5 giây / 24 giờ ở 52 shop, khách này đứng thứ ba. Riêng màn Quảng cáo Shopee thì 77 / 123 lượt chậm là của khách này: gian có 4.833 chiến dịch (giữa hệ thống: 25), khách tạo ~30 chiến dịch một ngày.
+- **Đề xuất "bớt dò chiến dịch cũ" là VÁ lần thứ tư (03/11, 25/11, 23/12, 25/12) → rút lại.** Chưa đo từng bước của một lượt tải.
+- **★ Trần 5.000 chiến dịch cắt mất chiến dịch mới nhất, im lặng;** gian khách chạm trần khoảng 30–31/12.
+- **★ Mới thấy, chưa tra:** quét mã tra đơn `GET /api/orders/lookup` giữa 64 giây ở 9 shop.
+- **"Có phải do mấy hôm nay update không?" (docs 10.14 (c)):** gốc thì không — màn Quảng cáo của gian này ~5 giây từ ngày nối 25/11, mã đọc không đổi từ đó. Nhưng từ 21–22/12 database đọc đĩa tăng ~40 % (600 → 880 GB / ngày) nên màn này từ ~6 lên ~9 giây giờ bán; câu tăng nhiều nhất: vá giá vốn đơn cũ, `ledgerFreshness`, số đơn theo hãng (mã mới 19–24/12). Chưa chứng minh câu nào do mã mới.
+- **Tra tiếp câu làm đọc đĩa tăng (docs 10.14 (d)):** phần lớn KHÔNG do mã mới. Mỗi lần khách lưu giá vốn hoặc nối kho, câu vá giá vốn đơn cũ (`lib/cost-price.ts`, không đổi từ 27/11) quét lại mọi dòng đơn chưa có giá vốn của cả shop: ~1 GB đọc đĩa, 10–13 giây một lần. 22/12 một shop lưu 183 lần → 309 GB, hơn một phần ba đọc đĩa cả ngày. Mã mới "số đơn theo hãng" (19/12) góp ~10–13 %.
+- **Bản thiết kế sửa vá giá vốn (anh: "Trình thiết kế"; CHƯA code):** `docs/GIA-VON-VA-DON-CU-THEO-MA-THIET-KE.md`. Hôm nay mỗi lượt lưu đọc 250–650 MB để sửa 15–20 dòng đơn. Đề xuất: đi từ mã vừa sửa ra dòng đơn bằng chỉ mục sẵn có, giữ nguyên mọi luật, lưu số lượng lớn giữ câu cũ; test tương đương → chạy bóng → bật bằng cờ. Đo thật 3 mã trên production: 210 trang (ít hơn ~150 lần).
+- **★ ĐÃ CODE vá giá vốn theo mã (anh: "Em cứ làm hết đi… code gọn, phù hợp với mô hình lớn, cấu trúc tree sạch sẽ") — ở máy, CHƯA commit / chưa lên production** (bản thiết kế mục 9):
+  - Ba tệp: `backend/src/lib/cost-price.ts` (hai câu vá về một khuôn `backfillSql`; `zeroLinesByScan` = cách cũ, `zeroLinesByKeys` = cách mới), test mới `integrations/__tests__/cost-backfill-keyed-db.test.ts`, `scripts/plan-fence.ts`. Không migration, không đổi chỗ gọi nào.
+  - Công tắc `COST_BACKFILL_MODE` trên web: trống = cách cũ (mặc định sau deploy) · `shadow` = ghi cách cũ + tính thử cách mới + log `[Vá giá vốn bóng]` · `keyed` = ghi cách mới; lượt lưu quá 200 mã sàn luôn quét.
+  - **Đã kiểm:** test mới 9 / 9 (thử làm hỏng hai chỗ, test bắt được cả hai); bộ test giá vốn + nối kho 13 tệp 81 ca đạt ở cả ba chế độ; bộ test đầy đủ 4.459 đạt / 9 trượt (8 ca đỏ sẵn ở 5 tệp như 23/12 + 1 ca `pos-shift-db` chập chờn, chạy riêng 4 lần đều đạt; không ca nào thuộc giá vốn); `tsc` sạch; hàng rào kế hoạch: lưu 1 mã 556 trang, nối kho 1 sản phẩm 243, lưu 200 mã 36.485 (≈ 4 lượt chạm mỗi dòng), không quét tuần tự bảng đơn, hai cách cùng ra 9.000 / 30 dòng.
+  - **Chưa kiểm / còn hở:** chưa chạy trên production; câu vá theo sản phẩm kho còn đọc mọi mã sàn có giá riêng của shop; các bước khác trong lượt lưu chưa đo. Cách quét mặc định cũng đổi hình câu lệnh (luật không đổi).
+  - **Việc tiếp:** anh push giờ vắng → đặt `shadow` vài ngày → 0 lượt lệch thì `keyed`.
+- **Chờ anh chốt:** đo đêm màn Quảng cáo → sửa gốc; trần 5.000 trước ~30/12; `orders/lookup` 64 giây.
+
 ## Phiên 24/12 (2) — Đối soát đơn hoàn: "Hãng khác" là hãng gì + ô lọc hãng CHIỀU HOÀN — ✅ lượt 1 LIVE `223b99e0` 14:36 24/12; ✅ điền bù hãng chiều hoàn đơn cũ ĐÃ CHẠY 14:45–14:52; ✅ lượt 2 LIVE `5ca0b2b3` 15:00 24/12 + đơn hoàn "Khác" cũ đã đổi sang hãng mới
 
 Anh khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: đơn đi một hãng, kiện hoàn mang mã khác và có thể đi hãng khác. Chi tiết + bảng số: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 23.

@@ -42,6 +42,16 @@ import { parseOrderListFilters, restOrderNewestSql, scopeChannelsSql } from "../
 import { orderCountCellsSql } from "../src/services/order-list-counts";
 import { returnCodeOrdersSql } from "../src/services/order-return-codes";
 import { claimedOrderIdsSql } from "../src/services/fulfillment/handover-sheet-claim";
+import {
+  backfillSql,
+  channelCostParts,
+  leafKeysFrom,
+  leafKeysSql,
+  warehouseCostParts,
+  zeroLinesByKeys,
+  zeroLinesByScan,
+  type LeafKeys,
+} from "../src/lib/cost-price";
 
 const SCHEMA = "planfence";
 const REUSE = process.argv.includes("--reuse");
@@ -59,6 +69,7 @@ const BIG_CATALOG = "pf-own-cat"; // 44.000 sản phẩm kho (8.800 hết), 19.0
 const OOS_SELLING = "pf-own-oos"; // 5.000 sản phẩm kho (2.700 hết) đều nối, 12.000 đơn — cổng PHẢI mở
 const BACKGROUND = "pf-own-200"; // một trong 250 chủ shop nền: 1.200 đơn, 1.000 dòng sàn chưa nối, không kho
 const BACKGROUND_WH = "pf-own-17"; // chủ shop nền CÓ kho: 300 sản phẩm kho đều còn hàng, chưa nối gian
+const COST_SHOP = "pf-own-cost"; // shop đang nhập giá vốn: 60.000 đơn / 90.000 dòng còn 0, 2.000 mã sàn (500 mã nối kho)
 
 type PlanNode = {
   "Node Type": string;
@@ -153,6 +164,31 @@ async function build(): Promise<void> {
     SELECT 'pf-oi-oos-' || g, 'pf-o-oos-' || g, 'S', 'x', 1, 1000,
            'pf-p-oos-' || CASE WHEN g % 10 = 0 THEN 1 + g % 2700 ELSE 2701 + g % 2300 END
     FROM generate_series(1, 12000) g`);
+
+  // Shop đang nhập giá vốn (25/12/2026): mỗi mã sàn ~45 dòng đơn còn 0; 500 mã đầu nối về sản phẩm kho có giá và
+  // không có giá riêng; cứ 20 dòng có 1 dòng cũ chưa có id lá (khớp theo mã); một phần dòng mang productId.
+  await ddl(`
+    INSERT INTO ${SCHEMA}."Channel" (id, "userId", "channelName", "shopName", "externalShopId", status)
+    VALUES ('pf-ch-cost', '${COST_SHOP}', 'SHOPEE'::public."ChannelName", 'Gian nhap gia von', 'pf-cost', 'ACTIVE')`);
+  await ddl(`
+    INSERT INTO ${SCHEMA}."Product" (id, "userId", "skuCode", "productName", "quantityInStock", "costPrice")
+    SELECT 'pf-p-cost-' || g, '${COST_SHOP}', 'COST-' || g, 'x', 10, 500 FROM generate_series(1, 500) g`);
+  await ddl(`
+    INSERT INTO ${SCHEMA}."ChannelProduct" (id, "channelId", "channelSku", "productName", "externalId", "costPrice", "productId")
+    SELECT 'pf-cp-cost-' || g, 'pf-ch-cost', 'PC-' || g, 'x', 'pfc' || g || '-1',
+           CASE WHEN g > 500 THEN 1000 END, CASE WHEN g <= 500 THEN 'pf-p-cost-' || g END
+    FROM generate_series(1, 2000) g`);
+  await ddl(`
+    INSERT INTO ${SCHEMA}."Order" (id, "channelId", "orderCode", "customerName", "createdAt")
+    SELECT 'pf-o-cost-' || g, 'pf-ch-cost', 'PFCOST-' || g, 'x', (now() AT TIME ZONE 'UTC') - (g % 89) * INTERVAL '1 day'
+    FROM generate_series(1, 60000) g`);
+  await ddl(`
+    INSERT INTO ${SCHEMA}."OrderItem" (id, "orderId", "channelSku", "productName", quantity, price, "productId", "externalId")
+    SELECT 'pf-oi-cost-' || g || '-' || k, 'pf-o-cost-' || g, 'PC-' || leaf, 'x', 1, 1000,
+           CASE WHEN leaf <= 500 AND g % 7 = 0 THEN 'pf-p-cost-' || leaf END,
+           CASE WHEN (g + k) % 20 = 0 THEN NULL ELSE 'pfc' || leaf || '-1' END
+    FROM generate_series(1, 60000) g, generate_series(1, 2) k, LATERAL (SELECT 1 + (g * k) % 2000 AS leaf) l
+    WHERE k = 1 OR g % 2 = 0`);
 
   // Sổ: 300.000 dòng vào với phiên bản 0 + bẩn (như trigger tạo dòng nháp) rồi được "tính" lên phiên bản
   // hiện tại → 300.000 mục chỉ mục chết mang phiên bản 0, không ai dọn.
@@ -259,6 +295,8 @@ interface Check {
   maxPages?: number;
   /** Bảng KHÔNG được đọc (ở cả hai kế hoạch). */
   mustNotTouch?: string[];
+  /** Bảng được đọc nhưng KHÔNG được quét tuần tự (ở cả hai kế hoạch). */
+  noSeqScan?: string[];
   /** Chạy câu này một lượt trước khi đo (câu tự dọn mục chỉ mục chết ở lượt đầu). */
   warmOnce?: boolean;
   /** Ca TỰ KIỂM: câu đã biết là hỏng — kế hoạch chung phải chạm NHIỀU hơn số này, không thì hàng rào hỏng. */
@@ -277,6 +315,18 @@ const rcList = (query: Record<string, unknown>) =>
 // ── Biên bản bàn giao: một tờ đầy = 500 đơn của shop 40.000 đơn ──
 const HS_SHEET = "pf-hs-khong-co";
 const HS_ORDER_IDS = Array.from({ length: 500 }, (_, i) => `pf-o-big-${i * 80 + 1}`);
+
+// ── Vá giá vốn đơn cũ khi khách lưu giá / nối kho (lib/cost-price.ts, 25/12/2026). Đo câu TÍNH THỬ (write = false):
+//    cùng `lines` + `hit` với câu ghi, nhưng không sửa dữ liệu của hàng rào. Khóa lấy bằng đúng câu của mã thật
+//    (main() điền trước khi đo). ──
+const COST_CH = ["pf-ch-cost"];
+const costLeaves = (n: number) => Array.from({ length: n }, (_, i) => `pf-cp-cost-${601 + i}`);
+const COST_PRODUCT = ["pf-p-cost-7"];
+const costKeys: Record<"one" | "many" | "product", LeafKeys> = {
+  one: { ids: [], codes: [] },
+  many: { ids: [], codes: [] },
+  product: { ids: [], codes: [] },
+};
 
 // Số đo lúc viết (12/12/2026, Postgres 17.10 ở máy) ghi cạnh từng trần: biết giá trị / kế hoạch chung.
 const CHECKS: Check[] = [
@@ -308,6 +358,16 @@ const CHECKS: Check[] = [
   // nhận "Lỗi máy chủ nội bộ" khi bấm Tạo biên bản bàn giao (19/12/2026). Hàng rào phải bắt được. Đo: 9.440 trang
   // = cả bảng đơn giả 352.750 dòng (dòng giả rất hẹp; bảng thật rộng hơn nhiều lần).
   { name: "TỰ KIỂM: bản cũ lọc trần theo handoverSheetId phải bị bắt", sql: () => Prisma.sql`SELECT o."id" FROM "Order" o WHERE o."handoverSheetId" = ${HS_SHEET}`, genericMustExceed: 8000 },
+  // ── Vá giá vốn đơn cũ (lib/cost-price.ts, 25/12/2026), shop 60.000 đơn / 90.000 dòng còn 0. Cách theo khóa phải tốn
+  //    theo số dòng của các mã vừa lưu và KHÔNG BAO GIỜ quét tuần tự bảng đơn. Đo lúc viết (biết giá trị = kế hoạch
+  //    chung): 1 mã (45 dòng) 556 trang · nối kho 1 sản phẩm (30 dòng) 243 · 200 mã (9.000 dòng) 36.485, tức ~4 lượt
+  //    chạm mỗi dòng (tra đơn theo khóa chính). Dòng giả ở đây rất hẹp nên cách quét trông rẻ (8.640); bảng thật rộng
+  //    gấp nhiều lần — production đo 31.821 trang mỗi lượt lưu. Trần = khoảng 5 lần số đo (200 mã: 2 lần). ──
+  { name: "vá giá vốn — theo khóa, lưu 1 mã sàn", sql: () => backfillSql(zeroLinesByKeys(COST_CH, costKeys.one), channelCostParts(costLeaves(1)), false), maxPages: 3000, noSeqScan: ORDER_TABLES },
+  { name: "vá giá vốn — theo khóa, lưu 200 mã sàn", sql: () => backfillSql(zeroLinesByKeys(COST_CH, costKeys.many), channelCostParts(costLeaves(200)), false), maxPages: 75000, noSeqScan: ORDER_TABLES },
+  { name: "vá giá vốn — theo khóa, nối kho 1 sản phẩm", sql: () => backfillSql(zeroLinesByKeys(COST_CH, costKeys.product, COST_PRODUCT), warehouseCostParts(COST_PRODUCT, COST_SHOP, COST_CH), false), maxPages: 1500, noSeqScan: ORDER_TABLES },
+  { name: "vá giá vốn — cách QUÉT, lưu 1 mã sàn (đọc hết đơn của shop; chỉ in)", sql: () => backfillSql(zeroLinesByScan(COST_CH), channelCostParts(costLeaves(1)), false) },
+  { name: "vá giá vốn — cách QUÉT, nối kho 1 sản phẩm (chỉ in)", sql: () => backfillSql(zeroLinesByScan(COST_CH), warehouseCostParts(COST_PRODUCT, COST_SHOP, COST_CH), false) },
   // ── Sổ cái đơn (services/order-ledger.ts) ──
   // Câu đang chạy chưa có trần: nó lội qua mục chỉ mục chết (ca thật 12/12/2026), chưa có cách sửa an toàn.
   { name: "sổ sạch chưa — câu đang chạy, 300.000 mục chỉ mục chết (chỉ in)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) },
@@ -343,16 +403,37 @@ async function main(): Promise<void> {
     console.error(`✗ câu chính cháy hàng: mong 0 / 1 gian / 0, ra ${main0.length} / ${main1.length} / ${main2.length}`);
   }
 
+  // Khóa của các mã sàn sắp "lưu", lấy bằng đúng câu của mã thật; kết quả hai cách vá phải bằng nhau trước khi đo.
+  const keysOf = async (leaf: Prisma.Sql) => leafKeysFrom(await value(leafKeysSql(leaf)))!;
+  costKeys.one = await keysOf(Prisma.sql`c."id" = ANY(${costLeaves(1)}::text[])`);
+  costKeys.many = await keysOf(Prisma.sql`c."id" = ANY(${costLeaves(200)}::text[])`);
+  costKeys.product = await keysOf(Prisma.sql`c."productId" = ANY(${COST_PRODUCT}::text[])`);
+  const costPairs: [string, Prisma.Sql, Prisma.Sql][] = [
+    ["lưu 200 mã sàn", backfillSql(zeroLinesByKeys(COST_CH, costKeys.many), channelCostParts(costLeaves(200)), false), backfillSql(zeroLinesByScan(COST_CH), channelCostParts(costLeaves(200)), false)],
+    ["nối kho 1 sản phẩm", backfillSql(zeroLinesByKeys(COST_CH, costKeys.product, COST_PRODUCT), warehouseCostParts(COST_PRODUCT, COST_SHOP, COST_CH), false), backfillSql(zeroLinesByScan(COST_CH), warehouseCostParts(COST_PRODUCT, COST_SHOP, COST_CH), false)],
+  ];
+  for (const [name, keyed, scan] of costPairs) {
+    const [k] = await value<{ n: number; digest: string }[]>(keyed);
+    const [sc] = await value<{ n: number; digest: string }[]>(scan);
+    if (k.n === 0 || k.n !== sc.n || k.digest !== sc.digest) {
+      failed++;
+      console.error(`✗ vá giá vốn, ${name}: theo khóa ${k.n} dòng (${k.digest}), quét ${sc.n} dòng (${sc.digest})`);
+    } else console.log(`✓ vá giá vốn, ${name}: hai cách cùng ra ${k.n} dòng`);
+  }
+
   console.log("\n  biết giá trị | kế hoạch chung |  trần | câu");
   for (const c of CHECKS) {
     if (c.warmOnce) await measure(c.sql(), "known");
     const known = await measure(c.sql(), "known");
     const generic = await measure(c.sql(), "generic");
     const worst = Math.max(known.pages, generic.pages);
-    const bad = (c.mustNotTouch ?? []).filter((t) => known.touched.includes(t) || generic.touched.includes(t));
+    const bad = [
+      ...(c.mustNotTouch ?? []).filter((t) => known.touched.includes(t) || generic.touched.includes(t)),
+      ...(c.noSeqScan ?? []).filter((t) => known.seqScans.includes(t) || generic.seqScans.includes(t)).map((t) => `${t} (quét tuần tự)`),
+    ];
     let ok: boolean | null = null; // null = chỉ in
     if (c.genericMustExceed != null) ok = generic.pages > c.genericMustExceed;
-    else if (c.maxPages != null || c.mustNotTouch) ok = (c.maxPages == null || worst <= c.maxPages) && bad.length === 0;
+    else if (c.maxPages != null || c.mustNotTouch || c.noSeqScan) ok = (c.maxPages == null || worst <= c.maxPages) && bad.length === 0;
     if (ok === false) failed++;
     const limit = c.genericMustExceed != null ? `>${c.genericMustExceed}` : String(c.maxPages ?? "—");
     console.log(
