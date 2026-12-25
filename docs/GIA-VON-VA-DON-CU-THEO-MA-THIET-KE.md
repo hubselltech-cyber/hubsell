@@ -116,7 +116,7 @@ Deploy backend ở giờ vắng (tối / đêm), không giữa giờ bán.
 1. Đồng ý hướng "đi từ mã ra dòng đơn, giữ nguyên luật, lưu lớn giữ câu cũ"?
 2. Đồng ý trình tự 4 bước, trong đó có vài ngày chạy bóng trước khi bật?
 
-## 9. Đã làm (25/12/2026, phiên 16:36 → ~18:00) — LIVE `edd98a8d` 23:07 25/12, mặc định vẫn cách cũ (mục 9.7)
+## 9. Đã làm (25/12/2026, phiên 16:36 → ~18:00) — LIVE `edd98a8d` 23:07 25/12, CHẠY BÓNG từ 23:17 25/12 (mục 9.7 + 9.8)
 
 ### 9.1. Mã
 
@@ -173,7 +173,7 @@ Hệ quả phải nói rõ: **cách quét (mặc định) cũng đổi hình câ
 
 ### 9.5. Chưa làm / chưa biết
 
-- **Đã lên production 23:07 25/12 (mục 9.7); chưa chạy bóng, chưa bật.** Chưa có số thật của câu ghi trên production (mới đo câu tìm dòng: 210 trang cho 3 mã).
+- **Đã lên production 23:07 25/12 (mục 9.7), chạy bóng từ 23:17 (mục 9.8); chưa bật `keyed`.** Chưa có số thật của câu ghi trên production (mới đo câu tìm dòng: 210 trang cho 3 mã).
 - **Câu vá theo sản phẩm kho còn đọc mọi mã sàn có giá riêng của shop** (`owned`) mỗi lượt: tốn theo cỡ DANH MỤC có giá riêng, không theo số đơn. Shop danh mục rất lớn sẽ chưa xuống dưới đích 2.000 trang của mục 7.
 - **Lượt lưu ≤ 200 mã nhưng mã bán rất chạy** (vài chục nghìn dòng): Postgres có thể ghép vòng lặp `lines × priced`, tốn CPU cỡ số mã × số dòng. Chặn trên bởi 200 mã; chưa đo trên production.
 - Chưa đo các bước khác trong cùng lượt lưu (`liftShopCostToEmptyWarehouseIn`, `followWarehouseCostIn`, `checkGiftCost`).
@@ -182,7 +182,7 @@ Hệ quả phải nói rõ: **cách quét (mặc định) cũng đổi hình câ
 ### 9.6. Việc tiếp theo (chờ anh)
 
 1. ~~Commit + push (tối / đêm, không giữa giờ bán).~~ Xong 23:07 25/12, mục 9.7.
-2. Đặt `COST_BACKFILL_MODE=shadow` trên dịch vụ web, chạy vài ngày, đọc log `Vá giá vốn bóng`.
+2. ~~Đặt `COST_BACKFILL_MODE=shadow` trên dịch vụ web~~ (xong 23:17 25/12, mục 9.8); chạy vài ngày, đọc log `Vá giá vốn bóng`.
 3. 0 lượt LỆCH → đổi sang `keyed`, đo lại theo mục 7.
 
 ### 9.7. Lên production 25/12/2026 đêm (anh: "Làm tiếp đi em, giờ này làm được rồi")
@@ -191,6 +191,14 @@ Hệ quả phải nói rõ: **cách quét (mặc định) cũng đổi hình câ
 - Sau đổi bản: `/health` 16 lượt trong 4 phút, 0,19–0,37 giây, đều 200. Log web 23:07 → 23:12: 0 dòng lỗi, 4 request ≥ 5 giây đều ở in vận đơn / dòng tiền (không phải giá vốn). Không có đợt nghẽn như 23/12.
 - **Kiểm câu ghi trên production mà không chạy:** sinh SQL từ đúng mã đã commit (`backfillSql` + `zeroLinesByScan` / `zeroLinesByKeys` + `channelCostParts` / `warehouseCostParts`), dựng lại nguyên văn trong ô SQL của Supabase (so độ dài + mã băm với bản sinh ở máy), chạy `EXPLAIN` KHÔNG `ANALYZE` trong giao dịch chỉ đọc. Hai câu: quét theo mã sàn (ghi) và theo khóa theo sản phẩm kho (ghi) — hai câu này phủ mọi mảnh SQL của bốn tổ hợp. Kết quả: cả hai hợp lệ; câu theo khóa đi `OrderItem_externalId_idx` + `OrderItem_channelSku_idx`.
 - **Chưa có:** tới 23:13 `pg_stat_statements` chưa có câu nào chứa `hashtextextended` = chưa khách nào lưu giá vốn / nối kho từ lúc đổi bản → câu mặc định (hình mới) CHƯA chạy thật lần nào. Tài khoản web đang mở trong Chrome là tài khoản điều hành, không có sản phẩm, nên em không bấm lưu thử được.
-- Biến `COST_BACKFILL_MODE` CHƯA đặt (em không tự đổi cài đặt production khi anh chưa nói rõ).
+- Lúc này biến `COST_BACKFILL_MODE` chưa đặt; đặt ở mục 9.8.
 
-**Việc tiếp:** (1) sáng 26/12 đọc `pg_stat_statements` + log web tìm lỗi ở `update-cost` / `link`; (2) anh cho thì đặt `shadow`; (3) vài ngày 0 lượt LỆCH → `keyed`, đo theo mục 7.
+### 9.8. Bật chạy bóng 23:17 25/12/2026 (anh: "Đặt luôn đi em")
+
+- Thêm `COST_BACKFILL_MODE=shadow` trên dịch vụ web `hubsell-backend-sg` (Render → Environment → Edit → Add variable → mũi tên cạnh nút lưu → "Save and deploy"). Lưu 23:16:57, "Deploy succeeded" 28,4 giây (không dựng lại), bản mới nhận request 23:17:30. Số biến 63 → 64, đọc lại trang thấy biến đã lưu.
+- `/health` 22 lượt từ 23:17:01 đến 23:19:57: đều 200, 0,17–0,36 giây — không rớt request nào đo được.
+- Log web 23:17 → 23:20: 0 dòng lỗi; 1 request ≥ 5 giây (`cash-flow/refresh` 30,6 giây, việc nền, không thuộc giá vốn). Chưa có dòng `[Vá giá vốn bóng]` vì chưa khách nào lưu giá vốn / nối kho.
+- Worker KHÔNG đặt biến: mọi chỗ gọi câu vá nằm ở dịch vụ web.
+- Ở chế độ này mỗi lượt lưu chạy THÊM câu tính thử theo khóa (chỉ đọc, bọc `quietly`), rồi vẫn ghi bằng cách quét → tải database mỗi lượt lưu tăng nhẹ chứ chưa giảm.
+
+**Việc tiếp:** (1) 26/12 đọc log web lọc `Vá giá vốn bóng` + `pg_stat_statements` (câu có `hashtextextended`); (2) vài ngày 0 lượt LỆCH → anh cho thì `keyed`, đo theo mục 7. **Đường lui:** xóa biến (web khởi động lại ~30 giây).

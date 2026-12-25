@@ -42,7 +42,7 @@ Chi tiết + bảng số: `docs/ADS-NHIP-CANH-BAO.md` mục 16.3. Đo production
 - **OTA production 19:55–19:59, ba gói soát sạch:** 1.6.2 `8f2c5369` (rút = republish `3b3bc420`) · 1.6.1 `bb6295a6` (rút `ad8cc30b`) · 1.6.0 `4a78b8a3` (rút `05d48279`). Cây tạm đã xóa, junction đã gỡ. Chưa thử máy thật.
 - Tab Supabase SQL Editor trong Chrome còn mở (câu chỉ đọc chưa lưu, trang hỏi xác nhận nên em không đóng được).
 
-## Phiên 25/12 (2) — Khách hoaphamsoc2025 lại kêu app điện thoại chậm — đo; vá giá vốn theo mã LIVE `edd98a8d` 23:07 25/12 (mặc định vẫn cách cũ)
+## Phiên 25/12 (2) — Khách hoaphamsoc2025 lại kêu app điện thoại chậm — đo; vá giá vốn theo mã LIVE `edd98a8d` 23:07 25/12 + CHẠY BÓNG từ 23:17 25/12 (`COST_BACKFILL_MODE=shadow`)
 
 Chi tiết + bảng số: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.14.
 
@@ -61,7 +61,8 @@ Chi tiết + bảng số: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.14.
   - **Đã kiểm:** test mới 9 / 9 (thử làm hỏng hai chỗ, test bắt được cả hai); bộ test giá vốn + nối kho 13 tệp 81 ca đạt ở cả ba chế độ; bộ test đầy đủ 4.459 đạt / 9 trượt (8 ca đỏ sẵn ở 5 tệp như 23/12 + 1 ca `pos-shift-db` chập chờn, chạy riêng 4 lần đều đạt; không ca nào thuộc giá vốn); `tsc` sạch; hàng rào kế hoạch: lưu 1 mã 556 trang, nối kho 1 sản phẩm 243, lưu 200 mã 36.485 (≈ 4 lượt chạm mỗi dòng), không quét tuần tự bảng đơn, hai cách cùng ra 9.000 / 30 dòng.
   - **Chưa kiểm / còn hở:** chưa chạy trên production; câu vá theo sản phẩm kho còn đọc mọi mã sàn có giá riêng của shop; các bước khác trong lượt lưu chưa đo. Cách quét mặc định cũng đổi hình câu lệnh (luật không đổi).
   - **Lên production 25/12 (anh: "Làm tiếp đi em, giờ này làm được rồi"):** commit `edd98a8d` (chỉ phần việc này; thay đổi của phiên khác trong cùng tệp để nguyên, chưa commit), push 23:05:16, web trả `edd98a8d` từ 23:07:14, worker "Deploy live". 4 phút sau đổi bản `/health` 0,19–0,37 giây, log web không lỗi, không nghẽn. Hai câu ghi (quét theo mã sàn + theo khóa theo sản phẩm kho, phủ mọi mảnh SQL) chạy `EXPLAIN` không ANALYZE trên production: hợp lệ, câu theo khóa đi `OrderItem_externalId_idx` / `OrderItem_channelSku_idx`. **Tới 23:13 chưa có khách nào lưu giá vốn** nên câu mới chưa chạy thật lần nào trên production.
-  - **Việc tiếp:** sáng 26/12 xem `pg_stat_statements` (câu có `hashtextextended`) đã chạy sạch chưa → anh cho thì đặt `COST_BACKFILL_MODE=shadow` (đổi biến = web khởi động lại, làm giờ vắng) vài ngày → 0 lượt lệch thì `keyed`. Em CHƯA đặt biến.
+  - **★ CHẠY BÓNG từ 23:17 25/12 (anh: "Đặt luôn đi em"):** em thêm `COST_BACKFILL_MODE=shadow` trên dịch vụ web Render (Environment → Edit → Add variable → "Save and deploy", không dựng lại), lưu 23:16:57, "Deploy succeeded" 28 giây, bản mới nhận request 23:17:30. `/health` 22 lượt quanh lúc khởi động lại đều 200, 0,17–0,36 giây (không rớt). Log web 23:17 → 23:20 không lỗi; chưa có dòng `[Vá giá vốn bóng]` vì chưa khách nào lưu giá vốn. Worker KHÔNG đặt biến (mọi chỗ gọi câu vá nằm ở web).
+  - **Việc tiếp:** 26/12 đọc log web lọc `Vá giá vốn bóng` (KHỚP / LỆCH) + `pg_stat_statements` (câu có `hashtextextended`: số lượt, ms, trang / lượt của câu quét và câu tính thử) → vài ngày 0 lượt LỆCH thì anh cho đổi `keyed`. Đường lui: xóa biến (web khởi động lại ~30 giây).
 - **Chờ anh chốt:** đo đêm màn Quảng cáo → sửa gốc; trần 5.000 trước ~30/12; `orders/lookup` 64 giây.
 
 ## Phiên 24/12 (2) — Đối soát đơn hoàn: "Hãng khác" là hãng gì + ô lọc hãng CHIỀU HOÀN — ✅ lượt 1 LIVE `223b99e0` 14:36 24/12; ✅ điền bù hãng chiều hoàn đơn cũ ĐÃ CHẠY 14:45–14:52; ✅ lượt 2 LIVE `5ca0b2b3` 15:00 24/12 + đơn hoàn "Khác" cũ đã đổi sang hãng mới
