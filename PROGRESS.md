@@ -6,6 +6,12 @@
 
 ---
 
+## Phiên 25/12 (tối) — Tính giá bán: bản chỉnh giao diện (anh chê "hơi phẳng")
+
+- Anh xem bản production hỏi "Nhìn giao diện này có hơi phẳng không em?" → em nhận xét gốc là thiếu thứ bậc giữa ô nhập và kết quả → anh: "Dựng thử ở local".
+- Đã dựng (21:33 25/12/2026), chỉ sửa `frontend/src/components/operations/pricing/platform-card.tsx` + `pricing-page.tsx`: khối kết quả có nền theo trạng thái + hai giá to trên nền trắng + nút "Dùng giá này" ngay dưới giá gợi ý; băng đầu vào chung nền xám nhạt; vạch màu sàn ở mép trên thẻ; thanh chia tiền dày hơn; thẻ chưa chọn ngành thu gọn. Chi tiết + đã kiểm / chưa kiểm: `docs/TINH-GIA-BAN.md` mục 6b.
+- Anh xem ảnh bản local: "Đẩy lên luôn" → soi thêm ba ca rỗng, `next build` đạt, commit riêng phần này rồi đẩy (chỉ tệp web + tài liệu, máy chủ không dựng lại).
+
 ## Phiên 25/12 (4) — "Tính giá bán" (Trợ lý vận hành): khảo sát + lát 1 — LIVE 25/12: web `c653d817` 21:05, lá quyền nhân viên `a838276a` ~21:10
 
 Hiện trạng: `docs/TINH-GIA-BAN.md`. Khảo sát: `docs/TINH-GIA-BAN-KHONG-LO-KHAO-SAT.md`.

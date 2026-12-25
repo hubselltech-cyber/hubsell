@@ -73,7 +73,7 @@ function SplitBar({ b }: { b: PriceBreakdown }) {
   const total = Math.max(b.price, b.baseCost + b.deducted) || 1;
   return (
     <div>
-      <div className="flex h-2 gap-px overflow-hidden rounded-full bg-slate-100" aria-hidden>
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-slate-200/70" aria-hidden>
         {parts.map((p) => (
           <span key={p.label} className={p.className} style={{ width: `${(p.value / total) * 100}%` }} />
         ))}
@@ -89,6 +89,21 @@ function SplitBar({ b }: { b: PriceBreakdown }) {
     </div>
   );
 }
+
+type ResultTone = "ok" | "below" | "loss" | "none";
+
+/**
+ * Khối kết quả là TRỌNG TÂM của thẻ (anh Trung 25/12/2026: "giao diện này có hơi phẳng"): nền + viền đổi
+ * theo trạng thái để nhìn lướt ba thẻ là biết sàn nào đạt, sàn nào chưa. Thẻ gốc của app một lớp, không
+ * bóng — thứ bậc ở đây đến từ nền và cỡ chữ, không thêm bóng đổ. Nền pastel họ rose đi với chữ red-500.
+ */
+const RESULT_TONE: Record<ResultTone, { frame: string; surface: string; chip: string; number: string; label: string }> = {
+  ok: { frame: "border-emerald-200", surface: "bg-emerald-50", chip: "border-emerald-200 text-emerald-700", number: "text-emerald-600", label: "Đạt mức muốn" },
+  // Còn lãi nhưng chưa tới mức muốn: nền vàng đã báo, con số để màu chữ thường — xanh trên nền vàng nhìn như hai tín hiệu cãi nhau.
+  below: { frame: "border-amber-200", surface: "bg-amber-50", chip: "border-amber-200 text-amber-700", number: "text-slate-900", label: "Dưới mức muốn" },
+  loss: { frame: "border-rose-200", surface: "bg-rose-50", chip: "border-rose-200 text-red-600", number: "text-red-500", label: "Đang lỗ" },
+  none: { frame: "border-slate-200", surface: "bg-slate-50", chip: "", number: "", label: "" },
+};
 
 /** Một dòng khoản trừ: tên + mức ở trái, số tiền ở phải. */
 function FeeRow({
@@ -161,22 +176,24 @@ export function PlatformCard({
   }, [hasCost, categoryPercent, state, schedule, margin, price]);
 
   const at = calc?.at ?? null;
-  const status = !at ? null : at.profit < 0 ? "loss" : at.marginPercent + 1e-9 < margin ? "below" : "ok";
+  const status: ResultTone = !at ? "none" : at.profit < 0 ? "loss" : at.marginPercent + 1e-9 < margin ? "below" : "ok";
+  const tone = RESULT_TONE[status];
+  // Chưa chọn ngành thì chưa tính được gì: thẻ thu gọn còn ô chọn ngành + một dòng nhắc.
+  const ready = categoryPercent !== null;
   const otherLines = at?.lines.filter((l) => l.deduction.group !== "program") ?? [];
 
   const setProgram = (line: FeeLine, on: boolean) => onShopChange({ programs: { ...shop.programs, [line.id]: on } });
 
   return (
     <Card className="@container gap-0 py-0 hover:translate-y-0 hover:shadow-none">
+      {/* Vạch màu của sàn ở mép trên: ba thẻ cùng khuôn, nhìn lướt là phân biệt được (màu ở lib/chart-colors). */}
+      <span className="block h-[3px] shrink-0" style={{ backgroundColor: CHANNEL_COLORS[platform] }} aria-hidden />
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 pt-4">
-        <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-          <span className="size-2.5 rounded-[3px]" style={{ backgroundColor: CHANNEL_COLORS[platform] }} aria-hidden />
-          {name}
-        </h2>
+        <h2 className="text-base font-semibold text-slate-900">{name}</h2>
         <Segmented ariaLabel={`Loại shop trên ${name}`} value={shop.shopType} items={SHOP_TYPES} onChange={(shopType) => onShopChange({ shopType })} />
       </div>
 
-      <div className="grid gap-x-6 @2xl:grid-cols-2">
+      <div className={cn("grid gap-x-6", ready && "@2xl:grid-cols-2")}>
         <div className="space-y-3 p-4">
           <div>
             <p className="mb-1.5 text-sm text-slate-500">Ngành hàng</p>
@@ -191,6 +208,13 @@ export function PlatformCard({
             />
           </div>
 
+          {!ready && (
+            <p className="rounded-lg border border-dashed border-slate-300 px-3 py-4 text-sm text-slate-500">
+              Chọn ngành hàng để xem phí, giá hòa vốn và giá nên bán trên {name}.
+            </p>
+          )}
+
+          {ready && (
           <div>
             <label htmlFor={`price-${platform}`} className="mb-1.5 block text-sm text-slate-500">
               Giá bán
@@ -208,30 +232,24 @@ export function PlatformCard({
               </span>
             </div>
           </div>
+          )}
 
-          <div className="rounded-lg bg-slate-50 p-3" aria-live="polite">
+          {ready && (
+          <div className={cn("overflow-hidden rounded-xl border", tone.frame)} aria-live="polite">
             {!calc ? (
-              <p className="py-3 text-sm text-slate-500">{!hasCost ? "Nhập giá vốn ở trên để bắt đầu." : "Chọn ngành hàng để tính phí của sàn."}</p>
+              <p className="bg-slate-50 px-3 py-6 text-sm text-slate-500">Nhập giá vốn ở trên để bắt đầu.</p>
             ) : (
               <>
+                <div className={cn("p-3", tone.surface)}>
                 {at ? (
                   <div className="space-y-3">
                     <div>
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-sm text-slate-500">{at.profit < 0 ? "Lỗ mỗi đơn" : "Lãi mỗi đơn"}</p>
-                        <span
-                          className={cn(
-                            "rounded-md px-2 py-0.5 text-xs font-medium whitespace-nowrap",
-                            status === "loss" && "bg-red-50 text-red-600",
-                            status === "below" && "bg-amber-50 text-amber-700",
-                            status === "ok" && "bg-emerald-50 text-emerald-700"
-                          )}
-                        >
-                          {status === "loss" ? "Đang lỗ" : status === "below" ? "Dưới mức muốn" : "Đạt mức muốn"}
-                        </span>
+                        <span className={cn("rounded-md border bg-card px-2 py-0.5 text-xs font-medium whitespace-nowrap", tone.chip)}>{tone.label}</span>
                       </div>
                       <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-                        <span className={cn("text-3xl leading-tight font-semibold tabular-nums", at.profit < 0 ? "text-red-500" : "text-emerald-600")}>
+                        <span className={cn("text-3xl leading-tight font-semibold tabular-nums", tone.number)}>
                           {at.profit < 0 && "−"}
                           <Money value={Math.abs(at.profit)} symbolClassName="text-current opacity-60" />
                         </span>
@@ -241,33 +259,43 @@ export function PlatformCard({
                     <SplitBar b={at} />
                   </div>
                 ) : (
-                  <p className="text-sm text-slate-500">Nhập giá bán để xem lãi mỗi đơn{calc.target === null ? "." : ", hoặc dùng giá gợi ý bên dưới."}</p>
+                  <p className="py-1 text-sm text-slate-500">Nhập giá bán để xem lãi mỗi đơn{calc.target === null ? "." : ", hoặc dùng giá gợi ý bên dưới."}</p>
                 )}
+                </div>
 
-                <dl className="mt-3 grid grid-cols-2 gap-3 border-t border-slate-200 pt-3">
-                  <div>
+                {/* Hai con số khách tới màn này để lấy: đứng riêng trên nền trắng, cỡ to hơn chữ chú thích. */}
+                <dl className={cn("grid grid-cols-2 divide-x divide-slate-200 border-t bg-card", tone.frame)}>
+                  <div className="p-3">
                     <dt className="text-xs text-slate-500">Giá hòa vốn</dt>
-                    <dd className="text-base font-semibold tabular-nums text-slate-900">{calc.breakEven === null ? "Không có" : <Money value={calc.breakEven} />}</dd>
+                    <dd className="mt-0.5 text-xl leading-tight font-semibold tabular-nums text-slate-900">{calc.breakEven === null ? "Không có" : <Money value={calc.breakEven} />}</dd>
+                    {calc.breakEven !== null && <dd className="mt-1.5 text-xs text-slate-500">Dưới giá này là lỗ</dd>}
                   </div>
-                  <div>
+                  <div className="p-3">
                     <dt className="text-xs text-slate-500">Giá để lãi {formatPercent(margin)}</dt>
-                    <dd className="text-base font-semibold tabular-nums text-slate-900">{calc.target === null ? "Không có" : <Money value={calc.target} />}</dd>
+                    <dd className="mt-0.5 text-xl leading-tight font-semibold tabular-nums text-slate-900">{calc.target === null ? "Không có" : <Money value={calc.target} />}</dd>
+                    {/* Nút nằm ngay dưới con số nó áp: một nút nhỏ mỗi thẻ, không thành ba thanh to ngang màn. */}
+                    {calc.target !== null &&
+                      (calc.target !== price ? (
+                        <dd className="mt-1.5">
+                          <Button size="sm" className="w-full" onClick={() => onListingChange({ price: String(calc.target) })} aria-label={`Dùng giá ${formatNumber(calc.target)} ₫ trên ${name}`}>
+                            Dùng giá này
+                          </Button>
+                        </dd>
+                      ) : (
+                        <dd className="mt-1.5 text-xs text-slate-500">Đang dùng giá này</dd>
+                      ))}
                   </div>
                 </dl>
-                {calc.target === null ? (
-                  <p className="mt-2 text-xs text-slate-500">Phí cộng mức lãi đã vượt 100 % giá bán nên không giá nào đạt. Hạ mức lãi hoặc tắt bớt gói.</p>
-                ) : (
-                  calc.target !== price && (
-                    <Button variant="outline" size="lg" className="mt-3 w-full" onClick={() => onListingChange({ price: String(calc.target) })}>
-                      Dùng giá {formatNumber(calc.target)} ₫
-                    </Button>
-                  )
+                {calc.target === null && (
+                  <p className="border-t border-slate-200 bg-card px-3 py-2 text-xs text-slate-500">Phí cộng mức lãi đã vượt 100 % giá bán nên không giá nào đạt. Hạ mức lãi hoặc tắt bớt gói.</p>
                 )}
               </>
             )}
           </div>
+          )}
         </div>
 
+        {ready && (
         <div className="border-t border-slate-200 px-4 py-3 @2xl:border-t-0 @2xl:border-l">
           <p className="pb-1 text-xs font-medium text-slate-500">Gói shop đang tham gia</p>
           {schedule.programs.map((line) => {
@@ -334,6 +362,7 @@ export function PlatformCard({
             </div>
           </details>
         </div>
+        )}
       </div>
     </Card>
   );
