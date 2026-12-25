@@ -56,7 +56,7 @@ Theo `tools/bang-phi-san/README.md`: tải PDF mới → chạy công cụ → t
 - Đã kiểm ở máy 25/12/2026: 14 ca test qua; `tsc` web + máy chủ sạch; eslint sạch; chạy trên local (tài khoản chủ shop) ở bề ngang 320 · 375 · 1024 · 1280 · 1366 · 1440 · 1700, sáng và tối, không tràn ngang, không lỗi console; chọn ngành bằng bàn phím; ca rỗng, ca gõ sai %, ca không có giá nào đạt.
 - Chưa kiểm: Safari / Firefox / điện thoại thật; tài khoản nhân viên chỉ có lá `operations.pricing`; chưa mở production bằng tài khoản thật để nhìn màn.
 
-## 6b. Bản chỉnh giao diện (dựng 21:33 25/12/2026)
+## 6b. Bản chỉnh giao diện — WEB LIVE `76187969` 21:44 25/12/2026 (dựng 21:33 25/12/2026)
 
 Anh Trung xem bản production: "Nhìn giao diện này có hơi phẳng không em?" → "Dựng thử ở local". Thẻ gốc của app chủ ý một lớp, không bóng, nên bản chỉnh tạo thứ bậc bằng bố cục + nền theo trạng thái, không thêm bóng đổ / gradient. Chỉ sửa `platform-card.tsx` và `pricing-page.tsx`; phép tính, bảng phí, dữ liệu lưu trên trình duyệt không đổi.
 
@@ -67,7 +67,7 @@ Anh Trung xem bản production: "Nhìn giao diện này có hơi phẳng không 
 - **Thanh chia tiền** dày hơn (10 px).
 - **Thẻ chưa chọn ngành** thu gọn: chỉ còn ô chọn ngành + một dòng nhắc; ô giá bán, khối kết quả và danh sách gói hiện sau khi chọn ngành.
 
-Đã kiểm ở máy: 14 ca test qua; `tsc` + eslint thư mục màn sạch; nhìn trên local ở 1660 · 1440 · 1280 · 375, sáng và tối, không tràn ngang, không lỗi console; đủ ba trạng thái đạt / dưới mức / lỗ và thẻ chưa chọn ngành. `next build` đạt; đã nhìn thêm ca chưa nhập giá vốn, ca chưa nhập giá bán và ca "không giá nào đạt". Chưa kiểm: Safari / Firefox / điện thoại thật; bấm bằng bàn phím sau khi đổi bố cục.
+Đã kiểm ở máy: 14 ca test qua; `tsc` + eslint thư mục màn sạch; nhìn trên local ở 1660 · 1440 · 1280 · 375, sáng và tối, không tràn ngang, không lỗi console; đủ ba trạng thái đạt / dưới mức / lỗ và thẻ chưa chọn ngành. `next build` đạt; đã nhìn thêm ca chưa nhập giá vốn, ca chưa nhập giá bán và ca "không giá nào đạt". Trên production: bản đầu `5f8d9cd8` lên 21:38, bản chỉnh nút phụ `76187969` lên 21:44 25/12/2026; đã mở app.hubsell.vn nhìn cả hai lần, máy chủ không dựng lại. Chưa kiểm: Safari / Firefox / điện thoại thật; bấm bằng bàn phím sau khi đổi bố cục; bản `76187969` không chạy lại `next build` (chỉ đổi một thuộc tính của nút, `tsc` + eslint sạch).
 
 ## 7. Còn mở
 
