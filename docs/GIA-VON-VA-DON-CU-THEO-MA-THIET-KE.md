@@ -116,7 +116,7 @@ Deploy backend ở giờ vắng (tối / đêm), không giữa giờ bán.
 1. Đồng ý hướng "đi từ mã ra dòng đơn, giữ nguyên luật, lưu lớn giữ câu cũ"?
 2. Đồng ý trình tự 4 bước, trong đó có vài ngày chạy bóng trước khi bật?
 
-## 9. Đã làm (25/12/2026, phiên 16:36 → ~18:00) — mã ở máy, chưa commit
+## 9. Đã làm (25/12/2026, phiên 16:36 → ~18:00) — LIVE `edd98a8d` 23:07 25/12, mặc định vẫn cách cũ (mục 9.7)
 
 ### 9.1. Mã
 
@@ -173,7 +173,7 @@ Hệ quả phải nói rõ: **cách quét (mặc định) cũng đổi hình câ
 
 ### 9.5. Chưa làm / chưa biết
 
-- **Chưa lên production, chưa chạy bóng, chưa bật.** Chưa có số thật của câu ghi trên production (mới đo câu tìm dòng: 210 trang cho 3 mã).
+- **Đã lên production 23:07 25/12 (mục 9.7); chưa chạy bóng, chưa bật.** Chưa có số thật của câu ghi trên production (mới đo câu tìm dòng: 210 trang cho 3 mã).
 - **Câu vá theo sản phẩm kho còn đọc mọi mã sàn có giá riêng của shop** (`owned`) mỗi lượt: tốn theo cỡ DANH MỤC có giá riêng, không theo số đơn. Shop danh mục rất lớn sẽ chưa xuống dưới đích 2.000 trang của mục 7.
 - **Lượt lưu ≤ 200 mã nhưng mã bán rất chạy** (vài chục nghìn dòng): Postgres có thể ghép vòng lặp `lines × priced`, tốn CPU cỡ số mã × số dòng. Chặn trên bởi 200 mã; chưa đo trên production.
 - Chưa đo các bước khác trong cùng lượt lưu (`liftShopCostToEmptyWarehouseIn`, `followWarehouseCostIn`, `checkGiftCost`).
@@ -181,6 +181,16 @@ Hệ quả phải nói rõ: **cách quét (mặc định) cũng đổi hình câ
 
 ### 9.6. Việc tiếp theo (chờ anh)
 
-1. Commit + push (tối / đêm, không giữa giờ bán).
+1. ~~Commit + push (tối / đêm, không giữa giờ bán).~~ Xong 23:07 25/12, mục 9.7.
 2. Đặt `COST_BACKFILL_MODE=shadow` trên dịch vụ web, chạy vài ngày, đọc log `Vá giá vốn bóng`.
 3. 0 lượt LỆCH → đổi sang `keyed`, đo lại theo mục 7.
+
+### 9.7. Lên production 25/12/2026 đêm (anh: "Làm tiếp đi em, giờ này làm được rồi")
+
+- Commit `edd98a8d`, push 23:05:16. Web trả `edd98a8d` ở `/health` từ 23:07:14 (bản trước `a838276a`); worker "Deploy live for edd98a8".
+- Sau đổi bản: `/health` 16 lượt trong 4 phút, 0,19–0,37 giây, đều 200. Log web 23:07 → 23:12: 0 dòng lỗi, 4 request ≥ 5 giây đều ở in vận đơn / dòng tiền (không phải giá vốn). Không có đợt nghẽn như 23/12.
+- **Kiểm câu ghi trên production mà không chạy:** sinh SQL từ đúng mã đã commit (`backfillSql` + `zeroLinesByScan` / `zeroLinesByKeys` + `channelCostParts` / `warehouseCostParts`), dựng lại nguyên văn trong ô SQL của Supabase (so độ dài + mã băm với bản sinh ở máy), chạy `EXPLAIN` KHÔNG `ANALYZE` trong giao dịch chỉ đọc. Hai câu: quét theo mã sàn (ghi) và theo khóa theo sản phẩm kho (ghi) — hai câu này phủ mọi mảnh SQL của bốn tổ hợp. Kết quả: cả hai hợp lệ; câu theo khóa đi `OrderItem_externalId_idx` + `OrderItem_channelSku_idx`.
+- **Chưa có:** tới 23:13 `pg_stat_statements` chưa có câu nào chứa `hashtextextended` = chưa khách nào lưu giá vốn / nối kho từ lúc đổi bản → câu mặc định (hình mới) CHƯA chạy thật lần nào. Tài khoản web đang mở trong Chrome là tài khoản điều hành, không có sản phẩm, nên em không bấm lưu thử được.
+- Biến `COST_BACKFILL_MODE` CHƯA đặt (em không tự đổi cài đặt production khi anh chưa nói rõ).
+
+**Việc tiếp:** (1) sáng 26/12 đọc `pg_stat_statements` + log web tìm lỗi ở `update-cost` / `link`; (2) anh cho thì đặt `shadow`; (3) vài ngày 0 lượt LỆCH → `keyed`, đo theo mục 7.
