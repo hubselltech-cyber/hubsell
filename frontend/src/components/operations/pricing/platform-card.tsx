@@ -273,11 +273,13 @@ export function PlatformCard({
                   <div className="p-3">
                     <dt className="text-xs text-slate-500">Giá để lãi {formatPercent(margin)}</dt>
                     <dd className="mt-0.5 text-xl leading-tight font-semibold tabular-nums text-slate-900">{calc.target === null ? "Không có" : <Money value={calc.target} />}</dd>
-                    {/* Nút nằm ngay dưới con số nó áp: một nút nhỏ mỗi thẻ, không thành ba thanh to ngang màn. */}
+                    {/* Nút nằm ngay dưới con số nó áp: một nút nhỏ mỗi thẻ, không thành ba thanh to ngang màn.
+                        Giá đang bán đã đạt mức muốn (cao hơn giá gợi ý) thì nút chỉ là nút phụ: nút chính ở đây
+                        sẽ như giục khách hạ giá. */}
                     {calc.target !== null &&
                       (calc.target !== price ? (
                         <dd className="mt-1.5">
-                          <Button size="sm" className="w-full" onClick={() => onListingChange({ price: String(calc.target) })} aria-label={`Dùng giá ${formatNumber(calc.target)} ₫ trên ${name}`}>
+                          <Button size="sm" variant={status === "ok" ? "outline" : "default"} className="w-full" onClick={() => onListingChange({ price: String(calc.target) })} aria-label={`Dùng giá ${formatNumber(calc.target)} ₫ trên ${name}`}>
                             Dùng giá này
                           </Button>
                         </dd>

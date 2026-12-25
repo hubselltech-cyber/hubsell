@@ -60,7 +60,7 @@ Theo `tools/bang-phi-san/README.md`: tải PDF mới → chạy công cụ → t
 
 Anh Trung xem bản production: "Nhìn giao diện này có hơi phẳng không em?" → "Dựng thử ở local". Thẻ gốc của app chủ ý một lớp, không bóng, nên bản chỉnh tạo thứ bậc bằng bố cục + nền theo trạng thái, không thêm bóng đổ / gradient. Chỉ sửa `platform-card.tsx` và `pricing-page.tsx`; phép tính, bảng phí, dữ liệu lưu trên trình duyệt không đổi.
 
-- **Khối kết quả là trọng tâm:** viền + nền đổi theo trạng thái (xanh nhạt đạt mức · vàng nhạt dưới mức · hồng nhạt đang lỗ). "Giá hòa vốn" và "Giá để lãi" đứng riêng trên nền trắng, cỡ chữ to hơn chú thích. Nút "Dùng giá này" nằm ngay dưới con số giá gợi ý (bản đầu là ba nút to ngang thẻ, nhìn nặng nên đổi). Ô hòa vốn có dòng "Dưới giá này là lỗ".
+- **Khối kết quả là trọng tâm:** viền + nền đổi theo trạng thái (xanh nhạt đạt mức · vàng nhạt dưới mức · hồng nhạt đang lỗ). "Giá hòa vốn" và "Giá để lãi" đứng riêng trên nền trắng, cỡ chữ to hơn chú thích. Nút "Dùng giá này" nằm ngay dưới con số giá gợi ý (bản đầu là ba nút to ngang thẻ, nhìn nặng nên đổi). Giá đang bán đã đạt mức muốn thì nút này là nút phụ (viền), không phải nút chính: nhìn bản production thấy nút chính ở đó như giục khách hạ giá. Ô hòa vốn có dòng "Dưới giá này là lỗ".
 - Còn lãi nhưng dưới mức muốn: con số lãi dùng màu chữ thường (xanh trên nền vàng nhìn như hai tín hiệu cãi nhau).
 - **Băng đầu vào chung:** phần nhập trên cùng thành băng nền xám nhạt có nhãn "Dùng chung cho cả ba sàn", ô nhập nền trắng — tách khỏi ba thẻ sàn.
 - **Vạch màu của sàn** ở mép trên mỗi thẻ (màu ở `lib/chart-colors`), bỏ chấm nhỏ cạnh tên.

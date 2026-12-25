@@ -10,7 +10,8 @@
 
 - Anh xem bản production hỏi "Nhìn giao diện này có hơi phẳng không em?" → em nhận xét gốc là thiếu thứ bậc giữa ô nhập và kết quả → anh: "Dựng thử ở local".
 - Đã dựng (21:33 25/12/2026), chỉ sửa `frontend/src/components/operations/pricing/platform-card.tsx` + `pricing-page.tsx`: khối kết quả có nền theo trạng thái + hai giá to trên nền trắng + nút "Dùng giá này" ngay dưới giá gợi ý; băng đầu vào chung nền xám nhạt; vạch màu sàn ở mép trên thẻ; thanh chia tiền dày hơn; thẻ chưa chọn ngành thu gọn. Chi tiết + đã kiểm / chưa kiểm: `docs/TINH-GIA-BAN.md` mục 6b.
-- Anh xem ảnh bản local: "Đẩy lên luôn" → soi thêm ba ca rỗng, `next build` đạt, commit riêng phần này rồi đẩy (chỉ tệp web + tài liệu, máy chủ không dựng lại).
+- Anh xem ảnh bản local: "Đẩy lên luôn" → soi thêm ba ca rỗng, `next build` đạt, commit riêng phần này rồi đẩy: WEB LIVE `5f8d9cd8` 21:38 25/12/2026 (push 21:36; tệp JS của trang trên app.hubsell.vn có chữ mới; máy chủ không dựng lại, `/health` vẫn `a838276a`; đã mở trang thật nhìn).
+- Nhìn bản production thấy thẻ đã "Đạt mức muốn" mà nút "Dùng giá này" vẫn là nút chính (như giục hạ giá) → đổi thành nút phụ ở trạng thái đã đạt, đẩy tiếp.
 
 ## Phiên 25/12 (4) — "Tính giá bán" (Trợ lý vận hành): khảo sát + lát 1 — LIVE 25/12: web `c653d817` 21:05, lá quyền nhân viên `a838276a` ~21:10
 
