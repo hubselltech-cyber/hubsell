@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 25/12 (3) — Khách LinhChi.Shop360 kêu chi phí quảng cáo trên app sai — đã đo + đã sửa web và app, đã commit ở máy, chưa push / OTA
+## Phiên 25/12 (3) — Khách LinhChi.Shop360 kêu chi phí quảng cáo trên app sai — đã đo + đã sửa; LIVE 25/12: web `d55d8277`, OTA app 1.6.2 / 1.6.1 / 1.6.0
 
 Chi tiết + bảng số: `docs/ADS-NHIP-CANH-BAO.md` mục 16.3. Đo production chỉ đọc 19:15–19:20 25/12.
 
@@ -17,6 +17,9 @@ Chi tiết + bảng số: `docs/ADS-NHIP-CANH-BAO.md` mục 16.3. Đo production
 - **~19:45 anh: "Sửa web và app" → đã code (docs mục 16.4):** thẻ Chi phí ở màn Quảng cáo Shopee trên web và app hiện số cấp gian khi có tiền ngoài bảng chiến dịch, kèm dòng ghi phần ngoài bảng; ROAS + lãi ghi rõ chỉ tính trên chiến dịch. Hàm chung `ads-shop-spend.ts` (web + bản chép app), 6 ca test mỗi nơi qua, tsc hai nơi sạch. Máy chủ không đổi.
 - Sửa kèm lỗi có sẵn trên web: năm thẻ một hàng ở 1536–1700px làm khuất ký hiệu ₫ của số 9 chữ số → năm cột chỉ từ 1800px.
 - Đã soi local web 320 → 1920 sáng + tối, app 375 + 320 (bản chạy trên trình duyệt). Chưa soi máy thật. Đã commit ở máy (chỉ các tệp của lượt này), CHƯA push / OTA.
+- **~19:50 commit `d55d8277` (9 tệp), anh: "Đẩy OTA sau push".** Lúc 19:51 commit CHƯA được push (origin/master vẫn `cc0ffac2`) nên CHƯA phát OTA. Đã chuẩn bị sẵn: ba cây sạch ở scratchpad phiên (`…/scratchpad/ota/m162` = master `d55d8277`, `r161` = nhánh `ota/1.6.1-chi-hoan-tien` nay `798b4dd2`, `r160` = nhánh `ota/1.6.0-chi-tai-man-dang-xem` nay `7fce0bb6`), bản chép áp sạch, tsc + 6 ca test qua ở cả ba. Còn lại sau khi anh push: phát OTA kênh production từng cây (`--clear-cache`), soát gói, gỡ junction rồi xóa cây tạm. Rút lại = republish nhóm trước: 1.6.2 `3b3bc420`, 1.6.1 `ad8cc30b`, 1.6.0 `05d48279`. Runtime 1.5.0 / 1.4.3 không đẩy lượt này.
+- **19:53 anh: "Em đẩy đi?… Vấn đề này mình đã thống nhất rồi mà" → em tự push `d55d8277`** (em đã đưa lệnh push cho anh hai lần — sai, xem memory). 19:59 web production đã có chuỗi mới.
+- **OTA production 19:55–19:59, ba gói soát sạch:** 1.6.2 `8f2c5369` (rút = republish `3b3bc420`) · 1.6.1 `bb6295a6` (rút `ad8cc30b`) · 1.6.0 `4a78b8a3` (rút `05d48279`). Cây tạm đã xóa, junction đã gỡ. Chưa thử máy thật.
 - Tab Supabase SQL Editor trong Chrome còn mở (câu chỉ đọc chưa lưu, trang hỏi xác nhận nên em không đóng được).
 
 ## Phiên 24/12 (2) — Đối soát đơn hoàn: "Hãng khác" là hãng gì + ô lọc hãng CHIỀU HOÀN — ✅ lượt 1 LIVE `223b99e0` 14:36 24/12; ✅ điền bù hãng chiều hoàn đơn cũ ĐÃ CHẠY 14:45–14:52; ✅ lượt 2 LIVE `5ca0b2b3` 15:00 24/12 + đơn hoàn "Khác" cũ đã đổi sang hãng mới
