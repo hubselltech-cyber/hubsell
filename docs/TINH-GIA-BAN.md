@@ -1,7 +1,7 @@
 # Tính giá bán — hiện trạng
 
 > Mục con của **Trợ lý vận hành** (anh Trung chốt 25/12/2026). Khảo sát và lý do: [TINH-GIA-BAN-KHONG-LO-KHAO-SAT.md](TINH-GIA-BAN-KHONG-LO-KHAO-SAT.md).
-> **Trạng thái 25/12/2026: lát 1 (màn + menu) WEB LIVE `c653d817` 21:05 25/12/2026, chủ shop dùng được.** Lá quyền `operations.pricing` cho NHÂN VIÊN (hai tệp `permission-registry.ts`, web + máy chủ) còn ở máy, chưa push: push phần này làm máy chủ khởi động lại nên chờ anh chốt giờ. Tới lúc đó nhân viên chưa thấy mục này trên menu.
+> **Trạng thái 25/12/2026: lát 1 LIVE.** Màn + menu: web `c653d817` 21:05 25/12/2026. Lá quyền `operations.pricing` cho nhân viên (web + máy chủ): `a838276a`, máy chủ chạy bản này từ khoảng 21:10 25/12/2026.
 
 ## 1. Khách thấy gì
 
@@ -54,7 +54,7 @@ Theo `tools/bang-phi-san/README.md`: tải PDF mới → chạy công cụ → t
 ## 6. Đã kiểm, chưa kiểm
 
 - Đã kiểm ở máy 25/12/2026: 14 ca test qua; `tsc` web + máy chủ sạch; eslint sạch; chạy trên local (tài khoản chủ shop) ở bề ngang 320 · 375 · 1024 · 1280 · 1366 · 1440 · 1700, sáng và tối, không tràn ngang, không lỗi console; chọn ngành bằng bàn phím; ca rỗng, ca gõ sai %, ca không có giá nào đạt.
-- Chưa kiểm: Safari / Firefox / điện thoại thật; tài khoản nhân viên chỉ có lá `operations.pricing` (lá này chưa lên máy chủ).
+- Chưa kiểm: Safari / Firefox / điện thoại thật; tài khoản nhân viên chỉ có lá `operations.pricing`; chưa mở production bằng tài khoản thật để nhìn màn.
 
 ## 7. Còn mở
 
