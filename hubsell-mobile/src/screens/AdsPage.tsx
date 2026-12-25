@@ -27,6 +27,7 @@ import type {
 } from "@/types/api";
 import { defaultRange, type DateRange } from "@/lib/dates";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
+import { shopAdsSpend } from "@/lib/ads-shop-spend";
 import { compactMoney, formatMoney, groupVN } from "@/lib/format";
 import { hapticSelect, hapticTap } from "@/lib/haptics";
 import { useChannelColors } from "@/theme/channel-colors";
@@ -276,6 +277,10 @@ export function AdsPage() {
           ? campaigns
           : [];
   const s = data?.summary ?? null;
+  // Ô Chi phí: gian Shopee có tiền quảng cáo ngoài bảng chiến dịch (GMV Max cả gian, chiến dịch Nhóm) thì hiện số
+  // cấp gian cho khớp Shopee; Lazada số cấp gian vốn cộng từ chiến dịch (docs/ADS-NHIP-CANH-BAO.md mục 16.3).
+  const shopSpend =
+    s && platform === "shopee" ? shopAdsSpend(s) : { total: s?.spend ?? 0, outside: 0 };
   const mode = data?.assistant?.config.autoExecute.mode;
   // Gian đã nối Hubsell Ads (hoặc sàn không cần) — như shopee-ads-page web.
   const adsLinked = !data?.adsApp?.required || data.adsApp.status === "ACTIVE";
@@ -425,14 +430,19 @@ export function AdsPage() {
             {s ? (
               <>
                 <View className="mb-3 mt-1 flex-row gap-3">
-                  <Tile label="Chi phí quảng cáo" value={compactMoney(s.spend)} tone="red" />
+                  <Tile
+                    label="Chi phí quảng cáo"
+                    value={compactMoney(shopSpend.total)}
+                    sub={shopSpend.outside > 0 ? `Gồm ${compactMoney(shopSpend.outside)} ngoài chiến dịch` : undefined}
+                    tone="red"
+                  />
                   <Tile
                     label="Doanh thu từ quảng cáo"
                     value={compactMoney(s.broadGmv)}
                     sub={`${groupVN(s.broadOrder)} đơn`}
                   />
                 </View>
-                <View className="mb-4 flex-row gap-3">
+                <View className={`${shopSpend.outside > 0 ? "mb-2" : "mb-4"} flex-row gap-3`}>
                   {/* Không tô xanh / đỏ: ROAS gộp so với hòa vốn CHUNG của shop có thể
                       ngược dấu với ô Lãi (cộng theo hòa vốn từng chiến dịch). Màu để ô Lãi nói. */}
                   <Tile
@@ -446,6 +456,14 @@ export function AdsPage() {
                     tone={s.estProfit < 0 ? "red" : "emerald"}
                   />
                 </View>
+                {/* Ô Chi phí đã là số cả gian, ba ô còn lại vẫn tính trên chiến dịch trong danh sách — nói rõ để khách
+                    không lấy doanh thu chia chi phí rồi thấy khác ô ROAS. */}
+                {shopSpend.outside > 0 ? (
+                  <Text className="mb-4 px-1 text-[11px] leading-4 text-slate-500 dark:text-slate-400">
+                    Chi phí tính cả gian như Shopee báo. Doanh thu, ROAS và lãi chỉ tính trên các chiến dịch bên
+                    dưới; {compactMoney(shopSpend.outside)} còn lại là GMV Max cả gian hoặc chiến dịch nhóm.
+                  </Text>
+                ) : null}
               </>
             ) : null}
 

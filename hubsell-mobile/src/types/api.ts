@@ -975,6 +975,11 @@ export interface AdsOverviewResponse {
     estProfit: number;
     roasBroad: number | null;
     shopBreakevenRoas: number | null;
+    /**
+     * Tổng chi quảng cáo CẤP GIAN sàn báo cùng khoảng (bảng AdSpend) — gồm cả GMV Max cả gian và Chiến dịch Nhóm mà
+     * bảng chiến dịch không có. `spend` chỉ là tổng các chiến dịch trong bảng (lib/ads-shop-spend.ts).
+     */
+    adSpendTotal?: number;
   } | null;
   campaigns: AdsCampaignDto[];
 }

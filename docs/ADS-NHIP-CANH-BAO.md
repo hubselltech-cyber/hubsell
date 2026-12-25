@@ -1193,7 +1193,7 @@ Gốc: `HISTORY_BACKFILL_DAYS` = 90 (đơn) còn `ADS_CADENCE.BACKFILL_DAYS` = 3
 
 **Đề xuất (chưa code):** nạp quảng cáo lần đầu 90 ngày, chia ba cửa sổ 30 ngày. Shopee `get_all_cpc` nhận ≤ 1 tháng / lệnh, lùi được 6 tháng → thêm 2 lệnh / gian, một lần duy nhất, cộng phần hiệu suất chiến dịch nếu kéo cả. TikTok báo cáo theo ngày ≤ 30 ngày / lệnh → cũng thêm 2 cửa sổ. Gian đã nối trước đó cần một lượt nạp bù riêng. Làm cùng mục 14.
 
-## 16. Một mã chiến dịch Shopee không hợp lệ làm mất số của cả lô (tìm ra 23/12/2026) — ĐÃ SỬA, LIVE `238443d2` 18:15 23/12 (mục 16.1 + 16.2); phần app CHƯA làm
+## 16. Một mã chiến dịch Shopee không hợp lệ làm mất số của cả lô (tìm ra 23/12/2026) — ĐÃ SỬA, LIVE `238443d2` 18:15 23/12 (mục 16.1 + 16.2); thẻ Chi phí web + app thiếu GMV Max cấp gian: đã code 25/12 ở máy (mục 16.3 + 16.4), chưa push / OTA
 
 Ảnh khách 23/12: 12:07 Shopee ghi chi phí hôm nay 116.596 đ, 12:10 app Hubsell ghi 0 đ (gian LinhChi.Shop360, mọi chiến dịch 0 đ).
 
@@ -1239,3 +1239,34 @@ Gốc: `HISTORY_BACKFILL_DAYS` = 90 (đơn) còn `ADS_CADENCE.BACKFILL_DAYS` = 3
 - Migration áp 18:14:43, worker mới chạy 18:14:45, `/health` = `238443d2` lúc 18:15:14. Ba phút sau deploy `/health` 0,16–0,36 giây — KHÔNG nghẽn; nhật ký worker 1 giờ không có `P2028`. Chưa đếm `P2028` ở dịch vụ web, chưa nhìn biểu đồ IOPS.
 - **Chạy đúng với sàn thật:** 18:16:46 gian NHANG TRẦM BẮC CỔ TRUYỀN — `sàn từ chối đọc số 1 chiến dịch (35612570), bỏ khỏi lô, hỏi lại sau 7 ngày`, cùng giây đó xung xong: `51 campaign sống (0 mới), 50 dòng hôm nay, ví 2749108`. Database: dấu ghi đúng dòng, `status` vẫn `paused`; 50 dòng hôm nay tổng 2.413.162 đ; chi phí cấp gian 3.373.031 đ và ví cùng ghi 18:16:46 (trước đó xung của gian này hỏng mỗi lượt từ 22/11).
 - ⏳ Chưa thấy tận mắt: lượt LỊCH SỬ 30 ngày của các gian còn lại (LinhChi.Shop360 hẹn 21:39 23/12, NHANG TRẦM 20:10; gian khác theo lịch riêng, ≤ 6–24 giờ). Kiểm: `select count(*) from "AdsCampaign" where "perfRejectedAt" is not null` phải tăng dần tới khoảng 20, và nhật ký `invalid product ads` hết lặp.
+
+### 16.3 Khách LinhChi.Shop360 kêu lại 25/12/2026: app 362 k, Shopee 458.506 đ — số máy chủ ĐÚNG, app thiếu GMV Max cấp gian (việc (c), CHƯA sửa)
+
+Ảnh khách 18:52 25/12, màn Quảng cáo › Shopee › Hôm qua (24/12): Chi phí quảng cáo 362 k; Shopee "Chi phí Dịch vụ Hiển thị" 458.506 đ. Đo production chỉ đọc 19:15–19:20 25/12 (gian `cmxzgalj20yslkb2wsd6juqtn`, lớp 2, GMV Max cấp gian `active`), đừng đo lại:
+
+| Ngày | Chi phí cấp gian (`AdSpend`) | Cộng các chiến dịch (`AdsCampaignDailyPerf`) | Chênh |
+|---|---|---|---|
+| 18/12 | 429.955 | 382.951 | 47.004 |
+| 19/12 | 297.695 | 209.551 | 88.144 |
+| 20/12 | 559.190 | 394.468 | 164.722 |
+| 21/12 | 333.809 | 229.381 | 104.428 |
+| 22/12 | 367.520 | 223.729 | 143.791 |
+| 23/12 | 343.390 | 251.776 | 91.614 |
+| 24/12 | **458.506** | **361.527** | 96.979 |
+
+- `AdSpend` 24/12 = 458.506 đ, bằng đúng số Shopee. App hiện 361.527 đ (`summary.spend`, `hubsell-mobile/src/screens/AdsPage.tsx` ô "Chi phí quảng cáo") = cộng 92 chiến dịch sản phẩm.
+- Tổng chênh 7 ngày 18–24/12 = 736.682 đ; báo cáo GMV Max cấp gian 7 ngày cùng khoảng (`ads_gms_reports` 7d) = 736.679 đ. Lệch 3 đ → phần chênh chính là tiền GMV Max cấp gian. Không phải lỗi đồng bộ, không phải thuế GTGT, không phải mã chiến dịch bị từ chối.
+- Lượt lịch sử của gian này sau bản sửa 16.1 đã về: mỗi ngày 20–24/12 có 92 dòng chiến dịch; một chiến dịch tự động đã kết thúc mang dấu `perfRejectedAt`.
+- Web: thẻ to "Chi phí Ads" đầu trang Trợ lý quảng cáo CŨNG là số cộng chiến dịch (`summary.spend`, chữ nhỏ "campaign sản phẩm"); số cấp gian chỉ nằm ở dòng ghi chú cuối trang ("Trong đó … chi NGOÀI bảng chiến dịch", `outsideCampaignSpend`). Tức web và app thiếu như nhau ở chỗ khách nhìn. Máy chủ đã trả sẵn `summary.adSpendTotal`, sửa ở giao diện hai nơi.
+- **Phần tài chính (đo thêm ~19:35 25/12, tính theo công thức `summarizeAdsSpend`, chưa nhìn màn khách):** không thiếu tiền, nhưng KHÔNG hiện 458.506 đ. Gian này bật Shopee trích tiền đơn nạp ví quảng cáo (505 / 1.832 đơn từ 01/12 có khoản trích, 3.341.512 đ) và chủ shop để mặc định thuế GTGT quảng cáo Shopee 8 % (không có dòng `ShopTaxSetting`). Đơn đặt 24/12: 49 / 55 đơn có khoản trích, 319.895 đ (số ước tính, mới 2 đơn quyết toán). Theo luật hướng A: dòng "Nạp ví quảng cáo sàn" 319.895 đ + dòng "Chi phí quảng cáo" = (458.506 − 319.895 ÷ 1,08) × 1,08 ≈ 175.292 đ; hai dòng cộng lại 495.187 đ = 458.506 × 1,08. Chủ shop có 5 gian Shopee + 6 gian TikTok, xem "Tất cả" thì số trộn các gian.
+- Ngày 21–23/12 mới 3–9 đơn / ngày có khoản trích (đơn nạp lịch sử chưa quyết toán thì chưa có số ước tính) → mấy ngày đó dòng Chi phí quảng cáo đang cao hơn số cuối, tự về đúng khi đơn quyết toán.
+- Vướng một điểm hiển thị: doanh thu GMV Max theo TỪNG NGÀY không có (chỉ có cửa sổ 7 / 30 ngày), nên thẻ Chi phí đổi sang số cấp gian thì GMV, ROAS, Lãi ước tính vẫn chỉ tính trên chiến dịch sản phẩm → phải ghi rõ trên màn.
+
+### 16.4 Sửa thẻ Chi phí web + app (25/12/2026 ~19:45, anh: "Sửa web và app") — ĐÃ CODE + commit ở máy, CHƯA push / OTA
+
+- **Hàm chung** `shopAdsSpend` + `outsideCampaignSpend` ở `frontend/src/lib/ads-shop-spend.ts`, bản chép ở `hubsell-mobile/src/lib/ads-shop-spend.ts` (sửa thì sửa cả hai). Có tiền ngoài bảng chiến dịch → thẻ hiện số cấp gian; không thì giữ số cộng chiến dịch. Ngưỡng nhận chênh giữ nguyên của dòng ghi chú cũ (≥ 10.000 đ và ≥ 1 %). Số cấp gian thấp hơn tổng chiến dịch (số hôm nay về sau) → giữ số chiến dịch. Chỉ áp cho Shopee; Lazada số cấp gian vốn cộng từ chiến dịch. Máy chủ KHÔNG đổi (đã trả `summary.adSpendTotal`).
+- **Web** (`shopee-ads-page.tsx`): thẻ "Chi phí Ads" = số cấp gian, dòng phụ "… · cả gian, gồm X ₫ ngoài bảng chiến dịch"; thẻ ROAS thêm "Chiến dịch trong bảng ·", thẻ Lãi/lỗ ghi "Chỉ tính chiến dịch trong bảng" (chỉ khi có phần ngoài bảng). Cảnh báo ví sắp cạn tính tốc độ tiêu theo số cấp gian. Dòng ghi chú cuối trang giữ nguyên.
+- **Soi ca rộng thấy lỗi có sẵn, sửa kèm:** ở 1536–1700px năm thẻ xếp một hàng, thẻ hẹp 227–260px, số 9 chữ số bị khuất ký hiệu ₫ (đo: ô chữ 137px, số rộng 167px). Đổi mốc năm cột từ `2xl` (1536px) lên 1800px, viết `min-[112.5rem]` — viết `min-[1800px]` thì Tailwind xếp luật trước `xl:grid-cols-3` nên không ăn. Đo lại 320 / 640 / 1024 / 1280 / 1536 / 1700 / 1790 / 1800 / 1920, sáng + tối, số 894.725.854 ₫: không thẻ nào khuất số.
+- **App** (`AdsPage.tsx`): ô "Chi phí quảng cáo" = số cấp gian, dòng phụ "Gồm X ngoài chiến dịch"; dưới bốn ô thêm một câu chữ nhỏ nói Doanh thu, ROAS, lãi chỉ tính trên các chiến dịch bên dưới (chỉ khi có phần ngoài). Soi bản chạy trên trình duyệt 375 + 320, số 894,7 tr, nền tối (ép class `dark`): không khuất. CHƯA soi máy thật / cỡ chữ 1,2×.
+- **Test:** 6 ca × 2 nơi (`ads-shop-spend.test.ts`), tsc web + app sạch, `npm run build` web — xem PROGRESS phiên 25/12 (3).
+- **Còn lại:** (đã commit ở máy, chỉ gom đúng tệp lượt này vì cây app còn mã dở việc khác) anh push (web lên theo Vercel), OTA app từ cây sạch cho các runtime. Dữ liệu soi: `seed-ads-demo.ts` + tệp tạm ở scratchpad thêm `AdSpend` cao hơn tổng chiến dịch (không commit).

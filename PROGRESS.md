@@ -6,6 +6,19 @@
 
 ---
 
+## Phiên 25/12 (3) — Khách LinhChi.Shop360 kêu chi phí quảng cáo trên app sai — đã đo + đã sửa web và app, đã commit ở máy, chưa push / OTA
+
+Chi tiết + bảng số: `docs/ADS-NHIP-CANH-BAO.md` mục 16.3. Đo production chỉ đọc 19:15–19:20 25/12.
+
+- App (Quảng cáo › Shopee › Hôm qua) ghi 362 k, Shopee ghi 458.506 đ. Máy chủ có ĐÚNG 458.506 đ ở chi phí cấp gian; app chỉ cộng các chiến dịch sản phẩm (361.527 đ).
+- Phần thiếu 96.979 đ là tiền GMV Max cấp gian: chênh 7 ngày 18–24/12 cộng lại 736.682 đ, báo cáo GMV Max 7 ngày của sàn 736.679 đ.
+- Đây là việc (c) còn nợ từ 23/12 (mục 16). Thẻ to "Chi phí Ads" trên web cũng là số cộng chiến dịch, số cấp gian chỉ ở dòng ghi chú cuối trang → web và app thiếu như nhau. Sửa ở giao diện hai nơi (máy chủ đã trả `adSpendTotal`), ⏳ anh chốt cách hiện.
+- Phần tài chính không thiếu tiền nhưng không hiện 458.506 đ: gian bật trích tiền đơn nạp ví quảng cáo + thuế GTGT 8 % → ngày 24/12 tách thành "Nạp ví quảng cáo sàn" 319.895 đ + "Chi phí quảng cáo" ≈ 175.292 đ, cộng lại = 458.506 × 1,08. Tính theo công thức, chưa nhìn màn khách.
+- **~19:45 anh: "Sửa web và app" → đã code (docs mục 16.4):** thẻ Chi phí ở màn Quảng cáo Shopee trên web và app hiện số cấp gian khi có tiền ngoài bảng chiến dịch, kèm dòng ghi phần ngoài bảng; ROAS + lãi ghi rõ chỉ tính trên chiến dịch. Hàm chung `ads-shop-spend.ts` (web + bản chép app), 6 ca test mỗi nơi qua, tsc hai nơi sạch. Máy chủ không đổi.
+- Sửa kèm lỗi có sẵn trên web: năm thẻ một hàng ở 1536–1700px làm khuất ký hiệu ₫ của số 9 chữ số → năm cột chỉ từ 1800px.
+- Đã soi local web 320 → 1920 sáng + tối, app 375 + 320 (bản chạy trên trình duyệt). Chưa soi máy thật. Đã commit ở máy (chỉ các tệp của lượt này), CHƯA push / OTA.
+- Tab Supabase SQL Editor trong Chrome còn mở (câu chỉ đọc chưa lưu, trang hỏi xác nhận nên em không đóng được).
+
 ## Phiên 24/12 (2) — Đối soát đơn hoàn: "Hãng khác" là hãng gì + ô lọc hãng CHIỀU HOÀN — ✅ lượt 1 LIVE `223b99e0` 14:36 24/12; ✅ điền bù hãng chiều hoàn đơn cũ ĐÃ CHẠY 14:45–14:52; ✅ lượt 2 LIVE `5ca0b2b3` 15:00 24/12 + đơn hoàn "Khác" cũ đã đổi sang hãng mới
 
 Anh khoanh ô lọc hãng + ô "Khác" của cột Vận chuyển: đơn đi một hãng, kiện hoàn mang mã khác và có thể đi hãng khác. Chi tiết + bảng số: `docs/DOI-SOAT-DON-HOAN-HANG-LOAT-VA-THAT-THU.md` mục 23.

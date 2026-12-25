@@ -65,7 +65,6 @@ import {
   type AdsAssistantScorecard,
   type ShopeeAdsCampaignRow,
   type ShopeeAdsDashboard,
-  type ShopeeAdsSummary,
   type ShopeeAssistantConfig,
   type ShopeeAssistantDecision,
   type ShopeeProductBreakevenResponse,
@@ -88,6 +87,7 @@ import {
 import { ShopeeGroupCampaignDialog } from "@/components/ads/shopee-group-campaign-dialog";
 import { ShopeeGmsPanel, formatRoas, roasToneClass } from "@/components/ads/shopee-gms-panel";
 import { GuideVideoLink, SHOPEE_ADS_VIDEO_ID } from "@/components/tour/guide-video-dialog";
+import { outsideCampaignSpend, shopAdsSpend } from "@/lib/ads-shop-spend";
 import { formatNumber, formatVND } from "@/lib/format";
 import { can } from "@/lib/permissions";
 import { TEXT_NUMBER_STRONG, moneyTone } from "@/lib/typography";
@@ -191,18 +191,6 @@ const PLACEMENT_LABEL: Record<string, string> = {
   // Lazada: productType J = Sponsored Product (N = Sponsored Search → "search").
   product: "Sản phẩm",
 };
-
-/**
- * Tiền ads NGOÀI bảng chiến dịch = tổng chi cấp shop (AdSpend) − tổng chi các campaign Hubsell
- * đọc được, cùng khoảng ngày. Phần này là Chiến dịch Nhóm nhiều SP / GMV Max cấp shop — Shopee
- * không trả qua API chiến dịch sản phẩm (docs ADS-SHOPEE-KHAI-THAC-API mục 15). Chỉ hiện khi
- * chênh ≥ 1 % tổng chi VÀ ≥ 10.000₫ để tránh lệch nhỏ do hai lượt đồng bộ chưa cùng mốc.
- */
-function outsideCampaignSpend(s: ShopeeAdsSummary): number {
-  const gap = Math.round(s.adSpendTotal - s.spend);
-  if (s.adSpendTotal <= 0 || gap < 10_000 || gap < s.adSpendTotal * 0.01) return 0;
-  return gap;
-}
 
 function defaultAdsRange(): DateRange {
   return RANGE_PRESETS.find((p) => p.key === "last7")!.resolve();
@@ -429,15 +417,23 @@ export function ShopeeAdsPage({
 
   // Cảnh báo ví ads sắp cạn: dưới 2 ngày chi tiêu trung bình của kỳ đang xem.
   const walletLow = useMemo(() => {
-    if (!wallet || !summary || summary.spend <= 0) return false;
-    const avgDaily = summary.spend / rangeDayCount(range);
+    if (!wallet || !summary) return false;
+    // Ví trả cho MỌI loại quảng cáo của gian, nên tốc độ tiêu lấy theo chi cấp gian (25/12/2026).
+    const spent = platform === "shopee" ? shopAdsSpend(summary).total : summary.spend;
+    if (spent <= 0) return false;
+    const avgDaily = spent / rangeDayCount(range);
     return wallet.balance < avgDaily * 2;
-  }, [wallet, summary, range]);
+  }, [wallet, summary, range, platform]);
 
   // Cụm từ khoảng ngày cho tiêu đề/câu chữ: "7 ngày qua" | "tháng này" |
   // "ngày 12/09/2026" | "từ … đến …"; rangeIn = bản ghép sau động từ ("trong 7 ngày qua").
   const rangePhrase = formatRangePhrase(range);
   const rangeIn = /^(từ|ngày) /.test(rangePhrase) ? rangePhrase : `trong ${rangePhrase}`;
+
+  // Thẻ Chi phí: gian Shopee có tiền quảng cáo ngoài bảng chiến dịch (GMV Max cả gian, Chiến dịch Nhóm chưa thêm) thì
+  // hiện số cấp gian cho khớp Shopee (lib/ads-shop-spend.ts). Lazada: số cấp gian vốn cộng từ chiến dịch.
+  const shopSpend =
+    platform === "shopee" && summary ? shopAdsSpend(summary) : { total: summary?.spend ?? 0, outside: 0 };
 
   // GMS = GMV Max cấp shop: tab riêng, toàn bộ UI + nạp từng SP nằm trong ShopeeGmsPanel (25/09).
   const gms = data?.gms ?? null;
@@ -843,15 +839,21 @@ export function ShopeeAdsPage({
           </div>
         )}
 
-        {/* ===== THẺ TỔNG QUAN ===== */}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+        {/* ===== THẺ TỔNG QUAN =====
+            Năm thẻ một hàng chỉ từ 1800px (viết bằng rem để xếp sau mốc xl của Tailwind): ở 1536–1700px thẻ hẹp 227–260px, số 9–10 chữ số (chi phí cả gian, GMV 30 ngày
+            của shop lớn) bị khuất ký hiệu ₫ (đo 25/12/2026). */}
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 min-[112.5rem]:grid-cols-5">
           <StatCard
             label="Chi phí Ads"
-            value={<Money value={summary?.spend ?? 0} />}
+            value={<Money value={shopSpend.total} />}
             icon={Wallet}
             tone="negative"
             colorValue
-            subtitle={`${rangePhrase} · campaign sản phẩm`}
+            subtitle={
+              shopSpend.outside > 0
+                ? `${rangePhrase} · cả gian, gồm ${formatVND(shopSpend.outside)} ngoài bảng chiến dịch`
+                : `${rangePhrase} · campaign sản phẩm`
+            }
           />
           <StatCard
             label="GMV từ Ads"
@@ -866,7 +868,7 @@ export function ShopeeAdsPage({
             value={formatRoas(summary?.roasBroad ?? null)}
             icon={Target}
             tone="accent"
-            subtitle={`Direct: ${formatRoas(summary?.roasDirect ?? null)}`}
+            subtitle={`${shopSpend.outside > 0 ? "Chiến dịch trong bảng · " : ""}Direct: ${formatRoas(summary?.roasDirect ?? null)}`}
           />
           <StatCard
             label="ROAS hòa vốn"
@@ -885,7 +887,9 @@ export function ShopeeAdsPage({
             icon={Megaphone}
             tone={(summary?.estProfit ?? 0) >= 0 ? "positive" : "negative"}
             colorValue
-            subtitle="GMV từ Ads × biên lãi − chi phí"
+            subtitle={
+              shopSpend.outside > 0 ? "Chỉ tính chiến dịch trong bảng" : "GMV từ Ads × biên lãi − chi phí"
+            }
           />
         </div>
 
