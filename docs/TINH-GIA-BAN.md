@@ -1,7 +1,7 @@
 # Tính giá bán — hiện trạng
 
 > Mục con của **Trợ lý vận hành** (anh Trung chốt 25/12/2026). Khảo sát và lý do: [TINH-GIA-BAN-KHONG-LO-KHAO-SAT.md](TINH-GIA-BAN-KHONG-LO-KHAO-SAT.md).
-> **26/12/2026: ô chọn ngành xếp lại theo cây ngành của sàn (mục 6c) — anh duyệt "Đẩy lên luôn" tối 26/12/2026, đẩy riêng phần web.**
+> **26/12/2026: ô chọn ngành xếp lại theo cây ngành của sàn (mục 6c) — WEB LIVE `ab2ccda5` 20:18 26/12/2026.**
 > **Trạng thái 25/12/2026: lát 1 LIVE.** Màn + menu: web `c653d817` 21:05 25/12/2026. Lá quyền `operations.pricing` cho nhân viên (web + máy chủ): `a838276a`, máy chủ chạy bản này từ khoảng 21:10 25/12/2026.
 
 ## 1. Khách thấy gì
@@ -71,7 +71,7 @@ Anh Trung xem bản production: "Nhìn giao diện này có hơi phẳng không 
 
 Đã kiểm ở máy: 14 ca test qua; `tsc` + eslint thư mục màn sạch; nhìn trên local ở 1660 · 1440 · 1280 · 375, sáng và tối, không tràn ngang, không lỗi console; đủ ba trạng thái đạt / dưới mức / lỗ và thẻ chưa chọn ngành. `next build` đạt; đã nhìn thêm ca chưa nhập giá vốn, ca chưa nhập giá bán và ca "không giá nào đạt". Trên production: bản đầu `5f8d9cd8` lên 21:38, bản chỉnh nút phụ `76187969` lên 21:44 25/12/2026; đã mở app.hubsell.vn nhìn cả hai lần, máy chủ không dựng lại. Chưa kiểm: Safari / Firefox / điện thoại thật; bấm bằng bàn phím sau khi đổi bố cục; bản `76187969` không chạy lại `next build` (chỉ đổi một thuộc tính của nút, `tsc` + eslint sạch).
 
-## 6c. Ô chọn ngành xếp theo cây ngành của sàn — 26/12/2026
+## 6c. Ô chọn ngành xếp theo cây ngành của sàn — WEB LIVE `ab2ccda5` 20:18 26/12/2026
 
 Anh Trung 26/12/2026: một số khách kêu không tìm thấy ngành hàng của mình trên Shopee và TikTok, cần xếp lại theo đúng cách sàn xếp.
 
@@ -91,7 +91,9 @@ Anh Trung 26/12/2026: một số khách kêu không tìm thấy ngành hàng c�
 
 **Sau khi sửa:** cùng 120 chữ, còn 2 chữ không ra trên Shopee ("đồ dùng học tập", "robot hút bụi"), 3 chữ trên TikTok ("gạo", "mẹ bầu", "que thử thai"); các ngành đó vẫn bấm theo cấp tới được.
 
-**Đã kiểm ở máy 26/12/2026:** 17 ca test qua; `tsc` + eslint sạch; `next build` đạt; chạy local bằng tài khoản demo ở 1440 × 900, 1366 × 768 và 375 × 812 (giao diện tối): bấm từng cấp bằng chuột và bàn phím, quay lại, chọn rồi mở lại, gõ tìm, không tràn ngang. **Chưa kiểm:** Safari / Firefox / điện thoại thật; shop Mall; thẻ Lazada sau khi đổi ô chọn (chỉ nhìn thẻ chưa chọn ngành); production.
+**Đã kiểm ở máy 26/12/2026:** 17 ca test qua; `tsc` + eslint sạch; `next build` đạt; chạy local bằng tài khoản demo ở 1440 × 900, 1366 × 768 và 375 × 812 (giao diện tối): bấm từng cấp bằng chuột và bàn phím, quay lại, chọn rồi mở lại, gõ tìm, không tràn ngang. **Chưa kiểm:** Safari / Firefox / điện thoại thật; shop Mall; thẻ Lazada sau khi đổi ô chọn (chỉ nhìn thẻ chưa chọn ngành).
+
+**Lên production:** anh Trung xem ảnh local: "Đẩy lên luôn". Đẩy 20:15 26/12/2026, tệp JS của app.hubsell.vn có mã mới lúc 20:18. Máy chủ không dựng lại (`/health` vẫn `78e3b22d` trước và sau). Đẩy RIÊNG commit này lên `origin/master` vì trên máy còn commit máy chủ `0169aeb9` chờ lịch 23:05; master trên máy gộp lại bằng một commit ghi chép không đổi tệp nào. Đã mở app.hubsell.vn (tài khoản anh): ngành đã lưu từ trước vẫn còn ở cả Shopee và TikTok (khóa TikTok cũ có tên nhóm phí vẫn nhận), mở ô chọn đứng đúng ngành đang chọn, ngành cấp 1 Shopee theo thứ tự Seller Center, số lãi / hòa vốn trên thẻ không đổi, console không lỗi. Chưa bấm chọn ngành mới trên production (không đổi dữ liệu anh đang lưu).
 
 **Chỗ chưa chắc:** bảng ghép tên Shopee là em ghép bằng mắt. 46 / 60 dòng nằm trong nhóm mà mọi ngành cùng mức phí (ghép nhầm cũng không sai số); 14 dòng còn lại nằm trong nhóm có nhiều mức, tên hai bên cùng nghĩa ("Quần jeans" ← "Quần jean", "Bộ" ← "Sets", "Ví" ← "Bóp/ Ví", "Mũ tắm" ← "Nón tắm", "Dụng cụ đo lường" ← "Measuring Glasses & Spoons"). TikTok chưa có nguồn cây ngành công khai nên chưa đối chiếu tên với Seller Center, mới bỏ cấp nhóm phí.
 
