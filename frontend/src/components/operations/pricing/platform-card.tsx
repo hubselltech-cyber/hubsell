@@ -15,7 +15,7 @@ import { Switch } from "@/components/ui/switch";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import { CHANNEL_COLORS } from "@/lib/chart-colors";
 import { formatNumber } from "@/lib/format";
-import { categoryRate, flattenCategories, type CategoryLeaf } from "@/lib/pricing/category-fees";
+import { categoryRate, findCategory, flattenCategories, type CategoryLeaf } from "@/lib/pricing/category-fees";
 import type { FeeLine, FeeSchedule, ShopType } from "@/lib/pricing/fee-schedule";
 import { breakdownAt, deductionAmount, formatPercent, parsePercent, suggestPrice, type PriceBreakdown } from "@/lib/pricing/price-calc";
 import { cn } from "@/lib/utils";
@@ -163,7 +163,7 @@ export function PlatformCard({
   const name = CHANNEL_META[platform].label;
   const { leaves, failed, retry } = useCategoryLeaves(schedule);
 
-  const leaf = useMemo(() => leaves?.find((l) => l.key === listing.categoryKey) ?? null, [leaves, listing.categoryKey]);
+  const leaf = useMemo(() => (leaves ? findCategory(leaves, listing.categoryKey) : null), [leaves, listing.categoryKey]);
   const categoryPercent = leaf ? categoryRate(leaf, shop.shopType) : null;
   const hasCost = state.cost !== "";
   const margin = parsePercent(state.margin) ?? 0;
