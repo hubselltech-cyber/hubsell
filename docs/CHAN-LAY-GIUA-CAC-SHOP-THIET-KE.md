@@ -1,6 +1,6 @@
 # Chặn lây giữa các shop — bản thiết kế
 
-> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 LIVE `ce2a429e` 23:50 26/12 (mục 11.6): bảng điểm đang đếm, thẻ HQ đã có số. Làn webhook còn TẮT; trước khi bật phải nâng trần bộ gộp Supabase (mục 4, phần bổ sung).** Lát 2–4 chưa làm.
+> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 LIVE `ce2a429e` 23:50 26/12 (mục 11.6). Làn webhook BẬT từ 00:12 27/12 (`INGEST_DB_POOL=3`, mục 11.7), trần bộ gộp Supabase đã nâng 30 → 40. Còn phải theo dõi bằng bảng điểm ba ngày thường.** Lát 2–4 chưa làm.
 > Bối cảnh và bảng điểm: `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.15 (đo cú chậm 26/12) và 10.16 (vì sao sửa hoài vẫn chậm).
 
 ## 1. Bài toán
@@ -59,7 +59,7 @@ Trần bộ gộp đang 30, trần Postgres 90: còn chỗ, không phải đổi
 
 Không tăng bể chính: lúc nghẽn nặng nhất (13:19) đĩa database đã chạm trần, thêm câu chạy song song chỉ làm tệ hơn.
 
-**Bổ sung 26/12 ~23:55, đo ngay sau lần deploy của chính hai lát này:** phía database có 26 kết nối qua bộ gộp (13 mở sau 23:49 của bản mới, 13 mở từ trước), bốn phút sau vẫn 26. Tức quanh lúc deploy, bản cũ và bản mới cùng giữ kết nối: 14 × 2 = 28, sát trần 30. Bật làn webhook 3 kết nối thì lúc deploy có thể cần tới (14 + 3) × 2 = 34, vượt trần; ở chế độ Session, kết nối vượt trần bị từ chối (em chưa thử thật trường hợp này, và chưa tách được 13 kết nối cũ là máy cũ chưa tắt hay bộ gộp còn giữ). **Vì vậy câu "không phải đổi cài đặt Supabase" ở trên là SAI cho lúc deploy: trước khi đặt `INGEST_DB_POOL` phải nâng ô "Connection pool size" từ 30 lên 40.** Đây là cài đặt, không tốn tiền; Postgres cho 90 kết nối.
+**Bổ sung 26/12 ~23:55, đo ngay sau lần deploy của chính hai lát này:** phía database có 26 kết nối qua bộ gộp (13 mở sau 23:49 của bản mới, 13 mở từ trước), bốn phút sau vẫn 26. Tức quanh lúc deploy, bản cũ và bản mới cùng giữ kết nối: 14 × 2 = 28, sát trần 30. Bật làn webhook 3 kết nối thì lúc deploy có thể cần tới (14 + 3) × 2 = 34, vượt trần; ở chế độ Session, kết nối vượt trần bị từ chối (em chưa thử thật trường hợp này, và chưa tách được 13 kết nối cũ là máy cũ chưa tắt hay bộ gộp còn giữ). **Vì vậy câu "không phải đổi cài đặt Supabase" ở trên là SAI cho lúc deploy: trước khi đặt `INGEST_DB_POOL` phải nâng ô "Connection pool size" từ 30 lên 40.** Đây là cài đặt, không tốn tiền; Postgres cho 90 kết nối. **Đã nâng lên 40 lúc ~00:08 27/12 (mục 11.7).**
 
 ## 5. Các lát
 
@@ -197,7 +197,7 @@ Công tắc lát 1: `INGEST_DB_POOL` trên dịch vụ web. Không đặt = webh
 
 ### 11.4. Chưa
 
-- ĐÃ lên production 23:50 26/12 (mục 11.6). Biến `INGEST_DB_POOL` chưa đặt: làn webhook còn TẮT.
+- ĐÃ lên production 23:50 26/12 (mục 11.6). Làn webhook BẬT từ 00:12 27/12 (mục 11.7).
 - Chưa xem thẻ trên production; chưa đối chiếu số của thẻ với số đếm tay từ log.
 - Dữ liệu gieo để soi màn (mã máy `seed-local`) đã xóa khỏi database dev; hai máy chủ local đã tắt.
 
@@ -224,4 +224,30 @@ Công tắc lát 1: `INGEST_DB_POOL` trên dịch vụ web. Không đặt = webh
 
 **Chưa kiểm:** dòng log `[DB] Làn webhook tắt` (chưa mở log Render); số của thẻ so với đếm tay từ log (phải có trọn một ngày, sớm nhất là ngày 27/12); làn webhook (còn TẮT).
 
-**Chờ anh:** cho nâng "Connection pool size" của Supabase 30 → 40 rồi đặt `INGEST_DB_POOL=3` trên dịch vụ web Render (web khởi động lại khoảng nửa phút, làm giờ vắng). Ghi lúc 23:57 26/12.
+**Việc chờ anh ở lượt này (nâng trần + đặt biến): anh đã cho làm đêm 26 → 27/12, xem mục 11.7.**
+
+### 11.7. Bật làn webhook — 00:12 27/12/2026 (anh: "Làm đêm nay"; "Em làm cẩn thận nhé, phần này quan trọng")
+
+Làm từng bước, đo sau mỗi bước. Mọi mốc giờ theo đồng hồ máy / đồng hồ database.
+
+| Lúc | Việc | Số đo |
+|---|---|---|
+| 00:07–00:08 | Đo trước | `/health` bản `ce2a429e`, 0,18–0,24 giây; 14 kết nối qua bộ gộp, tổng 20 / 90; 472 sự kiện sàn trong 5 phút |
+| ~00:08 | Supabase › Database Settings: "Connection pool size" 30 → 40, Save | Trang báo "Successfully updated pooler configuration" |
+| 00:08–00:10 | Đo sau khi đổi trần | 14 lượt `/health` đều 200, chậm nhất 0,31 giây; vẫn 14 kết nối; sự kiện sàn vẫn vào (mới nhất 00:10:11); 0 lỗi hết kết nối |
+| 00:11:42 | Render › dịch vụ web › Environment: thêm `INGEST_DB_POOL` = `3`, chọn "Save and deploy" (không dựng lại) | Deploy 25,7 giây, "Deploy succeeded" |
+| 00:12:07 | Web mới khởi động | Log: `[DB] Làn webhook BẬT: bể riêng 3 kết nối (INGEST_DB_POOL)`; 00:12:12 "Your service is live" |
+| 00:11:45–00:14:00 | Theo dõi lúc khởi động lại | 40 lượt `/health` (3 giây một lượt) đều 200, chậm nhất 0,33 giây |
+| 00:14:32 | Đo lần 1 sau khi bật | 200 sự kiện sàn đã ghi từ 00:12:15 (82 trong 60 giây gần nhất; TikTok + Shopee đều có); máy web mới `…c5qd5`: 317 request, 0 lỗi hết kết nối, 0 webhook bị trả lại; 21 kết nối qua bộ gộp, trong đó 7 mở từ 00:11:40 |
+| 00:14:56–00:18:13 | Theo dõi thêm | 45 lượt `/health` đều 200, chậm nhất 0,33 giây |
+| 00:18:22 | Đo lần 2 | 521 sự kiện sàn từ 00:12:15 (88 trong 60 giây gần nhất, mới nhất 00:18:21); máy web mới: 923 request, 3 request chậm, 0 lỗi hết kết nối, 0 webhook bị trả lại; tổng kết nối database 29 / 90 |
+
+- **Log Render** lọc "Unable to start" trong một giờ gần nhất: chỉ một dòng lúc 23:57:03 26/12 (trước khi bật, ở máy cũ `…dpfxw`). Bảng điểm giờ 23h của máy đó cũng ghi đúng 1 lỗi hết kết nối + 1 webhook bị trả lại: lần đối chiếu đầu tiên giữa thẻ và log, khớp (mới một dòng, chưa phải đối chiếu cả ngày).
+- **Bộ nhớ database** (Supabase Observability, 60 phút tới 00:18): phần đang dùng ~620 MB, bộ đệm ~1,2 GB, không thấy bậc tăng sau 00:12. Đỉnh kết nối trong giờ là 34, rơi vào lúc deploy 23:50.
+- **Không đụng gì khác:** chỉ thêm một biến trên dịch vụ web; worker không đổi; không sửa biến nào có sẵn.
+
+**Điều chưa chứng minh:** tất cả số trên là giờ đêm, bể chính không bị chiếm. Làn riêng chỉ thật sự được thử khi ban ngày có báo cáo nặng chiếm bể chính. Nghiệm thu lát 1 vẫn như bản thiết kế: lỗi hết kết nối dưới 20 mỗi ngày trong ba ngày thường liên tiếp, đọc trên thẻ "Bảng điểm tốc độ" (ngày trọn đầu tiên là 27/12, Chủ nhật; ngày thường đầu tiên là 28/12).
+
+**Đường lui:** xóa biến `INGEST_DB_POOL` trên dịch vụ web rồi "Save and deploy" (khoảng nửa phút), webhook quay về bể chính như trước. Trần bộ gộp 40 để nguyên, không cần lùi.
+
+Ghi lúc 00:19 27/12.
