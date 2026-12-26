@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Info, Loader2, Pencil, Plus, Repeat, Trash2 } from "lucide-react";
+import { Copy, Info, Loader2, Pencil, PlugZap, Plus, Repeat, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { CampaignForm } from "@/components/operations/flash-sale/campaign-form";
@@ -27,6 +27,7 @@ import {
 } from "@/lib/api";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import { formatNumber } from "@/lib/format";
+import { startTiktokAuthorize } from "@/lib/tiktok-authorize";
 import { TEXT_SUB, TEXT_TABLE_HEAD } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +42,11 @@ import { cn } from "@/lib/utils";
  *     lượng → Lưu;
  *   · cuối trang: các đợt gần đây (Hubsell đã đưa lên sàn gì, sàn từ chối gì).
  * Sàn và gian đang xem ghi vào địa chỉ (?san=…&gian=…) để tải lại / gửi link không mất chỗ.
+ *
+ * Hai sàn khác nhau ở đâu (chọn khung của sàn hay tự đặt giờ, số lượng có bắt buộc không, có kết quả từng
+ * đợt không) thì đọc từ `traits` máy chủ trả theo gian — màn này không rẽ theo tên sàn.
+ * Gian TikTok ủy quyền trước khi Hubsell có quyền tạo khuyến mãi: hiện MỘT hộp với MỘT nút Kết nối lại, không
+ * hiện gì khác (anh Trung 26/12/2026: gian nào muốn dùng thì tự kết nối lại).
  */
 
 type PlatformTab = "SHOPEE" | "TIKTOK";
@@ -104,7 +110,7 @@ export function FlashSalePage() {
       <PageHeaderBand>
         <p className="max-w-3xl text-sm text-muted-foreground">
           Mỗi chiến dịch là một khung giờ Flash Sale của Shop. Tới giờ, Hubsell tự đưa lên sàn với giá và số lượng bạn đặt, báo trước nếu giá
-          dưới hòa vốn, và chỉ đưa lên sát giờ để sàn không giữ tồn lâu.
+          dưới hòa vốn{platform === "SHOPEE" ? ", và chỉ đưa lên sát giờ để sàn không giữ tồn lâu" : ""}.
         </p>
         <PageTabs
           ariaLabel="Sàn"
@@ -158,10 +164,43 @@ export function FlashSalePage() {
               </NativeSelect>
             </div>
           )}
-          <ChannelCampaigns key={current.id} channel={current} />
+          {current.needsReauth ? <ReconnectCard key={current.id} channel={current} /> : <ChannelCampaigns key={current.id} channel={current} />}
         </>
       )}
     </OperationsFrame>
+  );
+}
+
+// ───────────────────────── Gian phải kết nối lại ─────────────────────────
+
+/**
+ * Gian ủy quyền cho Hubsell TRƯỚC khi sàn cấp quyền tạo khuyến mãi: token cũ không có quyền này, phải đi
+ * lại bước ủy quyền trên sàn. Một nút, đưa thẳng sang trang ủy quyền của đúng gian này; xong sàn trả về
+ * trang Kênh bán.
+ */
+function ReconnectCard({ channel }: { channel: FlashSaleChannelRow }) {
+  const [going, setGoing] = useState(false);
+  async function reconnect() {
+    setGoing(true);
+    try {
+      await startTiktokAuthorize(channel.id);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, "Chưa mở được trang ủy quyền của sàn"));
+      setGoing(false);
+    }
+  }
+  return (
+    <Card className="items-center gap-3 px-6 py-10 text-center">
+      <p className="text-sm font-medium text-slate-900">Kết nối lại gian “{channel.shopName}” để dùng Flash Sale tự động</p>
+      <p className="max-w-lg text-sm text-muted-foreground">
+        Gian này kết nối với Hubsell trước khi {CHANNEL_META[channel.channelName].label} cấp quyền tạo khuyến mãi. Kết nối lại mất khoảng một phút, không mất đơn
+        hay cài đặt; đồng bộ đơn và tồn kho vẫn chạy bình thường trong lúc đó.
+      </p>
+      <Button onClick={reconnect} disabled={going}>
+        {going ? <Loader2 className="size-4 animate-spin" /> : <PlugZap className="size-4" />}
+        Kết nối lại gian
+      </Button>
+    </Card>
   );
 }
 
@@ -229,7 +268,10 @@ function ChannelCampaigns({ channel }: { channel: FlashSaleChannelRow }) {
     );
   }
 
-  const { campaigns, limits } = data;
+  const { campaigns, limits, traits } = data;
+  const freeSlot = traits.slotMode === "free";
+  /** Câu nói thêm khi dừng một đợt đang chạy: sàn có giữ tồn thì nhả, không thì chỉ có giá về giá thường. */
+  const stopEffect = traits.holdsStock ? "giá về giá thường, sàn nhả phần tồn đang giữ" : "giá về giá thường";
   const editing = form && form !== "new" ? form : null;
   /** Khung đã có chiến dịch (trừ chiến dịch đang sửa): khóa → tên. */
   const takenExcept = (exceptId: string | null) => new Map(campaigns.filter((c) => c.id !== exceptId).map((c) => [slotKey({ startMin: c.slotStartMin, endMin: c.slotEndMin }), c.name]));
@@ -257,7 +299,8 @@ function ChannelCampaigns({ channel }: { channel: FlashSaleChannelRow }) {
           <div className="px-6 py-10 text-center">
             <p className="text-sm font-medium text-slate-900">Chưa có chiến dịch nào</p>
             <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-              Tạo một chiến dịch cho một khung giờ: chọn khung, chọn sản phẩm, đặt giá và số lượng. Muốn chạy khung khác thì sao chép.
+              Tạo một chiến dịch cho một khung giờ: {freeSlot ? "đặt giờ chạy" : "chọn khung"}, chọn sản phẩm, đặt giá và số lượng. Muốn chạy khung khác thì sao
+              chép.
             </p>
           </div>
         ) : (
@@ -284,15 +327,15 @@ function ChannelCampaigns({ channel }: { channel: FlashSaleChannelRow }) {
                       <span className="block truncate text-sm text-slate-900" title={c.name}>
                         {c.name}
                       </span>
-                      <span className={cn(TEXT_SUB, "flex items-center gap-1")}>
+                      <span className={cn(TEXT_SUB, "flex flex-wrap items-center gap-x-1")}>
                         {c.repeatDaily ? (
-                          <>
+                          <span className="inline-flex items-center gap-1 whitespace-nowrap">
                             <Repeat className="size-3" aria-hidden /> lặp lại mỗi ngày
-                          </>
+                          </span>
                         ) : (
                           `chỉ ngày ${c.runDate ? shortDate(c.runDate) : "—"}`
                         )}
-                        <span>· lên sàn trước {c.leadMinutes} phút</span>
+                        <span className="whitespace-nowrap">· lên sàn trước {c.leadMinutes} phút</span>
                       </span>
                     </span>
                     <span className="hidden text-right text-sm tabular-nums text-slate-900 lg:block">{formatNumber(c.productCount)}</span>
@@ -304,6 +347,9 @@ function ChannelCampaigns({ channel }: { channel: FlashSaleChannelRow }) {
                           <span className="block tabular-nums">{sessionSlotLabel(c.next.startAt, c.next.endAt)}</span>
                           <span className={cn(TEXT_SUB, "block tabular-nums")}>đưa lên sàn {dayTimeLabel(c.next.createAt)}</span>
                         </>
+                      ) : freeSlot ? (
+                        // Shop tự đặt giờ thì chiến dịch lặp lại luôn có lần chạy kế; chỉ chiến dịch một ngày mới hết lượt.
+                        <span className={TEXT_SUB}>Đã qua ngày chạy</span>
                       ) : (
                         <span className={TEXT_SUB} title="Sàn chỉ cho biết khung giờ trong khoảng 15 ngày tới">
                           Sàn chưa mở khung này trong những ngày tới
@@ -319,7 +365,7 @@ function ChannelCampaigns({ channel }: { channel: FlashSaleChannelRow }) {
                           if (
                             running &&
                             !window.confirm(
-                              `Đợt ${sessionSlotLabel(running.startAt, running.endAt)} của chiến dịch “${c.name}” đang chạy trên sàn.\n\nTắt chiến dịch thì Hubsell dừng luôn đợt này: giá về giá thường, sàn nhả phần tồn đang giữ. Bật lại chiến dịch thì đợt chạy từ khung kế, không chạy lại khung này.`
+                              `Đợt ${sessionSlotLabel(running.startAt, running.endAt)} của chiến dịch “${c.name}” đang chạy trên sàn.\n\nTắt chiến dịch thì Hubsell dừng luôn đợt này: ${stopEffect}. Bật lại chiến dịch thì đợt chạy từ khung kế, không chạy lại khung này.`
                             )
                           ) {
                             return;
@@ -348,7 +394,7 @@ function ChannelCampaigns({ channel }: { channel: FlashSaleChannelRow }) {
                         onClick={() => {
                           const running = liveSessionOf(data.sessions, c.id, Date.now());
                           const ask = running
-                            ? `Xóa chiến dịch “${c.name}”?\n\nĐợt ${sessionSlotLabel(running.startAt, running.endAt)} của nó đang chạy trên sàn: Hubsell sẽ dừng luôn đợt này (giá về giá thường, sàn nhả phần tồn đang giữ). Đợt chưa chạy được gỡ khỏi sàn.`
+                            ? `Xóa chiến dịch “${c.name}”?\n\nĐợt ${sessionSlotLabel(running.startAt, running.endAt)} của nó đang chạy trên sàn: Hubsell sẽ dừng luôn đợt này (${stopEffect}). Đợt chưa chạy được gỡ khỏi sàn.`
                             : `Xóa chiến dịch “${c.name}”? Đợt chưa chạy của nó sẽ được gỡ khỏi sàn.`;
                           if (window.confirm(ask)) {
                             void act(c.id, () => deleteFlashSaleCampaign(channel.id, c.id), running ? "Đã xóa chiến dịch. Hubsell đang dừng đợt đang chạy trên sàn." : "Đã xóa chiến dịch.");
@@ -382,7 +428,7 @@ function ChannelCampaigns({ channel }: { channel: FlashSaleChannelRow }) {
       <FlashSaleSessions data={data} now={loadedAt} />
 
       {copying && (
-        <CopyCampaignDialog channelId={channel.id} campaign={copying} patterns={data.slots.patterns} taken={takenExcept(null)} onClose={() => setCopying(null)} onDone={load} />
+        <CopyCampaignDialog channelId={channel.id} campaign={copying} patterns={data.slots.patterns} freeSlot={freeSlot} taken={takenExcept(null)} onClose={() => setCopying(null)} onDone={load} />
       )}
     </>
   );

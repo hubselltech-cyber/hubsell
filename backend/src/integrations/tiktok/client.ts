@@ -169,7 +169,7 @@ export async function refreshAccessToken(
 // ---------- Gọi máy chủ API nghiệp vụ (có ký) ----------
 
 interface ApiCallOptions {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   path: string; // vd "/order/202309/orders/search"
   accessToken: string;
   shopCipher?: string; // đa số API 202309 bắt buộc
@@ -283,7 +283,7 @@ type TiktokAttempt<T> =
 async function sendTiktokOnce<T>(
   opts: ApiCallOptions,
   cfg: TikTokConfig,
-  method: "GET" | "POST" | "PUT",
+  method: "GET" | "POST" | "PUT" | "DELETE",
   bodyStr: string | undefined
 ): Promise<TiktokAttempt<T>> {
   // Ký lại mỗi lượt: chữ ký gắn với timestamp lúc gửi.

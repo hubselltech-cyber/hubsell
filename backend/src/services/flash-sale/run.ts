@@ -12,6 +12,10 @@
 //      đọc lại phần sàn giữ → Tổng kho + các gian khác nhận số mới. Sàn giữ tồn từ lúc tạo nên KHÔNG tạo sớm.
 //   5. Ghi kết quả vào dòng vé của gian + hẹn lượt kế (mốc đưa lên sàn kế tiếp / cuối đợt đang chạy).
 //
+// HAI SÀN KHÁC NHAU Ở ĐÂU thì đọc từ rules.ts › PLATFORM_TRAITS, không rẽ nhánh theo tên sàn: sàn không
+// giữ tồn cho đợt (TikTok) thì bỏ hẳn các bước về phần sàn giữ (đọc lại, lưới đỡ, tính vào Đang giữ);
+// sàn cho shop tự đặt giờ (TikTok) thì khung giờ dựng từ chính chiến dịch, không hỏi sàn.
+//
 // CHẾ ĐỘ: FLASH_SALE_MODE=live mới gửi lệnh GHI lên sàn. Mặc định "shadow" = CHẠY THỬ: tính và ghi lại
 // đợt sẽ tạo (trạng thái SHADOW) để soi, không gọi lệnh ghi nào.
 //
@@ -25,10 +29,21 @@ import { prisma } from "../../lib/prisma";
 import { availableNet, getSafetyStockDefault } from "../../integrations/inventory-push";
 import { isGatewayDefer } from "../marketplace-gateway";
 import { notify } from "../notifications";
-import { campaignDrafts, feeRateOf, FLASH_SALE_PLATFORMS, loadProducts, refreshFeeRateIfStale } from "./data";
-import { driverFor, isSlotTaken, type FlashSaleDriver } from "./driver";
+import { campaignDrafts, feeRateOf, loadProducts, refreshFeeRateIfStale, traitsOf } from "./data";
+import { driverFor, type FlashSaleDriver } from "./driver";
 import { healPromoHold, setReservedCounted, writeChannelReserved } from "./reserved";
-import { isDue, planProduct, SYNTHETIC_SLOT_PREFIX, upcomingSessions, type CampaignSchedule, type DueSession, type ProductPlan, type SlotLike } from "./rules";
+import {
+  freeSlots,
+  isDue,
+  planProduct,
+  SYNTHETIC_SLOT_PREFIX,
+  upcomingSessions,
+  type CampaignSchedule,
+  type DueSession,
+  type PlatformTraits,
+  type ProductPlan,
+  type SlotLike,
+} from "./rules";
 import { upcomingSlots } from "./slots";
 
 export type FlashSaleMode = "live" | "shadow";
@@ -49,7 +64,10 @@ export interface SessionPayload {
       variantName: string | null;
       listPrice: number;
       promoPrice: number;
+      /** Số lượng đưa vào đợt; 0 khi `unlimited`. */
       promoStock: number;
+      /** Không giới hạn số bán (chỉ sàn cho bỏ trống số lượng). Vắng = có giới hạn. */
+      unlimited?: boolean;
       profit: number | null;
       state: LeafState;
       reason?: string;
@@ -121,11 +139,6 @@ export function nextRunTime(now: Date, upcoming: { createAt: Date }[], activeEnd
   return new Date(Math.min(...marks));
 }
 
-/** Lỗi do NỘI DUNG lệnh / tình trạng gian (thử lại cũng vậy) — khác lỗi tạm (mạng, 429, token) thì thử lại. */
-function isBusinessError(err: unknown): boolean {
-  return /error_param|error_data|shop_flash_sale_|marketing_error|error_api_permission|error_shop/i.test(short(err));
-}
-
 function okLeafIds(session: Pick<FlashSaleSession, "payload">): string[] {
   const p = session.payload as unknown as SessionPayload | null;
   return (p?.products ?? []).flatMap((x) => x.leaves.filter((l) => l.state === "ok").map((l) => l.externalId));
@@ -157,7 +170,7 @@ async function refreshReserved(
   let pending = rows;
   for (const wait of waits) {
     await sleep(wait);
-    const read = await driver.readStock(channel, pending.map((r) => r.externalId!));
+    const read = await driver.readStock!(channel, pending.map((r) => r.externalId!));
     for (const [id, v] of read) stock.set(id, v.reserved);
     pending = pending.filter((r) => stock.has(r.externalId!) && !moved(r.channelReservedStock, stock.get(r.externalId!)!));
     if (pending.length === 0) break;
@@ -222,7 +235,16 @@ function buildPayload(plans: ProductPlan[]): SessionPayload {
         name: p.name,
         leaves: p.leaves
           .filter((l) => l.ok)
-          .map((l) => ({ externalId: l.externalId, variantName: l.variantName, listPrice: l.listPrice, promoPrice: l.promoPrice, promoStock: l.promoStock, profit: l.profit, state: "ok" as LeafState })),
+          .map((l) => ({
+            externalId: l.externalId,
+            variantName: l.variantName,
+            listPrice: l.listPrice,
+            promoPrice: l.promoPrice,
+            promoStock: l.promoStock,
+            ...(l.unlimited ? { unlimited: true } : {}),
+            profit: l.profit,
+            state: "ok" as LeafState,
+          })),
       })),
     skipped: plans.filter((p) => !p.inSession).map((p) => ({ itemId: p.itemId, name: p.name, reason: p.reason ?? "Không đủ điều kiện" })),
   };
@@ -251,6 +273,9 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
   const { channel, ...row0 } = found;
   const mode = deps.mode ?? flashSaleMode();
   const driver = deps.driver !== undefined ? deps.driver : driverFor(channel.channelName);
+  const traits = traitsOf(channel);
+  /** Sàn có cắt riêng tồn cho đợt không — không thì mọi bước về "phần sàn giữ" đều bỏ. */
+  const holdsStock = traits?.holdsStock ?? false;
   const live = mode === "live" && driver !== null;
   const source = `Flash Sale tự động — ${channel.shopName}`;
   const offset = spreadOffsetMs(channelId);
@@ -272,7 +297,7 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
   try {
     const campaigns = (await prisma.flashSaleCampaign.findMany({ where: { channelId } })).map(scheduleOf);
     const enabledIds = new Set(campaigns.filter((c) => c.enabled).map((c) => c.id));
-    const gateOpen = channel.status === "ACTIVE" && !channel.hibernatedAt && FLASH_SALE_PLATFORMS.includes(channel.channelName);
+    const gateOpen = channel.status === "ACTIVE" && !channel.hibernatedAt && traits !== null;
 
     // 1. Đợt đã hết khung.
     const ended = await prisma.flashSaleSession.findMany({ where: { channelId, status: { in: ["CREATED", "SHADOW"] }, endAt: { lte: now } } });
@@ -334,10 +359,10 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
     // Gian có tính phần sàn giữ vào "Đang giữ" khi còn chiến dịch bật hoặc còn đợt của Hubsell trên sàn.
     const running = await prisma.flashSaleSession.findMany({ where: { channelId, status: "CREATED", endAt: { gt: now } }, select: { endAt: true } });
     const active = gateOpen && enabledIds.size > 0;
-    if (active || running.length > 0) await setReservedCounted(channel.userId, channelId, true, source);
+    if (holdsStock && (active || running.length > 0)) await setReservedCounted(channel.userId, channelId, true, source);
 
     // 3. Lưới đỡ + đọc lại phần sàn giữ cho những lá vừa có biến động, TRƯỚC khi tính đợt mới.
-    if (live) {
+    if (live && holdsStock) {
       try {
         (await releaseOversold(channel, driver!, now)).forEach((id) => touched.add(id));
         if (touched.size > 0) await refreshReserved(channel, driver!, [...touched], source, "down", reservedWaits);
@@ -347,7 +372,7 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
       }
     }
 
-    if (!active) {
+    if (!active || !traits) {
       if (running.length === 0 && !retry) await setReservedCounted(channel.userId, channelId, false, source);
       return await finish("off", running.length > 0 || retry ? nextRunTime(now, [], running.map((r) => r.endAt), retry) : null);
     }
@@ -355,10 +380,12 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
     // 4. Chiến dịch tới lúc đưa lên sàn.
     const row = await refreshFeeRateIfStale(row0, now);
     const feeRate = feeRateOf(channel, row);
-    const canAskPlatform = driver !== null && Boolean(channel.refreshToken);
+    const askPlatform = driver?.slots && channel.refreshToken ? (from: number, to: number) => driver.slots!(channel, from, to) : undefined;
     const slotSource = deps.slots
       ? { slots: deps.slots, synthetic: false }
-      : await upcomingSlots(channel.channelName, now, canAskPlatform ? (from, to) => driver!.slots(channel, from, to) : undefined);
+      : traits.slotMode === "free"
+        ? { slots: freeSlots(campaigns, now), synthetic: false }
+        : await upcomingSlots(channel.channelName, now, askPlatform);
     const plan: DueSession<(typeof campaigns)[number]>[] = upcomingSessions(campaigns, slotSource.slots, now, offset);
     const due = plan.filter((p) => isDue(p, now));
     const have = new Set(
@@ -369,7 +396,7 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
 
     for (const { campaign, slot } of due) {
       if (have.has(slot.timeslotId)) continue;
-      const outcome = await openSession({ channel, campaign: campaign.row, slot, feeRate, live, synthetic: slotSource.synthetic, driver, source, reservedWaits });
+      const outcome = await openSession({ channel, campaign: campaign.row, slot, feeRate, traits, live, synthetic: slotSource.synthetic, driver, source, reservedWaits });
       if (outcome.kind === "created") created++;
       else if (outcome.kind === "skipped") skipped++;
       else {
@@ -382,7 +409,7 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
     }
 
     // 5. Soát số dẫn xuất, dọn nhật ký cũ, hẹn lượt kế.
-    await healPromoHold(channel.userId, channelId, source);
+    if (holdsStock) await healPromoHold(channel.userId, channelId, source);
     await prisma.flashSaleSession.deleteMany({ where: { channelId, startAt: { lt: new Date(now.getTime() - KEEP_SESSIONS_MS) } } });
     const ends = (await prisma.flashSaleSession.findMany({ where: { channelId, status: { in: ["CREATED", "SHADOW"] }, endAt: { gt: now } }, select: { endAt: true } })).map((s) => s.endAt);
     const status: RunResult["status"] = error ? (created > 0 ? "partial" : "failed") : created === 0 && skipped > 0 ? "skipped" : live ? "ok" : "shadow";
@@ -411,6 +438,7 @@ async function openSession(a: {
   campaign: FlashSaleCampaign;
   slot: SlotLike;
   feeRate: number;
+  traits: PlatformTraits;
   live: boolean;
   synthetic: boolean;
   driver: FlashSaleDriver | null;
@@ -419,7 +447,7 @@ async function openSession(a: {
 }): Promise<Outcome> {
   const { channel, campaign, slot } = a;
   const products = await loadProducts(channel, await campaignDrafts(campaign.id));
-  const plans = products.map((p) => planProduct(p, a.feeRate));
+  const plans = products.map((p) => planProduct(p, a.feeRate, a.traits));
   const payload = buildPayload(plans);
   const base = {
     channelId: channel.id,
@@ -446,8 +474,12 @@ async function openSession(a: {
   try {
     const res = await a.driver!.create(
       channel,
-      slot.timeslotId,
-      payload.products.map((p) => ({ itemId: p.itemId, purchaseLimit: campaign.purchaseLimit, leaves: p.leaves.map((l) => ({ externalId: l.externalId, price: l.promoPrice, stock: l.promoStock })) }))
+      { timeslotId: slot.timeslotId, startAt: slot.startAt, endAt: slot.endAt, name: campaign.name },
+      payload.products.map((p) => ({
+        itemId: p.itemId,
+        purchaseLimit: campaign.purchaseLimit,
+        leaves: p.leaves.map((l) => ({ externalId: l.externalId, price: l.promoPrice, stock: l.unlimited ? null : l.promoStock })),
+      }))
     );
     const rejected = new Map(res.failed.map((f) => [f.externalId, f.reason]));
     // Sàn từ chối ở cấp sản phẩm (không kèm mã lá) → mọi lá của sản phẩm đó coi như bị từ chối.
@@ -461,28 +493,34 @@ async function openSession(a: {
       }
     }
     const okIds = payload.products.flatMap((p) => p.leaves.filter((l) => l.state === "ok").map((l) => l.externalId));
+    // Đếm theo PHÂN LOẠI (màn hình ghi "n phân loại bị sàn từ chối"): sàn từ chối một sản phẩm là mọi lá của nó.
+    const rejectedCount = payload.products.reduce((n, p) => n + p.leaves.filter((l) => l.state === "rejected").length, 0);
     if (okIds.length === 0) {
       await a.driver!.cancel(channel, res.platformId).catch(() => {});
       const why = `Sàn từ chối mọi phân loại: ${res.failed[0]?.reason ?? "không nêu lý do"}`.slice(0, 300);
-      await prisma.flashSaleSession.create({ data: { ...base, status: "FAILED", leafCount: 0, failedCount: res.failed.length, reason: why, payload: jsonOf(payload) } });
+      await prisma.flashSaleSession.create({ data: { ...base, status: "FAILED", leafCount: 0, failedCount: rejectedCount, reason: why, payload: jsonOf(payload) } });
       return { kind: "failed", error: why };
     }
     await prisma.flashSaleSession.create({
-      data: { ...base, status: "CREATED", platformId: res.platformId, leafCount: okIds.length, failedCount: res.failed.length, payload: jsonOf(payload) },
+      data: { ...base, status: "CREATED", platformId: res.platformId, leafCount: okIds.length, failedCount: rejectedCount, payload: jsonOf(payload) },
     });
     // Sàn vừa cắt tồn khuyến mãi ra khỏi tồn bán thường → đọc lại để Tổng kho + các gian khác biết.
-    await refreshReserved(channel, a.driver!, okIds, a.source, "up", a.reservedWaits).catch((e) =>
-      console.warn(`[Flash-sale] gian ${channel.id}: đã tạo đợt nhưng chưa đọc được phần sàn giữ: ${short(e)}`)
-    );
+    if (a.traits.holdsStock) {
+      await refreshReserved(channel, a.driver!, okIds, a.source, "up", a.reservedWaits).catch((e) =>
+        console.warn(`[Flash-sale] gian ${channel.id}: đã tạo đợt nhưng chưa đọc được phần sàn giữ: ${short(e)}`)
+      );
+    }
     return { kind: "created" };
   } catch (err) {
-    if (isSlotTaken(err)) {
+    // Cổng gọi sàn bảo "chưa gọi được, quay lại sau" luôn là lỗi tạm, bất kể sàn nào.
+    const kind = isGatewayDefer(err) ? "transient" : a.driver!.errorKind(err);
+    if (kind === "slot_taken") {
       await prisma.flashSaleSession.create({
         data: { ...base, status: "SKIPPED", productCount: 0, leafCount: 0, reason: "Khung này đã có đợt Flash Sale bạn tạo trên Kênh người bán — Hubsell không đụng vào", payload: Prisma.JsonNull },
       });
       return { kind: "skipped" };
     }
-    if (!isGatewayDefer(err) && isBusinessError(err)) {
+    if (kind === "business") {
       await prisma.flashSaleSession.create({ data: { ...base, status: "FAILED", leafCount: 0, reason: short(err), payload: jsonOf(payload) } });
       return { kind: "failed", error: short(err) };
     }

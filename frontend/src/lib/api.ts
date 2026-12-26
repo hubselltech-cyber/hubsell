@@ -12041,9 +12041,26 @@ export interface FlashSaleChannelRow {
   /** Sàn đã chạy được tính năng. false thì `note` nói rõ vì sao chưa. */
   supported: boolean;
   note: string | null;
+  /** Gian TikTok ủy quyền trước khi app có quyền tạo khuyến mãi (25/12/2026): phải Kết nối lại mới dùng được. */
+  needsReauth: boolean;
   hibernated: boolean;
   campaignCount: number;
   enabledCount: number;
+}
+
+/**
+ * Những điểm màn hình phải vẽ khác theo sàn (máy chủ: services/flash-sale/rules.ts › PLATFORM_TRAITS).
+ * Màn hình đọc từ đây, không rẽ nhánh theo tên sàn.
+ */
+export interface FlashSaleTraits {
+  /** "platform": khung giờ do sàn định, chỉ được chọn (Shopee). "free": shop tự đặt giờ (TikTok). */
+  slotMode: "platform" | "free";
+  /** Sàn cắt riêng tồn cho đợt từ lúc đợt được tạo. */
+  holdsStock: boolean;
+  /** Ô số lượng được bỏ trống = không giới hạn số bán ở giá Flash Sale. */
+  stockLimitOptional: boolean;
+  /** Tính được số đơn / doanh thu / lãi của từng đợt (sàn có ghi mã đợt trên đơn). */
+  sessionResults: boolean;
 }
 
 /** Bộ khung giờ của sàn theo kiểu ngày. Khung tính bằng phút trong ngày, giờ Việt Nam (1440 = 24:00). */
@@ -12095,17 +12112,28 @@ export interface FlashSaleSessionRow {
   leafCount: number;
   failedCount: number;
   reason: string | null;
-  /** null = đợt chưa từng lên sàn (chạy thử / bỏ khung / lỗi). */
+  /** null = đợt chưa từng lên sàn (chạy thử / bỏ khung / lỗi), hoặc sàn không cho biết đơn nào thuộc đợt. */
   result: FlashSaleSessionResult | null;
 }
 
 export interface FlashSaleChannelDetail {
   mode: FlashSaleMode;
-  channel: { id: string; shopName: string; channelName: ChannelName; supported: boolean; note: string | null };
+  channel: { id: string; shopName: string; channelName: ChannelName; supported: boolean; note: string | null; needsReauth: boolean };
   fee: { rate: number; source: "settled" | "default" };
-  limits: { productsPerCampaign: number; campaignsPerChannel: number; nameMax: number; leadMinutesOptions: number[]; leadMinutesDefault: number };
+  limits: {
+    productsPerCampaign: number;
+    campaignsPerChannel: number;
+    nameMax: number;
+    leadMinutesOptions: number[];
+    leadMinutesDefault: number;
+    discountMinPercent: number;
+    discountMaxPercent: number;
+    promoStockMax: number;
+    purchaseLimitMax: number;
+  };
+  traits: FlashSaleTraits;
   seesCost: boolean;
-  /** synthetic = khung DỰ KIẾN (chưa hỏi được sàn). */
+  /** synthetic = khung DỰ KIẾN (chưa hỏi được sàn). Sàn cho shop tự đặt giờ thì `patterns` rỗng. */
   slots: { synthetic: boolean; patterns: FlashSaleSlotPattern[] };
   lastRun: { at: string | null; status: string | null; error: string | null };
   campaigns: FlashSaleCampaignRow[];
@@ -12117,6 +12145,7 @@ export interface FlashSaleProductDraft {
   itemId: string;
   discountMode: FlashSaleDiscountMode;
   discountValue: number;
+  /** Số lượng mỗi phân loại; 0 = không giới hạn (chỉ ở sàn có `traits.stockLimitOptional`). */
   promoStock: number;
   allowLoss: boolean;
   /** Chỉ các phân loại khách ghi đè riêng. */
@@ -12130,7 +12159,10 @@ export interface FlashSaleLeafPlan {
   listPrice: number;
   promoPrice: number;
   discountPercent: number;
+  /** Số lượng đưa vào đợt; 0 khi `unlimited`. */
   promoStock: number;
+  /** Không giới hạn số bán ở giá Flash Sale. */
+  unlimited: boolean;
   /** Số còn bán được lúc tính. */
   available: number;
   /** null = người xem không có quyền tài chính. */
@@ -12209,8 +12241,10 @@ export interface FlashSaleSessionDetail extends Omit<FlashSaleSessionRow, "campa
       listPrice: number;
       promoPrice: number;
       promoStock: number;
+      /** Không giới hạn số bán; vắng = có giới hạn `promoStock`. */
+      unlimited?: boolean;
       profit: number | null;
-      /** Số cái đã bán trong đợt (không tính đơn hủy / hoàn); null = đợt chưa lên sàn. */
+      /** Số cái đã bán trong đợt (không tính đơn hủy / hoàn); null = đợt chưa lên sàn hoặc sàn không cho biết. */
       sold: number | null;
       state: "ok" | "rejected" | "released";
       reason?: string;

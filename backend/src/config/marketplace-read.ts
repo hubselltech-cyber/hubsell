@@ -161,6 +161,12 @@ export const RATE_LIMITS: {
     // Khóa gian × endpoint vẫn tồn tại cho mọi endpoint Ads: 429 → lùi đúng khóa ấy 60 s × 2^n (A2), xung chạy tiếp từ bước dở.
     // Env > 0 để bật chặn trước khi CÓ số đo (đơn vị lệnh/phút/gian/endpoint, cần burst đủ cho một bước nhiều trang).
     "SHOPEE /api/v2/ads/": { perSec: envNum("GATEWAY_SHOPEE_ADS_SHOP_PER_MIN", 0, -1) / 60, burst: 1 },
+    // Tạo flash sale tự động trên TikTok (26/12/2026, docs/FLASH-SALE-TU-DONG.md): nhóm lệnh Promotion (tạo đợt, thêm /
+    // gỡ sản phẩm, dừng đợt). TikTok giới hạn theo App × gian nên không có trần chung cả app để giữ như Shopee; khóa
+    // gian × nhóm lệnh này để khi sàn báo quá tải thì CHỈ nhóm lệnh khuyến mãi của gian đó lùi (luật A2), đồng bộ đơn
+    // và đẩy tồn của gian không bị kéo theo. 2 lệnh / giây, dồn 4 là SỐ TỰ CHỌN trong khoảng TikTok gợi ý cho lệnh ghi
+    // (1–3 lệnh / giây mỗi cặp App × gian); một đợt gồm 1 lệnh tạo + 1 lệnh thêm sản phẩm, tệ nhất thêm 30 lệnh từng sản phẩm.
+    "TIKTOK /promotion/": { perSec: envNum("GATEWAY_TIKTOK_PROMOTION_PER_SEC", 2), burst: 4 },
   },
 };
 

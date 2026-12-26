@@ -16,6 +16,10 @@ import { cn } from "@/lib/utils";
  * NHẬT KÝ ĐỢT — mỗi dòng là một lần một chiến dịch được đưa lên sàn (một khung giờ của một ngày): Hubsell
  * đã tạo gì, sàn từ chối gì và vì sao. Chi tiết một đợt (từng phân loại) chỉ tải khi bấm vào dòng. Lý do
  * sàn từ chối nằm ở ĐÚNG phân loại bị từ chối.
+ *
+ * Bốn cột kết quả (Đơn, Đã bán, Doanh thu, Lãi ước tính) chỉ có ở sàn ghi mã đợt trên đơn
+ * (`data.traits.sessionResults`). Sàn không ghi (TikTok) thì ẨN bốn cột và nói rõ một dòng, không để gạch
+ * trống làm khách tưởng đợt không ra đơn.
  */
 
 const LEAF_STATE: Record<string, { label: string; className: string }> = {
@@ -26,6 +30,8 @@ const LEAF_STATE: Record<string, { label: string; className: string }> = {
 
 export function FlashSaleSessions({ data, now }: { data: FlashSaleChannelDetail; /** Mốc "bây giờ" lấy lúc tải dữ liệu. */ now: number }) {
   const campaignName = new Map(data.campaigns.map((c) => [c.id, c.name]));
+  const showResults = data.traits.sessionResults;
+  const seesProfit = showResults && data.seesCost;
   const enabledIds = new Set(data.campaigns.filter((c) => c.enabled).map((c) => c.id));
   const [openId, setOpenId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Record<string, FlashSaleSessionDetail>>({});
@@ -53,24 +59,33 @@ export function FlashSaleSessions({ data, now }: { data: FlashSaleChannelDetail;
 
   return (
     <Card className="gap-0 overflow-hidden p-0">
-      <h2 className="border-b px-4 py-3 text-sm font-semibold text-slate-900">Đợt gần đây</h2>
+      <div className="border-b px-4 py-3">
+        <h2 className="text-sm font-semibold text-slate-900">Đợt gần đây</h2>
+        {!showResults && (
+          <p className={cn(TEXT_SUB, "mt-0.5")}>Sàn này không ghi mã đợt trên đơn hàng nên Hubsell chưa tính được số đơn và lãi của từng đợt.</p>
+        )}
+      </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px] text-sm">
+        <table className={cn("w-full text-sm", showResults ? "min-w-[860px]" : "min-w-[560px]")}>
           <thead>
             <tr className={cn(TEXT_TABLE_HEAD, "border-b text-left whitespace-nowrap")}>
               <th className="sticky left-0 z-10 bg-card py-2.5 pr-3 pl-4 font-medium">Khung giờ</th>
               <th className="px-3 py-2.5 font-medium">Chiến dịch</th>
               <th className="px-3 py-2.5 font-medium">Trạng thái</th>
-              <th className="px-3 py-2.5 text-right font-medium" title="Mọi đơn có sản phẩm mua trong đợt, kể cả đơn về sau bị hủy hoặc hoàn">
-                Đơn
-              </th>
-              <th className="px-3 py-2.5 text-right font-medium" title="Số cái của các đơn không hủy, không hoàn">
-                Đã bán
-              </th>
-              <th className="px-3 py-2.5 text-right font-medium" title="Số cái × giá bán trong đợt, không tính đơn hủy hoặc hoàn">
-                Doanh thu
-              </th>
-              {data.seesCost && (
+              {showResults && (
+                <>
+                  <th className="px-3 py-2.5 text-right font-medium" title="Mọi đơn có sản phẩm mua trong đợt, kể cả đơn về sau bị hủy hoặc hoàn">
+                    Đơn
+                  </th>
+                  <th className="px-3 py-2.5 text-right font-medium" title="Số cái của các đơn không hủy, không hoàn">
+                    Đã bán
+                  </th>
+                  <th className="px-3 py-2.5 text-right font-medium" title="Số cái × giá bán trong đợt, không tính đơn hủy hoặc hoàn">
+                    Doanh thu
+                  </th>
+                </>
+              )}
+              {seesProfit && (
                 <th className="px-3 py-2.5 text-right font-medium" title="Doanh thu trừ phí sàn và giá vốn. Chưa trừ mã giảm giá, phí vận chuyển, quảng cáo.">
                   Lãi ước tính
                 </th>
@@ -98,7 +113,7 @@ export function FlashSaleSessions({ data, now }: { data: FlashSaleChannelDetail;
                         </span>
                       </span>
                     </td>
-                    <td className="max-w-[10rem] truncate px-3 py-3 text-slate-900" title={s.campaignId ? campaignName.get(s.campaignId) : undefined}>
+                    <td className={cn("truncate px-3 py-3 text-slate-900", showResults ? "max-w-[10rem]" : "max-w-[20rem]")} title={s.campaignId ? campaignName.get(s.campaignId) : undefined}>
                       {s.campaignId ? (campaignName.get(s.campaignId) ?? "—") : <span className="text-muted-foreground">đã xóa</span>}
                     </td>
                     <td className="px-3 py-3">
@@ -106,7 +121,7 @@ export function FlashSaleSessions({ data, now }: { data: FlashSaleChannelDetail;
                         {tone.label}
                       </span>
                     </td>
-                    <ResultCells r={s.result} seesCost={data.seesCost} />
+                    {showResults && <ResultCells r={s.result} seesCost={data.seesCost} />}
                     <td className="min-w-[11rem] py-3 pr-4 pl-3 text-slate-900">
                       <span className="block tabular-nums">
                         {formatNumber(s.productCount)} sản phẩm · {formatNumber(s.leafCount)} phân loại
@@ -117,7 +132,7 @@ export function FlashSaleSessions({ data, now }: { data: FlashSaleChannelDetail;
                   </tr>
                   {open && (
                     <tr className="bg-slate-50/60">
-                      <td colSpan={data.seesCost ? 8 : 7} className="px-4 py-3">
+                      <td colSpan={4 + (showResults ? 3 : 0) + (seesProfit ? 1 : 0)} className="px-4 py-3">
                         {loading === s.id || !d ? (
                           <span className="flex items-center gap-2 text-muted-foreground">
                             <Loader2 className="size-4 animate-spin" /> Đang tải…
@@ -203,9 +218,18 @@ function SessionDetail({ d, seesCost }: { d: FlashSaleSessionDetail; seesCost: b
                     <span className="text-muted-foreground">{formatNumber(l.listPrice)} → </span>
                     <Money value={l.promoPrice} />
                   </span>
-                  <span className="tabular-nums whitespace-nowrap text-slate-900" title={l.sold === null ? "Số lượng đặt cho đợt" : "Đã bán trong đợt (không tính đơn hủy hoặc hoàn) / số lượng đặt cho đợt"}>
+                  <span
+                    className="tabular-nums whitespace-nowrap text-slate-900"
+                    title={l.unlimited ? "Không giới hạn số bán ở giá Flash Sale" : l.sold === null ? "Số lượng đặt cho đợt" : "Đã bán trong đợt (không tính đơn hủy hoặc hoàn) / số lượng đặt cho đợt"}
+                  >
                     {/* Phân loại sàn từ chối / đã gỡ mà không bán cái nào: chỉ nêu số đặt, không ghi "bán 0". */}
-                    {l.sold === null || (l.state !== "ok" && l.sold === 0) ? `${formatNumber(l.promoStock)} cái` : `bán ${formatNumber(l.sold)} / ${formatNumber(l.promoStock)}`}
+                    {l.unlimited
+                      ? l.sold === null || (l.state !== "ok" && l.sold === 0)
+                        ? "không giới hạn"
+                        : `bán ${formatNumber(l.sold)}`
+                      : l.sold === null || (l.state !== "ok" && l.sold === 0)
+                        ? `${formatNumber(l.promoStock)} cái`
+                        : `bán ${formatNumber(l.sold)} / ${formatNumber(l.promoStock)}`}
                   </span>
                   <span className="text-right tabular-nums sm:text-left">
                     {seesCost && l.profit !== null ? (

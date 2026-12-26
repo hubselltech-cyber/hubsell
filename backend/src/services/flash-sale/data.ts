@@ -14,21 +14,24 @@ import { prisma } from "../../lib/prisma";
 import { effectiveSkuCost } from "../../lib/cost-price";
 import { availableToPush, getSafetyStockDefault, stockSyncOn } from "../../integrations/inventory-push";
 import { PLATFORM_FEE_RATE } from "../../marketplace/mockMarketplace";
-import { type DiscountMode, type LeafInput, type ProductInput } from "./rules";
+import { platformTraits, type DiscountMode, type LeafInput, type PlatformTraits, type ProductInput } from "./rules";
 
-/** Sàn đã chạy được tính năng. TikTok / Lazada chưa mở: khách thấy câu ở PLATFORM_NOTE. */
-export const FLASH_SALE_PLATFORMS: ChannelName[] = [ChannelName.SHOPEE];
+/** Luật Flash Sale của sàn mà gian thuộc về (rules.ts › PLATFORM_TRAITS); null = sàn chưa chạy được tính năng. */
+export function traitsOf(channel: Pick<Channel, "channelName">): PlatformTraits | null {
+  return platformTraits(channel.channelName);
+}
 
 /**
  * Câu hiện cho khách ở sàn chưa bật được. Anh Trung 24/12/2026 (xem bản production): "cứ nói là Sắp ra mắt
  * là được rồi" — KHÔNG nêu lý do kỹ thuật cho khách. Lý do thật, để người làm biết:
- *   TikTok  cần scope Promotion Modify trên Partner Center, bật xong gian phải kết nối lại.
  *   Lazada  chưa gọi thử lệnh tạo Flash Sale nào trên gian thật.
  */
 export const PLATFORM_NOTE: Partial<Record<ChannelName, string>> = {
-  [ChannelName.TIKTOK]: "Sắp ra mắt",
   [ChannelName.LAZADA]: "Sắp ra mắt",
 };
+
+/** Câu báo gian TikTok ủy quyền trước khi app có quyền khuyến mãi (integrations/tiktok/scopes.ts). */
+export const REAUTH_NOTE = "Gian này kết nối với Hubsell trước khi TikTok cấp quyền tạo khuyến mãi. Kết nối lại gian (khoảng một phút, không mất đơn hay cài đặt) để dùng Flash Sale tự động.";
 
 /** id sản phẩm sàn hợp lệ: chỉ chữ số (Shopee / TikTok / Lazada đều là số) — chặn ký tự lọt vào câu tra. */
 export const ITEM_ID_RE = /^\d{3,24}$/;

@@ -6,6 +6,18 @@
 
 ---
 
+## Phiên 26/12 (sáng) — Flash Sale tự động: phần TikTok dựng xong ở LOCAL (chưa commit, chưa lên production)
+
+Hiện trạng: `docs/FLASH-SALE-TU-DONG.md` mục 7c. Tham số từng lệnh TikTok: `docs/FLASH-SALE-TU-DONG-KHAO-SAT.md` mục 3.
+
+- ~10:40 anh hỏi TikTok cấp quyền nâng cấp Flash Sale chưa → mở Partner Center: "Sửa đổi khuyến mãi" (`seller.promotion.write`) đang bật, 13 quyền hoạt động, 0 chờ xét. Gian ủy quyền trước 16:34 ngày 25/12 chưa có quyền mới.
+- **Anh: "Làm trên local trước em nhé. Shop nào muốn tính năng thì ủy quyền lại thì để họ tự ủy quyền lại" · "tiêu chuẩn làm cũng phải chất lượng cực cao giống như em đã làm với shopee".**
+- Đọc lại tài liệu 6 lệnh Promotion của TikTok (26/12) rồi dựng: bảng luật riêng từng sàn `rules.ts › PLATFORM_TRAITS` (mọi nơi đọc chung, không rẽ theo tên sàn); tách `driver.ts` thành giao diện + `shopee-driver.ts` + `tiktok-driver.ts`; lớp gọi lệnh `integrations/tiktok/promotion-api.ts` qua cổng gọi sàn với khóa gian × nhóm lệnh; mốc quyền `tiktokNeedsReauthForPromotion`; màn web có ô đặt giờ, số lượng bỏ trống = không giới hạn, hộp Kết nối lại một nút. Không thêm bảng / cột / migration.
+- TikTok khác Shopee: shop tự đặt giờ; sàn không giữ tồn; sàn từ chối theo sản phẩm (lô lỗi thì gửi lại từng sản phẩm); một sản phẩm không nằm trong hai chiến dịch chồng giờ (chặn lúc lưu); chưa có kết quả từng đợt (đơn Việt Nam không mang mã đợt).
+- Đã kiểm (11:22 26/12/2026): 87 bài test Flash Sale + TikTok đạt (42 mới), cùng cổng gọi sàn / đẩy tồn / rào cấu trúc là 13 tệp 195 bài; kiểm kiểu backend + web, `npm run build` backend, eslint sạch; nhìn + bấm màn thật ở local (1440, 1280, 375, 320, sáng + tối), tab Shopee vẫn như cũ.
+- **CHƯA:** commit / push; gọi lệnh ghi TikTok trên gian thật (9 điểm phải đo ở docs 7c — đáng lo nhất: mã 17029022 áp theo khoảng giờ hay theo trạng thái đợt, và trần `quantity_limit`); bấm nút Kết nối lại tới trang TikTok thật; kết quả từng đợt cho TikTok.
+- ⏳ Anh: xem bản local; cho commit + push hay chưa; Kết nối lại gian and.not.or để đo trên gian nhà; ba số tự chọn (30 sản phẩm / chiến dịch, số lượng mặc định bỏ trống, bước giờ 5 phút).
+
 ## Phiên 25/12 (tối) — Tính giá bán: bản chỉnh giao diện (anh chê "hơi phẳng")
 
 - Anh xem bản production hỏi "Nhìn giao diện này có hơi phẳng không em?" → em nhận xét gốc là thiếu thứ bậc giữa ô nhập và kết quả → anh: "Dựng thử ở local".

@@ -8,7 +8,7 @@ import { prisma } from "../../../lib/prisma";
 import { availableNet, channelPushValue } from "../../../integrations/inventory-push";
 import { createStockFixture, setStockSettings, type StockFixture } from "../../../integrations/__tests__/fixtures";
 import { CampaignInputError, copyCampaign, deleteCampaign, ensureChannelRow, saveCampaign, setCampaignEnabled } from "../campaigns";
-import type { FlashSaleDriver, LeafStock, SessionProductInput } from "../driver";
+import type { FlashSaleDriver, LeafStock, SessionProductInput, SessionSpec } from "../driver";
 import { runFlashSaleForChannel, spreadOffsetMs, type SessionPayload } from "../run";
 
 const NOW = new Date("2026-12-23T03:00:00Z"); // 10:00 giờ Việt Nam
@@ -29,12 +29,12 @@ function fakePlatform() {
   let failNext: string | null = null;
   let seq = 0;
   const reservedOf = (externalId: string) =>
-    [...sessions.values()].reduce((n, s) => n + s.products.flatMap((p) => p.leaves).filter((l) => l.externalId === externalId).reduce((a, l) => a + l.stock, 0), 0);
+    [...sessions.values()].reduce((n, s) => n + s.products.flatMap((p) => p.leaves).filter((l) => l.externalId === externalId).reduce((a, l) => a + (l.stock ?? 0), 0), 0);
   const driver: FlashSaleDriver = {
     async slots() {
       return SLOTS;
     },
-    async create(_c: Channel, timeslotId: string, products: SessionProductInput[]) {
+    async create(_c: Channel, { timeslotId }: SessionSpec, products: SessionProductInput[]) {
       calls.create++;
       if (failNext) {
         const e = failNext;
@@ -63,13 +63,14 @@ function fakePlatform() {
     async readStock(_c: Channel, externalIds: string[]) {
       return new Map<string, LeafStock>(externalIds.map((id) => [id, { sellerStock: null, reserved: reservedOf(id) }]));
     },
+    errorKind: (err) => (/shop_flash_sale_already_exist/.test(String(err)) ? "slot_taken" : /error_param/.test(String(err)) ? "business" : "transient"),
   };
   return { driver, sessions, taken, calls, reservedOf, failNextWith: (m: string) => (failNext = m) };
 }
 
 describe("Tạo flash sale tự động — chiến dịch một khung giờ", () => {
   let fx: StockFixture;
-  let channel: { id: string; userId: string };
+  let channel: { id: string; userId: string; channelName: ChannelName };
   let otherChannelId: string;
   let productId: string;
   let campaignId: string;
@@ -96,7 +97,7 @@ describe("Tạo flash sale tự động — chiến dịch một khung giờ", (
 
   beforeAll(async () => {
     fx = await createStockFixture("flash-sale");
-    channel = { id: fx.channelId, userId: fx.userId };
+    channel = { id: fx.channelId, userId: fx.userId, channelName: ChannelName.SHOPEE };
     await setStockSettings(fx.userId, { stockModel: "ON_HAND" });
     await prisma.channel.update({ where: { id: fx.channelId }, data: { stockSyncEnabled: true } });
     const other = await prisma.channel.create({
@@ -297,7 +298,7 @@ describe("Tạo flash sale tự động — chiến dịch một khung giờ", (
     const slow: FlashSaleDriver = {
       ...p.driver,
       readStock: async (c, ids) =>
-        ++reads === 1 ? new Map<string, LeafStock>(ids.map((id) => [id, { sellerStock: null, reserved: id === LEAF ? 10 : 8 }])) : p.driver.readStock(c, ids),
+        ++reads === 1 ? new Map<string, LeafStock>(ids.map((id) => [id, { sellerStock: null, reserved: id === LEAF ? 10 : 8 }])) : p.driver.readStock!(c, ids),
     };
     await runFlashSaleForChannel(channel.id, new Date(createAt().getTime() + 90_000), { driver: slow, mode: "live", reservedWaitsMs: [0, 0, 0], slots: SLOTS });
     expect(reads).toBe(2);
@@ -306,7 +307,7 @@ describe("Tạo flash sale tự động — chiến dịch một khung giờ", (
 
   it("SAO CHÉP sang khung khác: mỗi khung một chiến dịch riêng cùng sản phẩm + giá; khung đã có thì bỏ qua", async () => {
     await reset();
-    const r = await copyCampaign(channel.id, campaignId, [{ startMin: 1260, endMin: 1440 }, { startMin: 720, endMin: 900 }], NOW);
+    const r = await copyCampaign(channel, campaignId, [{ startMin: 1260, endMin: 1440 }, { startMin: 720, endMin: 900 }], NOW);
     expect(r).toEqual({ created: 1, skipped: 1 });
     const copy = await prisma.flashSaleCampaign.findFirstOrThrow({ where: { channelId: channel.id, slotStartMin: 1260 }, include: { products: true } });
     expect(copy).toMatchObject({ name: "Flash Sale 21:00–24:00", repeatDaily: true, leadMinutes: 10 });

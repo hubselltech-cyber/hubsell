@@ -5,8 +5,9 @@ import { AlertTriangle, ChevronRight, Copy, Loader2, Plus, Save, Trash2, X } fro
 import { toast } from "sonner";
 
 import { AddProductsDialog, Thumb } from "@/components/operations/flash-sale/add-products-dialog";
-import { defaultCampaignName, shortDate, slotKey, slotLabel } from "@/components/operations/flash-sale/shared";
+import { defaultCampaignName, shortDate, slotKey, slotLabel, vnDateKey } from "@/components/operations/flash-sale/shared";
 import { SlotPicker } from "@/components/operations/flash-sale/slot-picker";
+import { defaultTimeRange, TimeRangePicker } from "@/components/operations/flash-sale/time-range-picker";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { CurrencyInput } from "@/components/ui/currency-input";
@@ -37,13 +38,21 @@ import { cn } from "@/lib/utils";
  * Một chiến dịch = MỘT khung giờ. Giảm theo % hoặc theo số tiền, áp cho nhiều sản phẩm cùng lúc, và
  * tùy chỉnh riêng từng sản phẩm; bấm dòng sản phẩm để chỉnh từng phân loại.
  *
+ * Hai sàn khác nhau ở đâu thì đọc từ `data.traits` + `data.limits` (máy chủ trả), không rẽ theo tên sàn:
+ *   · khung giờ do sàn định → chọn trong bộ khung của sàn; shop tự đặt giờ → bốn ô chọn giờ phút;
+ *   · sàn cho bỏ trống số lượng → ô trống nghĩa là không giới hạn số bán ở giá Flash Sale.
+ *
  * Form chỉ giữ CÁC Ô KHÁCH ĐẶT (bản nháp). Giá Flash Sale, số lượng thật, lãi, cảnh báo dưới hòa vốn do
  * máy chủ tính (cùng hàm với lúc gửi sàn) và trả về sau mỗi lần sửa — màn hình không tự tính.
  */
 
-const GRID =
+/** Cột Số lượng rộng hơn khi ô được bỏ trống: dưới ô có dòng chữ "không giới hạn". */
+const gridOf = (stockLimitOptional: boolean) =>
   "grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 " +
-  "lg:grid-cols-[1.25rem_minmax(0,1fr)_9.5rem_9rem_4.5rem_10rem_2rem]";
+  (stockLimitOptional ? "lg:grid-cols-[1.25rem_minmax(0,1fr)_9.5rem_9rem_6rem_10rem_2rem]" : "lg:grid-cols-[1.25rem_minmax(0,1fr)_9.5rem_9rem_4.5rem_10rem_2rem]");
+
+/** Chữ dưới ô số lượng đang để trống ở sàn cho bỏ trống. */
+const UNLIMITED = "không giới hạn";
 
 function Step({ n, title, children, aside }: { n: number; title: string; children: React.ReactNode; aside?: React.ReactNode }) {
   return (
@@ -85,12 +94,19 @@ export function CampaignForm({
   onSaved: () => Promise<void> | void;
   onCopy: (c: FlashSaleCampaignRow) => void;
 }) {
-  const { limits, seesCost } = data;
+  const { limits, seesCost, traits } = data;
   const channelId = data.channel.id;
   const patterns = data.slots.patterns;
+  const freeSlot = traits.slotMode === "free";
+  const optionalQty = traits.stockLimitOptional;
+  const GRID = gridOf(optionalQty);
+  // Hôm nay theo giờ Việt Nam, lấy một lần lúc mở form (ngày chạy sớm nhất của chiến dịch một ngày).
+  const [today] = useState(vnDateKey);
 
   const [loading, setLoading] = useState(Boolean(editing));
-  const [slot, setSlot] = useState<{ startMin: number; endMin: number } | null>(editing ? { startMin: editing.slotStartMin, endMin: editing.slotEndMin } : null);
+  // Shop tự đặt giờ: form mới điền sẵn một khoảng giờ hợp lệ (ô chọn giờ luôn có giá trị). Sàn tự định khung: chưa chọn gì.
+  const [slot, setSlot] = useState<{ startMin: number; endMin: number } | null>(editing ? { startMin: editing.slotStartMin, endMin: editing.slotEndMin } : freeSlot ? defaultTimeRange((r) => taken.has(slotKey(r))) : null
+  );
   const [repeatDaily, setRepeatDaily] = useState(editing?.repeatDaily ?? true);
   const [runDate, setRunDate] = useState<string | null>(editing?.runDate ?? null);
   const [leadMinutes, setLeadMinutes] = useState(editing?.leadMinutes ?? limits.leadMinutesDefault);
@@ -105,7 +121,8 @@ export function CampaignForm({
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [bulkMode, setBulkMode] = useState<FlashSaleDiscountMode>("PERCENT");
   const [bulkValue, setBulkValue] = useState("10");
-  const [bulkQty, setBulkQty] = useState("10");
+  // Sàn cho bỏ trống số lượng: mặc định để trống (không giới hạn) — đó là cách gần hết shop đang đặt trên TikTok.
+  const [bulkQty, setBulkQty] = useState(optionalQty ? "" : "10");
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -155,7 +172,8 @@ export function CampaignForm({
     () => (slot ? patterns.filter((p) => p.slots.some((s) => s.startMin === slot.startMin && s.endMin === slot.endMin)).flatMap((p) => p.dates) : []).sort(),
     [patterns, slot]
   );
-  const effectiveDate = repeatDaily ? null : (runDate && slotDates.includes(runDate) ? runDate : (slotDates[0] ?? null));
+  // Sàn tự định khung: chỉ những ngày sàn mở đúng khung đó. Shop tự đặt giờ: ngày nào từ hôm nay cũng được.
+  const effectiveDate = repeatDaily ? null : freeSlot ? (runDate && runDate >= today ? runDate : today) : runDate && slotDates.includes(runDate) ? runDate : (slotDates[0] ?? null);
   const shownName = nameTouched ? name : slot ? defaultCampaignName(slot.startMin, slot.endMin, effectiveDate) : "";
 
   const patch = (itemId: string, change: Partial<FlashSaleProductDraft>) => setDrafts((prev) => prev.map((d) => (d.itemId === itemId ? { ...d, ...change } : d)));
@@ -176,7 +194,7 @@ export function CampaignForm({
   function addProducts(itemIds: string[]) {
     const mode = bulkMode;
     const value = Number(bulkValue) > 0 ? Number(bulkValue) : 10;
-    const qty = Number(bulkQty) > 0 ? Number(bulkQty) : 10;
+    const qty = Number(bulkQty) > 0 ? Number(bulkQty) : optionalQty ? 0 : 10;
     setDrafts((prev) => [
       ...prev,
       ...itemIds
@@ -189,8 +207,8 @@ export function CampaignForm({
   function applyBulk() {
     const value = Number(bulkValue);
     const qty = Number(bulkQty);
-    if (!(value > 0) || !(qty > 0)) {
-      toast.error("Nhập mức giảm và số lượng trước khi áp dụng.");
+    if (!(value > 0) || (!optionalQty && !(qty > 0))) {
+      toast.error(optionalQty ? "Nhập mức giảm trước khi áp dụng." : "Nhập mức giảm và số lượng trước khi áp dụng.");
       return;
     }
     if (selected.size === 0) {
@@ -201,7 +219,7 @@ export function CampaignForm({
     setDrafts((prev) =>
       prev.map((d) =>
         selected.has(d.itemId)
-          ? { ...d, discountMode: bulkMode, discountValue: value, promoStock: qty, leaves: d.leaves.filter((l) => l.excluded).map((l) => ({ ...l, promoPrice: null, promoStock: null })) }
+          ? { ...d, discountMode: bulkMode, discountValue: value, promoStock: qty > 0 ? qty : 0, leaves: d.leaves.filter((l) => l.excluded).map((l) => ({ ...l, promoPrice: null, promoStock: null })) }
           : d
       )
     );
@@ -226,7 +244,7 @@ export function CampaignForm({
 
   async function save() {
     if (!slot) {
-      toast.error("Chọn khung giờ trước.");
+      toast.error(freeSlot ? "Đặt giờ chạy hợp lệ trước." : "Chọn khung giờ trước.");
       return;
     }
     if (!repeatDaily && !effectiveDate) {
@@ -284,8 +302,15 @@ export function CampaignForm({
         </button>
       </div>
 
-      <Step n={1} title="Chọn khung giờ">
-        <SlotPicker patterns={patterns} selected={new Set(slot ? [slotKey(slot)] : [])} taken={taken} onToggle={(s) => setSlot(s)} />
+      <Step n={1} title={freeSlot ? "Đặt giờ chạy" : "Chọn khung giờ"}>
+        {freeSlot ? (
+          <>
+            <TimeRangePicker value={slot} onChange={setSlot} />
+            {slot && taken.has(slotKey(slot)) && <p className="mt-1.5 text-xs text-red-600">Gian này đã có chiến dịch “{taken.get(slotKey(slot))}” đúng giờ này. Sửa chiến dịch đó, hoặc đặt giờ khác.</p>}
+          </>
+        ) : (
+          <SlotPicker patterns={patterns} selected={new Set(slot ? [slotKey(slot)] : [])} taken={taken} onToggle={(s) => setSlot(s)} />
+        )}
         {data.slots.synthetic && <p className={cn(TEXT_SUB, "mt-2")}>Khung giờ đang là dự kiến, Hubsell chưa hỏi được sàn.</p>}
         <div className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
           <div className="flex items-start gap-3">
@@ -293,7 +318,12 @@ export function CampaignForm({
             <div className="min-w-0">
               <p className="text-sm font-medium text-slate-900">Lặp lại mỗi ngày</p>
               {repeatDaily ? (
-                <p className={TEXT_SUB}>Ngày nào sàn mở khung này thì Hubsell tự tạo đợt, cho tới khi bạn tắt.</p>
+                <p className={TEXT_SUB}>{freeSlot ? "Ngày nào Hubsell cũng tự tạo đợt đúng giờ này, cho tới khi bạn tắt." : "Ngày nào sàn mở khung này thì Hubsell tự tạo đợt, cho tới khi bạn tắt."}</p>
+              ) : freeSlot ? (
+                <div className="mt-1 flex items-center gap-2">
+                  <span className={TEXT_SUB}>Chỉ chạy ngày</span>
+                  <Input type="date" className="h-8 w-40" min={today} value={effectiveDate ?? today} onChange={(e) => setRunDate(e.target.value || null)} aria-label="Ngày chạy" />
+                </div>
               ) : (
                 <div className="mt-1 flex items-center gap-2">
                   <span className={TEXT_SUB}>Chỉ chạy ngày</span>
@@ -312,7 +342,7 @@ export function CampaignForm({
           <div>
             <div className="flex flex-wrap items-center gap-2 text-sm text-slate-900">
               <span className="font-medium">Đưa lên sàn trước giờ chạy</span>
-              <NativeSelect className="h-8 w-24" value={String(leadMinutes)} onChange={(e) => setLeadMinutes(Number(e.target.value))} aria-label="Đưa lên sàn trước giờ chạy">
+              <NativeSelect className="h-8 w-28" value={String(leadMinutes)} onChange={(e) => setLeadMinutes(Number(e.target.value))} aria-label="Đưa lên sàn trước giờ chạy">
                 {limits.leadMinutesOptions.map((m) => (
                   <option key={m} value={m}>
                     {m} phút
@@ -320,7 +350,11 @@ export function CampaignForm({
                 ))}
               </NativeSelect>
             </div>
-            <p className={cn(TEXT_SUB, "mt-0.5")}>Sàn giữ riêng số lượng Flash Sale từ lúc đợt được tạo, nên càng sát giờ càng ít ôm tồn.</p>
+            <p className={cn(TEXT_SUB, "mt-0.5")}>
+              {traits.holdsStock
+                ? "Sàn giữ riêng số lượng Flash Sale từ lúc đợt được tạo, nên càng sát giờ càng ít ôm tồn."
+                : "Sàn không giữ riêng tồn cho đợt. Đưa lên sớm hơn nếu bạn muốn xem lại đợt trên sàn trước giờ chạy."}
+            </p>
           </div>
         </div>
       </Step>
@@ -337,7 +371,9 @@ export function CampaignForm({
           className="max-w-xl"
           aria-label="Tên chiến dịch"
         />
-        <p className={cn(TEXT_SUB, "mt-1")}>Tự đặt theo ngày giờ, sửa được. Tên chỉ để bạn nhận ra chiến dịch trong Hubsell.</p>
+        <p className={cn(TEXT_SUB, "mt-1")}>
+          {freeSlot ? "Tự đặt theo ngày giờ, sửa được. Tên này kèm ngày chạy cũng là tên đợt hiện trên sàn." : "Tự đặt theo ngày giờ, sửa được. Tên chỉ để bạn nhận ra chiến dịch trong Hubsell."}
+        </p>
       </Step>
 
       <Step
@@ -351,8 +387,10 @@ export function CampaignForm({
         }
       >
         <p className={TEXT_SUB}>
-          Đã chọn {formatNumber(drafts.length)}/{formatNumber(limits.productsPerCampaign)} sản phẩm. Sàn nhận tối đa {formatNumber(limits.productsPerCampaign)} sản
-          phẩm mỗi khung giờ; cần nhiều hơn thì tạo chiến dịch cho khung khác.
+          Đã chọn {formatNumber(drafts.length)}/{formatNumber(limits.productsPerCampaign)} sản phẩm.{" "}
+          {freeSlot
+            ? `Mỗi chiến dịch tối đa ${formatNumber(limits.productsPerCampaign)} sản phẩm; một sản phẩm không nằm được trong hai chiến dịch trùng giờ.`
+            : `Sàn nhận tối đa ${formatNumber(limits.productsPerCampaign)} sản phẩm mỗi khung giờ; cần nhiều hơn thì tạo chiến dịch cho khung khác.`}
         </p>
       </Step>
 
@@ -392,7 +430,15 @@ export function CampaignForm({
               </span>
               <span className="flex items-center gap-1.5">
                 Số lượng mỗi phân loại
-                <Input value={bulkQty} onChange={(e) => setBulkQty(digits(e.target.value, 4))} inputMode="numeric" className="h-8 w-16 bg-card text-right tabular-nums" aria-label="Số lượng hàng loạt" />
+                <Input
+                  value={bulkQty}
+                  onChange={(e) => setBulkQty(digits(e.target.value, 4))}
+                  inputMode="numeric"
+                  placeholder={optionalQty ? "∞" : undefined}
+                  className="h-8 w-16 bg-card text-right tabular-nums"
+                  aria-label={optionalQty ? "Số lượng hàng loạt, bỏ trống là không giới hạn" : "Số lượng hàng loạt"}
+                />
+                {optionalQty && <span className={TEXT_SUB}>bỏ trống = {UNLIMITED}</span>}
               </span>
               <Button size="sm" variant="outline" className="bg-card" onClick={applyBulk}>
                 Áp dụng
@@ -411,7 +457,10 @@ export function CampaignForm({
                 <span>Sản phẩm</span>
                 <span title="Mức giảm riêng của sản phẩm trong khung giờ này">Giảm riêng</span>
                 <span className="text-right">Giá Flash Sale</span>
-                <span className="text-right" title="Số lượng mỗi phân loại đưa vào đợt (không vượt số còn bán được)">
+                <span
+                  className="text-right"
+                  title={optionalQty ? "Số cái tối đa mỗi phân loại được bán ở giá Flash Sale. Bỏ trống = không giới hạn, bán tới khi hết giờ hoặc hết hàng." : "Số lượng mỗi phân loại đưa vào đợt (không vượt số còn bán được)"}
+                >
                   Số lượng
                 </span>
                 <span className="text-right">{seesCost ? "Lãi mỗi cái" : ""}</span>
@@ -487,7 +536,7 @@ export function CampaignForm({
                             />
                           )}
                           <NativeSelect
-                            className="h-8 w-14"
+                            className="h-8 w-16"
                             value={d.discountMode}
                             onChange={(e) => {
                               const m = e.target.value as FlashSaleDiscountMode;
@@ -510,13 +559,17 @@ export function CampaignForm({
                         </span>
                         <span className="col-span-3 flex items-center justify-between gap-2 lg:col-span-1 lg:justify-end">
                           <span className={cn(TEXT_SUB, "lg:hidden")}>Số lượng mỗi phân loại</span>
-                          <Input
-                            value={d.promoStock ? String(d.promoStock) : ""}
-                            onChange={(e) => patch(d.itemId, { promoStock: Number(digits(e.target.value, 4)) })}
-                            inputMode="numeric"
-                            className="h-8 w-16 text-right tabular-nums"
-                            aria-label="Số lượng mỗi phân loại"
-                          />
+                          <span className="flex flex-col items-end">
+                            <Input
+                              value={d.promoStock ? String(d.promoStock) : ""}
+                              onChange={(e) => patch(d.itemId, { promoStock: Number(digits(e.target.value, 4)) })}
+                              inputMode="numeric"
+                              placeholder={optionalQty ? "∞" : undefined}
+                              className="h-8 w-16 text-right tabular-nums"
+                              aria-label={optionalQty ? "Số lượng mỗi phân loại, bỏ trống là không giới hạn" : "Số lượng mỗi phân loại"}
+                            />
+                            {optionalQty && !d.promoStock && <span className={cn(TEXT_SUB, "whitespace-nowrap")}>{UNLIMITED}</span>}
+                          </span>
                         </span>
                         <span className="col-span-3 flex items-baseline justify-between gap-2 text-sm lg:col-span-1 lg:block lg:text-right">
                           {seesCost && <span className={cn(TEXT_SUB, "lg:hidden")}>Lãi mỗi cái</span>}
@@ -551,8 +604,16 @@ export function CampaignForm({
 
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-900">
               <span>Giới hạn mua mỗi khách</span>
-              <Input value={purchaseLimit} onChange={(e) => setPurchaseLimit(digits(e.target.value, 3))} inputMode="numeric" className="h-8 w-16 text-right tabular-nums" aria-label="Giới hạn mua mỗi khách" />
-              <span className={TEXT_SUB}>cái mỗi sản phẩm trong đợt, 0 = không giới hạn</span>
+              <Input
+                value={purchaseLimit}
+                onChange={(e) => setPurchaseLimit(String(Math.min(limits.purchaseLimitMax, Number(digits(e.target.value, 3)) || 0)))}
+                inputMode="numeric"
+                className="h-8 w-16 text-right tabular-nums"
+                aria-label="Giới hạn mua mỗi khách"
+              />
+              <span className={TEXT_SUB}>
+                cái mỗi {freeSlot ? "phân loại" : "sản phẩm"} trong đợt, 0 = không giới hạn, tối đa {formatNumber(limits.purchaseLimitMax)}
+              </span>
             </div>
           </>
         )}
@@ -560,7 +621,7 @@ export function CampaignForm({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-3">
         <p className={cn(TEXT_SUB, "min-w-0 flex-1")}>
-          {slot ? `Khung ${slotLabel(slot.startMin, slot.endMin)}${repeatDaily ? ", lặp lại mỗi ngày" : effectiveDate ? `, ngày ${shortDate(effectiveDate)}` : ""}` : "Chưa chọn khung giờ"} ·{" "}
+          {slot ? `${freeSlot ? "Chạy" : "Khung"} ${slotLabel(slot.startMin, slot.endMin)}${repeatDaily ? ", lặp lại mỗi ngày" : effectiveDate ? `, ngày ${shortDate(effectiveDate)}` : ""}` : freeSlot ? "Chưa đặt giờ chạy" : "Chưa chọn khung giờ"} ·{" "}
           {formatNumber(drafts.length)} sản phẩm
           {outCount > 0 ? ` · ${formatNumber(outCount)} sản phẩm chưa chạy được` : ""}
           {lossCount > 0 ? ` · ${formatNumber(lossCount)} sản phẩm có phân loại dưới hòa vốn` : ""}
@@ -681,13 +742,15 @@ function LeafTable({
                   <td className="px-3 py-2">
                     <div className="flex items-center justify-end">
                       <Input
-                        value={String(o?.promoStock ?? l.promoStock)}
+                        // Phân loại không giới hạn và chưa có số riêng: để trống, không hiện "0".
+                        value={o?.promoStock ? String(o.promoStock) : l.unlimited ? "" : String(l.promoStock)}
                         onChange={(e) => onLeaf(l.externalId, { promoStock: Number(digits(e.target.value, 4)) || null })}
                         inputMode="numeric"
                         disabled={excluded}
+                        placeholder={l.unlimited ? "∞" : undefined}
                         className="h-8 w-16 text-right tabular-nums"
-                        title={`Còn bán được ${formatNumber(l.available)}`}
-                        aria-label={`Số lượng của ${l.variantName ?? l.channelSku}`}
+                        title={`${l.unlimited ? "Không giới hạn. " : ""}Còn bán được ${formatNumber(l.available)}`}
+                        aria-label={`Số lượng của ${l.variantName ?? l.channelSku}${l.unlimited ? ", đang không giới hạn" : ""}`}
                       />
                     </div>
                   </td>

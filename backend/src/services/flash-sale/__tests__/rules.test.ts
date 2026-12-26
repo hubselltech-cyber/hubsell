@@ -4,15 +4,20 @@ import {
   campaignMatchesSlot,
   createAtOf,
   floorPriceOf,
+  freeSlots,
   isDue,
+  leafReasonText,
   MIN_CREATE_MARGIN_MS,
+  PLATFORM_TRAITS,
   planLeaf,
   planProduct,
+  platformTraits,
   promoPriceOf,
   promoStockOf,
   slotClock,
   slotLabel,
   slotPatterns,
+  slotsOverlap,
   syntheticSlots,
   upcomingSessions,
   validDiscount,
@@ -23,6 +28,8 @@ import {
 } from "../rules";
 
 const FEE = 0.12;
+const SHOPEE = PLATFORM_TRAITS.SHOPEE;
+const TIKTOK = PLATFORM_TRAITS.TIKTOK;
 const RULE: ProductRule = { discountMode: "PERCENT", discountValue: 10, promoStock: 10, allowLoss: false };
 const leaf = (over: Partial<LeafInput> = {}): LeafInput => ({ externalId: "100-1", variantName: "Đen, M", channelSku: "AO-DEN-M", listPrice: 75_000, cost: 40_000, available: 60, linked: true, ...over });
 
@@ -109,12 +116,12 @@ describe("giá khuyến mãi", () => {
     expect(promoPriceOf(15_000, "AMOUNT", 20_000)).toBe(0);
   });
   it("kiểm thô mức giảm lúc lưu", () => {
-    expect(validDiscount("PERCENT", 10)).toBe(true);
-    expect(validDiscount("PERCENT", 3)).toBe(false);
-    expect(validDiscount("PERCENT", 91)).toBe(false);
-    expect(validDiscount("AMOUNT", 20_000)).toBe(true);
-    expect(validDiscount("AMOUNT", 0)).toBe(false);
-    expect(validDiscount("KHAC", 10)).toBe(false);
+    expect(validDiscount("PERCENT", 10, SHOPEE)).toBe(true);
+    expect(validDiscount("PERCENT", 3, SHOPEE)).toBe(false);
+    expect(validDiscount("PERCENT", 91, SHOPEE)).toBe(false);
+    expect(validDiscount("AMOUNT", 20_000, SHOPEE)).toBe(true);
+    expect(validDiscount("AMOUNT", 0, SHOPEE)).toBe(false);
+    expect(validDiscount("KHAC", 10, SHOPEE)).toBe(false);
   });
 });
 
@@ -122,35 +129,113 @@ describe("rào không lỗ + tồn khuyến mãi", () => {
   it("giá hòa vốn = giá vốn / (1 − phí), làm tròn lên; chưa có giá vốn thì không tính, không chặn", () => {
     expect(floorPriceOf(40_000, FEE)).toBe(45_455);
     expect(floorPriceOf(0, FEE)).toBeNull();
-    const p = planLeaf(leaf({ cost: 0 }), RULE, FEE);
+    const p = planLeaf(leaf({ cost: 0 }), RULE, FEE, SHOPEE);
     expect(p).toMatchObject({ ok: true, profit: null, floorPrice: null });
   });
   it("giá dưới hòa vốn → loại phân loại; khách bấm Vẫn chạy thì chạy nhưng còn cờ", () => {
     const loss = leaf({ cost: 62_000 }); // hòa vốn 70.455 > 67.500
-    expect(planLeaf(loss, RULE, FEE)).toMatchObject({ ok: false, reason: "below_floor", profit: 67_500 - 62_000 - 8_100 });
-    expect(planLeaf(loss, { ...RULE, allowLoss: true }, FEE)).toMatchObject({ ok: true, belowFloor: true });
+    expect(planLeaf(loss, RULE, FEE, SHOPEE)).toMatchObject({ ok: false, reason: "below_floor", profit: 67_500 - 62_000 - 8_100 });
+    expect(planLeaf(loss, { ...RULE, allowLoss: true }, FEE, SHOPEE)).toMatchObject({ ok: true, belowFloor: true });
   });
   it("tồn khuyến mãi = số khách đặt, không vượt số còn bán được", () => {
-    expect(promoStockOf(60, 10)).toBe(10);
-    expect(promoStockOf(4, 10)).toBe(4);
-    expect(promoStockOf(-6, 10)).toBe(0); // Có thể bán âm
-    expect(planLeaf(leaf({ available: 0 }), RULE, FEE).reason).toBe("no_stock");
+    expect(promoStockOf(60, 10, SHOPEE.promoStockMax)).toBe(10);
+    expect(promoStockOf(4, 10, SHOPEE.promoStockMax)).toBe(4);
+    expect(promoStockOf(-6, 10, SHOPEE.promoStockMax)).toBe(0); // Có thể bán âm
+    expect(planLeaf(leaf({ available: 0 }), RULE, FEE, SHOPEE).reason).toBe("no_stock");
   });
   it("mức giảm thật ngoài 5–90 % → loại, kể cả khi giảm theo số tiền", () => {
-    expect(planLeaf(leaf(), { ...RULE, discountMode: "AMOUNT", discountValue: 1_000 }, FEE).reason).toBe("discount_range"); // 1,3 %
-    expect(planLeaf(leaf({ cost: 0 }), { ...RULE, discountMode: "AMOUNT", discountValue: 70_000 }, FEE).reason).toBe("discount_range"); // 93 %
-    expect(planLeaf(leaf(), { ...RULE, discountMode: "AMOUNT", discountValue: 10_000 }, FEE)).toMatchObject({ ok: true, promoPrice: 65_000, discountPercent: 13.3 });
+    expect(planLeaf(leaf(), { ...RULE, discountMode: "AMOUNT", discountValue: 1_000 }, FEE, SHOPEE).reason).toBe("discount_range"); // 1,3 %
+    expect(planLeaf(leaf({ cost: 0 }), { ...RULE, discountMode: "AMOUNT", discountValue: 70_000 }, FEE, SHOPEE).reason).toBe("discount_range"); // 93 %
+    expect(planLeaf(leaf(), { ...RULE, discountMode: "AMOUNT", discountValue: 10_000 }, FEE, SHOPEE)).toMatchObject({ ok: true, promoPrice: 65_000, discountPercent: 13.3 });
   });
   it("ghi đè riêng một phân loại: giá, tồn, tắt", () => {
-    expect(planLeaf(leaf({ override: { promoPrice: 59_000 } }), RULE, FEE).promoPrice).toBe(59_000);
-    expect(planLeaf(leaf({ override: { promoStock: 3 } }), RULE, FEE).promoStock).toBe(3);
-    expect(planLeaf(leaf({ override: { excluded: true } }), RULE, FEE).reason).toBe("excluded");
+    expect(planLeaf(leaf({ override: { promoPrice: 59_000 } }), RULE, FEE, SHOPEE).promoPrice).toBe(59_000);
+    expect(planLeaf(leaf({ override: { promoStock: 3 } }), RULE, FEE, SHOPEE).promoStock).toBe(3);
+    expect(planLeaf(leaf({ override: { excluded: true } }), RULE, FEE, SHOPEE).reason).toBe("excluded");
   });
   it("sản phẩm vào đợt khi còn ít nhất một phân loại đạt; không còn thì nêu lý do gặp nhiều nhất", () => {
     const base = { itemId: "100", name: "Áo", imageUrl: null, ...RULE };
-    const some = planProduct({ ...base, leaves: [leaf(), leaf({ externalId: "100-2", available: 0 })] }, FEE);
+    const some = planProduct({ ...base, leaves: [leaf(), leaf({ externalId: "100-2", available: 0 })] }, FEE, SHOPEE);
     expect(some).toMatchObject({ inSession: true, okLeaves: 1 });
-    const none = planProduct({ ...base, leaves: [leaf({ cost: 70_000 }), leaf({ externalId: "100-2", cost: 70_000 })] }, FEE);
+    const none = planProduct({ ...base, leaves: [leaf({ cost: 70_000 }), leaf({ externalId: "100-2", cost: 70_000 })] }, FEE, SHOPEE);
     expect(none).toMatchObject({ inSession: false, needsLossConfirm: true, reason: "Giá khuyến mãi thấp hơn giá hòa vốn" });
+  });
+});
+
+describe("luật riêng từng sàn", () => {
+  it("Shopee và TikTok có bảng luật; sàn chưa mở thì không", () => {
+    expect(platformTraits("SHOPEE")).toMatchObject({ slotMode: "platform", holdsStock: true, maxProducts: 10, stockLimitOptional: false });
+    expect(platformTraits("TIKTOK")).toMatchObject({ slotMode: "free", holdsStock: false, ordersCarrySessionId: false, stockLimitOptional: true, purchaseLimitMax: 99 });
+    expect(platformTraits("LAZADA")).toBeNull();
+    expect(platformTraits("toString")).toBeNull();
+  });
+
+  it("khoảng mức giảm theo sàn: 3 % bị loại ở Shopee, chạy ở TikTok; câu lý do nêu đúng khoảng của sàn", () => {
+    const rule: ProductRule = { ...RULE, discountMode: "AMOUNT", discountValue: 2_250 }; // 3 % của 75.000
+    expect(planLeaf(leaf(), rule, FEE, SHOPEE).reason).toBe("discount_range");
+    expect(planLeaf(leaf(), rule, FEE, TIKTOK)).toMatchObject({ ok: true, discountPercent: 3 });
+    expect(leafReasonText("discount_range", SHOPEE)).toContain("5% đến 90%");
+    expect(leafReasonText("discount_range", TIKTOK)).toContain("1% đến 99%");
+    expect(validDiscount("PERCENT", 3, TIKTOK)).toBe(true);
+    expect(validDiscount("PERCENT", 100, TIKTOK)).toBe(false);
+  });
+
+  it("TikTok bỏ trống số lượng = không giới hạn: phân loại còn hàng thì chạy, hết hàng thì loại", () => {
+    const open: ProductRule = { ...RULE, promoStock: 0 };
+    expect(planLeaf(leaf(), open, FEE, TIKTOK)).toMatchObject({ ok: true, unlimited: true, promoStock: 0 });
+    expect(planLeaf(leaf({ available: 0 }), open, FEE, TIKTOK)).toMatchObject({ ok: false, reason: "no_stock" });
+    expect(planLeaf(leaf({ available: -6 }), open, FEE, TIKTOK).reason).toBe("no_stock");
+    // Phân loại có số riêng thì theo số riêng dù sản phẩm để không giới hạn.
+    expect(planLeaf(leaf({ override: { promoStock: 3 } }), open, FEE, TIKTOK)).toMatchObject({ unlimited: false, promoStock: 3 });
+    // Có đặt số lượng thì như Shopee: không vượt số còn bán được.
+    expect(planLeaf(leaf({ available: 4 }), RULE, FEE, TIKTOK)).toMatchObject({ unlimited: false, promoStock: 4 });
+  });
+
+  it("Shopee KHÔNG có không giới hạn: số lượng 0 là hết chỗ, loại phân loại", () => {
+    expect(planLeaf(leaf(), { ...RULE, promoStock: 0 }, FEE, SHOPEE)).toMatchObject({ ok: false, reason: "no_stock", unlimited: false });
+  });
+});
+
+describe("khung giờ ở sàn cho shop tự đặt giờ (TikTok)", () => {
+  const NOW = new Date("2026-12-26T03:00:00Z"); // 10:00 giờ Việt Nam
+  const vn = (iso: string) => new Date(`${iso}+07:00`);
+
+  it("chiến dịch lặp lại: mỗi ngày một khung đúng giờ khách đặt; khung đã bắt đầu thì bỏ", () => {
+    const slots = freeSlots([campaign({ slotStartMin: 540, slotEndMin: 660 }), campaign({ id: "c2", slotStartMin: 1200, slotEndMin: 1440 })], NOW);
+    expect(slots.map((s) => [s.startAt.toISOString(), s.endAt.toISOString()])).toEqual([
+      [vn("2026-12-26T20:00:00").toISOString(), vn("2026-12-27T00:00:00").toISOString()],
+      [vn("2026-12-27T09:00:00").toISOString(), vn("2026-12-27T11:00:00").toISOString()],
+      [vn("2026-12-27T20:00:00").toISOString(), vn("2026-12-28T00:00:00").toISOString()],
+      [vn("2026-12-28T09:00:00").toISOString(), vn("2026-12-28T11:00:00").toISOString()],
+      [vn("2026-12-28T20:00:00").toISOString(), vn("2026-12-29T00:00:00").toISOString()],
+    ]);
+    expect(slots.every((s) => s.timeslotId.startsWith("tu-dat-"))).toBe(true);
+    expect(new Set(slots.map((s) => s.timeslotId)).size).toBe(slots.length);
+  });
+
+  it("chiến dịch một ngày: chỉ ra khung của đúng ngày đó, kể cả khi còn xa; ngày đã qua thì không ra gì", () => {
+    const oneOff = campaign({ slotStartMin: 540, slotEndMin: 660, repeatDaily: false, runDateKey: "2027-01-05" });
+    expect(freeSlots([oneOff], NOW).map((s) => s.startAt.toISOString())).toEqual([vn("2027-01-05T09:00:00").toISOString()]);
+    expect(freeSlots([{ ...oneOff, runDateKey: "2026-12-25" }], NOW)).toEqual([]);
+    expect(freeSlots([{ ...oneOff, runDateKey: null }], NOW)).toEqual([]);
+  });
+
+  it("khung dựng ra ghép lại đúng chiến dịch của nó, đúng mốc đưa lên sàn", () => {
+    const a = campaign({ id: "a", slotStartMin: 540, slotEndMin: 660 });
+    // 10:00–12:00 hôm nay bắt đầu đúng lúc này → đã qua mốc tạo, khung kế là ngày mai.
+    const b = campaign({ id: "b", slotStartMin: 600, slotEndMin: 720, leadMinutes: 30 });
+    const plan = upcomingSessions([a, b], freeSlots([a, b], NOW), NOW, 0);
+    expect(plan.slice(0, 2).map((p) => [p.campaign.id, p.createAt.toISOString()])).toEqual([
+      ["a", vn("2026-12-27T08:50:00").toISOString()],
+      ["b", vn("2026-12-27T09:30:00").toISOString()],
+    ]);
+    // Mỗi khung chỉ thuộc MỘT chiến dịch dù hai chiến dịch chồng giờ nhau.
+    expect(plan.filter((p) => p.slot.startAt.getTime() === vn("2026-12-27T09:00:00").getTime()).map((p) => p.campaign.id)).toEqual(["a"]);
+  });
+
+  it("hai khung chồng giờ: có phần chung thì tính, chạm đầu mút thì không", () => {
+    expect(slotsOverlap({ startMin: 540, endMin: 660 }, { startMin: 600, endMin: 720 })).toBe(true);
+    expect(slotsOverlap({ startMin: 540, endMin: 660 }, { startMin: 660, endMin: 720 })).toBe(false);
+    expect(slotsOverlap({ startMin: 0, endMin: 1440 }, { startMin: 700, endMin: 710 })).toBe(true);
   });
 });

@@ -67,6 +67,15 @@ Nguồn: tài liệu từng lệnh ở `open.shopee.com/documents/v2/v2.shop_fla
 
 **Quyền:** trang Access scope tách **Promotion Information** (đọc) và **Promotion Modify** ("create and manage seller's discounts and promotions"). Ghi chú 16/09/2026: app mới bật Promotion Information. Kinh nghiệm bật Product Modify 12/10: hiệu lực ngay, không qua xét duyệt lại, nhưng gian ủy quyền trước mốc phải Kết nối lại mới có quyền mới (đã có sẵn cơ chế `Channel.authorizedAt` + hộp nhắc ở `tiktok/scopes.ts` để dùng lại).
 
+**Đọc lại từng lệnh 26/12/2026 (trước khi viết mã, mã ở `backend/src/integrations/tiktok/promotion-api.ts`):**
+- Create (`POST /promotion/202309/activities`): `title` (không trùng mọi đợt khác của gian, ≤ 50 ký tự với FLASHSALE), `activity_type`, `product_level` (PRODUCT / VARIATION), `begin_time` + `end_time` theo giây, đợt dài ≥ 600 giây. Trả `activity_id` + `status` (DRAFT → NOT_START → ONGOING → EXPIRED / DEACTIVATED / NOT_EFFECTIVE).
+- Update Activity Product (`PUT …/{id}/products`): `products[{ id, quantity_limit, quantity_per_user, skus[{ id, activity_price_amount, quantity_limit, quantity_per_user }] }]`. Cấp VARIATION: hai giới hạn ở cấp sản phẩm phải -1 (mã 17029015), giá đặt ở SKU; ≤ 300 SKU một lệnh; `quantity_per_user` 1–99 hoặc -1. Câu trả lời KHÔNG có danh sách dòng lỗi — sai một sản phẩm là cả lệnh lỗi. Mã lỗi đáng chú ý: 17029018 / 19 số lượng > tồn; 17029020 / 21 mức giảm vượt mức; 17029062 / 63 mức giảm dưới mức; 17029022 sản phẩm đang ở đợt khác sắp / đang chạy; 17029047 / 48 không sửa được sản phẩm của đợt đang chạy; 17029050 câu ghi cả `quantity_limit` lẫn `quantity_per_user` phải -1 hoặc 1–99 (mô tả trường thì chỉ ghi "số nguyên dương hoặc -1" — CHƯA rõ, phải đo).
+- Remove Activity Product (`DELETE …/{id}/products`): `product_ids` (gỡ mọi SKU của sản phẩm) và / hoặc `sku_ids`; gỡ được SKU khỏi đợt Flash Sale đang chạy.
+- Deactivate (`POST …/{id}/deactivate`): dừng đợt sắp hoặc đang chạy; không có lệnh xóa.
+- Get Activity trả thêm `used_quantity` theo SKU / sản phẩm ("số cái đã tính vào giới hạn tổng") — chỉ có khi đợt đặt giới hạn số lượng → một nguồn số bán theo đợt cho TikTok, chưa dùng.
+- Republish (`POST /promotion/202607/activities/{id}/republish`): giữ NGUYÊN `activity_id`, không tạo đợt mới.
+- Webhook 39: báo đợt bắt đầu / hết / bị dừng, FLASHSALE có ở VN, cần scope Promotion Information — chưa dùng.
+
 **Phí:** sổ quyết toán TikTok của Hubsell đã có cột `feeFlashSale` (`flash_sales_service_fee_amount`). Bài BigSeller 18/02/2025 ghi phí dịch vụ Flash Sale 1 %, tối đa 30.000 đ / đơn thành công, áp cho chương trình Deal Chớp Nhoáng đăng ký qua cổng của sàn. **Chưa rõ** Flash Sale shop tự tạo qua API có bị tính phí này không — đo được bằng số thật ở mục 7.
 
 ## 4. Lazada — Store Flash Sale API (đọc open.lazada.com 21/12/2026)
@@ -513,14 +522,14 @@ Kết luận TikTok: hiện không có mã đợt trên đơn VN. Khi làm Flash
 | 0 | Script đo G1–G7 (ĐÃ VIẾT, mục 7.1) → chạy trên gian nhà, ghi kết quả vào tệp này | Anh cho commit + push script rồi cho chạy |
 | 1 | Shopee: bảng cấu hình theo gian + worker cuốn chiếu + rào giá + nhật ký; **chạy bóng** (tính và ghi sẽ tạo gì, chưa gửi lệnh ghi) | G1–G3 đạt |
 | 2 | Shopee bật thật trên gian nhà → mở cho khách | Anh soi bản chạy bóng |
-| 3 | TikTok: bật scope Promotion Modify + hộp nhắc Kết nối lại + Republish | Anh quyết bật scope |
+| 3 | TikTok: bật scope Promotion Modify + hộp nhắc Kết nối lại + Republish | Scope đã bật 25/12; dựng xong ở LOCAL 26/12 (hiện trạng mục 7c), chưa commit, chưa đo trên gian thật; Republish chưa dùng |
 | 4 | Lazada | G6 đạt |
 | 5 | Báo kết quả từng đợt (lưu mã khuyến mãi trên dòng đơn) | Sau lát 2 |
 
 **Chờ anh chốt:**
 1. Có làm không, và có đồng ý thứ tự Shopee → TikTok → Lazada.
 2. Cho chạy lát 0 trên gian nào (DarkMan / ANO / and.not.or).
-3. TikTok: bật scope Promotion Modify bây giờ (để gian mới ủy quyền có sẵn quyền) hay đợi tới lát 3.
+3. ~~TikTok: bật scope Promotion Modify bây giờ hay đợi tới lát 3~~ — ĐÃ BẬT 16:34 25/12/2026 (Sửa đổi khuyến mãi, `seller.promotion.write`, Scope ID 435012); chi tiết `FLASH-SALE-TU-DONG.md` mục 9.
 4. Tính năng nằm ở gói nào / có thu thêm không (BigSeller khóa ở VIP).
 5. Nếu anh có ảnh / video màn "Flashsale tự động" của ShipXanh từ khách thì gửi em — phần đối thủ hiện chỉ dựa vào trang công khai.
 

@@ -11,6 +11,11 @@ const WEEKDAY = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const two = (n: number) => String(n).padStart(2, "0");
 const vn = (iso: string) => new Date(new Date(iso).getTime() + VN_OFFSET_MS);
 
+/** Hôm nay theo lịch Việt Nam: "2026-12-26". */
+export function vnDateKey(): string {
+  return new Date(Date.now() + VN_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 /** Khung theo phút trong ngày → "12:00–15:00" (1440 viết 24:00). */
 export function slotLabel(startMin: number, endMin: number): string {
   const hm = (m: number) => `${two(Math.floor(m / 60))}:${two(m % 60)}`;

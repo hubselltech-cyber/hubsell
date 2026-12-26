@@ -71,6 +71,7 @@ import { canManageShop } from "@/lib/permissions";
 import { PLATFORM_AUTH_SOON_DAYS, platformAuthEnd, platformAuthExpired, platformAuthLostReason, platformAuthLostText } from "@/lib/channel-auth";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import { formatNumber, formatVND } from "@/lib/format";
+import { startTiktokAuthorize } from "@/lib/tiktok-authorize";
 import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 import { TourDialog } from "@/components/tour/tour-dialog";
@@ -168,7 +169,6 @@ const PLATFORM_TOUR: Partial<
       "12 bước đầy đủ: đăng nhập Trung tâm nhà bán hàng, 2 bước Cài đặt → Ủy quyền trên TikTok, rồi TikTok tự đưa về Hubsell.",
   },
 };
-const RECONNECT_TIKTOK_KEY = "tiktok_reconnect_channel_id";
 
 // Che bớt token cho gọn mắt: shp_41ef08…
 function maskToken(token: string | null): string {
@@ -978,11 +978,7 @@ export default function ChannelsPage() {
         return;
       }
       if (c.channelName === "TIKTOK") {
-        const { url, state } = await getTiktokAuthUrl();
-        sessionStorage.setItem("tiktok_oauth_state", state);
-        if (targetId) sessionStorage.setItem(RECONNECT_TIKTOK_KEY, targetId);
-        else sessionStorage.removeItem(RECONNECT_TIKTOK_KEY);
-        window.location.assign(url);
+        await startTiktokAuthorize(targetId);
         return;
       }
       if (c.channelName === "SHOPEE") {

@@ -14,7 +14,15 @@
  *     + 8 sản phẩm chưa chọn để thử hộp Thêm sản phẩm
  *   Gian B (Shopee): ghi sẵn phần sàn đang giữ như khi chạy thật → Tổng kho hiện "Đang giữ" có phần Flash
  *     Sale, một mã Có thể bán ÂM, gian đang giữ nhận số riêng.
- *   Gian TikTok + Lazada: tab TikTok hiện "chưa mở" kèm lý do.
+ *   Gian TikTok (đã có quyền khuyến mãi), ba chiến dịch — shop tự đặt giờ, số lượng được bỏ trống:
+ *     · 09:00–11:00 lặp lại mỗi ngày, 5 sản phẩm: không giới hạn · tên / phân loại / mã SKU RẤT DÀI · giá
+ *       dưới hòa vốn · chưa có giá vốn + chưa nối kho · hết hàng
+ *     · 20:00–22:00 lặp lại, giảm theo SỐ TIỀN, có đặt số lượng + giới hạn mua
+ *     · Cả ngày (00:00–24:00) chỉ chạy ngày mai, sản phẩm khác hẳn (chồng giờ thì không được chung sản phẩm)
+ *     + nhật ký: một đợt chạy thử sắp tới, một đợt đã kết thúc có sản phẩm bị sàn từ chối, một đợt lỗi
+ *     + 8 sản phẩm chưa chọn để thử hộp Thêm sản phẩm
+ *   Gian TikTok thứ hai: ủy quyền TRƯỚC khi app có quyền khuyến mãi → màn hiện hộp Kết nối lại.
+ *   Gian Lazada: không có tab (sàn chưa mở).
  *
  * CHỈ chạy trên database local. Chạy lại là xóa shop thử cũ rồi dựng mới. Mật khẩu sinh ngẫu nhiên, in
  * ra một lần.
@@ -28,7 +36,8 @@ import { prisma } from "../src/lib/prisma";
 import { productGroupKey } from "../src/lib/product-group";
 import { copyCampaign, saveCampaign, setCampaignEnabled } from "../src/services/flash-sale/campaigns";
 import { setReservedCounted, writeChannelReserved } from "../src/services/flash-sale/reserved";
-import { SYNTHETIC_SLOT_PREFIX } from "../src/services/flash-sale/rules";
+import { TIKTOK_PROMOTION_WRITE_SCOPE_AT } from "../src/integrations/tiktok/scopes";
+import { FREE_SLOT_PREFIX, SYNTHETIC_SLOT_PREFIX } from "../src/services/flash-sale/rules";
 
 const OWNER_EMAIL = "flash-sale-demo@hubsell.test";
 
@@ -58,11 +67,13 @@ async function main() {
     data: { email: OWNER_EMAIL, passwordHash: await bcrypt.hash(password, 10), fullName: "Shop thử Flash Sale", role: "ADMIN" },
   });
   await prisma.shopSyncSetting.create({ data: { userId: owner.id, stockModel: "ON_HAND" } });
-  const mkChannel = (channelName: "SHOPEE" | "TIKTOK" | "LAZADA", shopName: string) =>
-    prisma.channel.create({ data: { userId: owner.id, channelName, shopName, status: "ACTIVE", stockSyncEnabled: true, feeRate: 0.12 } });
+  const mkChannel = (channelName: "SHOPEE" | "TIKTOK" | "LAZADA", shopName: string, authorizedAt: Date | null = null) =>
+    prisma.channel.create({ data: { userId: owner.id, channelName, shopName, status: "ACTIVE", stockSyncEnabled: true, feeRate: 0.12, authorizedAt } });
   const A = await mkChannel("SHOPEE", "Thời Trang Thử Flash Sale - Gian Chính Hãng Official Store");
   const B = await mkChannel("SHOPEE", "Phụ Kiện Thử - Gian Thứ Hai");
-  const T = await mkChannel("TIKTOK", "Gian TikTok Thử");
+  // Gian TikTok đã Kết nối lại sau khi app có quyền khuyến mãi, và một gian còn token cũ (hộp Kết nối lại).
+  const T = await mkChannel("TIKTOK", "Gian TikTok Thử - Thời Trang Nam Nữ Chính Hãng", new Date(TIKTOK_PROMOTION_WRITE_SCOPE_AT.getTime() + 3_600_000));
+  await mkChannel("TIKTOK", "Gian TikTok Cũ (chưa kết nối lại)", new Date("2026-11-01T03:00:00Z"));
   await mkChannel("LAZADA", "Gian Lazada Thử");
 
   // ---------- Tổng kho ----------
@@ -77,7 +88,8 @@ async function main() {
   // ---------- Sản phẩm sàn (cây: sản phẩm → phân loại), danh tính = ID sàn ----------
   let itemSeq = 28_400_100_000;
   interface LeafSpec { variant: string | null; sku: string; price: number; stock: number; cost?: number; link?: boolean }
-  const mkItem = async (channelId: string, name: string, leaves: LeafSpec[], opts: { kho?: boolean } = {}) => {
+  // `tiktok`: ID lá TikTok luôn là "productId-skuId", kể cả sản phẩm một phân loại (Shopee sản phẩm đơn chỉ có id sản phẩm).
+  const mkItem = async (channelId: string, name: string, leaves: LeafSpec[], opts: { kho?: boolean; tiktok?: boolean } = {}) => {
     const itemId = String(itemSeq++);
     let leafSeq = 0;
     for (const l of leaves) {
@@ -91,7 +103,7 @@ async function main() {
           variantName: l.variant,
           price: l.price,
           imageUrl: img(itemId),
-          externalId: l.variant === null ? itemId : `${itemId}-${510_000_000 + Number(itemId.slice(-4)) * 10 + leafSeq++}`,
+          externalId: l.variant === null && !opts.tiktok ? itemId : `${itemId}-${510_000_000 + Number(itemId.slice(-4)) * 10 + leafSeq++}`,
           channelStock: l.stock,
           status: "ACTIVE",
           productId,
@@ -157,7 +169,7 @@ async function main() {
   await prisma.flashSaleTimeSlot.createMany({ data: slotRows, skipDuplicates: true });
 
   // ---------- Gian A: ba chiến dịch ----------
-  const channelA = { id: A.id, userId: owner.id };
+  const channelA = { id: A.id, userId: owner.id, channelName: "SHOPEE" as const };
   const pct = (itemId: string, value = 10, qty = 10) => ({ itemId, discountMode: "PERCENT", discountValue: value, promoStock: qty });
   const noon = await saveCampaign(channelA, null, { slotStartMin: 720, slotEndMin: 900, repeatDaily: true, leadMinutes: 10, products: chosen.map((id) => pct(id)) }, now);
   const night = await saveCampaign(
@@ -166,7 +178,7 @@ async function main() {
     { name: "Xả hàng tối", slotStartMin: 1260, slotEndMin: 1440, repeatDaily: true, leadMinutes: 5, purchaseLimit: 2, products: polo.map((id) => ({ itemId: id, discountMode: "AMOUNT", discountValue: 20_000, promoStock: 5 })) },
     now
   );
-  await copyCampaign(A.id, night.id, [{ startMin: 540, endMin: 600 }], now);
+  await copyCampaign(channelA, night.id, [{ startMin: 540, endMin: 600 }], now);
   const sale = await prisma.flashSaleCampaign.findFirstOrThrow({ where: { channelId: A.id, slotStartMin: 540, slotEndMin: 600 } });
   await setCampaignEnabled(A.id, sale.id, false, now);
 
@@ -212,6 +224,78 @@ async function main() {
   }
   await prisma.flashSaleSession.create({ data: { channelId: A.id, campaignId: night.id, timeslotId: "cu-2", ...yesterday(1260, 1440), status: "SKIPPED", reason: "Khung này đã có đợt Flash Sale bạn tạo trên Kênh người bán — Hubsell không đụng vào" } });
 
+  // ---------- Gian TikTok: shop tự đặt giờ, sàn không giữ tồn, số lượng được bỏ trống ----------
+  const tt = { tiktok: true };
+  const ttChosen: string[] = [];
+  ttChosen.push(await mkItem(T.id, "Áo Hoodie Nỉ Bông Form Rộng Unisex", sizes("TT-HOODIE-NI", 249_000, 96_000, [60, 45, 30, 18]), tt));
+  ttChosen.push(
+    await mkItem(
+      T.id,
+      "Bộ Đồ Thể Thao Nam Nữ Vải Thun Lạnh Co Giãn Bốn Chiều Thấm Hút Mồ Hôi Mặc Nhà Tập Gym Chạy Bộ Mùa Hè Phong Cách Hàn Quốc 2026",
+      [
+        { variant: "Xám Khói Phối Viền Đen Tuyền - Size XXL (75-85kg)", sku: "TT-BODOTHETHAO-THUNLANH-XAMKHOI-VIENDEN-XXL-2026", price: 329_000, stock: 40, cost: 140_000 },
+        { variant: "Xanh Than Phối Viền Trắng Kem - Size XL (65-75kg)", sku: "TT-BODOTHETHAO-THUNLANH-XANHTHAN-VIENTRANG-XL-2026", price: 329_000, stock: 27, cost: 140_000 },
+      ],
+      tt
+    )
+  );
+  ttChosen.push(
+    await mkItem(
+      T.id,
+      "Quần Jogger Kaki Túi Hộp (giá vốn cao)",
+      [
+        { variant: "Đen, M", sku: "TT-JOGGER-DEN-M", price: 199_000, stock: 25, cost: 172_000 },
+        { variant: "Rêu, L", sku: "TT-JOGGER-REU-L", price: 215_000, stock: 19, cost: 120_000 },
+      ],
+      tt
+    )
+  );
+  ttChosen.push(await mkItem(T.id, "Khẩu Trang Vải Kháng Khuẩn Combo 10 Cái (chưa nhập giá vốn)", [{ variant: "Đen", sku: "TT-KHAUTRANG-DEN", price: 49_000, stock: 300 }], { kho: false, tiktok: true }));
+  ttChosen.push(await mkItem(T.id, "Áo Len Cổ Lọ Dệt Kim (hết hàng)", sizes("TT-AOLEN-COLO", 279_000, 118_000, [0, 0]), tt));
+  const ttNight: string[] = [];
+  for (let i = 1; i <= 3; i++) ttNight.push(await mkItem(T.id, `Áo Sơ Mi Flannel Caro Mẫu ${i}`, sizes(`TT-FLANNEL-M${i}`, 189_000 + i * 10_000, 82_000, [22 + i, 16 + i, 8 + i]), tt));
+  const ttAllDay = [await mkItem(T.id, "Ví Da Nam Mini Nhiều Ngăn", [{ variant: null, sku: "TT-VIDA-MINI", price: 129_000, stock: 75, cost: 47_000 }], tt)];
+  for (let i = 1; i <= 8; i++) await mkItem(T.id, `Dép Quai Ngang Đế Êm Mẫu ${i}`, sizes(`TT-DEP-QUAI-M${i}`, 99_000, 38_000, [40, 35, 20]), tt);
+
+  const channelT = { id: T.id, userId: owner.id, channelName: "TIKTOK" as const };
+  // Bỏ trống số lượng (0) = không giới hạn — cách gần hết shop TikTok đang đặt (đo 23/12/2026).
+  const ttMorning = await saveCampaign(channelT, null, { slotStartMin: 540, slotEndMin: 660, repeatDaily: true, leadMinutes: 10, products: ttChosen.map((id, i) => pct(id, 10, i === 1 ? 20 : 0)) }, now);
+  await saveCampaign(
+    channelT,
+    null,
+    { name: "Xả hàng tối TikTok", slotStartMin: 1200, slotEndMin: 1320, repeatDaily: true, leadMinutes: 30, purchaseLimit: 2, products: ttNight.map((id) => ({ itemId: id, discountMode: "AMOUNT", discountValue: 20_000, promoStock: 5 })) },
+    now
+  );
+  const tomorrowKey = new Date(vnMidnight + 86_400_000 + VN).toISOString().slice(0, 10);
+  await saveCampaign(channelT, null, { slotStartMin: 0, slotEndMin: 1440, repeatDaily: false, runDate: tomorrowKey, leadMinutes: 60, products: ttAllDay.map((id) => pct(id, 15, 0)) }, now);
+
+  // Nhật ký TikTok: đợt chạy thử của lần 09:00 kế tiếp, đợt hôm qua đã lên sàn có MỘT SẢN PHẨM bị sàn từ chối
+  // (TikTok từ chối theo sản phẩm), và một đợt hôm kia không tạo được.
+  const ttLeaves = await prisma.channelProduct.findMany({ where: { channelId: T.id, externalId: { startsWith: `${ttChosen[0]}-` } }, orderBy: { channelSku: "asc" } });
+  const ttJogger = await prisma.channelProduct.findMany({ where: { channelId: T.id, externalId: { startsWith: `${ttChosen[2]}-` } }, orderBy: { channelSku: "asc" } });
+  const ttSample = {
+    products: [
+      { itemId: ttChosen[0], name: ttLeaves[0].productName, leaves: ttLeaves.map((l) => ({ externalId: l.externalId, variantName: l.variantName, listPrice: 249_000, promoPrice: 224_100, promoStock: 0, unlimited: true, profit: 103_449, state: "ok" })) },
+      {
+        itemId: ttChosen[2],
+        name: ttJogger[0].productName,
+        leaves: ttJogger.map((l) => ({ externalId: l.externalId, variantName: l.variantName, listPrice: Number(l.price), promoPrice: Math.floor((Number(l.price) * 0.9) / 100) * 100, promoStock: 0, unlimited: true, profit: null, state: "rejected", reason: "Sản phẩm đang nằm trong một đợt khuyến mãi khác sắp hoặc đang chạy trên TikTok" })),
+      },
+    ],
+    skipped: [{ itemId: ttChosen[4], name: "Áo Len Cổ Lọ Dệt Kim (hết hàng)", reason: "Hết hàng có thể bán" }],
+  };
+  const ttSlot = (dayOffset: number, startMin: number, endMin: number) => {
+    const startAt = new Date(vnMidnight + dayOffset * 86_400_000 + startMin * 60_000);
+    const endAt = new Date(vnMidnight + dayOffset * 86_400_000 + endMin * 60_000);
+    return { timeslotId: `${FREE_SLOT_PREFIX}${startAt.getTime() / 1000}-${endAt.getTime() / 1000}`, startAt, endAt };
+  };
+  const nextMorning = ttSlot(now.getTime() < vnMidnight + 540 * 60_000 ? 0 : 1, 540, 660);
+  await prisma.flashSaleSession.create({ data: { channelId: T.id, campaignId: ttMorning.id, ...nextMorning, status: "SHADOW", productCount: 4, leafCount: 9, payload: ttSample } });
+  await prisma.flashSaleSession.create({ data: { channelId: T.id, campaignId: ttMorning.id, ...ttSlot(-1, 540, 660), platformId: "7613900000000000001", status: "ENDED", productCount: 4, leafCount: 7, failedCount: 2, payload: ttSample } });
+  await prisma.flashSaleSession.create({
+    data: { channelId: T.id, campaignId: ttMorning.id, ...ttSlot(-2, 540, 660), status: "FAILED", productCount: 4, leafCount: 0, reason: "TikTok chặn gian này tạo khuyến mãi (kiểm tra rủi ro của sàn)", payload: { products: [], skipped: [] } },
+  });
+
   // ---------- Gian B + TikTok: một SKU kho bán trên nhiều gian, đang có phần giữ cho Flash Sale ----------
   const mkShared = async (sku: string, name: string, stock: number, hold: number, reserved: { a: number; b: number }) => {
     const productId = await mkKho(sku, name, null, stock, 45_000, 129_000);
@@ -245,7 +329,8 @@ async function main() {
   console.log(`Đăng nhập : ${OWNER_EMAIL}`);
   console.log(`Mật khẩu  : ${password}`);
   console.log(`Gian A    : ${A.id} — 3 chiến dịch (12:00–15:00, 21:00–24:00, 09:00–10:00 ngày sale đang tắt)`);
-  console.log("Màn hình  : /operations-assistant/flash-sale   ·   Tổng kho: /products (tìm TUI-TOTE, BINH-NUOC)");
+  console.log(`Gian TikTok: ${T.id} — 3 chiến dịch (09:00–11:00, 20:00–22:00, cả ngày mai); gian TikTok thứ hai hiện hộp Kết nối lại`);
+  console.log("Màn hình  : /operations-assistant/flash-sale   ·   TikTok: thêm ?san=tiktok   ·   Tổng kho: /products (tìm TUI-TOTE, BINH-NUOC)");
 }
 
 main()

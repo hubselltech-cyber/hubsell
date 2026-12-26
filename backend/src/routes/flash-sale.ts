@@ -3,7 +3,7 @@
 // Mục con của Trợ lý vận hành. Mount ở app.ts với requireAuth + requirePermission("operations.flash-sale")
 // + requirePlanUnlocked + requireChannel.
 //
-//   GET    /                                       các gian (hai tab Shopee · TikTok)
+//   GET    /                                       các gian (hai tab Shopee · TikTok), kèm gian TikTok nào phải Kết nối lại
 //   GET    /channels/:id                           khung giờ của sàn + chiến dịch của gian + nhật ký đợt
 //   GET    /channels/:id/candidates                tìm sản phẩm TRÊN SÀN của gian để thêm (theo trang)
 //   POST   /channels/:id/preview                   tính thử giá / tồn / lãi cho form đang gõ (không lưu)
@@ -17,7 +17,13 @@
 //
 // Request KHÔNG gọi sàn: ghi database + hẹn worker (services/flash-sale/campaigns.ts). Mọi đường đều siết
 // theo gian nhân viên được giao (req.allowedChannelIds). Mọi con số giá / tồn / lãi tính bằng đúng hàm
-// worker dùng khi gửi sàn (services/flash-sale/rules.ts) — màn hình không tự tính.
+// worker dùng khi gửi sàn (services/flash-sale/rules.ts) — màn hình không tự tính. Giới hạn của từng sàn
+// (số sản phẩm, khoảng mức giảm, cách chọn giờ, số lượng có bắt buộc không) trả kèm ở `limits` để màn
+// hình vẽ theo, không viết cứng theo tên sàn.
+//
+// GIAN TIKTOK ỦY QUYỀN TRƯỚC KHI APP CÓ QUYỀN KHUYẾN MÃI (integrations/tiktok/scopes.ts): mọi đường GHI
+// trả 400 kèm câu nhắc Kết nối lại; đường đọc trả `needsReauth` để màn hình hiện đúng một nút. Anh Trung
+// 26/12/2026: gian nào muốn dùng thì tự Kết nối lại — không nhắc ở nơi khác.
 // ============================================================
 
 import { Router } from "express";
@@ -34,17 +40,20 @@ import {
   saveCampaign,
   setCampaignEnabled,
 } from "../services/flash-sale/campaigns";
-import { campaignDrafts, feeRateOf, FLASH_SALE_PLATFORMS, ITEM_ID_RE, loadProducts, PLATFORM_NOTE, type ProductDraft } from "../services/flash-sale/data";
+import { tiktokNeedsReauthForPromotion } from "../integrations/tiktok/scopes";
+import { campaignDrafts, feeRateOf, ITEM_ID_RE, loadProducts, PLATFORM_NOTE, REAUTH_NOTE, traitsOf, type ProductDraft } from "../services/flash-sale/data";
 import {
+  freeSlots,
   LEAD_MINUTES_DEFAULT,
   LEAD_MINUTES_OPTIONS,
-  LEAF_REASON_TEXT,
-  MAX_PRODUCTS_PER_CAMPAIGN,
+  leafReasonText,
+  PLATFORM_TRAITS,
   planProduct,
   slotPatterns,
   upcomingSessions,
   validDiscount,
   type DiscountMode,
+  type PlatformTraits,
   type ProductPlan,
 } from "../services/flash-sale/rules";
 import { sessionLeafSales, sessionResults, type SessionResult } from "../services/flash-sale/results";
@@ -54,7 +63,15 @@ import { upcomingSlots } from "../services/flash-sale/slots";
 const router = Router();
 
 const SELLING: ChannelName[] = [ChannelName.SHOPEE, ChannelName.TIKTOK, ChannelName.LAZADA];
-const supported = (c: Pick<Channel, "channelName">) => FLASH_SALE_PLATFORMS.includes(c.channelName);
+const supported = (c: Pick<Channel, "channelName">) => traitsOf(c) !== null;
+/** Luật của sàn để vẽ màn; sàn chưa mở thì mượn luật Shopee cho đủ khuôn (màn không cho tạo gì ở sàn đó). */
+const traitsFor = (c: Pick<Channel, "channelName">): PlatformTraits => traitsOf(c) ?? PLATFORM_TRAITS.SHOPEE;
+
+/** Đường GHI: gian phải thuộc sàn đã mở và token phải có quyền khuyến mãi. */
+function assertWritable(channel: Channel): void {
+  if (!supported(channel)) throw new CampaignInputError("Sàn này chưa hỗ trợ tạo Flash Sale tự động.");
+  if (tiktokNeedsReauthForPromotion(channel)) throw new CampaignInputError(REAUTH_NOTE);
+}
 
 /** Gian của chủ shop mà người gọi được phép đụng tới; null = không có / không được giao. */
 async function findChannel(req: AuthRequest, id: string): Promise<Channel | null> {
@@ -92,7 +109,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
         channelName: { in: SELLING },
         ...(req.allowedChannelIds ? { id: { in: req.allowedChannelIds } } : {}),
       },
-      select: { id: true, shopName: true, channelName: true, hibernatedAt: true },
+      select: { id: true, shopName: true, channelName: true, hibernatedAt: true, authorizedAt: true },
       orderBy: [{ channelName: "asc" }, { shopName: "asc" }],
     });
     // Một câu gom cho mọi gian: số chiến dịch + số đang bật.
@@ -115,6 +132,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
         channelName: c.channelName,
         supported: supported(c),
         note: supported(c) ? null : (PLATFORM_NOTE[c.channelName] ?? null),
+        needsReauth: tiktokNeedsReauthForPromotion(c),
         hibernated: Boolean(c.hibernatedAt),
         campaignCount: total.get(c.id) ?? 0,
         enabledCount: on.get(c.id) ?? 0,
@@ -126,7 +144,7 @@ router.get("/", async (req: AuthRequest, res, next) => {
 });
 
 /** Ẩn giá vốn / lãi với người không được xem tài chính; cờ "dưới hòa vốn" vẫn giữ để họ biết vì sao bị loại. */
-function planDTO(p: ProductPlan, seesCost: boolean) {
+function planDTO(p: ProductPlan, seesCost: boolean, traits: PlatformTraits) {
   return {
     itemId: p.itemId,
     name: p.name,
@@ -147,6 +165,7 @@ function planDTO(p: ProductPlan, seesCost: boolean) {
       promoPrice: l.promoPrice,
       discountPercent: l.discountPercent,
       promoStock: l.promoStock,
+      unlimited: l.unlimited,
       available: l.available,
       cost: seesCost ? l.cost : null,
       floorPrice: seesCost ? l.floorPrice : null,
@@ -154,23 +173,23 @@ function planDTO(p: ProductPlan, seesCost: boolean) {
       linked: l.linked,
       ok: l.ok,
       reason: l.reason,
-      reasonText: l.reason ? LEAF_REASON_TEXT[l.reason] : null,
+      reasonText: l.reason ? leafReasonText(l.reason, traits) : null,
       belowFloor: l.belowFloor,
     })),
   };
 }
 
 /** Bản nháp sản phẩm từ thân request của màn hình (chỉ để TÍNH THỬ — lúc lưu campaigns.ts kiểm chặt hơn). */
-function draftsFromBody(raw: unknown): ProductDraft[] {
+function draftsFromBody(raw: unknown, traits: PlatformTraits): ProductDraft[] {
   if (!Array.isArray(raw)) return [];
   const out: ProductDraft[] = [];
-  for (const r of (raw as Record<string, unknown>[]).slice(0, MAX_PRODUCTS_PER_CAMPAIGN)) {
+  for (const r of (raw as Record<string, unknown>[]).slice(0, traits.maxProducts)) {
     const itemId = String(r?.itemId ?? "");
     if (!ITEM_ID_RE.test(itemId)) continue;
-    const ok = validDiscount(r.discountMode, r.discountValue);
+    const ok = validDiscount(r.discountMode, r.discountValue, traits);
     out.push({
       itemId,
-      // Ô đang gõ dở (trống / ngoài khoảng) vẫn tính thử được: phép tính sẽ báo "mức giảm phải từ 5 đến 90 %".
+      // Ô đang gõ dở (trống / ngoài khoảng) vẫn tính thử được: phép tính sẽ báo mức giảm ngoài khoảng của sàn.
       discountMode: ok ? (r.discountMode as DiscountMode) : r.discountMode === "AMOUNT" ? "AMOUNT" : "PERCENT",
       discountValue: Math.max(0, Math.floor(Number(r.discountValue) || 0)),
       promoStock: Math.max(0, Math.floor(Number(r.promoStock) || 0)),
@@ -189,8 +208,9 @@ function draftsFromBody(raw: unknown): ProductDraft[] {
 async function planFor(channel: Channel, drafts: ProductDraft[], seesCost: boolean) {
   const row = await prisma.flashSaleChannel.findUnique({ where: { channelId: channel.id }, select: { feeRate: true } });
   const feeRate = feeRateOf(channel, row);
+  const traits = traitsFor(channel);
   const products = await loadProducts(channel, drafts);
-  return { feeRate, feeSource: Number(row?.feeRate ?? 0) > 0 ? "settled" : "default", products: products.map((p) => planDTO(planProduct(p, feeRate), seesCost)) };
+  return { feeRate, feeSource: Number(row?.feeRate ?? 0) > 0 ? "settled" : "default", products: products.map((p) => planDTO(planProduct(p, feeRate, traits), seesCost, traits)) };
 }
 
 // ---------- Trang của một gian: khung giờ + chiến dịch + nhật ký ----------
@@ -198,12 +218,14 @@ router.get(
   "/channels/:id",
   withChannel(async (req, channel) => {
     const now = new Date();
+    const traits = traitsFor(channel);
+    const free = traits.slotMode === "free";
     // Đường ĐỌC: không ghi gì (gian chưa từng lưu chiến dịch thì chưa có dòng vé — row = null).
-    const [row, campaigns, slotSource, sessions] = await Promise.all([
+    const [row, campaigns, platformSlots, sessions] = await Promise.all([
       prisma.flashSaleChannel.findUnique({ where: { channelId: channel.id } }),
       prisma.flashSaleCampaign.findMany({ where: { channelId: channel.id }, orderBy: [{ slotStartMin: "asc" }, { slotEndMin: "asc" }] }),
-      // Chỉ đọc bộ đệm khung giờ (request không gọi sàn); trống thì ra khung dự kiến.
-      upcomingSlots(channel.channelName, now),
+      // Sàn tự định khung: chỉ đọc bộ đệm khung giờ (request không gọi sàn); trống thì ra khung dự kiến.
+      free ? null : upcomingSlots(channel.channelName, now),
       prisma.flashSaleSession.findMany({
         where: { channelId: channel.id, startAt: { gt: new Date(now.getTime() - 3 * 86_400_000) } },
         select: { id: true, campaignId: true, platformId: true, startAt: true, endAt: true, status: true, productCount: true, leafCount: true, failedCount: true, reason: true },
@@ -211,26 +233,46 @@ router.get(
         take: 60,
       }),
     ]);
-    const next = upcomingSessions(campaigns.map(scheduleOf), slotSource.slots, now, spreadOffsetMs(channel.id));
+    const schedules = campaigns.map(scheduleOf);
+    // Sàn cho shop tự đặt giờ: khung chính là giờ của từng chiến dịch, không có bộ khung nào để chọn.
+    const slotSource = platformSlots ?? { slots: freeSlots(schedules, now), synthetic: false };
+    const next = upcomingSessions(schedules, slotSource.slots, now, spreadOffsetMs(channel.id));
     // Đếm sản phẩm theo đúng các chiến dịch của gian (không dùng _count quan hệ của Prisma — lib/relation-count.ts).
     const productCount = await countProductsByCampaign(campaigns.map((c) => c.id));
     // Kết quả các đợt đã lên sàn (số đơn, hủy, bán, doanh thu, lãi ước tính): MỘT câu gom cho cả trang.
     const seesCost = canSeeFinancials(req);
-    const results = await sessionResults(channel.id, sessions.flatMap((s) => (s.platformId ? [s.platformId] : [])), feeRateOf(channel, row));
+    // Sàn không ghi mã đợt trên đơn (TikTok) thì không gom được kết quả từng đợt — trả null, không trả số 0 giả.
+    const results = traits.ordersCarrySessionId
+      ? await sessionResults(channel.id, sessions.flatMap((s) => (s.platformId ? [s.platformId] : [])), feeRateOf(channel, row))
+      : null;
     return {
       mode: flashSaleMode(),
-      channel: { id: channel.id, shopName: channel.shopName, channelName: channel.channelName, supported: supported(channel), note: supported(channel) ? null : (PLATFORM_NOTE[channel.channelName] ?? null) },
+      channel: {
+        id: channel.id,
+        shopName: channel.shopName,
+        channelName: channel.channelName,
+        supported: supported(channel),
+        note: supported(channel) ? null : (PLATFORM_NOTE[channel.channelName] ?? null),
+        needsReauth: tiktokNeedsReauthForPromotion(channel),
+      },
       fee: { rate: feeRateOf(channel, row), source: Number(row?.feeRate ?? 0) > 0 ? "settled" : "default" },
       limits: {
-        productsPerCampaign: MAX_PRODUCTS_PER_CAMPAIGN,
+        productsPerCampaign: traits.maxProducts,
         campaignsPerChannel: MAX_CAMPAIGNS_PER_CHANNEL,
         nameMax: CAMPAIGN_NAME_MAX,
         leadMinutesOptions: LEAD_MINUTES_OPTIONS,
         leadMinutesDefault: LEAD_MINUTES_DEFAULT,
+        discountMinPercent: traits.discountMinPercent,
+        discountMaxPercent: traits.discountMaxPercent,
+        promoStockMax: traits.promoStockMax,
+        purchaseLimitMax: traits.purchaseLimitMax,
       },
+      // Những điểm màn hình phải vẽ khác theo sàn (rules.ts › PLATFORM_TRAITS).
+      traits: { slotMode: traits.slotMode, holdsStock: traits.holdsStock, stockLimitOptional: traits.stockLimitOptional, sessionResults: traits.ordersCarrySessionId },
       seesCost,
       // Bộ khung của sàn gom theo kiểu ngày (ngày thường / ngày sale) — màn chọn khung + nút sao chép dùng.
-      slots: { synthetic: slotSource.synthetic, patterns: slotPatterns(slotSource.slots) },
+      // Sàn cho shop tự đặt giờ thì không có bộ khung nào (patterns rỗng).
+      slots: { synthetic: slotSource.synthetic, patterns: free ? [] : slotPatterns(slotSource.slots) },
       lastRun: { at: row?.lastRunAt ?? null, status: row?.lastRunStatus ?? null, error: row?.lastRunError ?? null },
       campaigns: campaigns.map((c) => {
         const upcoming = next.find((n) => n.campaign.id === c.id);
@@ -249,8 +291,8 @@ router.get(
           next: upcoming ? { startAt: upcoming.slot.startAt, endAt: upcoming.slot.endAt, createAt: upcoming.createAt } : null,
         };
       }),
-      // result = null: đợt chưa từng lên sàn (chạy thử / bỏ khung / lỗi) nên không có đơn nào để gom.
-      sessions: sessions.map(({ platformId, ...s }) => ({ ...s, result: platformId ? resultView(results.get(platformId), seesCost) : null })),
+      // result = null: đợt chưa từng lên sàn (chạy thử / bỏ khung / lỗi), hoặc sàn không cho biết đơn nào thuộc đợt.
+      sessions: sessions.map(({ platformId, ...s }) => ({ ...s, result: platformId && results ? resultView(results.get(platformId), seesCost) : null })),
     };
   })
 );
@@ -289,7 +331,7 @@ router.get(
 // ---------- Tính thử cho form đang gõ ----------
 router.post(
   "/channels/:id/preview",
-  withChannel(async (req, channel) => planFor(channel, draftsFromBody((req.body as { products?: unknown })?.products), canSeeFinancials(req)))
+  withChannel(async (req, channel) => planFor(channel, draftsFromBody((req.body as { products?: unknown })?.products, traitsFor(channel)), canSeeFinancials(req)))
 );
 
 // ---------- Chiến dịch ----------
@@ -318,7 +360,7 @@ router.get(
 router.post(
   "/channels/:id/campaigns",
   withChannel(async (req, channel) => {
-    if (!supported(channel)) throw new CampaignInputError("Sàn này chưa hỗ trợ tạo Flash Sale tự động.");
+    assertWritable(channel);
     const saved = await saveCampaign(channel, null, (req.body ?? {}) as Record<string, unknown>);
     return { id: saved.id };
   })
@@ -327,6 +369,7 @@ router.post(
 router.put(
   "/channels/:id/campaigns/:cid",
   withChannel(async (req, channel) => {
+    assertWritable(channel);
     const saved = await saveCampaign(channel, String(req.params.cid), (req.body ?? {}) as Record<string, unknown>);
     return { id: saved.id };
   })
@@ -337,6 +380,8 @@ router.patch(
   withChannel(async (req, channel) => {
     const enabled = (req.body as { enabled?: unknown })?.enabled;
     if (typeof enabled !== "boolean") throw new CampaignInputError("Thiếu trạng thái bật / tắt.");
+    // TẮT thì luôn cho (kể cả gian phải Kết nối lại); chỉ BẬT mới cần quyền.
+    if (enabled) assertWritable(channel);
     return (await setCampaignEnabled(channel.id, String(req.params.cid), enabled)) ? { enabled } : null;
   })
 );
@@ -346,7 +391,8 @@ router.post(
   withChannel(async (req, channel) => {
     const raw = (req.body as { slots?: unknown })?.slots;
     const slots = (Array.isArray(raw) ? (raw as Record<string, unknown>[]) : []).map((s) => ({ startMin: Number(s?.startMin), endMin: Number(s?.endMin) }));
-    return copyCampaign(channel.id, String(req.params.cid), slots);
+    assertWritable(channel);
+    return copyCampaign(channel, String(req.params.cid), slots);
   })
 );
 
@@ -370,7 +416,7 @@ router.get(
     const payload = (s.payload as unknown as SessionPayload | null) ?? { products: [], skipped: [] };
     const seesCost = canSeeFinancials(req);
     // Đợt đã lên sàn: kết quả chung + số bán từng phân loại (hai câu gom, chỉ cho MỘT đợt đang mở).
-    const onPlatform = s.platformId;
+    const onPlatform = traitsFor(channel).ordersCarrySessionId ? s.platformId : null;
     const [results, sold] = onPlatform
       ? await Promise.all([
           prisma.flashSaleChannel
