@@ -6,6 +6,17 @@
 
 ---
 
+## Phiên 26/12 (tối, ghi 21:03) — Hub Packing đứng riêng: phương án — anh chưa duyệt, chưa code
+
+- Anh muốn Hub Packing thành ứng dụng độc lập cho khách chỉ cần quay video, sau này liên kết được với Hubsell.
+- Đề xuất: mặt tiền riêng (tên, web, app), dùng chung tài khoản + sổ video + sổ giờ + kho với Hubsell; liên kết = mở thêm Hubsell trên cùng tài khoản. Chỗ mã phải đổi, thứ tự lát: `docs/VIDEO-DONG-HANG-THIET-KE.md` mục 47. Chưa đo số shop đang quay trên prod.
+- **Anh chốt 21:08:** khách chỉ dùng Packing xóa video sau 40 ngày; nối Hubsell thì sang luật Hubsell. Kho ≈ 240 đ / giờ quay. Hai bẫy lúc nhảy luật + câu chờ anh (video không khớp đơn nào sau khi nối: 40 hay 7 ngày): mục 47.6.
+- **Anh chốt 21:14:** video không có đơn = 40 ngày cho mọi tài khoản; landing dùng chung hubsell.vn, thêm một trang con; anh sẽ làm app riêng (mục 47.7).
+- **Trang con `/hub-packing` đã dựng ở máy (21:25), chưa commit, chưa đẩy:** repo `hubsell-landing`, công tắc `PACKING_LIVE = false` nên bản production trả 404 và không có link. Đã soi 320 → 1920, `tsc` + `npm run build` sạch. Tệp, chỗ dùng chung với trang video đang LIVE, 4 điểm chờ anh: mục 47.8.
+- **Anh chốt 21:35: Hub Packing có thư mục + kho git riêng `hubsell-packing/`** (repo này bỏ qua, như landing; chưa commit lần nào, chưa có remote). Mục 47 đã chuyển sang `hubsell-packing/docs/THIET-KE.md` (số mục cũ 47.N = mục N); các dòng "mục 47.x" ở trên nay đọc ở đó. Máy chủ + web quay video vẫn ở repo này; app Hub Packing riêng sẽ nằm ở kho mới (chưa tạo dự án).
+- **Đẩy 21:40 (anh: "Làm xong em dọn dẹp, commit và push nhé"):** landing `65206c7` lên hubsell.vn 21:40:56 — trang `/hub-packing` vẫn giấu (bản thật trả 404, không link, không sitemap), trang `/quay-video-dong-hang` nhận bảng giá kiểu mới, chữ giữ nguyên. Kho `hubsell-packing` commit lần đầu `cac7176`, CHƯA có repo trên GitHub nên chưa đẩy. Repo này: commit ghi chép ở máy, KHÔNG đẩy vì master ở máy còn mang `0169aeb9` (chặn lây, anh dặn chờ anh gọi).
+
+
 ## Phiên 26/12 (trưa, ghi 13:31) — Anh thấy app + web chậm: đã đo, chưa sửa gì
 
 - Không sập, không do bản Flash Sale 12:14. Chậm theo cú 1–2 phút (08:43, 10:21, 10:29, 13:19): việc nặng của một vài shop chiếm hết 5 kết nối database của web, mọi shop phải chờ. Cú nặng nhất 13:19 bắt đầu ngay sau khi một shop bấm "Áp giá vốn cho đơn cũ" (72,8 giây).

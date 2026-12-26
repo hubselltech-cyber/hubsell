@@ -159,7 +159,7 @@ hubsell/
     └── so-lieu/ · chien-luoc/ · kenh/ · khach-hang/
 ```
 
-Không nằm trong repo: `hubsell-landing/` (repo riêng, ignore), `certs/` (cert local), `.claude/worktrees/` (phiên phụ của app).
+Không nằm trong repo: `hubsell-landing/` (repo riêng, ignore), `hubsell-packing/` (repo riêng, ignore — Hub Packing: tài liệu + app quay video đóng hàng dùng riêng; máy chủ và web quay video vẫn ở repo này), `certs/` (cert local), `.claude/worktrees/` (phiên phụ của app).
 
 ## API hiện có — theo điểm mount trong `backend/src/app.ts` (rà 21/10/2026)
 

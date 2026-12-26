@@ -40,6 +40,9 @@ pgdata/
 # Du an Landing Page doc lap — repo git rieng, khong thuoc repo nay
 /hubsell-landing/
 
+# Hub Packing (app quay video dong hang dung rieng + tai lieu) - repo git rieng, khong thuoc repo nay (26/12/2026)
+/hubsell-packing/
+
 # Thu muc tam cua Claude Code (scratchpad, profile Chrome headless, anh chup test) - chuyen tu o C sang day 19/08
 .claude-tmp/
 

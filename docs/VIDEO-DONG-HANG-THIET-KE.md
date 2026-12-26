@@ -3387,3 +3387,7 @@ Anh chỉ chốt C1. C3 (nút Nhập mã ở cả chế độ Đóng hàng) em l
 - Cây tạm đã gỡ (junction gỡ trước, rồi `git worktree remove`). Thư mục rỗng `D:\HubsellOta` còn lại — công cụ chặn em xóa thư mục ngoài dự án, anh xóa tay.
 - **CHƯA:** chưa máy thật nào chạy bản này. ⏳ Anh thử (tắt hẳn app, mở lại 2 lần để nhận OTA): gõ một mã đơn hàng → thấy đơn → quay → xem video có hai dòng mã (iPhone) · mở từ một đơn ở Kho › Đơn hoàn → "Quay video khui" · đưa một tem lạ vào khung lúc đang quay nhập tay (không được cắt) · bàn phím có để Telex đổi chữ không.
 
+## 47. HUB PACKING đứng riêng — ĐÃ CHUYỂN sang `hubsell-packing/docs/THIET-KE.md` (21:34 26/12/2026)
+
+Anh Trung 26/12/2026 tách Hub Packing ra thư mục + kho git riêng `hubsell-packing/` (Hubsell bỏ qua thư mục này, như `hubsell-landing/`). Toàn bộ mục 47.1–47.8
+cũ nằm ở `hubsell-packing/docs/THIET-KE.md`, số mục cũ `47.N` = mục N ở đó. Tệp này chỉ còn giữ phần Video đóng hàng TRONG Hubsell.
