@@ -1,6 +1,6 @@
 # Chặn lây giữa các shop — bản thiết kế
 
-> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 đã code, commit 15:21 26/12 (mục 11); anh: "Đẩy sau 23:00". CHƯA lên production: lịch tự động 23:05 26/12 đã chạy nhưng dừng ở chốt chặn, không đẩy (mục 11.6); chờ anh gọi đẩy. Làn webhook mặc định TẮT cho tới khi anh cho đặt biến.** Lát 2–4 chưa làm.
+> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 LIVE `ce2a429e` 23:50 26/12 (mục 11.6): bảng điểm đang đếm, thẻ HQ đã có số. Làn webhook còn TẮT; trước khi bật phải nâng trần bộ gộp Supabase (mục 4, phần bổ sung).** Lát 2–4 chưa làm.
 > Bối cảnh và bảng điểm: `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.15 (đo cú chậm 26/12) và 10.16 (vì sao sửa hoài vẫn chậm).
 
 ## 1. Bài toán
@@ -58,6 +58,8 @@ Vì sao trần và hàng chờ đặt trong bộ nhớ của tiến trình web m
 Trần bộ gộp đang 30, trần Postgres 90: còn chỗ, không phải đổi cài đặt Supabase, không nâng máy. Rủi ro phải đo: mỗi kết nối thêm là một tiến trình Postgres giữ bộ nhớ, trong khi máy database 2 GB đã dùng một ít swap. Hai làn mới chỉ chạy vài dạng câu nên phần bộ nhớ giữ cho câu lệnh nhỏ; vẫn phải nhìn biểu đồ bộ nhớ Supabase trước / sau khi bật, và mỗi làn có công tắc tắt.
 
 Không tăng bể chính: lúc nghẽn nặng nhất (13:19) đĩa database đã chạm trần, thêm câu chạy song song chỉ làm tệ hơn.
+
+**Bổ sung 26/12 ~23:55, đo ngay sau lần deploy của chính hai lát này:** phía database có 26 kết nối qua bộ gộp (13 mở sau 23:49 của bản mới, 13 mở từ trước), bốn phút sau vẫn 26. Tức quanh lúc deploy, bản cũ và bản mới cùng giữ kết nối: 14 × 2 = 28, sát trần 30. Bật làn webhook 3 kết nối thì lúc deploy có thể cần tới (14 + 3) × 2 = 34, vượt trần; ở chế độ Session, kết nối vượt trần bị từ chối (em chưa thử thật trường hợp này, và chưa tách được 13 kết nối cũ là máy cũ chưa tắt hay bộ gộp còn giữ). **Vì vậy câu "không phải đổi cài đặt Supabase" ở trên là SAI cho lúc deploy: trước khi đặt `INGEST_DB_POOL` phải nâng ô "Connection pool size" từ 30 lên 40.** Đây là cài đặt, không tốn tiền; Postgres cho 90 kết nối.
 
 ## 5. Các lát
 
@@ -158,7 +160,7 @@ Cách chốt `S` và `G`: chọn mức mà trong giờ máy khỏe dưới 1 % r
 
 Ước của em, chưa có căn cứ đo: lát 0 một buổi; lát 1 một buổi rồi ba ngày đo; lát 2 hai ngày code rồi ít nhất ba ngày chạy bóng; lát 4a hai ngày; dòng đo của 4b một giờ.
 
-## 11. Đã làm: lát 0 + lát 1 (26/12/2026 ~14:12–14:41 code + test; commit 15:21; đẩy theo lịch 23:05 26/12 — anh: "Duyệt, làm đi", "Đẩy sau 23:00")
+## 11. Đã làm: lát 0 + lát 1 (26/12/2026 ~14:12–14:41 code + test; commit 15:21; LIVE `ce2a429e` 23:50 26/12 — anh: "Duyệt, làm đi", "Đẩy sau 23:00", "Làm nốt đi em")
 
 ### 11.1. Mã
 
@@ -195,24 +197,31 @@ Công tắc lát 1: `INGEST_DB_POOL` trên dịch vụ web. Không đặt = webh
 
 ### 11.4. Chưa
 
-- Đã commit 15:21 26/12, CHƯA đẩy: lịch tự động 23:05 26/12 đã chạy và tự dừng, không đẩy (mục 11.6). Bảng chưa có trên production, biến chưa đặt.
+- ĐÃ lên production 23:50 26/12 (mục 11.6). Biến `INGEST_DB_POOL` chưa đặt: làn webhook còn TẮT.
 - Chưa xem thẻ trên production; chưa đối chiếu số của thẻ với số đếm tay từ log.
 - Dữ liệu gieo để soi màn (mã máy `seed-local`) đã xóa khỏi database dev; hai máy chủ local đã tắt.
 
 ### 11.5. Trình tự lên production (chờ anh)
 
-1. Lịch tự động 23:05 26/12 đẩy commit của hai lát. Migration tự áp lúc deploy (tạo một bảng rỗng).
+1. ✅ Đã đẩy 23:48 26/12, production lên bản 23:50 (mục 11.6). Trước bước 3 phải nâng trần bộ gộp Supabase 30 → 40 (mục 4, phần bổ sung).
 2. Sau deploy: `/health` báo bản mới, log có dòng `[DB] Làn webhook tắt`, thẻ HQ có số sau một phút.
 3. Anh nói rõ thì đặt `INGEST_DB_POOL=3` trên dịch vụ web (web khởi động lại khoảng nửa phút). Nhìn biểu đồ bộ nhớ database trước và sau.
 4. Ba ngày thường liên tiếp: đọc thẻ, đối chiếu một ngày với đếm tay.
 
-### 11.6. Lên production — CHƯA (lịch 23:05 26/12 dừng ở chốt chặn 2)
+### 11.6. Lên production — LIVE `ce2a429e` 23:50 26/12/2026
 
-- 23:05 26/12/2026 (giờ máy) lịch tự động chạy. Chốt giờ qua, nhánh `master`, `origin/master` không có gì mới hơn máy.
-- Chốt "những gì sẽ lên" KHÔNG qua: danh sách chờ đẩy có 10 commit, ngoài `0169aeb9` còn bốn commit không phải ghi chép thuần:
-  - `d0f3209f` (Hubsell Packing lát 1A, đổi `backend/`), `44e37dd3` (lát 1B, đổi `backend/`), `34db6521` (lát 1C, đổi `backend/` + `frontend/`): ba commit mã của Hubsell Packing, anh chưa cho đẩy.
-  - `ce2a429e` (commit gộp phần Tính giá bán đã đẩy riêng 20:15): không mang mã mới nhưng `git show --stat` liệt kê tệp `frontend/`.
-- Vì vậy không đẩy gì, không commit mã, không đụng Render. Anh đã chốt trước từ tối 26/12 ("chỉ push riêng phần này lên thôi") là lịch cứ để tự dừng.
-- Production lúc 23:05: `/health` trả `ok`, bản đang chạy `78e3b22d` (chưa có lát 0 + lát 1, chưa có bảng `request_hourly_stats`).
-- Chờ anh gọi: đẩy `0169aeb9` trong khung 23:00–05:59. Lưu ý master trên máy nay xếp ba commit Packing SAU `0169aeb9`; đẩy riêng tới `ce2a429e` (`git push origin ce2a429e:master`) thì chỉ lên lát 0 + lát 1, không kéo theo Packing.
-- Chưa kiểm (vì chưa lên): thẻ HQ trên production, số của thẻ so với đếm tay, làn webhook (còn TẮT).
+**Lượt 23:05 (lịch tự động): KHÔNG đẩy.** Danh sách chờ đẩy lúc đó ngoài `0169aeb9` còn ba commit mã của Hubsell Packing (`d0f3209f`, `44e37dd3`, `34db6521`) và commit gộp `ce2a429e`; chốt chặn "những gì sẽ lên" không qua nên lịch tự dừng, đúng như anh đã chốt tối 26/12 ("chỉ push riêng phần này lên thôi").
+
+**Lượt 23:47 (anh: "Làm nốt đi em"): đẩy riêng phần hai lát.**
+
+- Kiểm trước khi đẩy: `origin/master` = `189c3ba0`; `ce2a429e` nối tiếp nó (đẩy thẳng, không ép); `git diff --name-only origin/master ce2a429e` đúng 25 tệp của `0169aeb9`; phần `backend/` ở `ce2a429e` y hệt `0169aeb9` (bản đã kiểm kiểu trên cây tạm); 11 tệp của phần Tính giá bán không trùng tệp nào của hai lát. `/health` trước khi đẩy: bản `78e3b22d`, 5 lượt 0,18–0,22 giây.
+- 23:48:53 `git push origin ce2a429e:master`. Mười sáu commit còn lại trên máy (Hubsell Packing + ghi chép) KHÔNG đi theo.
+- Migration `20261226150000_request_hourly_stats` xong 23:50:34 (bảng `_prisma_migrations`). 23:50:56 `/health` báo `ce2a429e`; trong lúc chờ 10 lượt đều 200, chậm nhất 0,39 giây.
+- Sau khi lên: 20 lượt `/health` tới 23:52:55 đều 200, chậm nhất 0,36 giây.
+- Bảng trên production: có RLS. Dòng đầu tiên của máy web mới, giờ 23h: 181 request lúc 23:52:38 → 251 lúc 23:53:38 → 370 lúc 23:54:38 (ghi đều mỗi phút); request chậm 0, lỗi hết kết nối 0, webhook bị trả lại 0.
+- Web: tệp JS của `app.hubsell.vn/admin/health` đã có chữ "Bảng điểm tốc độ" lúc ~23:52. Mở trang HQ Sức khỏe thật ~23:55: thẻ hiện dòng "26/12 hôm nay · Đang đo", 478 request, 1 request chậm.
+- Số kết nối lúc deploy: xem mục 4, phần bổ sung.
+
+**Chưa kiểm:** dòng log `[DB] Làn webhook tắt` (chưa mở log Render); số của thẻ so với đếm tay từ log (phải có trọn một ngày, sớm nhất là ngày 27/12); làn webhook (còn TẮT).
+
+**Chờ anh:** cho nâng "Connection pool size" của Supabase 30 → 40 rồi đặt `INGEST_DB_POOL=3` trên dịch vụ web Render (web khởi động lại khoảng nửa phút, làm giờ vắng). Ghi lúc 23:57 26/12.
