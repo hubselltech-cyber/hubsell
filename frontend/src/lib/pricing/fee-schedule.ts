@@ -44,8 +44,13 @@ export interface CategoryNode {
   r?: number;
   /** Mức % của shop Mall. */
   m?: number;
-  /** Mã ngành của sàn (Lazada có; lát chọn sản phẩm sẽ khớp theo mã này). */
+  /** Mã ngành của sàn (Shopee, Lazada có; lát chọn sản phẩm sẽ khớp theo mã này). */
   id?: string;
+  /**
+   * Tên KHÁC của ngành, chỉ để tìm: tên sàn ghi trong tệp phí khi khác tên trên Seller Center
+   * ("Áo thun" bị ghi "Áo Thể Thao"), và tên các ngành con sâu hơn cấp mà tệp phí dừng lại.
+   */
+  a?: string[];
 }
 
 export interface CategoryFeeFile {
@@ -54,6 +59,8 @@ export interface CategoryFeeFile {
   source: string;
   leafCount: number;
   tree: CategoryNode[];
+  /** Cây đã xếp theo cây ngành khách thấy trên sàn (tools/bang-phi-san/xep-theo-cay-san.mjs); trống = còn nguyên thứ tự tệp PDF. */
+  arranged?: string;
 }
 
 export interface FeeSchedule {

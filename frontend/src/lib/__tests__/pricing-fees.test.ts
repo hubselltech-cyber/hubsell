@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { categoryRate, flattenCategories, searchCategories } from "../pricing/category-fees";
+import { browseCategories, categoryRate, findCategory, flattenCategories, matchedAlias, searchCategories, type CategoryLeaf } from "../pricing/category-fees";
 import { FEE_SCHEDULES, PRICING_PLATFORMS, scheduleFor, vietnamDate } from "../pricing/fee-schedule";
 
 test("mỗi sàn: các bản xếp tăng dần theo ngày hiệu lực, mã khoản phí không trùng", () => {
@@ -69,7 +69,7 @@ test("mức mẫu đã soát bằng mắt trên tệp gốc của sàn", async (
   assert.deepEqual([laptop.normal, laptop.mall], [2.04, 3.87]);
   const allInOne = await find("SHOPEE", "Máy tính & Laptop > Máy Tính Bàn > Máy Tính All in one");
   assert.deepEqual([allInOne.normal, allInOne.mall], [2.55, 3.87]);
-  const coolingPad = await find("TIKTOK", "Thiết bị điện tử > Máy tính & Thiết bị Văn phòng > Thiết bị ngoại vi & Phụ kiện > Tấm làm mát");
+  const coolingPad = await find("TIKTOK", "Máy tính & Thiết bị Văn phòng > Thiết bị ngoại vi & Phụ kiện > Tấm làm mát");
   assert.deepEqual([coolingPad.normal, coolingPad.mall], [7.5, 12.5]);
   const headphone = await find("LAZADA", "Điện tử > Âm thanh > Các loại tai nghe > Tai nghe chụp tai");
   assert.deepEqual([headphone.normal, headphone.id], [12.22, "6036"]);
@@ -83,10 +83,10 @@ test("tìm ngành: không cần dấu, khớp tên lá xếp trước, lọc the
   const leaves = flattenCategories(await FEE_SCHEDULES.TIKTOK[0].loadCategories());
   const hit = searchCategories(leaves, "tam lam mat", "normal");
   assert.equal(hit.items[0].name, "Tấm làm mát");
-  // "thoi trang" khớp hàng trăm ngành ở cấp cha → cắt còn limit, total vẫn là số thật.
-  const many = searchCategories(leaves, "thoi trang", "normal", 20);
+  // "do gia dung" khớp hàng trăm ngành ở cấp cha → cắt còn limit, total vẫn là số thật.
+  const many = searchCategories(leaves, "do gia dung", "normal", 20);
   assert.equal(many.items.length, 20);
-  assert.ok(many.total > 300);
+  assert.ok(many.total > 80);
   assert.equal(searchCategories(leaves, "khong co nganh nay xyz", "normal").total, 0);
   assert.equal(searchCategories(leaves, "", "normal", 5).items.length, 5);
   // Khớp ĐẦU TỪ: "ao" ra ngành có từ "Áo…", không ra "Bảo quản", "Máy sấy quần áo" thì có (từ "áo").
@@ -106,4 +106,72 @@ test("tìm ngành: không cần dấu, khớp tên lá xếp trước, lọc the
   assert.ok(onlyNormal);
   assert.equal(categoryRate(onlyNormal, "mall"), null);
   assert.ok(!searchCategories(shopee, onlyNormal.name, "mall", 500).items.some((l) => l.key === onlyNormal.key));
+});
+
+// ---- Cây xếp theo cây ngành khách thấy trên sàn (26/12/2026: khách không tìm thấy ngành của mình) ----
+
+test("Shopee + TikTok: cây xếp như trên sàn, 'Khác' đứng cuối, bấm từng cấp tới được mọi ngành", async () => {
+  for (const platform of ["SHOPEE", "TIKTOK"] as const) {
+    const file = await FEE_SCHEDULES[platform][0].loadCategories();
+    assert.ok(file.arranged, `${platform}: tệp chưa chạy xep-theo-cay-san.mjs`);
+    const leaves = flattenCategories(file);
+    for (const shopType of ["normal", "mall"] as const) {
+      const reached = new Set<string>();
+      const walk = (path: string[]) => {
+        const rows = browseCategories(leaves, path, shopType);
+        const names = rows.filter((r) => r.path.length > path.length).map((r) => r.name);
+        assert.equal(new Set(names).size, names.length, `${platform} ${path.join(" > ")}: trùng dòng`);
+        const other = names.indexOf("Khác");
+        assert.ok(other < 0 || other === names.length - 1, `${platform} ${path.join(" > ")}: "Khác" không đứng cuối`);
+        for (const row of rows) {
+          if (row.leaf) reached.add(row.leaf.key);
+          else {
+            assert.ok(row.min <= row.max && row.count > 0);
+            walk(row.path);
+          }
+        }
+      };
+      walk([]);
+      assert.equal(reached.size, leaves.filter((l) => categoryRate(l, shopType) !== null).length, `${platform} ${shopType}`);
+    }
+  }
+  // Shopee: thứ tự ngành cấp 1 của Seller Center, không phải thứ tự tệp PDF (PDF bắt đầu bằng Máy tính & Laptop).
+  const shopee = flattenCategories(await FEE_SCHEDULES.SHOPEE[0].loadCategories());
+  assert.deepEqual(browseCategories(shopee, [], "normal").slice(0, 3).map((r) => r.name), ["Thời Trang Nữ", "Thời Trang Nam", "Sắc Đẹp"]);
+  // TikTok: cấp đầu là ngành cấp 1, không còn nhóm phí ("Thời trang", "Tạp hoá").
+  const tiktok = flattenCategories(await FEE_SCHEDULES.TIKTOK[0].loadCategories());
+  const top = browseCategories(tiktok, [], "normal").map((r) => r.name);
+  assert.equal(top.length, 30);
+  assert.ok(top.includes("Trang phục nữ & Đồ lót") && !top.includes("Thời trang") && !top.includes("Tạp hoá"));
+});
+
+test("Shopee: tìm theo tên trên Seller Center, tên trong tệp phí và tên ngành con sâu hơn đều ra", async () => {
+  const leaves = flattenCategories(await FEE_SCHEDULES.SHOPEE[0].loadCategories());
+  const first = (q: string): CategoryLeaf => {
+    const hit = searchCategories(leaves, q, "normal").items[0];
+    assert.ok(hit, `gõ "${q}" không ra ngành nào`);
+    return hit;
+  };
+  // Tệp phí ghi "Áo Thể Thao" cho ngành Seller Center gọi là "Áo thun": cả hai chữ ra cùng một ngành, mức giữ nguyên.
+  const tee = first("áo thun");
+  assert.deepEqual([tee.key, tee.normal, tee.mall, tee.id], ["Thời Trang Nữ > Áo > Áo thun", 16.81, 19.45, "100352"]);
+  assert.ok(searchCategories(leaves, "ao the thao", "normal").items.some((l) => l.key === tee.key));
+  // Ngành cấp 4 của sàn (tệp phí dừng ở cấp 3): ra ngành cấp 3 chứa nó, kèm tên để ô chọn ghi "gồm …".
+  const foundation = first("kem nền");
+  assert.equal(foundation.name, "Trang điểm mặt");
+  assert.equal(matchedAlias(foundation, "kem nền"), "Kem nền");
+  assert.equal(matchedAlias(foundation, "trang điểm mặt"), null);
+});
+
+test("chữ người bán hay gõ: không ra thì thử chữ sàn dùng; khóa TikTok lưu trước khi bỏ nhóm phí vẫn nhận", async () => {
+  const tiktok = flattenCategories(await FEE_SCHEDULES.TIKTOK[0].loadCategories());
+  for (const typed of ["bỉm", "balo", "laptop", "ốp lưng", "tpcn", "cafe"]) {
+    assert.ok(searchCategories(tiktok, typed, "normal").total > 0, `TikTok: gõ "${typed}" không ra`);
+  }
+  // Chữ đã ra kết quả thì KHÔNG trộn thêm chữ khác vào.
+  assert.ok(searchCategories(tiktok, "tã", "normal", 5).items.every((l) => l.haystack.includes(" ta")));
+  const old = "Thiết bị điện tử > Máy tính & Thiết bị Văn phòng > Thiết bị ngoại vi & Phụ kiện > Tấm làm mát";
+  assert.equal(findCategory(tiktok, old)?.key, "Máy tính & Thiết bị Văn phòng > Thiết bị ngoại vi & Phụ kiện > Tấm làm mát");
+  assert.equal(findCategory(tiktok, "Ngành không có"), null);
+  assert.equal(findCategory(tiktok, null), null);
 });
