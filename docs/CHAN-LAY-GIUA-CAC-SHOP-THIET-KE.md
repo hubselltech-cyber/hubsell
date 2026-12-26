@@ -1,6 +1,6 @@
 # Chặn lây giữa các shop — bản thiết kế
 
-> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 LIVE `ce2a429e` 23:50 26/12 (mục 11.6). Làn webhook BẬT từ 00:12 27/12 (`INGEST_DB_POOL=3`, mục 11.7), trần bộ gộp Supabase đã nâng 30 → 40. Còn phải theo dõi bằng bảng điểm ba ngày thường.** **Lát 2 (cổng công bằng theo shop) đã code + test ở máy 00:52 27/12 (mục 12), mặc định TẮT, chưa lên production.** Lát 3–4 chưa làm.
+> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 LIVE `ce2a429e` 23:50 26/12 (mục 11.6). Làn webhook BẬT từ 00:12 27/12 (`INGEST_DB_POOL=3`, mục 11.7), trần bộ gộp Supabase đã nâng 30 → 40. Còn phải theo dõi bằng bảng điểm ba ngày thường.** **Lát 2 (cổng công bằng theo shop) LIVE `eda62657` 01:03 27/12 và đang CHẠY BÓNG từ 01:06 27/12 (`REQUEST_GATE_MODE=shadow`: chỉ đếm, không giữ ai; mục 12.6). Chưa bật thật.** Lát 3–4 chưa làm.
 > Bối cảnh và bảng điểm: `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.15 (đo cú chậm 26/12) và 10.16 (vì sao sửa hoài vẫn chậm).
 
 ## 1. Bài toán
@@ -252,7 +252,7 @@ Làm từng bước, đo sau mỗi bước. Mọi mốc giờ theo đồng hồ 
 
 Ghi lúc 00:19 27/12.
 
-## 12. Đã làm: lát 2 — cổng công bằng theo shop (27/12/2026 ~00:30–00:52; anh: "Vậy thì làm luôn lát 2. Phần này cũng làm cẩn thận em nhé") — ở máy, CHƯA lên production
+## 12. Đã làm: lát 2 — cổng công bằng theo shop (27/12/2026 ~00:30–00:52 code + test; LIVE `eda62657` 01:03; chạy bóng từ 01:06 — anh: "Vậy thì làm luôn lát 2. Phần này cũng làm cẩn thận em nhé", "Đẩy và chạy thử")
 
 Em đã đề nghị chờ số ba ngày của lát 1 rồi mới làm; anh chốt làm luôn. Mã mặc định TẮT nên có đẩy lên cũng chưa đổi gì; bật chạy bóng thì chỉ đếm.
 
@@ -297,7 +297,7 @@ Biến môi trường (dịch vụ web; đọc từng lượt, đường lui = x
 
 ### 12.4. Chưa
 
-- Chưa lên production, chưa đặt biến nào.
+- ĐÃ lên production và đang chạy bóng (mục 12.6). Chưa bật `on`.
 - Các trần 2 / 6 / 1 / 25 giây / 30 vẫn là mặc định tự chọn; chỉ chốt sau khi có số chạy bóng.
 - Chưa rà từng màn web / app khi nhận 503 `SERVER_BUSY` ở đường dẫn báo cáo (chỉ gặp khi bật `on`). Phải rà trước khi bật thật.
 - Chạy bóng không đo được thời gian chờ thật (không ai bị giữ lại); nó cho biết mỗi mức trần bị chạm bao nhiêu lượt.
@@ -319,3 +319,26 @@ from request_hourly_stats group by 1 order by 1 desc;
 
    Với trần 2 lượt mỗi shop, số lượt lẽ ra phải chờ ≈ `cung_shop_2`; với trần 6 cả máy ≈ `ca_may_6`. Chọn mức mà trong giờ máy khỏe dưới 1 % lượt nặng chạm trần.
 4. Rà màn web / app khi gặp 503, chốt trần, rồi xin anh bật `on`.
+
+### 12.6. Lên production + bật chạy bóng — 01:01–01:10 27/12/2026 (anh: "Đẩy và chạy thử")
+
+Master trên máy còn các commit Hubsell Packing chưa được phép lên, nên em đẩy bằng một nhánh tạm chỉ chứa phần chặn lây: `origin/master` (`ce2a429e`) + ba commit ghi chép chặn lây + lát 2, cherry-pick sạch, `tsc` trên cây đó đạt, các tệp chặn lây giống hệt master ở máy.
+
+| Lúc | Việc | Số đo |
+|---|---|---|
+| 01:01:23 | Kiểm trước | Nhánh tạm `eda62657` nối tiếp `origin/master`; đúng 16 tệp của phần chặn lây; `/health` 0,17–0,22 giây |
+| 01:01:38 | `git push origin day/chan-lay-lat-2:master` | `ce2a429e..eda62657` |
+| 01:03:13 | Migration `20261227010000_request_gate_counters` xong | 11 cột `gate*` có trên production |
+| 01:03:48 | `/health` báo `eda62657` | 16 lượt chờ đều 200 |
+| 01:04:47 | Đo sau khi lên bản (cổng còn TẮT) | Máy web mới ghi bảng điểm bằng câu ghi mới, các cột của cổng bằng 0; sự kiện sàn 77 / phút; **32 kết nối qua bộ gộp lúc deploy** (trần cũ 30 đã bị vượt nếu chưa nâng lên 40) |
+| 01:06:06 | Render › web › Environment: thêm `REQUEST_GATE_MODE` = `shadow`, "Save and deploy" | Deploy 25,8 giây; 01:06:37 "Your service is live"; log vẫn có `[DB] Làn webhook BẬT: bể riêng 3 kết nối` |
+| 01:06:09–01:08:24 | Theo dõi lúc khởi động lại | 40 lượt `/health` đều 200, chậm nhất 0,33 giây |
+| 01:08:49 | Đo cổng (máy web mới `…ctm74`, ~2 phút đầu) | 261 request; **35 lượt nặng qua cổng**; lúc tới, cùng shop đã có ≥ 1 / 2 / 3 / 4 lượt đang chạy: 16 / 8 / 1 / 0; cả máy đã có ≥ 4 / 6 / 8: 0 / 0 / 0; phải chờ 0; từ chối 0 (đúng là chạy bóng: không giữ ai); sự kiện sàn 82 / phút |
+| 01:09:35–01:10:42 | Theo dõi thêm | 20 lượt `/health` đều 200, chậm nhất 0,31 giây |
+
+- **Master ở máy** đã gộp bản vừa đẩy bằng commit hai cha `944737e3` (cây không đổi); nhánh tạm đã xóa. Các commit Packing vẫn chỉ nằm ở máy.
+- **Nhận xét sớm, CHƯA phải kết luận:** trong 35 lượt nặng đầu tiên có 8 lượt (23 %) tới khi cùng shop đã có từ 2 lượt đang chạy, tức với trần 2 thì chúng phải chờ. Mẫu quá nhỏ (hai phút, giờ đêm) nhưng cùng hướng với nỗi lo ở mục 12.2 (mở app là bắn nhiều báo cáo một lúc): trần 2 mỗi shop có thể quá chặt. Chốt bằng số ban ngày.
+- **Chưa kiểm:** dòng log `[Cổng bóng]` (mười phút mới in một dòng); số ban ngày; chưa rà màn web / app khi gặp 503 (chỉ cần trước khi bật `on`).
+- **Đường lui:** xóa biến `REQUEST_GATE_MODE` trên dịch vụ web rồi "Save and deploy". Chạy bóng không giữ request nào nên không có gì phải lùi gấp.
+
+Ghi lúc 01:11 27/12.
