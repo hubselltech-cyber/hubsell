@@ -148,7 +148,7 @@ export function VideoTable({
 
               {/* Hubsell Packing: mã vận đơn là thứ DUY NHẤT nhận ra video → mã dài (tới 35 ký tự) xuống dòng chứ không cắt "…",
                   và ô có bề ngang tối đa để cột "Giữ tới" không bị đẩy ra ngoài bảng ở màn 1280–1366. */}
-              <TableCell className={packingOnly ? "max-w-72 whitespace-normal 2xl:max-w-none" : undefined}>
+              <TableCell className={packingOnly ? "min-w-52 max-w-72 whitespace-normal 2xl:max-w-none" : undefined}>
                 <CodeWithCopy value={v.trackingCode} what="mã vận đơn" strong wrap={packingOnly} />
                 <div className="mt-1 flex items-center gap-1.5">
                   {v.orderId ? (

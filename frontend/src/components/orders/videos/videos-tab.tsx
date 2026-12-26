@@ -20,17 +20,18 @@ import {
   fetchPackVideoSummary,
   fetchPackVideos,
   type PackVideoChip,
+  type PackVideoKind,
   type PackVideoListParams,
   type PackVideoRow,
 } from "@/lib/api";
 import { rangeToQuery, type DateRange } from "@/lib/date-range";
 import { PACK_VIDEOS_PATH, packVideoOrderPath } from "@/lib/pack-video";
 import { qk } from "@/lib/query-keys";
-import { usePackingOnly } from "@/lib/use-feature";
+import { usePackingOnly, usePackVideoCaps } from "@/lib/use-feature";
 import { useApiQuery } from "@/lib/use-api-query";
 
 import { CursorPager, useCursorPages } from "./video-bits";
-import { VideoChips } from "./video-filters";
+import { VideoChips, VideoKindSwitch } from "./video-filters";
 import { QuickViewDialog } from "./video-quick-view";
 import { VideoSearchBox } from "./video-search-box";
 import { VideoTable } from "./video-table";
@@ -71,8 +72,17 @@ export function VideosTab() {
   const [q, setQ] = React.useState("");
   const [range, setRange] = React.useState<DateRange | null>(null);
   const [channelFilter, setChannelFilter] = React.useState<ChannelFilterValue>(ALL_CHANNELS);
-  // Tài khoản Hubsell Packing không có gian hàng → không có bộ lọc gian.
+  // Tài khoản Hubsell Packing không có gian hàng → không có bộ lọc gian; chỗ đó là công tắc Đóng hàng | Khui hàng hoàn
+  // (tài khoản Hubsell xem video khui ở tab Đơn hoàn, tài khoản Packing không có tab đó).
   const packingOnly = usePackingOnly();
+  const caps = usePackVideoCaps();
+  const kinds = React.useMemo<PackVideoKind[]>(
+    () => (packingOnly ? (["PACK", "UNBOX"] as const).filter((k) => (k === "UNBOX" ? caps.unbox : caps.pack)) : ["PACK"]),
+    [packingOnly, caps.pack, caps.unbox]
+  );
+  const [pickedKind, setPickedKind] = React.useState<PackVideoKind>("PACK");
+  // Loại đang xem phải là loại người này có (nhân viên chỉ quay khui → mở trang là thấy video khui).
+  const kind: PackVideoKind = kinds.includes(pickedKind) ? pickedKind : (kinds[0] ?? "PACK");
   const [chip, setChip] = React.useState<PackVideoChip>("all");
   const [pageSize, setPageSize] = React.useState(20);
   const [viewing, setViewing] = React.useState<PackVideoRow | null>(null);
@@ -86,13 +96,13 @@ export function VideosTab() {
 
   const channelIds = useChannelIds(channelFilter);
   const baseParams: PackVideoListParams = {
-    kind: "PACK",
+    kind,
     range,
     channelIds,
     q: q || undefined,
   };
   const baseKey = {
-    kind: "PACK",
+    kind,
     range: rangeToQuery(range ?? undefined),
     channelIds,
     q,
@@ -147,7 +157,11 @@ export function VideosTab() {
       <div className="flex flex-wrap items-center gap-2">
         <VideoChips value={chip} onChange={setChip} counts={summaryQ.data ?? {}} />
         <div className="ml-auto">
-          {!packingOnly && <ChannelFilter value={channelFilter} onChange={setChannelFilter} />}
+          {packingOnly ? (
+            <VideoKindSwitch value={kind} onChange={setPickedKind} kinds={kinds} />
+          ) : (
+            <ChannelFilter value={channelFilter} onChange={setChannelFilter} />
+          )}
         </div>
       </div>
 

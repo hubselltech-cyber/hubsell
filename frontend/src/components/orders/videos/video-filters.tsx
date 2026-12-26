@@ -3,7 +3,7 @@
 import { AlarmClock, PackageCheck, PackageX, VideoOff } from "lucide-react";
 
 import { FilterCard } from "@/components/warehouse/returns-filters";
-import type { PackVideoChip, PackVideoReturnCard } from "@/lib/api";
+import type { PackVideoChip, PackVideoKind, PackVideoReturnCard } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { usePackingOnly } from "@/lib/use-feature";
@@ -32,6 +32,41 @@ const CHIP_CLASS =
   "flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors";
 const CHIP_ON = "border-primary bg-primary text-primary-foreground";
 const CHIP_OFF = "bg-background text-muted-foreground hover:bg-muted hover:text-foreground";
+
+/**
+ * Công tắc loại video của tài khoản HUBSELL PACKING (26/12/2026): Đóng hàng | Khui hàng hoàn. Tài khoản Hubsell xem video
+ * khui ở tab Đơn hoàn (xếp theo đơn); tài khoản Packing không có đơn nên tab đó bị bỏ — thiếu công tắc này thì video
+ * khui đã quay không hiện ở đâu cả. Chỉ vẽ loại người này được quay; một loại thì không vẽ gì.
+ */
+export function VideoKindSwitch({
+  value,
+  onChange,
+  kinds,
+}: {
+  value: PackVideoKind;
+  onChange: (next: PackVideoKind) => void;
+  kinds: readonly PackVideoKind[];
+}) {
+  if (kinds.length < 2) return null;
+  return (
+    <div role="group" aria-label="Loại video" className="flex items-center gap-1 rounded-full border bg-background p-0.5">
+      {kinds.map((k) => (
+        <button
+          key={k}
+          type="button"
+          aria-pressed={value === k}
+          onClick={() => onChange(k)}
+          className={cn(
+            "rounded-full px-3 py-1 text-sm font-medium transition-colors",
+            value === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          {k === "UNBOX" ? "Khui hàng hoàn" : "Đóng hàng"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** Chip 0 video ẩn đi (trừ chip đang chọn) cho hàng lọc ngắn; trả về các chip rời để trang xếp hàng. */
 export function VideoChips({
