@@ -11,6 +11,7 @@ import { prisma } from "../../lib/prisma";
 import { getOwnerPlanState } from "../plan-enforcement";
 import { capsAccess, featuresOf, packVideoCaps, type PackVideoCaps, type UserFeatures } from "./access";
 import { ownerPackVideoConsented } from "./consent";
+import { isPackingPlanCode } from "../packing/account";
 
 const OWNER_EMAIL_TTL_MS = 60_000;
 const OWNER_EMAIL_CACHE_MAX = 20_000;
@@ -86,9 +87,13 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
   let ownerEmail: string | null = user.email;
   let planActive = false;
   let consented = false;
+  let packingOnly = false;
   try {
     if (staffOwner) ownerEmail = await ownerEmailOf(staffOwner);
-    planActive = await ownerPlanActive(ownerId);
+    // Một lượt đọc trạng thái gói (đệm 60 giây) cho cả hai câu hỏi: gói còn dùng được không, và có phải gói PACKING không.
+    const plan = await getOwnerPlanState(ownerId);
+    planActive = !plan.expiry.locked;
+    packingOnly = isPackingPlanCode(plan.plan?.code);
     consented = await ownerPackVideoConsented(ownerId, ownerEmail);
   } catch (err) {
     // Hỏng thì đóng: không làm hỏng đăng nhập, tính năng coi như khóa cho tới lượt /me sau.
@@ -96,8 +101,11 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
     if (staffOwner) ownerEmail = null;
     planActive = false;
   }
-  return featuresOf(
-    { ownerEmail, isStaff: staffOwner !== null, permissions: user.permissions, ownerPlanActive: planActive },
-    { consented }
-  );
+  return {
+    ...featuresOf(
+      { ownerEmail, isStaff: staffOwner !== null, permissions: user.permissions, ownerPlanActive: planActive },
+      { consented }
+    ),
+    packingOnly,
+  };
 }

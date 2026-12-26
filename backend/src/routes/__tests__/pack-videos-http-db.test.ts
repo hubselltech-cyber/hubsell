@@ -138,21 +138,22 @@ describe.skipIf(!dbReady)("Video đóng hàng — cổng ở tầng HTTP", () =>
     expect((me.body?.user as { features?: unknown }).features).toEqual({
       packVideo: isR2Configured() ? "consent" : "locked",
       packVideoCaps: NONE,
+      packingOnly: false,
     });
     if (!pilotId) return ctx.skip();
     const open = isR2Configured();
     const feat = async (id: string) =>
       ((await call(id, "GET", "/api/auth/me")).body?.user as { features?: unknown }).features;
-    expect(await feat(staffNoVideoId)).toEqual({ packVideo: "locked", packVideoCaps: NONE });
+    expect(await feat(staffNoVideoId)).toEqual({ packVideo: "locked", packVideoCaps: NONE, packingOnly: false });
     expect(await feat(staffId)).toEqual(
       open
-        ? { packVideo: "open", packVideoCaps: { pack: true, unbox: true, manage: false } }
-        : { packVideo: "locked", packVideoCaps: NONE }
+        ? { packVideo: "open", packVideoCaps: { pack: true, unbox: true, manage: false }, packingOnly: false }
+        : { packVideo: "locked", packVideoCaps: NONE, packingOnly: false }
     );
     expect(await feat(staffReturnsId)).toEqual(
       open
-        ? { packVideo: "open", packVideoCaps: { pack: false, unbox: true, manage: false } }
-        : { packVideo: "locked", packVideoCaps: NONE }
+        ? { packVideo: "open", packVideoCaps: { pack: false, unbox: true, manage: false }, packingOnly: false }
+        : { packVideo: "locked", packVideoCaps: NONE, packingOnly: false }
     );
   });
 
@@ -173,6 +174,7 @@ describe.skipIf(!dbReady)("Video đóng hàng — cổng ở tầng HTTP", () =>
     expect((me.body?.user as { features?: unknown }).features).toEqual({
       packVideo: "open",
       packVideoCaps: { pack: true, unbox: true, manage: true },
+      packingOnly: false, // tài khoản Hubsell thường — cờ Hubsell Packing (26/12/2026) tắt
     });
     const hours = await call(normalId, "GET", "/api/pack-videos/hours");
     expect(hours.status).toBe(200);

@@ -36,20 +36,21 @@ export function getGoogleRedirectUri(): string {
 /** Nút Google được bấm từ form nào — quyết định nguồn ghi log đồng ý điều khoản. */
 export type GoogleEntry = "login" | "register";
 
-export function signGoogleState(entry: GoogleEntry = "login"): string {
+/** `packing` = nút Google bấm từ form Tạo tài khoản ở chế độ Hubsell Packing (26/12/2026). */
+export function signGoogleState(entry: GoogleEntry = "login", packing = false): string {
   return jwt.sign(
-    { purpose: "google_oauth", entry, nonce: crypto.randomBytes(8).toString("hex") },
+    { purpose: "google_oauth", entry, ...(packing ? { product: "packing" } : {}), nonce: crypto.randomBytes(8).toString("hex") },
     STATE_SECRET,
     { expiresIn: "10m" }
   );
 }
 
 /** Trả entry đã ký trong state, hoặc null nếu state giả/hết hạn. */
-export function verifyGoogleState(token: string): { entry: GoogleEntry } | null {
+export function verifyGoogleState(token: string): { entry: GoogleEntry; packing: boolean } | null {
   try {
     const payload = jwt.verify(token, STATE_SECRET) as jwt.JwtPayload;
     if (payload.purpose !== "google_oauth") return null;
-    return { entry: payload.entry === "register" ? "register" : "login" };
+    return { entry: payload.entry === "register" ? "register" : "login", packing: payload.product === "packing" };
   } catch {
     return null;
   }

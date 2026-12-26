@@ -38,6 +38,7 @@ import { notify } from "./notifications";
 import { mailHq } from "./hq-mail";
 import type { AuthRequest } from "../middleware/auth";
 import { isPerOrderPlan } from "./per-order-plan";
+import { isPackingPlanCode } from "./packing/account";
 import {
   OVERAGE_GRACE_HOURS,
   cycleLabel,
@@ -758,6 +759,8 @@ export async function assertChannelSlot(ownerId: string, need = 1): Promise<void
   const st = await getOwnerPlanState(ownerId);
   const limit = st.plan?.maxChannels;
   if (limit == null) return;
+  // Tài khoản Hubsell Packing (gói PACKING, trần 0 gian): câu báo riêng — "nâng gói / ngắt gian khác" không có nghĩa với họ.
+  if (st.plan && isPackingPlanCode(st.plan.code)) throw packingNoChannelError(st.plan.name);
   const current = await prisma.channel.count({ where: countedChannelWhere(ownerId) });
   if (current + need > limit) {
     throw new PlanLimitError(
@@ -769,6 +772,26 @@ export async function assertChannelSlot(ownerId: string, need = 1): Promise<void
       st.plan!.name
     );
   }
+}
+
+/** Lỗi "tài khoản Hubsell Packing không nối gian được" — cùng mã PLAN_LIMIT_CHANNELS để web / app xử lý như trần gian. */
+function packingNoChannelError(planName: string): PlanLimitError {
+  return new PlanLimitError(
+    "PLAN_LIMIT_CHANNELS",
+    "Tài khoản Hubsell Packing chỉ quay video đóng hàng nên chưa nối gian hàng được. Mở Hubsell để nối gian Shopee, TikTok Shop, Lazada và quản lý đơn, tồn kho, quảng cáo.",
+    0,
+    0,
+    planName
+  );
+}
+
+/**
+ * Tài khoản Hubsell Packing cũng KHÔNG mở gian quầy "Cửa hàng" (Bán tại quầy là tính năng của Hubsell). Gian quầy không
+ * tính vào trần gian nên phải chặn riêng — services/pos-channel.ts gọi hàm này trước khi TẠO gian quầy.
+ */
+export async function assertNotPackingOnly(ownerId: string): Promise<void> {
+  const st = await getOwnerPlanState(ownerId);
+  if (st.plan && isPackingPlanCode(st.plan.code)) throw packingNoChannelError(st.plan.name);
 }
 
 /** Như assertChannelSlot nhưng cho tài khoản nhân viên. */

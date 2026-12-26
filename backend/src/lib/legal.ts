@@ -23,4 +23,8 @@ export type TermsAcceptanceSource =
   | "google_login" // bấm Google ở form ĐĂNG NHẬP, tài khoản chưa tồn tại → dòng "Bằng việc tiếp tục..." dưới nút
   | "google_app" // app mobile 1.3.0: nút "Tiếp tục với Google", đồng ý ngầm qua dòng chữ dưới nút
   | "apple_app" // app mobile 1.3.0: nút "Đăng nhập bằng Apple"
-  | "register_app"; // app mobile 1.3.1: màn Đăng ký trong app, tick ô đồng ý (body client="app")
+  | "register_app" // app mobile 1.3.1: màn Đăng ký trong app, tick ô đồng ý (body client="app")
+  // 26/12/2026 — Hubsell Packing (services/packing/account.ts): khách tới từ trang Hubsell Packing. Nguồn này cũng là
+  // DẤU GỐC "tài khoản sinh ra từ Packing" — còn lại kể cả khi khách sau đó mở Hubsell và đổi gói.
+  | "register_packing" // form Tạo tài khoản ở chế độ Packing, tick ô đồng ý (gồm câu về video)
+  | "google_packing"; // nút Google trên form đó

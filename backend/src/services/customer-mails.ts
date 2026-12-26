@@ -156,6 +156,55 @@ export function sendWelcomeMail(user: {
   });
 }
 
+// ---------------- 1a. Chào khách mới của HUBSELL PACKING (26/12/2026) ----------------
+// Tài khoản chỉ quay video đóng hàng (services/packing/account.ts): không nói dùng thử 14 ngày, không nói nối gian.
+
+export function packingWelcomeEmailHtml(input: { fullName: string; source?: "form" | "google" }): string {
+  const mobileHint =
+    input.source === "google"
+      ? p(
+          `Quay bằng điện thoại? Vào <a href="${FRONTEND_URL}/settings/general" style="color:#444">Cài đặt → Đặt mật khẩu</a> rồi đăng nhập ứng dụng Hubsell bằng email này.`
+        )
+      : "";
+  return shell({
+    heading: "Chào mừng bạn đến với Hubsell Packing",
+    bodyHtml: [
+      p(`Xin chào ${escapeHtml(input.fullName)},`),
+      p(
+        `Tài khoản quay video đóng hàng của bạn đã sẵn sàng, kèm <b>${PACK_VIDEO_WELCOME_HOURS} giờ quay tặng</b>. Không cần nối gian hàng.`
+      ),
+      `<ol style="color:#444;padding-left:20px;margin:0 0 12px">
+        <li style="margin-bottom:6px">Mở trang quay video trên máy tính có webcam, hoặc ứng dụng Hubsell trên điện thoại.</li>
+        <li style="margin-bottom:6px">Đưa tem vận đơn vào camera: hệ thống tự quay, đưa tem kiện kế tiếp là sang video mới.</li>
+        <li>Cần tìm lại thì gõ mã vận đơn. Video được giữ ${RETENTION_DAYS.L1_NO_ORDER} ngày kể từ ngày quay.</li>
+      </ol>`,
+      p(`Hết giờ tặng, bạn mua thêm với giá ${money(PACK_VIDEO_HOUR_PRICE_VND)} một giờ quay. Không có phí hằng tháng, giờ đã mua không hết hạn.`),
+      mobileHint,
+    ].join("\n"),
+    cta: { label: "Mở trang quay video", url: `${FRONTEND_URL}/orders/videos/record` },
+    footnote: "Cần hỗ trợ? Trả lời thẳng email này, đội ngũ Hubsell sẽ phản hồi bạn.",
+  });
+}
+
+export function sendPackingWelcomeMail(user: {
+  id: string;
+  email: string | null;
+  fullName: string;
+  source: "form" | "google";
+  phone?: string | null;
+}): void {
+  void safeSend("welcome-packing", user.email, {
+    role: "noreply",
+    subject: "Chào mừng bạn đến với Hubsell Packing",
+    html: packingWelcomeEmailHtml({ fullName: user.fullName, source: user.source }),
+  });
+  const phoneLine = user.phone ? `<br/>SĐT: ${escapeHtml(user.phone)}` : "";
+  void mailHq({
+    subject: `[Hubsell] Khách mới HUBSELL PACKING: ${user.fullName}`,
+    html: `<p>Vừa có tài khoản <b>Hubsell Packing</b> mới (chỉ quay video đóng hàng, không nối gian)${user.source === "google" ? ", đăng ký bằng Google" : ""}.</p><p>Khách: ${escapeHtml(user.fullName)}<br/>Email: ${escapeHtml(user.email ?? "(không có)")}${phoneLine}</p>`,
+  });
+}
+
 // ---------------- 1b. Đăng ký 1 ngày mà chưa nối gian ----------------
 // Anh Trung 09/10/2026: khách đăng ký bằng email không có SĐT nên không gọi
 // được — thư này là kênh duy nhất chạm tới họ. Giọng kể chuyện, MỘT nút, câu

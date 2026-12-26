@@ -16,6 +16,7 @@
 
 import { ChannelName, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
+import { assertNotPackingOnly } from "./plan-enforcement";
 
 export const POS_SHOP_NAME = "Cửa hàng";
 /** Tên dự phòng khi shop đã có sẵn một gian OFFLINE trùng tên "Cửa hàng" (ràng buộc userId + sàn + tên). */
@@ -67,6 +68,9 @@ export async function ensurePosChannel(ownerId: string): Promise<PosChannel> {
     }
     return { id: existing.id, shopName: existing.shopName };
   }
+
+  // Tài khoản Hubsell Packing không mở gian quầy (26/12/2026) — chặn ở máy chủ, không chỉ ẩn menu.
+  await assertNotPackingOnly(ownerId);
 
   for (const shopName of [POS_SHOP_NAME, POS_SHOP_NAME_FALLBACK]) {
     try {

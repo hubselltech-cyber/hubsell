@@ -26,7 +26,8 @@ import {
 import { appChannelsUrl, decodeOauthStateClient } from "../integrations/app-return";
 import { findReferrerByCode } from "../services/referral-wallet";
 import { ensureDefaultSubscription, getDefaultTrialDays } from "../services/subscription-service";
-import { sendPasswordChangedMail, sendWelcomeMail } from "../services/customer-mails";
+import { sendPackingWelcomeMail, sendPasswordChangedMail, sendWelcomeMail } from "../services/customer-mails";
+import { attachPackingSignup, attachPackingSignupTx, ensurePackingPlan, isPackingProduct } from "../services/packing/account";
 import { deleteOwnAccount } from "../services/account-deletion";
 import { userFeatures } from "../services/pack-video/subject";
 import {
@@ -70,6 +71,20 @@ function termsMeta(req: Request) {
     ip: clientIp(req),
     userAgent: String(req.headers["user-agent"] ?? "").slice(0, 512) || null,
   };
+}
+
+/**
+ * Tài khoản chủ shop MỚI tạo bằng Google từ form Hubsell Packing (26/12/2026): gán gói Packing + ghi đồng ý về video, CHỜ
+ * xong mới trả lời để lượt /me ngay sau đã thấy đúng gói. Gán hỏng → rơi về lối Hubsell thường (gói mặc định + thư chào
+ * Hubsell), không để tài khoản nằm ở trạng thái không gói.
+ */
+async function afterPackingGoogleSignup(req: Request, user: { id: string; email: string | null; fullName: string }): Promise<void> {
+  const ok = await attachPackingSignup(user.id, termsMeta(req));
+  if (!ok) {
+    afterSocialSignup(user, "google");
+    return;
+  }
+  sendPackingWelcomeMail({ id: user.id, email: user.email, fullName: user.fullName, source: "google" });
 }
 
 /** Việc sau khi tạo chủ shop mới qua Google/Apple: gói mặc định + thư chào mừng (không chặn phản hồi). */
@@ -192,10 +207,14 @@ router.post("/register", async (req, res, next) => {
       acceptTerms,
       client,
       adSpendBand,
+      product,
     } = req.body ?? {};
+    // 26/12/2026 — Hubsell Packing: khách tới từ trang Hubsell Packing (form gửi product="packing") → tài khoản chỉ quay
+    // video đóng hàng: gói PACKING thay cho gói dùng thử, thư chào riêng, không hỏi mức chi quảng cáo.
+    const packing = isPackingProduct(product);
     // Mức chi quảng cáo/tháng (form web 12/11/2026) — sai/thiếu thì null, không chặn.
-    const spendBand = parseAdSpendBand(adSpendBand);
-    const termsSource: TermsAcceptanceSource = client === "app" ? "register_app" : "register_form";
+    const spendBand = packing ? null : parseAdSpendBand(adSpendBand);
+    const termsSource: TermsAcceptanceSource = packing ? "register_packing" : client === "app" ? "register_app" : "register_form";
 
     // Chặn ở tầng API chứ không chỉ FE: không có đồng ý thì không có hợp đồng,
     // không có hợp đồng thì không có căn cứ thu phí/khóa gói về sau.
@@ -267,6 +286,8 @@ router.post("/register", async (req, res, next) => {
     // Affiliate Tiếp Thị: đăng ký qua link ?ref= thì ghi nhận người giới thiệu.
     // Mã sai/không tồn tại thì BỎ QUA trong im lặng — không được chặn đăng ký.
     const referrer = await findReferrerByCode(referralCode);
+    // Gói PACKING phải có TRƯỚC khi mở giao dịch tạo tài khoản (upsert theo mã, gọi lại không đổi gì).
+    const packingPlanId = packing ? await ensurePackingPlan() : null;
 
     // Tạo user + dòng log đồng ý trong CÙNG transaction: không bao giờ có tài
     // khoản mà thiếu bằng chứng đồng ý điều khoản.
@@ -289,23 +310,30 @@ router.post("/register", async (req, res, next) => {
       await tx.termsAcceptance.create({
         data: termsAcceptanceData(req, created.id, termsSource),
       });
+      // Tài khoản Packing: gán gói + ghi đồng ý về video NGAY trong giao dịch này — không có khoảng hở "đăng ký Packing mà
+      // rơi vào gói dùng thử Hubsell".
+      if (packingPlanId) await attachPackingSignupTx(tx, created.id, packingPlanId, termsMeta(req));
       return created;
     });
 
-    // Gán gói mặc định (Starter — dùng thử 14 ngày) — fire-and-forget, không chặn luồng đăng ký.
-    void ensureDefaultSubscription(user.id);
-    // Thư chào (no-reply@) + báo HQ có khách mới — fire-and-forget.
-    void getDefaultTrialDays().then((trialDays) =>
-      sendWelcomeMail({
-        id: user.id,
-        email: user.email,
-        fullName: user.fullName,
-        source: "form",
-        trialDays,
-        phone: user.phone,
-        adSpendBand: spendBand,
-      })
-    );
+    if (packing) {
+      sendPackingWelcomeMail({ id: user.id, email: user.email, fullName: user.fullName, source: "form", phone: user.phone });
+    } else {
+      // Gán gói mặc định (Starter — dùng thử 14 ngày) — fire-and-forget, không chặn luồng đăng ký.
+      void ensureDefaultSubscription(user.id);
+      // Thư chào (no-reply@) + báo HQ có khách mới — fire-and-forget.
+      void getDefaultTrialDays().then((trialDays) =>
+        sendWelcomeMail({
+          id: user.id,
+          email: user.email,
+          fullName: user.fullName,
+          source: "form",
+          trialDays,
+          phone: user.phone,
+          adSpendBand: spendBand,
+        })
+      );
+    }
 
     // Tài khoản vừa đăng ký luôn là chủ shop thường — không thuộc khu điều hành.
     res.status(201).json({
@@ -817,7 +845,8 @@ router.get("/google", (req, res) => {
   // login. Ký vào state để callback biết ghi nguồn đồng ý nào — query string
   // không đi qua Google nên phải nhét vào state.
   const entry = req.query.entry === "register" ? "register" : "login";
-  res.redirect(buildGoogleAuthorizeUrl(signGoogleState(entry)));
+  // ?product=packing: nút Google trên form Tạo tài khoản ở chế độ Hubsell Packing — chỉ có nghĩa khi tạo tài khoản MỚI.
+  res.redirect(buildGoogleAuthorizeUrl(signGoogleState(entry, isPackingProduct(req.query.product))));
 });
 
 // GET /api/auth/google/callback — Google redirect về kèm ?code=&state=.
@@ -856,10 +885,15 @@ router.get("/google/callback", async (req, res) => {
       },
       // Nguồn phân biệt tick tay (form đăng ký) với đồng ý ngầm (dòng "Bằng việc
       // tiếp tục..." dưới nút Google ở form đăng nhập).
-      stateInfo.entry === "register" ? "google_register" : "google_login",
+      stateInfo.packing ? "google_packing" : stateInfo.entry === "register" ? "google_register" : "google_login",
       termsMeta(req)
     );
-    if (created) afterSocialSignup(user, "google");
+    // Email / tài khoản Google ĐÃ CÓ thì `created` = false: chỉ đăng nhập, không đụng gói — khách Hubsell cũ bấm từ trang
+    // Packing vẫn là khách Hubsell.
+    if (created) {
+      if (stateInfo.packing) await afterPackingGoogleSignup(req, user);
+      else afterSocialSignup(user, "google");
+    }
 
     res.redirect(
       `${FRONTEND_BASE_URL}/login?${new URLSearchParams({

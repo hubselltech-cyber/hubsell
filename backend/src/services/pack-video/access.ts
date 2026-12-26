@@ -96,16 +96,26 @@ export function packVideoAccess(subject: PackVideoAccessSubject, opts: AccessOpt
   return capsAccess(packVideoCaps(subject, opts));
 }
 
-export interface UserFeatures {
+/** Phần của khối `features` mà hàm thuần `featuresOf` tính được (không đọc database). */
+export interface PackVideoFeatures {
   packVideo: PackVideoAccess;
   packVideoCaps: PackVideoCaps;
+}
+
+export interface UserFeatures extends PackVideoFeatures {
+  /**
+   * Tài khoản HUBSELL PACKING (chủ shop đang ở gói PACKING — services/packing/account.ts): web / app vẽ giao diện gọn chỉ
+   * có quay video, không màn nối gian. Chỉ là cờ HIỂN THỊ; lớp chặn thật là trần 0 gian của gói ở máy chủ.
+   * subject.ts (userFeatures) đọc gói của chủ shop rồi gắn vào.
+   */
+  packingOnly: boolean;
 }
 
 /** Khối `features` gắn vào đối tượng user mà /api/auth trả về (tính sẵn từ chủ thể). */
 export function featuresOf(
   subject: PackVideoAccessSubject,
   opts: AccessOpts & { consented?: boolean } = {}
-): UserFeatures {
+): PackVideoFeatures {
   const caps = packVideoCaps(subject, opts);
   if (capsAccess(caps) !== "open") return { packVideo: "locked", packVideoCaps: caps };
   // Cổng mở mà chủ shop chưa đồng ý: web hiện thẻ đồng ý; quyền thao tác chưa cấp cho tới lúc đó.

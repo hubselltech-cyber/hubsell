@@ -37,6 +37,7 @@ import { BUSINESS_TZ_OFFSET_MS } from "../lib/date-range";
 import { isMailerConfigured } from "../lib/mailer";
 import { onboardingChoiceFrom } from "../lib/onboarding-choice";
 import { sendConnectReminderMail, sendStoreReminderMail } from "../services/customer-mails";
+import { NOT_PACKING_OWNER } from "../services/packing/account";
 
 const HOUR_MS = 3_600_000;
 /** Các mốc nhắc sau đăng ký (giờ) — xem chú thích đầu file về căn cứ. */
@@ -137,6 +138,8 @@ async function* candidatesIn(window: { from: Date; to: Date }): AsyncGenerator<C
         // Gian quầy (bán tại quầy) không tính là "đã nối gian" — khách có gian quầy vẫn vào tập này, rồi
         // splitByMail quyết định nhận thư nào (04/12/2026: thư thêm sản phẩm, hoặc không thư).
         channels: { none: { isPos: false } },
+        // Tài khoản Hubsell Packing chỉ quay video, không bao giờ nối gian → không nhắc nối gian / thêm sản phẩm.
+        ...NOT_PACKING_OWNER,
       },
       select: { id: true, email: true, fullName: true },
       orderBy: { id: "asc" },

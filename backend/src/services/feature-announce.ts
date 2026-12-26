@@ -18,6 +18,7 @@
 
 import { randomUUID } from "crypto";
 import { prisma } from "../lib/prisma";
+import { NOT_PACKING_OWNER } from "./packing/account";
 import { sendFeatureMobileAppMail, sendFeaturePackVideoMail, sendFeaturePosMail, sendFeatureOrderPnlMail } from "./customer-mails";
 
 export interface AnnounceFeature {
@@ -83,6 +84,8 @@ export async function* announceCandidates(): AsyncGenerator<AnnounceCandidate[]>
         email: { not: null },
         isPlatformAdmin: false,
         deletedAt: null,
+        // Tài khoản Hubsell Packing không dùng các tính năng Hubsell được giới thiệu trong thư → bỏ qua (26/12/2026).
+        ...NOT_PACKING_OWNER,
         ...(cursor ? { id: { gt: cursor } } : {}),
       },
       select: { id: true, email: true, fullName: true, createdAt: true },
