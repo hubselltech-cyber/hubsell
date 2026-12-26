@@ -116,7 +116,7 @@ Deploy backend ở giờ vắng (tối / đêm), không giữa giờ bán.
 1. Đồng ý hướng "đi từ mã ra dòng đơn, giữ nguyên luật, lưu lớn giữ câu cũ"?
 2. Đồng ý trình tự 4 bước, trong đó có vài ngày chạy bóng trước khi bật?
 
-## 9. Đã làm (25/12/2026, phiên 16:36 → ~18:00) — LIVE `edd98a8d` 23:07 25/12, CHẠY BÓNG từ 23:17 25/12 (mục 9.7 + 9.8)
+## 9. Đã làm (25/12/2026, phiên 16:36 → ~18:00) — LIVE `edd98a8d` 23:07 25/12, CHẠY BÓNG từ 23:17 25/12 (mục 9.7 + 9.8), kế hoạch chạy thật tối 28/12 (mục 9.9)
 
 ### 9.1. Mã
 
@@ -202,3 +202,69 @@ Hệ quả phải nói rõ: **cách quét (mặc định) cũng đổi hình câ
 - Ở chế độ này mỗi lượt lưu chạy THÊM câu tính thử theo khóa (chỉ đọc, bọc `quietly`), rồi vẫn ghi bằng cách quét → tải database mỗi lượt lưu tăng nhẹ chứ chưa giảm.
 
 **Việc tiếp:** (1) 26/12 đọc log web lọc `Vá giá vốn bóng` + `pg_stat_statements` (câu có `hashtextextended`); (2) vài ngày 0 lượt LỆCH → anh cho thì `keyed`, đo theo mục 7. **Đường lui:** xóa biến (web khởi động lại ~30 giây).
+
+### 9.9. Kế hoạch chạy bóng → chạy thật (anh hỏi 26/12: "chạy bóng tới khi nào? Em đặt lịch đi để lên kế hoạch chạy thật")
+
+**Số đầu tiên — đọc 10:05–10:15 26/12, sau ~11 giờ chạy bóng (chỉ đọc):**
+
+- Log web lọc `Vá giá vốn bóng`, 23:17 25/12 → 09:25 26/12: 90 lượt, **90 KHỚP, 0 LỆCH, 0 LỖI**. 89 lượt "theo mã sàn" (46 lượt có vá dòng, 43 lượt 0 dòng), 1 lượt "theo sản phẩm kho" (0 dòng). Tổng 303 dòng đơn được vá, lượt lớn nhất 68 dòng.
+- `pg_stat_statements` lúc 10:13 (cộng dồn từ khi bản mới chạy), câu theo mã sàn:
+
+| Câu | Lượt | Trung bình | Chậm nhất | Trang / lượt | Trang đọc từ đĩa / lượt |
+|---|---|---|---|---|---|
+| Quét cả gian (đang ghi thật) | 101 | 4.787 ms | 32.328 ms | 70.888 (~554 MB) | 60.789 |
+| Tính thử theo khóa (chỉ đọc) | 98 | 18 ms | 557 ms | 64 (~0,5 MB) | 22 |
+
+- Câu tính thử chạy TRƯỚC câu quét nên không được câu quét làm nóng bộ đệm hộ. Câu tính thử chưa gồm phần ghi (vài trang cho mỗi dòng sửa).
+- Chưa thấy câu "theo sản phẩm kho" trong `pg_stat_statements` (mới 1 lượt, có thể đã bị đẩy khỏi bảng 5.000 câu). 101 − 98 = 3 lượt quét không kèm tính thử: chưa tra (lượt lưu quá 200 mã, hoặc chỗ gọi không qua dịch vụ web).
+- Hai lần push chỉ tài liệu tối 25/12 KHÔNG làm máy chủ dựng lại (`/health` vẫn `edd98a8d` sáng 26/12).
+
+**Mốc:** chạy bóng từ 23:17 25/12 đến tối thứ Hai 28/12 — ba ngày trọn (thứ Bảy 26, Chủ nhật 27, thứ Hai 28). Đạt 5 tiêu chí dưới → sau 23:00 ngày 28/12 đổi `keyed`. Chưa đạt chỉ vì thiếu mẫu → kéo thêm từng ngày, muộn nhất 31/12 (log Render chỉ giữ 7 ngày). Có LỆCH hoặc LỖI → dừng kế hoạch, tra từng lượt.
+
+**Tiêu chí đổi sang `keyed`** (ngưỡng ở 2–4 là mặc định em tự chọn, không có nguồn ngoài; căn cứ ghi cạnh):
+
+1. 0 dòng LỆCH và 0 dòng LỖI trong cả khoảng chạy bóng. Tiêu chí cứng.
+2. Đủ 3 ngày trọn, có ít nhất 1 ngày thường — ngày thường khách lưu khác cuối tuần (thứ Ba 22/12 một shop lưu 183 lượt).
+3. "Theo mã sàn": ≥ 500 lượt, trong đó ≥ 100 lượt có vá dòng. Căn cứ: 11 giờ đầu (gồm cả đêm) đã 89 lượt / 46 có dòng, ba ngày là dư.
+4. "Theo sản phẩm kho": ≥ 20 lượt, trong đó ≥ 5 lượt có vá dòng. Căn cứ: đường này chỉ ~5 % số lượt (1.387 so với 25.219 ở mục 1) nhưng câu phức tạp hơn (giá riêng của gian thắng giá kho) nên cần mẫu riêng. 11 giờ đầu mới 1 lượt, 0 dòng → tiêu chí dễ thiếu nhất.
+5. Câu tính thử: trung bình dưới 2.000 trang / lượt (đích mục 7), lượt chậm nhất dưới 5 giây.
+
+**Lịch soi (lượt tự động của ứng dụng Claude trên máy anh; ứng dụng đóng thì chạy khi mở lại):**
+
+| Lúc | Việc |
+|---|---|
+| 22:30 thứ Bảy 26/12 | Soi, ghi một dòng vào bảng kết quả |
+| 22:30 Chủ nhật 27/12 | Như trên |
+| 22:30 thứ Hai 28/12 | Soi, chấm 5 tiêu chí, báo anh ĐẠT / CHƯA ĐẠT. Anh nói rõ "ok" thì sau 23:00 đổi `keyed` |
+| 24 giờ sau khi đổi | Đo theo mục 7 (đặt lịch lúc đổi) |
+
+**Cách soi (chỉ đọc, không đổi gì trên production):**
+
+1. Log web Render qua Chrome của anh: `https://dashboard.render.com/web/srv-d9l22tm1egvs738jj2m0/logs?r=<từ>~<đến>&q=Vá giá vốn bóng`. ⚠️ Mốc trong `r=` là giờ UTC (giờ Việt Nam trừ 7), dạng `2026-12-26@15:30:00`; ô ngày trên trang thì hiện giờ Việt Nam — nhìn ô đó để chắc đúng khoảng. Trang chỉ nạp ~50 dòng đầu: cuộn chuột xuống trong vùng log cho tới khi số dòng không tăng nữa. Chia khoảng ≤ 8 giờ. Mỗi dòng có dạng `[Vá giá vốn bóng] KHỚP theo mã sàn: quét N dòng, theo khóa M dòng`; dòng lệch có chữ `LỆCH` kèm hai mã băm; câu tính thử hỏng có chữ `LỖI`. Đếm: tổng, KHỚP, LỆCH, LỖI, "theo mã sàn" / "theo sản phẩm kho", số lượt N > 0 của từng loại.
+2. SQL trong Supabase SQL Editor (dự án `jsysrzkznjgcifsixojr`), số cộng dồn:
+
+```sql
+begin; set transaction read only; set local statement_timeout='8s';
+select case when query like '%own AS MATERIALIZED%' then 'kho' else 'gian' end as cau,
+       case when query like '%JOIN LATERAL%' then 'khoa' else 'quet' end as cach,
+       case when query like '%UPDATE "OrderItem"%' then 'ghi' else 'thu' end as loai,
+       sum(calls) as luot, round((sum(total_exec_time)/sum(calls))::numeric,0) as ms,
+       round(max(max_exec_time)::numeric,0) as max_ms,
+       (sum(shared_blks_hit+shared_blks_read)/sum(calls))::bigint as trang_luot,
+       (sum(shared_blks_read)/sum(calls))::bigint as doc_dia_luot
+from extensions.pg_stat_statements
+where query like '%hashtextextended%' and query like '%lines AS MATERIALIZED%'
+  and query not like 'EXPLAIN%' and query not like '%pg_stat_statements%'
+group by 1,2,3 order by 1,2,3;
+commit;
+```
+
+3. Ghi một dòng vào bảng kết quả dưới, một dòng vào `PROGRESS.md` và ghi nhớ; giờ lấy từ `date`.
+
+**Cách đổi `keyed` (chỉ sau 23:00 và chỉ khi anh nói rõ):** Render → `hubsell-backend-sg` → Environment → Edit → bấm vào ô giá trị của `COST_BACKFILL_MODE` cho hiện chữ, Ctrl+A, gõ `keyed` → mũi tên cạnh nút lưu → "Save and deploy" (không dựng lại, ~30 giây). Đo `/health` mỗi 8 giây trong 3 phút quanh lúc khởi động lại, đọc log 5 phút sau. Từ lúc này không còn dòng KHỚP / LỆCH (cách mới ghi thẳng). Đường lui: đổi lại `shadow` hoặc xóa biến.
+
+**Bảng kết quả (số log là của riêng khoảng; số `pg_stat_statements` là cộng dồn):**
+
+| Lúc đọc | Khoảng log | Lượt | KHỚP | LỆCH | LỖI | Mã sàn (có dòng) | Sản phẩm kho (có dòng) | Câu quét: ms · trang / lượt | Câu thử: ms · trang / lượt |
+|---|---|---|---|---|---|---|---|---|---|
+| 10:10 26/12 | 23:17 25/12 → 09:25 26/12 | 90 | 90 | 0 | 0 | 89 (46) | 1 (0) | 4.787 · 70.888 (101 lượt) | 18 · 64 (98 lượt) |
