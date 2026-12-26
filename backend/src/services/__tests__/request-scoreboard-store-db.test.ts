@@ -64,6 +64,25 @@ describe("ghi và đọc", () => {
     expect((await readScoreboard({ days: 1, now: LATE })).days.map((d) => d.day)).toEqual(["2001-01-10"]);
   });
 
+  it("số đếm của cổng (lát 2) cũng cộng dồn theo giờ", async () => {
+    const board = createScoreboard();
+    const hour = vnDayStartMs(NOON) + 3 * H;
+    board.bump("gateHeavy", hour, 40);
+    board.bump("gateOver2", hour, 7);
+    board.bump("gateWaitMs", hour, 12_345);
+    expect(await flushScoreboard({ board, instance: INSTANCE, now: NOON })).toBe(1);
+    board.bump("gateHeavy", hour, 2);
+    board.bump("gateRejected", hour, 1);
+    expect(await flushScoreboard({ board, instance: INSTANCE, now: NOON })).toBe(1);
+    const rows = await prisma.$queryRaw<Record<string, number>[]>`
+      SELECT "gateHeavy", "gateOver1", "gateOver2", "gateBusy4", "gateQueued", "gateWaitMs", "gateRejected", "requests"
+      FROM "request_hourly_stats"
+      WHERE "instance" = ${INSTANCE} AND "bucketStart" = ${new Date(hour).toISOString().slice(0, 23).replace("T", " ")}::timestamp`;
+    expect(rows).toEqual([
+      { gateHeavy: 42, gateOver1: 0, gateOver2: 7, gateBusy4: 0, gateQueued: 0, gateWaitMs: 12_345, gateRejected: 1, requests: 0 },
+    ]);
+  });
+
   it("database lỗi lúc ghi: không ném, số đếm giữ nguyên cho lượt sau", async () => {
     const board = createScoreboard();
     board.bump("poolTimeouts", NOON, 9);

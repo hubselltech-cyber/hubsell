@@ -27,20 +27,54 @@ export interface ScoreCounts {
   poolTimeouts: number;
   /** Webhook của sàn bị trả 500 vì không ghi được vào hàng đợi bền (sàn sẽ gửi lại). */
   webhookRejected: number;
+
+  // ---- Cổng công bằng theo shop (lát 2, lib/request-gate.ts). Chỉ có số khi REQUEST_GATE_MODE khác trống. ----
+  /** Lượt nặng tới cổng. */
+  gateHeavy: number;
+  /** Lúc tới, CÙNG SHOP đã có từ 1 / 2 / 3 / 4 lượt nặng đang chạy (cộng dồn: lượt thấy 3 cũng tính vào Over1, Over2). */
+  gateOver1: number;
+  gateOver2: number;
+  gateOver3: number;
+  gateOver4: number;
+  /** Lúc tới, CẢ TIẾN TRÌNH đã có từ 4 / 6 / 8 lượt nặng đang chạy. */
+  gateBusy4: number;
+  gateBusy6: number;
+  gateBusy8: number;
+  /** Chế độ "on": lượt phải xếp hàng, tổng thời gian chờ (mili giây), lượt bị từ chối 503. */
+  gateQueued: number;
+  gateWaitMs: number;
+  gateRejected: number;
 }
 
 export type ScoreField = keyof ScoreCounts;
 
-const zero = (): ScoreCounts => ({ requests: 0, slowRequests: 0, poolTimeouts: 0, webhookRejected: 0 });
+/** Thứ tự cột — nguồn duy nhất cho câu ghi và câu đọc. Thêm số đếm mới thì thêm ở đây + migration. */
+export const SCORE_FIELDS = [
+  "requests",
+  "slowRequests",
+  "poolTimeouts",
+  "webhookRejected",
+  "gateHeavy",
+  "gateOver1",
+  "gateOver2",
+  "gateOver3",
+  "gateOver4",
+  "gateBusy4",
+  "gateBusy6",
+  "gateBusy8",
+  "gateQueued",
+  "gateWaitMs",
+  "gateRejected",
+] as const satisfies readonly ScoreField[];
+
+const zero = (): ScoreCounts =>
+  Object.fromEntries(SCORE_FIELDS.map((f) => [f, 0])) as unknown as ScoreCounts;
 
 /** Đầu giờ (mili giây UTC) chứa thời điểm `ms`. */
 export const hourStartMs = (ms: number): number => Math.floor(ms / HOUR_MS) * HOUR_MS;
 
 function addInto(target: ScoreCounts, from: ScoreCounts): void {
-  target.requests += from.requests;
-  target.slowRequests += from.slowRequests;
-  target.poolTimeouts += from.poolTimeouts;
-  target.webhookRejected += from.webhookRejected;
+  for (const f of SCORE_FIELDS) target[f] += from[f];
 }
 
 /** Bộ đếm theo giờ: cộng vào, rút ra để ghi, trả lại khi ghi hỏng. Thuần, để test. */
