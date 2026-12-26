@@ -156,6 +156,17 @@ export const PERMISSION_PRESETS: {
   },
 ];
 
+/**
+ * CÂY QUYỀN CỦA TÀI KHOẢN HUBSELL PACKING (26/12/2026, lib/packing.ts): tài khoản chỉ quay video đóng hàng nên nhân viên chỉ
+ * có hai việc. KHÔNG phải cây quyền mới — là hai LÁ có sẵn của PERMISSION_TREE (cùng khóa, máy chủ kiểm như cũ), chỉ đổi
+ * nhãn theo việc người đóng hàng làm: lá "Đơn hàng" là quyền quay video đóng hàng, lá "Đối soát đơn hoàn" là quyền quay video
+ * khui hàng hoàn (backend services/pack-video/access.ts). Tài khoản Packing mở Hubsell thì nhân viên giữ nguyên hai lá đó.
+ */
+export const PACKING_PERMISSION_TREE: PermissionNode[] = [
+  { key: "orders", label: "Quay video đóng hàng" },
+  { key: "warehouse.returns", label: "Quay video khui hàng hoàn" },
+];
+
 // ============================================================
 // CÂY QUYỀN ĐIỀU HÀNH HUBSELL (khối HQ) — dành cho nhân viên của CHÍNH công ty
 // Hubsell, do chủ nền tảng (cờ isPlatformAdmin) tạo. Họ làm việc trên khu

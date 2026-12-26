@@ -16,14 +16,10 @@ import { ownerPackVideoConsented, PACK_VIDEO_CONSENT_SOURCE } from "../../pack-v
 import { userFeatures } from "../../pack-video/subject";
 import { assertChannelSlot, assertStaffSlot, getOwnerPlanState, PlanLimitError } from "../../plan-enforcement";
 import { ensurePosChannel } from "../../pos-channel";
-import {
-  attachPackingSignup,
-  ensurePackingPlan,
-  isPackingProduct,
-  NOT_PACKING_OWNER,
-  PACKING_MAX_STAFF,
-  PACKING_PLAN_CODE,
-} from "../account";
+import { isPackingProduct, PACKING_PLAN_CODE, PACKING_PLAN_DEFAULTS } from "../../../config/packing";
+import { attachPackingSignup, ensurePackingPlan, NOT_PACKING_OWNER } from "../account";
+
+const PACKING_MAX_STAFF = PACKING_PLAN_DEFAULTS.maxStaff;
 
 const dbReady: boolean = await (async () => {
   try {

@@ -23,8 +23,9 @@ export type PackVideoRequest = AuthRequest & { packVideoCaps?: PackVideoCaps };
 export async function requirePackVideo(req: PackVideoRequest, res: Response, next: NextFunction): Promise<void> {
   let caps: PackVideoCaps;
   let needsConsent = false;
+  let packingOnly = false;
   try {
-    ({ caps, needsConsent } = await gateForUser({
+    ({ caps, needsConsent, packingOnly } = await gateForUser({
       id: req.userId ?? "",
       email: req.userEmail ?? null,
       // requireAuth đặt ownerId = id chủ shop; trùng userId nghĩa là chính chủ đang đăng nhập.
@@ -43,6 +44,10 @@ export async function requirePackVideo(req: PackVideoRequest, res: Response, nex
     return;
   }
   req.packVideoCaps = caps;
+  // Tài khoản Hubsell Packing (26/12/2026) không có gian hàng: "phạm vi gian được giao" của nhân viên luôn rỗng, mà danh sách
+  // video lọc theo phạm vi đó thì nhân viên không thấy video nào (mọi video của Packing đều không gắn gian). → trong nhóm
+  // /api/pack-videos nhân viên của tài khoản Packing thấy video của CẢ shop — vẫn chỉ xem, không tải về (caps.manage = false).
+  if (packingOnly) req.allowedChannelIds = null;
   // Chủ shop chưa đồng ý lần đầu: chỉ đường ghi nhận đồng ý đi tiếp (chưa tặng giờ, chưa đọc / ghi video nào).
   if (needsConsent) {
     if (req.method === "POST" && req.path === "/consent") {

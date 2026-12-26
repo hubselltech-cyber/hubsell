@@ -9,35 +9,17 @@
 //   · nhận diện tài khoản Packing = gói của chủ shop có mã PACKING. KHÔNG thêm cột vào bảng User.
 //   · mở Hubsell sau này (lát 2) = đổi thuê bao sang gói Hubsell; video, giờ quay giữ nguyên vì vẫn là tài khoản đó.
 //
-// Tệp này là MỘT nguồn cho: tạo gói, gán gói lúc đăng ký, hỏi "chủ shop này có phải tài khoản Packing không", và mảnh
-// điều kiện Prisma để các việc tự động của Hubsell (thư nhắc nối gian, thư giới thiệu tính năng) bỏ qua tài khoản Packing.
+// Tệp này là MỘT nguồn cho: tạo gói, gán gói lúc đăng ký, và mảnh điều kiện Prisma để các việc tự động của Hubsell (thư nhắc
+// nối gian, thư giới thiệu tính năng) bỏ qua tài khoản Packing. Mã gói, trần của gói, tham số `product`: config/packing.ts.
 // ============================================================
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
+import { PACKING_PLAN_CODE, PACKING_PLAN_DEFAULTS } from "../../config/packing";
 import { PRIVACY_VERSION, TERMS_VERSION } from "../../lib/legal";
 import { PACK_VIDEO_CONSENT_SOURCE } from "../pack-video/consent";
 
 type Tx = Prisma.TransactionClient;
-
-export const PACKING_PLAN_CODE = "PACKING";
-
-/**
- * Trần nhân viên của tài khoản Packing: 10. SỐ TỰ CHỌN (em đề nghị ở Q2 của bản thiết kế, anh Trung không đổi 26/12/2026).
- * Nhân viên của tài khoản Packing là người đóng hàng — chưa có số đo một shop cần bao nhiêu người.
- */
-export const PACKING_MAX_STAFF = 10;
-
-/** Giá trị tham số `product` mà trang đăng ký gửi lên khi khách tới từ trang Hubsell Packing. */
-export const PACKING_PRODUCT = "packing";
-
-export function isPackingProduct(value: unknown): boolean {
-  return typeof value === "string" && value.trim().toLowerCase() === PACKING_PRODUCT;
-}
-
-export function isPackingPlanCode(code: string | null | undefined): boolean {
-  return code === PACKING_PLAN_CODE;
-}
 
 /**
  * Mảnh điều kiện cho truy vấn bảng User: KHÔNG phải tài khoản Packing. Chủ shop chưa có thuê bao (tài khoản cũ) vẫn qua.
@@ -55,20 +37,7 @@ export async function ensurePackingPlan(): Promise<string> {
   const plan = await prisma.servicePlan.upsert({
     where: { code: PACKING_PLAN_CODE },
     update: {},
-    create: {
-      code: PACKING_PLAN_CODE,
-      name: "Hubsell Packing",
-      description: "Chỉ quay video đóng hàng: không nối gian, không phí hằng tháng, trả theo giờ quay.",
-      tier: 0,
-      // Giá bốn kỳ để mặc định 0 = không bán theo kỳ. isActive = false: không hiện ở bảng giá, danh sách nâng gói, App Store.
-      maxChannels: 0,
-      maxOrdersPerMonth: null,
-      maxStaff: PACKING_MAX_STAFF,
-      features: { packingOnly: true },
-      isActive: false,
-      isDefault: false,
-      trialDays: 0,
-    },
+    create: { code: PACKING_PLAN_CODE, ...PACKING_PLAN_DEFAULTS },
     select: { id: true },
   });
   return plan.id;

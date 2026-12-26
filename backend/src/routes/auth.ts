@@ -27,7 +27,8 @@ import { appChannelsUrl, decodeOauthStateClient } from "../integrations/app-retu
 import { findReferrerByCode } from "../services/referral-wallet";
 import { ensureDefaultSubscription, getDefaultTrialDays } from "../services/subscription-service";
 import { sendPackingWelcomeMail, sendPasswordChangedMail, sendWelcomeMail } from "../services/customer-mails";
-import { attachPackingSignup, attachPackingSignupTx, ensurePackingPlan, isPackingProduct } from "../services/packing/account";
+import { isPackingProduct } from "../config/packing";
+import { attachPackingSignup, attachPackingSignupTx, ensurePackingPlan } from "../services/packing/account";
 import { deleteOwnAccount } from "../services/account-deletion";
 import { userFeatures } from "../services/pack-video/subject";
 import {

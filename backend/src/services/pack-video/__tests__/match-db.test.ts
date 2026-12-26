@@ -188,6 +188,57 @@ describe.skipIf(!dbReady)("Video đóng hàng — tra đơn theo tem lúc đang 
     expect((await matchTem({ ownerId: ownerB, allowedChannelIds: null }, `${TAG}HOAN5`, "UNBOX")).order).toBeNull();
   });
 
+  // ---------- 26/12/2026 (Hubsell Packing 1D): "tem này đã có video" cả khi tem không khớp đơn nào ----------
+
+  it("recorded: tem KHÔNG khớp đơn vẫn biết đã có video — tách theo loại, chỉ video đã lưu, không lộ sang shop khác", async () => {
+    const code = `${TAG}KHONGDON`;
+    const owner = { ownerId: ownerA, allowedChannelIds: null };
+    const add = async (kind: "PACK" | "UNBOX", status: string, at: string) => {
+      seq += 1;
+      await prisma.packVideo.create({
+        data: {
+          id: `${TAG}-v${seq}`,
+          recordedDate: new Date(`${at.slice(0, 10)}T00:00:00.000Z`),
+          ownerId: ownerA,
+          clientId: `${TAG}-c${seq}`,
+          trackingCode: code,
+          kind,
+          recordedById: ownerA,
+          recordedAt: new Date(at),
+          durationSec: 30,
+          sizeBytes: BigInt(1_000_000),
+          objectKey: `${ownerA}/thu/${TAG}-v${seq}.mp4`,
+          status,
+        },
+      });
+    };
+    expect(await matchTem(owner, code, "PACK")).toEqual({ order: null, recorded: { pack: null, unbox: null } });
+    await add("PACK", "PENDING", "2026-12-20T03:00:00.000Z"); // chưa lên kho — chưa tính
+    await add("PACK", "DELETED", "2026-12-19T03:00:00.000Z"); // đã xóa — không tính
+    expect((await matchTem(owner, code, "PACK")).recorded).toEqual({ pack: null, unbox: null });
+    await add("PACK", "STORED", "2026-12-21T03:00:00.000Z");
+    await add("PACK", "STORED", "2026-12-23T04:30:00.000Z"); // quay lại lần hai — lấy lần MỚI NHẤT
+    await add("UNBOX", "STORED", "2026-12-25T02:00:00.000Z");
+    expect((await matchTem(owner, code, "PACK")).recorded).toEqual({
+      pack: "2026-12-23T04:30:00.000Z",
+      unbox: "2026-12-25T02:00:00.000Z",
+    });
+    // Shop khác quét đúng mã đó: không biết gì. Nhân viên bị giới hạn gian: không thấy video chưa khớp đơn.
+    expect((await matchTem({ ownerId: ownerB, allowedChannelIds: null }, code, "PACK")).recorded).toEqual({ pack: null, unbox: null });
+    expect((await matchTem({ ownerId: ownerA, allowedChannelIds: [channelA] }, code, "PACK")).recorded).toEqual({ pack: null, unbox: null });
+  });
+
+  it("recorded: tem KHỚP đơn thì lấy theo video của đơn đó (cùng lượt đọc với hasPackVideo)", async () => {
+    // Đơn D5 đã có một video đóng + một video khui STORED từ ca trên.
+    const r = await matchTem({ ownerId: ownerA, allowedChannelIds: null }, `${TAG}VD5`, "UNBOX");
+    expect([r.order?.hasPackVideo, r.order?.hasUnboxVideo]).toEqual([true, true]);
+    expect(typeof r.recorded.pack).toBe("string");
+    expect(typeof r.recorded.unbox).toBe("string");
+    const none = await matchTem({ ownerId: ownerA, allowedChannelIds: null }, `${TAG}VD1`, "PACK");
+    expect(none.order?.orderCode).toBe(`${TAG}-D1`);
+    expect(none.recorded).toEqual({ pack: null, unbox: null });
+  });
+
   // ---------- 22/12/2026: ô nhập mã trên app — khớp thêm mã đơn hàng + mã yêu cầu trả hàng ----------
 
   it("gõ MÃ ĐƠN HÀNG: ra đúng đơn ở cả hai chế độ, kèm mã vận đơn thật của đơn", async () => {

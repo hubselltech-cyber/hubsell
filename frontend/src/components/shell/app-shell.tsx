@@ -333,11 +333,12 @@ const NAV_ITEMS: NavItem[] = [
 
 // MENU CỦA TÀI KHOẢN HUBSELL PACKING (26/12/2026, lib/packing.ts): chỉ quay video đóng hàng, không nối gian → thay trọn bộ
 // menu Hubsell bằng hai mục. Không khai `perm`: nhân viên của tài khoản Packing chỉ có quyền quay đóng hàng hoặc khui hàng,
-// trang video tự hiện theo quyền đó (cổng packVideo). Trang Nhân viên CHƯA đưa vào: màn phân quyền hiện là cây quyền của
-// Hubsell, phải làm bản hai quyền "quay đóng hàng / quay khui hàng" trước.
+// trang video tự hiện theo quyền đó (cổng packVideo). Trang Nhân viên là trang /staff dùng chung, ở chế độ hai quyền quay
+// video (app/staff/page.tsx staffModel).
 const NAV_ITEMS_PACKING: NavItem[] = [
   { href: "/orders/videos/record", label: "Quay video", icon: "videocam" },
   { href: "/orders/videos", label: "Video đã quay", icon: "video_library", exact: true },
+  { href: "/staff", label: "Nhân viên", icon: "group", adminOnly: true },
 ];
 const NAV_ITEMS_PACKING_BOTTOM: NavItem[] = [
   { href: "/settings/general", label: "Tài khoản", icon: "settings", adminOnly: true },

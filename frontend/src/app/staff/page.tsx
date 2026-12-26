@@ -53,6 +53,7 @@ import {
 import {
   HQ_PERMISSION_PRESETS,
   HQ_PERMISSION_TREE,
+  PACKING_PERMISSION_TREE,
   PERMISSION_PRESETS,
   PERMISSION_TREE,
   type PermissionNode,
@@ -63,6 +64,7 @@ import { shopLabel } from "@/components/shared/channel-filter";
 import { formatDateTime } from "@/lib/format";
 import { Label } from "@/components/ui/label";
 import { TEXT_SUB } from "@/lib/typography";
+import { usePackingOnly } from "@/lib/use-feature";
 import { cn } from "@/lib/utils";
 
 // ============================================================
@@ -73,6 +75,19 @@ import { cn } from "@/lib/utils";
 // Tick cha = bật đủ lá con; bỏ tick cha = tắt đủ lá con (đúng đề bài).
 // Cây ~25 lá nên render phẳng, không cần thư viện treeview.
 // ============================================================
+
+/**
+ * BỘ PHÂN QUYỀN THEO LOẠI TÀI KHOẢN — một chỗ cho hộp Thêm nhân viên, hộp Phân quyền và dòng tóm tắt trên thẻ:
+ *  - chủ shop Hubsell      → cây nghiệp vụ bán hàng + mẫu chọn nhanh + phạm vi gian hàng;
+ *  - chủ nền tảng (HQ)     → cây điều hành, không có gian hàng;
+ *  - tài khoản Hubsell Packing (26/12/2026) → hai lá quay video (lib/permission-registry PACKING_PERMISSION_TREE), không
+ *    mẫu chọn nhanh, không gian hàng (tài khoản Packing không nối gian).
+ */
+function staffModel(hqMode: boolean, packingMode: boolean) {
+  if (hqMode) return { tree: HQ_PERMISSION_TREE, presets: HQ_PERMISSION_PRESETS, channels: false };
+  if (packingMode) return { tree: PACKING_PERMISSION_TREE, presets: [] as typeof PERMISSION_PRESETS, channels: false };
+  return { tree: PERMISSION_TREE, presets: PERMISSION_PRESETS, channels: true };
+}
 
 function leavesOf(node: PermissionNode): string[] {
   return node.children ? node.children.map((c) => c.key) : [node.key];
@@ -173,6 +188,7 @@ function PresetRow({
   presets: typeof PERMISSION_PRESETS;
   onPick: (perms: string[]) => void;
 }) {
+  if (presets.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       <span className="text-xs text-muted-foreground">Chọn nhanh:</span>
@@ -264,12 +280,15 @@ type StaffFormValues = z.infer<typeof staffSchema>;
 
 function AddStaffDialog({
   hqMode,
+  packingMode,
   channels,
   ownerUsername,
   onAdded,
 }: {
   /** Chủ nền tảng Hubsell — cây quyền HQ, không có mục gian hàng. */
   hqMode: boolean;
+  /** Tài khoản Hubsell Packing — hai quyền quay video, không có mục gian hàng. */
+  packingMode: boolean;
   channels: Channel[];
   ownerUsername: string | null;
   onAdded: () => void;
@@ -278,6 +297,7 @@ function AddStaffDialog({
   const [submitting, setSubmitting] = useState(false);
   const [perms, setPerms] = useState<Set<string>>(new Set());
   const [scope, setScope] = useState<Set<string>>(new Set());
+  const model = staffModel(hqMode, packingMode);
   const form = useForm<StaffFormValues>({
     resolver: zodResolver(staffSchema),
     defaultValues: { fullName: "", staffUsername: "", password: "" },
@@ -396,15 +416,8 @@ function AddStaffDialog({
 
             <div className="grid gap-2">
               <Label>Phân quyền tính năng</Label>
-              <PresetRow
-                presets={hqMode ? HQ_PERMISSION_PRESETS : PERMISSION_PRESETS}
-                onPick={(p) => setPerms(new Set(p))}
-              />
-              <PermissionTree
-                tree={hqMode ? HQ_PERMISSION_TREE : PERMISSION_TREE}
-                value={perms}
-                onChange={setPerms}
-              />
+              <PresetRow presets={model.presets} onPick={(p) => setPerms(new Set(p))} />
+              <PermissionTree tree={model.tree} value={perms} onChange={setPerms} />
               {perms.size === 0 && (
                 <p className="text-sm text-amber-600">
                   Chưa tick quyền nào — nhân viên đăng nhập được nhưng chưa dùng
@@ -414,8 +427,8 @@ function AddStaffDialog({
             </div>
 
             {/* Khu điều hành không có gian hàng — nhân viên Hubsell làm việc
-                trên dữ liệu toàn nền tảng, không bó theo gian nào. */}
-            {!hqMode && (
+                trên dữ liệu toàn nền tảng, không bó theo gian nào. Tài khoản Hubsell Packing cũng không có gian. */}
+            {model.channels && (
               <div className="grid gap-2">
                 <Label>Gian hàng phụ trách</Label>
                 <ChannelScope channels={channels} value={scope} onChange={setScope} />
@@ -453,6 +466,7 @@ function AddStaffDialog({
 
 function PermissionDialog({
   hqMode,
+  packingMode,
   staff,
   channels,
   open,
@@ -461,6 +475,8 @@ function PermissionDialog({
 }: {
   /** Chủ nền tảng Hubsell — cây quyền HQ, không có mục gian hàng. */
   hqMode: boolean;
+  /** Tài khoản Hubsell Packing — hai quyền quay video, không có mục gian hàng. */
+  packingMode: boolean;
   staff: StaffMember;
   channels: Channel[];
   open: boolean;
@@ -471,6 +487,7 @@ function PermissionDialog({
   const [scope, setScope] = useState<Set<string>>(new Set());
   // Thu ngân chỉ có lá Bán tại quầy: lá này tự là cổng vào gian "Cửa hàng", không cần gán gian sàn.
   const posOnly = !hqMode && perms.size === 1 && perms.has("warehouse.pos");
+  const model = staffModel(hqMode, packingMode);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -505,7 +522,9 @@ function PermissionDialog({
             Phân quyền — {staff.fullName}
           </DialogTitle>
           <DialogDescription>
-            {hqMode
+            {packingMode
+              ? "Tick việc nhân viên được làm. Quyền mới có hiệu lực NGAY với phiên đang đăng nhập."
+              : hqMode
               ? "Tick khu vực nhân viên được làm việc trong Hệ thống Hubsell. Quyền mới có hiệu lực NGAY với phiên đang đăng nhập."
               : "Tick tính năng nhân viên được dùng và gian hàng họ phụ trách. Quyền mới có hiệu lực NGAY với phiên đang đăng nhập."}
           </DialogDescription>
@@ -513,18 +532,11 @@ function PermissionDialog({
 
         <div className="grid gap-2">
           <Label>Tính năng</Label>
-          <PresetRow
-            presets={hqMode ? HQ_PERMISSION_PRESETS : PERMISSION_PRESETS}
-            onPick={(p) => setPerms(new Set(p))}
-          />
-          <PermissionTree
-            tree={hqMode ? HQ_PERMISSION_TREE : PERMISSION_TREE}
-            value={perms}
-            onChange={setPerms}
-          />
+          <PresetRow presets={model.presets} onPick={(p) => setPerms(new Set(p))} />
+          <PermissionTree tree={model.tree} value={perms} onChange={setPerms} />
         </div>
 
-        {!hqMode && (
+        {model.channels && (
           <div className="grid gap-2">
             <Label>Gian hàng phụ trách</Label>
             <ChannelScope channels={channels} value={scope} onChange={setScope} />
@@ -536,14 +548,16 @@ function PermissionDialog({
         <p
           className={cn(
             "text-xs",
-            perms.size === 0 || (!hqMode && scope.size === 0 && !posOnly)
+            perms.size === 0 || (model.channels && scope.size === 0 && !posOnly)
               ? "text-amber-600"
               : "text-muted-foreground"
           )}
         >
           {perms.size === 0
             ? "→ Nhân viên này sẽ KHÔNG dùng được tính năng nào."
-            : hqMode
+            : packingMode
+              ? `→ Đang bật ${perms.size} quyền quay video.`
+              : hqMode
               ? `→ Đang bật ${perms.size} khu vực trong Hệ thống Hubsell.`
               : posOnly && scope.size === 0
                 ? "→ Chỉ bán tại quầy — không cần gán gian hàng nào."
@@ -656,6 +670,9 @@ export default function StaffPage() {
   // Chủ nền tảng Hubsell? Đọc localStorage nên phải nằm trong effect (mount),
   // không đọc lúc render kẻo lệch với bản prerender.
   const [hqMode, setHqMode] = useState(false);
+  // Tài khoản Hubsell Packing (lib/packing.ts): nhân viên chỉ có hai quyền quay video, không có gian hàng.
+  const packingMode = usePackingOnly();
+  const model = staffModel(hqMode, packingMode);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
@@ -721,7 +738,7 @@ export default function StaffPage() {
 
   /** Tóm tắt quyền hiển thị trên thẻ: các NHÓM có ít nhất một lá được bật. */
   function permissionSummary(perms: string[]): string[] {
-    return (hqMode ? HQ_PERMISSION_TREE : PERMISSION_TREE)
+    return model.tree
       .filter((n) =>
         (n.children ? n.children.map((c) => c.key) : [n.key]).some((k) =>
           perms.includes(k)
@@ -745,10 +762,13 @@ export default function StaffPage() {
           <p className="text-sm text-muted-foreground">
             {hqMode
               ? "Tạo tài khoản nhân viên điều hành Hubsell (không cần email) và phân quyền từng khu vực trong Hệ thống."
-              : "Tạo tài khoản nhân viên (không cần email) và phân quyền từng tính năng, từng gian hàng."}
+              : packingMode
+                ? "Tạo tài khoản cho người đóng hàng (không cần email): mỗi người một tài khoản, cột Người quay ghi đúng tên."
+                : "Tạo tài khoản nhân viên (không cần email) và phân quyền từng tính năng, từng gian hàng."}
           </p>
           <AddStaffDialog
             hqMode={hqMode}
+            packingMode={packingMode}
             channels={channels}
             ownerUsername={ownerUsername}
             onAdded={load}
@@ -787,7 +807,7 @@ export default function StaffPage() {
                         tạo {formatDateTime(s.createdAt)}
                         {/* Khu điều hành không có gian hàng — đừng hiện
                             "chưa gán gian nào" gây hiểu nhầm thiếu cấu hình. */}
-                        {!hqMode && (
+                        {model.channels && (
                           <>
                             {" · "}
                             {s.allowedChannelIds.length === 0
@@ -861,13 +881,16 @@ export default function StaffPage() {
         <p className="text-center text-xs text-muted-foreground">
           {hqMode
             ? "Hubsell · Nhân viên điều hành nền tảng"
-            : "Hubsell · Phân quyền nhân viên theo tính năng × gian hàng"}
+            : packingMode
+              ? "Hubsell Packing · Tài khoản cho người đóng hàng"
+              : "Hubsell · Phân quyền nhân viên theo tính năng × gian hàng"}
         </p>
       </div>
 
       {permFor && (
         <PermissionDialog
           hqMode={hqMode}
+          packingMode={packingMode}
           staff={permFor}
           channels={channels}
           open={true}

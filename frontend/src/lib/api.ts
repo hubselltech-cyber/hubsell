@@ -11302,9 +11302,18 @@ export interface PackVideoTemMatch {
   hasUnboxVideo: boolean;
 }
 
-/** `kind` = chế độ đang quay; khui hàng hoàn thì máy chủ thử thêm mã vận đơn chiều hoàn. */
+/**
+ * Lúc quay (ISO) của video ĐÃ LƯU gần nhất cho chính tem này, theo loại; null = chưa có (26/12/2026). Có cả khi tem không
+ * khớp đơn nào — tài khoản Hubsell Packing không có đơn, tem trùng chỉ nhận ra được qua đây.
+ */
+export interface PackVideoTemRecorded {
+  pack: string | null;
+  unbox: string | null;
+}
+
+/** `kind` = chế độ đang quay; khui hàng hoàn thì máy chủ thử thêm mã vận đơn chiều hoàn. `recorded` vắng = máy chủ bản cũ. */
 export async function matchPackVideoTem(code: string, kind: PackVideoKind = "PACK") {
-  return apiFetch<{ order: PackVideoTemMatch | null }>(
+  return apiFetch<{ order: PackVideoTemMatch | null; recorded?: PackVideoTemRecorded }>(
     `/api/pack-videos/match?code=${encodeURIComponent(code)}&kind=${kind}`,
     { headers: await packSessionHeaders() }
   );

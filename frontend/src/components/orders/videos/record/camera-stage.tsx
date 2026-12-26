@@ -9,6 +9,7 @@ import { CODE_LINES_DELAY_MS } from "@/lib/pack-video-recorder/config";
 import type { RecorderState } from "@/lib/pack-video-recorder/recorder";
 import type { SessionClip } from "@/lib/pack-video-recorder/session";
 import { formatStamp, stampCodeLines } from "@/lib/pack-video-recorder/stamp-canvas";
+import { formatDateTime } from "@/lib/format";
 import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
@@ -126,6 +127,19 @@ function StatusPill({ state }: { state: RecorderState }) {
         </span>
       );
   }
+}
+
+/**
+ * Tem này đã có video cùng loại trên kho từ lượt quay trước (26/12/2026): chỉ báo, không dừng clip — kiện đóng lại lần hai
+ * vẫn cần quay, còn quét nhầm tem cũ thì người đóng hàng biết ngay.
+ */
+function PriorVideoNote({ clip, at }: { clip: SessionClip; at: string }) {
+  return (
+    <p className="flex items-start gap-1 text-xs font-medium text-amber-700">
+      <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />
+      Tem này đã có video {clip.kind === "UNBOX" ? "khui hàng" : "đóng hàng"} quay lúc {formatDateTime(at)}
+    </p>
+  );
 }
 
 /** Dòng phụ dưới mã tem: đơn khớp được, "Chưa khớp đơn", hoặc "Quay tay". */
@@ -316,6 +330,7 @@ export function CameraStage({
                   {state.current.manual ? (unbox ? "Khui · quay tay" : "Quay tay") : state.current.code}
                 </p>
                 {currentClip && <TemSubline clip={currentClip} />}
+                {currentClip?.priorAt && <PriorVideoNote clip={currentClip} at={currentClip.priorAt} />}
               </>
             ) : (
               <p className="text-sm text-muted-foreground">

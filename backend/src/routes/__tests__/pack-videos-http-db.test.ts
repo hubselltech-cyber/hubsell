@@ -12,8 +12,10 @@ import { Role } from "@prisma/client";
 import { createApp } from "../../app";
 import { PACK_VIDEO_PILOT_EMAILS } from "../../config/pack-video";
 import { isR2Configured } from "../../integrations/r2/client";
+import { buildPackVideoKey } from "../../lib/pack-video-key";
 import { prisma } from "../../lib/prisma";
 import { signToken } from "../../middleware/auth";
+import { attachPackingSignup } from "../../services/packing/account";
 
 const dbReady: boolean = await (async () => {
   try {
@@ -265,6 +267,67 @@ describe.skipIf(!dbReady)("Video đóng hàng — cổng ở tầng HTTP", () =>
       ]);
       const dossier = await call(pilotId, "GET", "/api/pack-videos/by-order/khong-co");
       expect([dossier.status, dossier.body?.code]).toEqual([404, "NOT_FOUND"]);
+    }
+  });
+  // 26/12/2026 — Hubsell Packing: tài khoản không có gian nên "phạm vi gian được giao" của nhân viên luôn rỗng. Danh sách video
+  // lọc theo phạm vi đó thì nhân viên đóng hàng không thấy video nào → trong nhóm /api/pack-videos họ thấy video của cả shop.
+  it("Hubsell Packing: nhân viên đóng hàng thấy video của shop (không gắn gian nào), vẫn không tải về được", async (ctx) => {
+    if (!isR2Configured()) return ctx.skip();
+    const ownerId = (
+      await prisma.user.create({
+        data: { email: `${TAG}-pk@test.local`, passwordHash: "x", fullName: `${TAG} pk`, role: Role.ADMIN },
+        select: { id: true },
+      })
+    ).id;
+    const packerId = (
+      await prisma.user.create({
+        data: { email: `${TAG}-pk-nv@test.local`, passwordHash: "x", fullName: `${TAG} pk nv`, role: Role.SALES, ownerId, permissions: ["orders"] },
+        select: { id: true },
+      })
+    ).id;
+    const videoId = `${TAG.replace(/-/g, "")}pk1`;
+    const recordedDate = "2026-12-20";
+    try {
+      expect(await attachPackingSignup(ownerId, { ip: null, userAgent: "vitest" })).toBe(true);
+      await prisma.packVideo.create({
+        data: {
+          id: videoId,
+          recordedDate: new Date(`${recordedDate}T00:00:00.000Z`),
+          ownerId,
+          clientId: `${TAG}-pk1`,
+          trackingCode: `${TAG}-PKVD1`,
+          kind: "PACK",
+          recordedById: packerId,
+          recordedAt: new Date(`${recordedDate}T03:00:00.000Z`),
+          durationSec: 40,
+          sizeBytes: BigInt(4_000_000),
+          objectKey: buildPackVideoKey({ ownerId, recordedDate, id: videoId }),
+          status: "STORED",
+          uploadedAt: new Date(`${recordedDate}T03:02:00.000Z`),
+        },
+      });
+
+      const me = await call(packerId, "GET", "/api/auth/me");
+      expect((me.body?.user as { features?: unknown }).features).toEqual({
+        packVideo: "open",
+        packVideoCaps: { pack: true, unbox: false, manage: false },
+        packingOnly: true,
+      });
+      const list = await call(packerId, "GET", "/api/pack-videos");
+      expect(list.status).toBe(200);
+      expect(((list.body?.items ?? []) as { id: string }[]).map((v) => v.id)).toEqual([videoId]);
+      // Tải về là việc của chủ shop.
+      const dl = await call(packerId, "GET", `/api/pack-videos/${videoId}/url?download=1`);
+      expect(dl.status).toBe(403);
+      // Chủ shop Packing: thấy video, không có gian nào.
+      const owner = await call(ownerId, "GET", "/api/pack-videos");
+      expect(((owner.body?.items ?? []) as { id: string }[]).map((v) => v.id)).toEqual([videoId]);
+      const meOwner = await call(ownerId, "GET", "/api/auth/me");
+      expect(meOwner.body?.hasChannels).toBe(false);
+    } finally {
+      await prisma.packVideo.deleteMany({ where: { ownerId } });
+      await prisma.packHourGrant.deleteMany({ where: { ownerId } });
+      await prisma.user.deleteMany({ where: { id: { in: [packerId, ownerId] } } });
     }
   });
 });

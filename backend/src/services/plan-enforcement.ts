@@ -38,7 +38,7 @@ import { notify } from "./notifications";
 import { mailHq } from "./hq-mail";
 import type { AuthRequest } from "../middleware/auth";
 import { isPerOrderPlan } from "./per-order-plan";
-import { isPackingPlanCode } from "./packing/account";
+import { isPackingPlanCode } from "../config/packing";
 import {
   OVERAGE_GRACE_HOURS,
   cycleLabel,

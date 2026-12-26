@@ -67,6 +67,11 @@ export interface SessionClip {
   restored: boolean;
   /** Đơn khớp với tem: undefined = chưa hỏi / đang hỏi, null = không khớp đơn nào. */
   order: PackVideoTemMatch | null | undefined;
+  /**
+   * Tem này ĐÃ có một video cùng loại nằm trên kho từ lượt quay trước: lúc quay của video đó (ISO). Vắng / null = chưa có
+   * hoặc chưa hỏi. Màn quay chỉ BÁO (clip đang quay vẫn quay tiếp) — sổ tem trong lượt (tem-cutter) mới là thứ chặn quay trùng.
+   */
+  priorAt?: string | null;
 }
 
 interface Job {
@@ -499,7 +504,7 @@ export function sessionClipStarted(info: { code: string; manual: boolean; starte
   if (!info.manual) {
     matchPackVideoTem(info.code, info.kind).then(
       (res) => {
-        update(localId, { order: res.order });
+        update(localId, { order: res.order, priorAt: res.recorded?.[info.kind === "UNBOX" ? "unbox" : "pack"] ?? null });
         maybeAskReturn(localId);
       },
       () => update(localId, { order: null })

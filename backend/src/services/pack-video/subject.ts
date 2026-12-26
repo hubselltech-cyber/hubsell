@@ -11,7 +11,7 @@ import { prisma } from "../../lib/prisma";
 import { getOwnerPlanState } from "../plan-enforcement";
 import { capsAccess, featuresOf, packVideoCaps, type PackVideoCaps, type UserFeatures } from "./access";
 import { ownerPackVideoConsented } from "./consent";
-import { isPackingPlanCode } from "../packing/account";
+import { isPackingPlanCode } from "../../config/packing";
 
 const OWNER_EMAIL_TTL_MS = 60_000;
 const OWNER_EMAIL_CACHE_MAX = 20_000;
@@ -44,18 +44,12 @@ function staffOwnerOf(user: LoggedInUser): string | null {
   return user.ownerId && user.ownerId !== user.id ? user.ownerId : null;
 }
 
-/**
- * Gói của chủ shop còn dùng được không — cùng nguồn với việc khóa các tính năng nâng cao (plan-enforcement.ts, đệm 60
- * giây): chỉ đóng khi gói HẾT HẠN quá ân hạn. Dùng thử, đang ân hạn, tài khoản cũ chưa có thuê bao đều tính là còn.
- */
-export async function ownerPlanActive(ownerId: string): Promise<boolean> {
-  return !(await getOwnerPlanState(ownerId)).expiry.locked;
-}
-
 export interface PackVideoGateResult {
   caps: PackVideoCaps;
   /** Cổng mở nhưng chủ shop chưa đồng ý lần đầu (consent.ts). Luôn false khi cổng khóa. */
   needsConsent: boolean;
+  /** Chủ shop ở gói Hubsell Packing (config/packing.ts) — tài khoản không có gian, mọi video đều không gắn đơn. */
+  packingOnly: boolean;
 }
 
 /** Cổng cho MỘT lượt gọi API: quyền thao tác + có còn chờ chủ shop đồng ý không. */
@@ -63,14 +57,20 @@ export async function gateForUser(user: LoggedInUser): Promise<PackVideoGateResu
   const staffOwner = staffOwnerOf(user);
   const ownerId = staffOwner ?? user.id;
   const ownerEmail = staffOwner ? await ownerEmailOf(staffOwner) : user.email;
+  // Một lượt đọc trạng thái gói (plan-enforcement.ts, đệm 60 giây) cho cả hai câu hỏi:
+  //  · gói còn dùng được không — cùng nguồn với việc khóa các tính năng nâng cao: chỉ đóng khi gói HẾT HẠN quá ân hạn; dùng
+  //    thử, đang ân hạn, tài khoản cũ chưa có thuê bao đều tính là còn;
+  //  · có phải gói Hubsell Packing không.
+  const plan = await getOwnerPlanState(ownerId);
+  const packingOnly = isPackingPlanCode(plan.plan?.code);
   const caps = packVideoCaps({
     ownerEmail,
     isStaff: staffOwner !== null,
     permissions: user.permissions,
-    ownerPlanActive: await ownerPlanActive(ownerId),
+    ownerPlanActive: !plan.expiry.locked,
   });
-  if (capsAccess(caps) !== "open") return { caps, needsConsent: false };
-  return { caps, needsConsent: !(await ownerPackVideoConsented(ownerId, ownerEmail)) };
+  if (capsAccess(caps) !== "open") return { caps, needsConsent: false, packingOnly };
+  return { caps, needsConsent: !(await ownerPackVideoConsented(ownerId, ownerEmail)), packingOnly };
 }
 
 export async function capsForUser(user: LoggedInUser): Promise<PackVideoCaps> {

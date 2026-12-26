@@ -520,6 +520,22 @@ export interface TemMatch {
   matchedBy: PackMatchedBy;
 }
 
+/** Lúc quay (ISO) của video ĐÃ LƯU gần nhất cho tem này, theo loại; null = chưa có video loại đó. */
+export interface TemRecorded {
+  pack: string | null;
+  unbox: string | null;
+}
+
+const NOT_RECORDED: TemRecorded = Object.freeze({ pack: null, unbox: null });
+/** Chỉ cần dòng mới nhất của mỗi loại; đọc dư vài dòng cho tem quay đi quay lại. SỐ TỰ CHỌN. */
+const RECORDED_LOOKBACK = 20;
+
+/** `rows` đã xếp mới nhất trước. */
+function recordedOf(rows: { kind: string; recordedAt: Date }[]): TemRecorded {
+  const at = (k: PackVideoKind) => rows.find((r) => r.kind === k)?.recordedAt.toISOString() ?? null;
+  return { pack: at("PACK"), unbox: at("UNBOX") };
+}
+
 /**
  * Màn QUAY hỏi trước: mã trên tem này khớp đơn nào? — để người đóng hàng thấy ngay tên gian + món hàng
  * trong lúc đang quay (quay nhầm tem thì biết liền). CHỈ ĐỌC, dùng đúng luật khớp của bước tải lên
@@ -532,25 +548,42 @@ export interface TemMatch {
  * camera đọc ra cùng một mã): đơn có hoàn không, đã có video đóng / video khui trên kho chưa.
  * M2.5 (26/11/2026): MỘT câu mang về đơn + gian + tình trạng hoàn + món hàng (order-match.ts matchOrderForTem), rồi
  * hai lượt đọc song song: pack_videos theo chỉ mục orderId, tên phân loại của món hàng. Trước đó là 5 câu nối nhau.
+ *
+ * 26/12/2026 (Hubsell Packing, lát 1D): trả thêm `recorded` — video ĐÃ LƯU gần nhất của chính tem này, tách theo loại — để
+ * màn quay báo "tem này đã có video" cả khi tem KHÔNG khớp đơn nào (tài khoản Packing không có đơn; trước đó dấu hiệu "đã
+ * có video" chỉ có khi tem khớp được đơn). Tem khớp đơn: lấy từ đúng lượt đọc pack_videos theo đơn đang có, không thêm câu
+ * nào. Tem không khớp đơn: MỘT lượt đọc theo chỉ mục (ownerId, trackingCode). Nhân viên bị giới hạn gian vốn không thấy
+ * video chưa khớp đơn (luật ở đầu tệp) → với họ `recorded` để trống.
  */
 export async function matchTem(
   scope: PackVideoScope,
   trackingCode: string,
   kind: PackVideoKind = "PACK"
-): Promise<{ order: TemMatch | null }> {
+): Promise<{ order: TemMatch | null; recorded: TemRecorded }> {
   const hit = await matchOrderForTem(scope.ownerId, trackingCode, kind);
-  if (!hit) return { order: null };
+  if (!hit) {
+    if (scope.allowedChannelIds || !trackingCode) return { order: null, recorded: NOT_RECORDED };
+    const prior = await prisma.packVideo.findMany({
+      where: { ownerId: scope.ownerId, trackingCode, status: "STORED" },
+      select: { kind: true, recordedAt: true },
+      orderBy: { recordedAt: "desc" },
+      take: RECORDED_LOOKBACK,
+    });
+    return { order: null, recorded: recordedOf(prior) };
+  }
   const order = hit.row;
-  if (scope.allowedChannelIds && !scope.allowedChannelIds.includes(order.channelId)) return { order: null };
+  if (scope.allowedChannelIds && !scope.allowedChannelIds.includes(order.channelId)) return { order: null, recorded: NOT_RECORDED };
   const [kinds, items] = await Promise.all([
     prisma.packVideo.findMany({
       where: { orderId: order.id, ownerId: scope.ownerId, status: "STORED" },
-      select: { kind: true },
-      distinct: ["kind"],
+      select: { kind: true, recordedAt: true },
+      orderBy: { recordedAt: "desc" },
+      take: RECORDED_LOOKBACK,
     }),
     toLineViews(order.channelId, order.items),
   ]);
   return {
+    recorded: recordedOf(kinds),
     order: {
       orderId: order.id,
       orderCode: order.orderCode,
