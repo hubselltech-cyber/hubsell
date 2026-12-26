@@ -342,3 +342,96 @@ Master trên máy còn các commit Hubsell Packing chưa được phép lên, n�
 - **Đường lui:** xóa biến `REQUEST_GATE_MODE` trên dịch vụ web rồi "Save and deploy". Chạy bóng không giữ request nào nên không có gì phải lùi gấp.
 
 Ghi lúc 01:11 27/12.
+
+## 13. Theo dõi sau khi bật (27 → 31/12/2026) — lịch tự động, CHỈ ĐỌC
+
+Anh Trung 27/12 ~01:15: "Phần này cần theo dõi thế nào thì đặt lịch." Hai thứ đang chạy trên production cần theo dõi: làn webhook (lát 1, bật thật từ 00:12 27/12) và cổng công bằng (lát 2, chạy bóng từ 01:06 27/12).
+
+### 13.1. Lịch
+
+| Lúc | Lượt | Việc |
+|---|---|---|
+| 13:30 Chủ nhật 27/12 | `hubsell-chan-lay-soi-27-12` | Soi an toàn sau buổi sáng đầu tiên có tải; ghi một dòng |
+| 13:30 thứ Hai 28/12 | `hubsell-chan-lay-soi-28-12` | Như trên; ngày thường đầu tiên |
+| 13:30 thứ Ba 29/12 | `hubsell-chan-lay-soi-29-12` | Như trên |
+| 13:30 thứ Tư 30/12 | `hubsell-chan-lay-soi-30-12` | Như trên |
+| 08:30 thứ Năm 31/12 | `hubsell-chan-lay-tong-ket-31-12` | Tổng kết: chấm lát 1, đối chiếu đếm tay một ngày, đề xuất trần cho lát 2 |
+
+Chọn 13:30 vì vừa qua hai giờ cao điểm 08–10h và 13h (các cú nghẽn 26/12 rơi vào 08:43, 10:21, 10:29, 13:19), và không đụng lịch soi giá vốn 22:30. Lịch chạy trong ứng dụng Claude trên máy anh; ứng dụng đóng thì chạy khi mở lại.
+
+### 13.2. Cách soi (mọi lượt)
+
+1. `date` lấy giờ. Gọi `https://hubsell-backend-sg.onrender.com/health` 10 lượt, ghi mã trả về và lượt chậm nhất.
+2. Supabase SQL Editor (dự án `jsysrzkznjgcifsixojr`, qua Chrome của anh), chạy lần lượt ba câu dưới. Cả ba chỉ đọc một bảng vài trăm dòng và `pg_stat_activity`.
+
+**Câu A — theo ngày (giờ Việt Nam), 7 ngày gần nhất:**
+
+```sql
+begin; set transaction read only; set local statement_timeout='5s';
+with h as (
+  select "bucketStart" as b, sum("requests") r, sum("slowRequests") s, sum("poolTimeouts") p, sum("webhookRejected") w,
+         sum("gateHeavy") g, sum("gateOver1") o1, sum("gateOver2") o2, sum("gateOver3") o3, sum("gateOver4") o4,
+         sum("gateBusy4") b4, sum("gateBusy6") b6, sum("gateBusy8") b8, sum("gateQueued") q, sum("gateRejected") rj
+  from request_hourly_stats
+  where "bucketStart" > (now() at time zone 'utc') - interval '7 days'
+  group by 1)
+select string_agg(line, ' ## ' order by d desc) as ket_qua from (
+  select (b + interval '7 hours')::date as d,
+         to_char((b + interval '7 hours')::date, 'DD/MM') || ' gio~' || count(*) || ' req~' || sum(r) || ' cham~' || sum(s)
+         || ' gio_cham_nhat~' || max(s) || ' loi_ket_noi~' || sum(p) || ' webhook_tra_lai~' || sum(w)
+         || ' | cong: nang~' || sum(g) || ' cung_shop_1/2/3/4~' || sum(o1) || '/' || sum(o2) || '/' || sum(o3) || '/' || sum(o4)
+         || ' ca_may_4/6/8~' || sum(b4) || '/' || sum(b6) || '/' || sum(b8) || ' cho~' || sum(q) || ' tu_choi~' || sum(rj) as line
+  from h group by 1) t;
+```
+
+**Câu B — theo giờ, 36 giờ gần nhất (tìm giờ có lỗi):**
+
+```sql
+begin; set transaction read only; set local statement_timeout='5s';
+select string_agg(line, ' ## ' order by b) as ket_qua from (
+  select "bucketStart" as b,
+         to_char("bucketStart" + interval '7 hours', 'DD HH24') || 'h req~' || sum("requests") || ' cham~' || sum("slowRequests")
+         || ' loi~' || sum("poolTimeouts") || ' wh~' || sum("webhookRejected") || ' nang~' || sum("gateHeavy")
+         || ' shop2~' || sum("gateOver2") || ' may6~' || sum("gateBusy6") as line
+  from request_hourly_stats
+  where "bucketStart" > (now() at time zone 'utc') - interval '36 hours'
+  group by 1) t;
+```
+
+**Câu C — số kết nối lúc soi:**
+
+```sql
+begin; set transaction read only; set local statement_timeout='5s';
+select 'bo_gop~' || count(*) filter (where application_name = 'Supavisor') || ' tong~' || count(*) || ' / ' || current_setting('max_connections') as ket_qua
+from pg_stat_activity where backend_type = 'client backend';
+```
+
+Mẹo thao tác đã dùng được đêm 26 → 27/12: đặt câu vào ô bằng `window.monaco.editor.getModels()[0].setValue(…)`, bấm vào ô rồi Ctrl+Enter, đọc kết quả ở `[role="gridcell"]`; tab đang ở nền thì ô kết quả trả về rỗng, chụp màn hình tab đó một lần rồi đọc lại. Kết quả có dấu `=` có thể bị công cụ che, nên các câu trên dùng dấu `~`. Nếu hiện hộp "Potential issue detected" thì bấm Cancel, KHÔNG bấm "Run and enable RLS". Tab SQL có câu chưa lưu thì không tự đóng được: để nguyên và báo anh.
+
+Cách đọc: `loi_ket_noi` = lỗi không lấy được kết nối database (đích dưới 20 mỗi ngày); `webhook_tra_lai` = tin của sàn bị trả 500; `gio_cham_nhat` = số request từ 5 giây của giờ đông nhất (đích dưới 30); `cung_shop_2` = số lượt nặng tới khi cùng shop đã có từ 2 lượt đang chạy, tức số lượt lẽ ra phải chờ nếu bật thật với trần 2 (tương tự cho 3, 4); `ca_may_6` = số lượt lẽ ra phải chờ với trần 6 cả tiến trình. `cho` và `tu_choi` phải bằng 0 chừng nào còn chạy bóng.
+
+### 13.3. Ngưỡng báo động (mặc định em tự chọn) và việc phải làm
+
+| Dấu hiệu | Ngưỡng | Ý nghĩa |
+|---|---|---|
+| `/health` | có lượt khác 200, hoặc lượt chậm nhất trên 2 giây | máy chủ có vấn đề |
+| `loi_ket_noi` của hôm nay tới lúc soi | trên 100 | làn webhook không đỡ được (trước khi có làn: 800–1.200 cả ngày) |
+| `webhook_tra_lai` của hôm nay | trên 20 | webhook vẫn bị trả lại dù đã có làn riêng |
+| `cho` hoặc `tu_choi` | khác 0 | cổng không còn ở chế độ bóng |
+| Kết nối qua bộ gộp (câu C) | từ 36 trở lên (trần 40), khi không có deploy trong 10 phút trước | sắp chạm trần |
+| Bảng điểm | không có dòng nào của giờ hiện tại hoặc giờ trước | bộ đếm ngừng ghi |
+
+Có dấu hiệu nào vượt ngưỡng: ghi đúng con số, báo anh NGAY ở đầu tin, kèm đường lui (xóa biến `INGEST_DB_POOL` hoặc `REQUEST_GATE_MODE` trên dịch vụ web Render rồi "Save and deploy", khoảng nửa phút). KHÔNG tự đổi biến, không tự sửa mã, không deploy.
+
+### 13.4. Bảng kết quả
+
+| Lượt soi | Ngày số liệu | Request | Chậm (giờ chậm nhất) | Lỗi kết nối | Webhook trả lại | Lượt nặng | Cùng shop ≥ 2 / 3 / 4 | Cả máy ≥ 4 / 6 / 8 | Kết nối bộ gộp | Ghi chú |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 01:11 27/12 (em, lúc bật) | 27/12, 5 phút đầu chạy bóng, một máy | 625 | 1 | 0 | 0 | 94 | 12 / 4 / 2 | 2 / 0 / 0 | 24 | giờ đêm; 13 % lượt nặng chạm trần 2 |
+
+### 13.5. Lượt tổng kết 31/12
+
+1. **Lát 1 (làn webhook):** lấy `loi_ket_noi` và `webhook_tra_lai` của ba ngày thường 28, 29, 30/12 (câu A). Cả ba ngày dưới 20 lỗi là ĐẠT. Chưa đạt thì dùng câu B xem dồn vào giờ nào, và so `webhook_tra_lai` với `loi_ket_noi`: nếu lỗi còn lại không phải của webhook thì gốc nằm ở đường khác, ghi rõ, không đề xuất tăng cỡ làn.
+2. **Đối chiếu thẻ với đếm tay** cho ngày 30/12: log web Render, khoảng `r=2026-12-29@17:00:00~2026-12-30@17:00:00` (mốc trong `r=` là giờ UTC), lọc `Unable to start a transaction`; cuộn nạp hết dòng rồi đếm theo `data-log-id` (cách làm ở tệp ghi nhớ `hubsell-khach-keu-app-cham-2026-12-23.md`). So với `loi_ket_noi` của 30/12. Lệch dưới 2 % (hoặc không quá 3 lượt khi số nhỏ) là khớp. Lệch nhiều thì ghi rõ, nguyên nhân có thể là lỗi bị một route tự nuốt (mục 11.2 điểm 1).
+3. **Lát 2 (trần của cổng):** cộng ba ngày thường. Tính tỷ lệ `cung_shop_2`, `_3`, `_4` trên `nang` và `ca_may_4`, `_6`, `_8` trên `nang`. Đề xuất trần mỗi shop = mức nhỏ nhất mà dưới 1 % lượt nặng chạm; nếu cả mức 4 vẫn trên 1 % thì nói rõ và đề xuất đo thêm bậc cao hơn thay vì đoán. Tương tự cho trần cả máy. Đây là đề xuất để anh chốt, KHÔNG tự đặt biến, KHÔNG bật `on`.
+4. Nhắc việc còn phải làm trước khi bật `on`: rà từng màn web và app khi nhận 503 `SERVER_BUSY`.
