@@ -19,9 +19,12 @@ import { AppTabBar, type AppTab } from "@/components/AppTabBar";
  *   Kho        — Tồn kho (quyền Tổng kho hoặc Đơn hàng) / Đơn hoàn (quyền Đối
  *                soát đơn hoàn), nút quét nhận đơn hoàn nằm trong đó;
  *   Cấu hình   — ai cũng có.
+ * Tài khoản Hubsell Packing (26/12/2026, lib/packing.ts): chỉ còn Quay video · Cấu hình — bốn tab trên tắt hết
+ * vì `accessOf` không tính quyền nào của Hubsell cho tài khoản đó.
  * Màn nào cũng tự gác lại bằng RequireAccess — thanh tab chỉ là phần nhìn thấy.
  */
 const TABS: (AppTab & { allow: (a: AppAccess) => boolean })[] = [
+  { name: "packing", label: "Quay video", icon: "videocam-outline", iconActive: "videocam", allow: (a) => a.packing },
   { name: "home", label: "Trang chủ", icon: "home-outline", iconActive: "home", allow: (a) => a.home },
   { name: "orders", label: "Đơn hàng", icon: "bag-handle-outline", iconActive: "bag-handle", allow: (a) => a.orders },
   { name: "scan", label: "Quét mã", icon: "qr-code-outline", iconActive: "qr-code", qr: true, allow: (a) => a.orders },
@@ -36,7 +39,7 @@ export default function MainLayout() {
   const access = accessOf(user);
   // Không có tab làm việc nào (chỉ được cấp quyền của những mục app chưa có,
   // vd Hóa đơn & Thuế) → màn "chưa có quyền", không để họ lạc vào Cấu hình trống.
-  if (!access.home && !access.orders && !access.warehouse) return <Redirect href="/no-access" />;
+  if (!access.packing && !access.home && !access.orders && !access.warehouse) return <Redirect href="/no-access" />;
 
   const tabs = TABS.filter((t) => t.allow(access));
   // Tab ĐƯỢC THẤY xếp trước: phím Back của Android đưa về tab đầu của navigator

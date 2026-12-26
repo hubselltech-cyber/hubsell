@@ -39,3 +39,21 @@ export function isPackingProduct(value: unknown): boolean {
 export function isPackingPlanCode(code: string | null | undefined): boolean {
   return code === PACKING_PLAN_CODE;
 }
+
+/**
+ * Các trường của gói PACKING mà trang quản trị gói (HQ) KHÔNG được đổi — đổi là hỏng nghĩa của gói:
+ *   · maxChannels 0  → tài khoản Packing không nối được gian (đổi thành số khác / để trống = Hubsell miễn phí);
+ *   · isActive false → gói không nằm trong bảng gói bán cho khách Hubsell;
+ *   · isDefault false → tài khoản Hubsell mới không rơi vào gói này.
+ * Tên, mô tả, số nhân viên vẫn sửa được ở HQ. Form HQ gửi đủ mọi trường mỗi lần lưu nên các trường này bị BỎ QUA
+ * (không báo lỗi) — sửa tên gói không vì thế mà bị chặn.
+ */
+export const PACKING_PLAN_LOCKED_FIELDS = ["maxChannels", "isActive", "isDefault"] as const;
+
+/** Bỏ các trường bị khóa khỏi dữ liệu sửa gói gửi từ HQ; gói khác thì trả nguyên. */
+export function stripLockedPackingFields(planCode: string, body: Record<string, unknown>): Record<string, unknown> {
+  if (!isPackingPlanCode(planCode)) return body;
+  const out = { ...body };
+  for (const key of PACKING_PLAN_LOCKED_FIELDS) delete out[key];
+  return out;
+}

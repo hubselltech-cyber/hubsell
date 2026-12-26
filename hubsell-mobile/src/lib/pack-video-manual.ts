@@ -26,6 +26,22 @@ export interface TemOrder {
   matchedBy?: "TRACKING" | "RETURN_TRACKING" | "ORDER_CODE" | "RETURN_REQUEST";
 }
 
+/**
+ * Lúc quay (ISO) của video ĐÃ LƯU gần nhất cho chính mã này, theo loại — máy chủ trả kèm ở `GET /api/pack-videos/match`
+ * từ 26/12/2026 (máy chủ bản cũ không gửi). Có cả khi mã không khớp đơn nào: tài khoản Hubsell Packing không có đơn,
+ * tem đã quay ở lượt trước chỉ nhận ra được qua đây.
+ */
+export interface TemRecorded {
+  pack: string | null;
+  unbox: string | null;
+}
+
+/** Mã này đã có video CÙNG LOẠI trên kho chưa → lúc quay của video đó (ISO), chưa có / máy chủ cũ → null. */
+export function priorVideoAt(recorded: TemRecorded | null | undefined, kind: "PACK" | "UNBOX"): string | null {
+  const at = kind === "UNBOX" ? recorded?.unbox : recorded?.pack;
+  return typeof at === "string" && at ? at : null;
+}
+
 /** Một video sắp mở bằng mã nhập tay. */
 export interface ManualClip {
   /** Mã ghi vào sổ video (cột mã vận đơn) — máy chủ dùng chính mã này để khớp đơn lúc tải lên. */

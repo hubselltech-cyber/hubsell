@@ -9,6 +9,7 @@ export function hasPermission(perms: readonly string[], key: string): boolean {
 }
 
 import type { AuthUser } from "../types/api";
+import { isPackingOnly, PACKING_HOME_PATH } from "./packing";
 
 /**
  * NGƯỜI NÀY ĐƯỢC THẤY GÌ TRÊN APP — một nguồn duy nhất cho thanh tab, cổng vào
@@ -41,6 +42,10 @@ import type { AuthUser } from "../types/api";
  * có ít nhất một quyền ứng với một mục thông báo — chép bảng CATEGORY_PERMISSIONS ở
  * backend/src/services/notification-access.ts; máy chủ tự lọc từng dòng theo quyền
  * + gian được giao, app chỉ quyết có vẽ chuông hay không.
+ *
+ * `packing` = tài khoản Hubsell Packing (26/12/2026, lib/packing.ts): chỉ quay video đóng hàng, không có gian. Mọi khu
+ * của Hubsell (Trang chủ, Đơn hàng, Kho, chuông…) TẮT hết dù là chủ shop — các màn đó chỉ có số 0 và lời mời nối gian.
+ * Thanh tab còn Quay video · Cấu hình. Quay được kiểu nào vẫn do máy chủ trả ở `features.packVideoCaps`.
  */
 export interface AppAccess {
   owner: boolean;
@@ -85,6 +90,8 @@ export interface AppAccess {
   costPrices: boolean;
   expenses: boolean;
   notifications: boolean;
+  /** Tài khoản Hubsell Packing → tab Quay video thay cho mọi tab làm việc của Hubsell. */
+  packing: boolean;
 }
 
 /** Quyền nào mở ít nhất một mục thông báo cho nhân viên (bản sao notification-access.ts). */
@@ -98,10 +105,14 @@ const NOTIFICATION_PERMISSION_KEYS = [
   "koc",
 ] as const;
 
-export function accessOf(user: Pick<AuthUser, "role" | "permissions"> | null | undefined): AppAccess {
+type AccessUser = Pick<AuthUser, "role" | "permissions" | "features">;
+
+export function accessOf(user: AccessUser | null | undefined): AppAccess {
   const owner = user?.role === "ADMIN";
   const perms = user?.permissions ?? [];
-  const can = (key: string) => owner || (!!user && hasPermission(perms, key));
+  const packing = isPackingOnly(user);
+  // Tài khoản Hubsell Packing: không quyền nào của Hubsell được tính, kể cả với chủ shop.
+  const can = (key: string) => !packing && (owner || (!!user && hasPermission(perms, key)));
   const overview = can("dashboard");
   const finance = can("finance.analytics");
   const adsShopee = can("ads.shopee");
@@ -133,6 +144,7 @@ export function accessOf(user: Pick<AuthUser, "role" | "permissions"> | null | u
     costPrices: can("finance.cost-prices"),
     expenses: can("finance.expenses"),
     notifications: NOTIFICATION_PERMISSION_KEYS.some(can),
+    packing,
   };
 }
 
@@ -141,7 +153,7 @@ export function accessOf(user: Pick<AuthUser, "role" | "permissions"> | null | u
  * mở app là thấy chuông ngay. Chủ shop luôn là Trang chủ (như trước). null = không chuông.
  */
 export function bellTabFor(
-  user: Pick<AuthUser, "role" | "permissions"> | null | undefined
+  user: AccessUser | null | undefined
 ): "home" | "orders" | "warehouse" | null {
   const a = accessOf(user);
   if (!a.notifications) return null;
@@ -153,10 +165,12 @@ export function bellTabFor(
 
 /**
  * Màn mở đầu sau đăng nhập = tab ĐẦU TIÊN người này có, theo thứ tự thanh tab
- * (Trang chủ → Đơn hàng → Kho). Không có tab nào thì ra màn "chưa có quyền".
+ * (Trang chủ → Đơn hàng → Kho). Không có tab nào thì ra màn "chưa có quyền". Tài khoản Hubsell Packing vào thẳng
+ * tab Quay video.
  */
 export function homePathFor(user: AuthUser): string {
   const a = accessOf(user);
+  if (a.packing) return PACKING_HOME_PATH;
   if (a.home) return "/(admin)/home";
   if (a.orders) return "/(admin)/orders";
   if (a.warehouse) return "/(admin)/warehouse";

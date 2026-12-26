@@ -18,7 +18,8 @@ import {
   parsePackHours,
   type PackHours,
 } from "@/lib/pack-video-hours";
-import { manualClipShouldCut, type ManualClip } from "@/lib/pack-video-manual";
+import { formatDateTime } from "@/lib/format";
+import { manualClipShouldCut, priorVideoAt, type ManualClip } from "@/lib/pack-video-manual";
 import { CODE_LINES_DELAY_MS, overlayLabelSupported, overlayLines, setOverlayLabel } from "@/lib/pack-video-overlay";
 import {
   enqueueUpload,
@@ -368,8 +369,16 @@ export function PackVideoScreen({
         if (overlayLabelSupported && !manual) {
           void matchTem(code, clipKind)
             .then((res) => {
+              if (stampFor.current !== id) return;
+              // Tem đã có video cùng loại trên kho từ LƯỢT QUAY TRƯỚC (sổ tem trong lượt không biết) → chỉ báo, clip
+              // vẫn quay tiếp: kiện đóng lại lần hai vẫn cần video, còn đưa nhầm tem cũ thì người quay biết ngay.
+              const prior = priorVideoAt(res.recorded, clipKind);
+              // Dải báo tự tắt sau 3 giây kể từ `at`; câu này dài hơn câu "ĐÃ QUAY RỒI" nên cho hiện gấp đôi.
+              if (prior) {
+                setDup({ text: `Tem ${tail(code)} đã có video quay lúc ${formatDateTime(prior)}`, at: Date.now() + 3000 });
+              }
               const orderCode = res.order?.orderCode;
-              if (!orderCode || stampFor.current !== id) return;
+              if (!orderCode) return;
               stampOrder.current = orderCode;
               if (stampDue.current) applyStamp(id, overlayLines(code, orderCode));
             })

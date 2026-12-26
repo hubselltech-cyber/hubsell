@@ -21,8 +21,11 @@ import {
   normalizeTypedCode,
   typedCodeProblem,
   type ManualClip,
+  priorVideoAt,
   type TemOrder,
+  type TemRecorded,
 } from "@/lib/pack-video-manual";
+import { formatDateTime } from "@/lib/format";
 
 /**
  * HỘP NHẬP MÃ của màn quay video (22/12/2026, docs/VIDEO-DONG-HANG-THIET-KE.md mục 45 lát D1).
@@ -46,7 +49,7 @@ interface SheetProps {
   initialCode?: string;
   /** Có chữ = không được mở video mới (hết giờ quay): vẫn tìm đơn được, nút quay bị thay bằng câu này. */
   blockedReason?: string | null;
-  lookup: (code: string, kind: "PACK" | "UNBOX") => Promise<{ order: TemOrder | null }>;
+  lookup: (code: string, kind: "PACK" | "UNBOX") => Promise<{ order: TemOrder | null; recorded?: TemRecorded }>;
   onClose: () => void;
   onStart: (clip: ManualClip) => void;
 }
@@ -78,6 +81,8 @@ function SheetBody({ kind, initialCode, blockedReason, lookup, onClose, onStart 
   // Có mã điền sẵn thì hộp mở ra đã ở trạng thái "đang tìm" (effect bên dưới gọi máy chủ).
   const [phase, setPhase] = useState<Phase>(preset ? "loading" : "idle");
   const [order, setOrder] = useState<TemOrder | null>(null);
+  /** Mã KHÔNG khớp đơn nhưng đã có video cùng loại trên kho (lượt quay trước) → lúc quay của video đó. */
+  const [priorAt, setPriorAt] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   /** Lượt hỏi mới nhất — câu trả lời về trễ của lượt cũ thì bỏ. */
   const asked = useRef(0);
@@ -90,6 +95,7 @@ function SheetBody({ kind, initialCode, blockedReason, lookup, onClose, onStart 
         (res) => {
           if (asked.current !== turn) return;
           setOrder(res.order);
+          setPriorAt(priorVideoAt(res.recorded, kind));
           setPhase(res.order ? "found" : "missing");
         },
         (e: unknown) => {
@@ -239,7 +245,9 @@ function SheetBody({ kind, initialCode, blockedReason, lookup, onClose, onStart 
               </Text>
               <Text style={s.missingBody}>
                 {phase === "missing"
-                  ? "Kiểm tra lại mã. Vẫn quay được — video sẽ nằm ở mục chưa khớp đơn."
+                  ? priorAt
+                    ? `Mã này đã có video ${unbox ? "khui" : "đóng hàng"} quay lúc ${formatDateTime(priorAt)}. Quay thêm thì mã có hai video.`
+                    : "Kiểm tra lại mã. Vẫn quay được — video sẽ nằm ở mục chưa khớp đơn."
                   : problem
                     ? "Vẫn quay được — video sẽ nằm ở mục chưa khớp đơn nếu máy chủ không tìm ra đơn."
                     : "Kiểm tra mạng rồi thử lại. Vẫn quay được — máy chủ sẽ tìm đơn khi video tải lên."}

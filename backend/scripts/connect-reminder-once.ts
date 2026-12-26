@@ -30,6 +30,7 @@ import { randomUUID } from "crypto";
 import { PrismaClient } from "@prisma/client";
 import { isMailerConfigured } from "../src/lib/mailer";
 import { sendConnectNudgeMail, vnDateLabel } from "../src/services/customer-mails";
+import { NOT_PACKING_OWNER } from "../src/services/packing/account";
 
 const prisma = new PrismaClient();
 const KIND = "connect-once";
@@ -78,6 +79,8 @@ async function* candidates(before: Date): AsyncGenerator<Candidate[]> {
         deletedAt: null,
         createdAt: { lt: before },
         channels: { none: {} },
+        // Tài khoản Hubsell Packing không nối gian theo thiết kế — không nhắc (services/packing/account.ts).
+        ...NOT_PACKING_OWNER,
         ...(cursor ? { id: { gt: cursor } } : {}),
       },
       select: { id: true, email: true, fullName: true, createdAt: true },

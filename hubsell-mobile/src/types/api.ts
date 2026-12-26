@@ -63,6 +63,8 @@ export interface AuthUser {
   features?: {
     packVideo?: "open" | "consent" | "locked";
     packVideoCaps?: { pack?: boolean; unbox?: boolean; manage?: boolean };
+    /** Tài khoản Hubsell Packing (chỉ quay video, không nối gian) — app chuyển sang chế độ gọn (lib/packing.ts). */
+    packingOnly?: boolean;
   };
 }
 

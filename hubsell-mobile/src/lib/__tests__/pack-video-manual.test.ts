@@ -5,6 +5,7 @@ import {
   buildManualClip,
   manualClipShouldCut,
   normalizeTypedCode,
+  priorVideoAt,
   typedCodeProblem,
   type TemOrder,
 } from "../pack-video-manual";
@@ -103,4 +104,19 @@ test("đang quay nhập tay: chỉ cắt khi mã camera thấy tra ra ĐƠN KHÁ
   assert.equal(manualClipShouldCut("o1", { orderId: "o2" }), true);
   assert.equal(manualClipShouldCut(null, { orderId: "o2" }), true); // video chưa khớp đơn, gặp tem của một đơn thật
   assert.equal(manualClipShouldCut(null, null), false);
+});
+
+// ---------- tem đã có video từ lượt quay trước (26/12/2026) ----------
+
+test("priorVideoAt: lấy đúng loại đang quay", () => {
+  const recorded = { pack: "2026-12-20T03:00:00.000Z", unbox: null };
+  assert.equal(priorVideoAt(recorded, "PACK"), "2026-12-20T03:00:00.000Z");
+  assert.equal(priorVideoAt(recorded, "UNBOX"), null);
+  assert.equal(priorVideoAt({ pack: null, unbox: "2026-12-21T03:00:00.000Z" }, "UNBOX"), "2026-12-21T03:00:00.000Z");
+});
+
+test("priorVideoAt: máy chủ bản cũ không gửi `recorded` → coi như chưa có video", () => {
+  assert.equal(priorVideoAt(undefined, "PACK"), null);
+  assert.equal(priorVideoAt(null, "UNBOX"), null);
+  assert.equal(priorVideoAt({ pack: "", unbox: null }, "PACK"), null);
 });

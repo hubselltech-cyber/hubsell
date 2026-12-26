@@ -9,6 +9,7 @@
 
 import { Router } from "express";
 import { BillingCycle, PackagePaymentMethod, Prisma } from "@prisma/client";
+import { PACKING_PLAN_CODE, stripLockedPackingFields } from "../config/packing";
 import { prisma } from "../lib/prisma";
 import {
   requirePlatformAdmin,
@@ -242,11 +243,18 @@ router.post("/plans", requirePlatformAdmin, async (req: AuthRequest, res, next) 
 // nó là snapshot trên chứng từ thanh toán, đổi là vỡ lịch sử đối chiếu.
 router.patch("/plans/:id", requirePlatformAdmin, async (req: AuthRequest, res, next) => {
   try {
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    if (body.code !== undefined) {
+    const raw = (req.body ?? {}) as Record<string, unknown>;
+    if (raw.code !== undefined) {
       res.status(400).json({ error: "Mã gói không đổi được sau khi tạo" });
       return;
     }
+    // Gói PACKING (Hubsell Packing) có ba trường khóa cứng — config/packing.ts. Phải biết mã gói trước khi kiểm dữ liệu.
+    const target = await prisma.servicePlan.findUnique({ where: { id: req.params.id }, select: { code: true } });
+    if (!target) {
+      res.status(404).json({ error: "Không tìm thấy gói" });
+      return;
+    }
+    const body = stripLockedPackingFields(target.code, raw);
     const { out, errors } = parsePlanBody(body, true);
     if (errors.length) {
       res.status(400).json({ error: errors[0] });
@@ -370,10 +378,13 @@ router.get(
             },
           }),
           prisma.subscription.count({ where }),
+          // "Thuê bao còn hạn" là số của Hubsell: tài khoản Hubsell Packing (gói PACKING, giá 0, không kỳ hạn) không tính —
+          // số tài khoản Packing xem ở dòng gói PACKING của bảng gói (GET /plans đếm thuê bao theo gói).
           prisma.subscription.count({
             where: {
               status: "ACTIVE",
               OR: [{ currentPeriodEnd: null }, { currentPeriodEnd: { gte: now } }],
+              plan: { code: { not: PACKING_PLAN_CODE } },
             },
           }),
           prisma.subscription.count({

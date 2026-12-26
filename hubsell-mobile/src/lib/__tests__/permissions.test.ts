@@ -39,11 +39,14 @@ const FULL = [
 
 const staff = (permissions: string[]) => ({ role: "SALES", permissions }) as unknown as AuthUser;
 const owner = { role: "ADMIN", permissions: [] } as unknown as AuthUser;
+/** Tài khoản Hubsell Packing: máy chủ gắn `features.packingOnly` cho cả chủ lẫn nhân viên (lib/packing.ts). */
+const packing = (user: AuthUser) => ({ ...user, features: { packingOnly: true } }) as unknown as AuthUser;
 
 /** Các tab dưới người này thấy, theo đúng luật lọc ở (admin)/_layout.tsx. */
 function tabsOf(user: AuthUser): string {
   const a = accessOf(user);
   return [
+    a.packing ? "Quay video" : null,
     a.home ? "Trang chủ" : null,
     a.orders ? "Đơn hàng" : null,
     a.orders ? "QR" : null,
@@ -70,7 +73,8 @@ test("nhân viên đủ quyền: mọi cờ như chủ shop, trừ việc riêng
 
 test("chủ shop không cần lá quyền nào", () => {
   const o = accessOf(owner);
-  for (const [k, v] of Object.entries(o)) assert.equal(v, true, k);
+  // `packing` không phải quyền mà là LOẠI tài khoản (Hubsell Packing) — chủ shop Hubsell thường thì tắt.
+  for (const [k, v] of Object.entries(o)) assert.equal(v, k !== "packing", k);
 });
 
 test("ba mẫu quyền có sẵn trên web", () => {
@@ -206,4 +210,48 @@ test("bấm thông báo: chỉ mở màn người này vào được", () => {
   assert.equal(targetAllowed({ kind: "plan" }, accessOf(staff(FULL))), false);
   assert.equal(targetAllowed({ kind: "assistant", prompt: "x" }, accessOf(staff(FULL))), false);
   assert.equal(targetAllowed({ kind: "external", url: "https://seller.shopee.vn" }, accessOf(staff(FULL))), false);
+});
+
+// ---------- Tài khoản Hubsell Packing (26/12/2026) ----------
+
+test("Hubsell Packing: chủ shop chỉ còn Quay video · Cấu hình, vào thẳng tab Quay video", () => {
+  const u = packing(owner);
+  assert.equal(tabsOf(u), "Quay video · Cấu hình");
+  assert.equal(homePathFor(u), "/(admin)/packing");
+  assert.equal(bellTabFor(u), null);
+  const a = accessOf(u);
+  // Không khu nào của Hubsell được mở, kể cả những khu chủ shop Hubsell luôn có.
+  for (const key of ["home", "overview", "finance", "ads", "orders", "stock", "returns", "pos", "warehouse", "notifications", "costPrices", "expenses", "productCreate", "productEdit", "productCost", "orderPnl"] as const) {
+    assert.equal(a[key], false, key);
+  }
+  assert.equal(a.owner, true);
+});
+
+test("Hubsell Packing: nhân viên có quyền quay (lá orders / warehouse.returns) không lạc sang Đơn hàng / Kho", () => {
+  for (const perms of [["orders"], ["warehouse.returns"], ["orders", "warehouse.returns"], FULL]) {
+    const u = packing(staff(perms));
+    assert.equal(tabsOf(u), "Quay video · Cấu hình", perms.join(","));
+    assert.equal(homePathFor(u), "/(admin)/packing");
+  }
+});
+
+test("Hubsell Packing: thông báo đẩy trỏ vào màn của Hubsell không mở được", () => {
+  const a = accessOf(packing(owner));
+  const targets = [
+    { kind: "orders" },
+    { kind: "warehouse", tab: "returns" },
+    { kind: "finance" },
+    { kind: "assistant" },
+    { kind: "plan" },
+  ] as Parameters<typeof targetAllowed>[0][];
+  for (const target of targets) assert.equal(targetAllowed(target, a), false, target.kind);
+  // Cùng các đích đó, chủ shop Hubsell thường mở được.
+  for (const target of targets) assert.equal(targetAllowed(target, accessOf(owner)), true, target.kind);
+});
+
+test("tài khoản Hubsell thường (không có cờ, hoặc phiên cũ không có khối features) không có tab Quay video", () => {
+  assert.equal(accessOf(owner).packing, false);
+  assert.equal(accessOf({ ...owner, features: { packVideo: "open" } } as unknown as AuthUser).packing, false);
+  assert.equal(accessOf({ ...owner, features: { packingOnly: false } } as unknown as AuthUser).packing, false);
+  assert.equal(accessOf(null).packing, false);
 });

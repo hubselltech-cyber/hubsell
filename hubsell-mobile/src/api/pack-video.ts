@@ -6,7 +6,7 @@
 // Tệp này KHÔNG nhập thư viện camera — nằm trong gói mã của mọi bản app, kể cả bản chưa có phần gốc camera.
 // ============================================================
 
-import type { TemOrder } from "@/lib/pack-video-manual";
+import type { TemOrder, TemRecorded } from "@/lib/pack-video-manual";
 import { api, currentAuthToken } from "./client";
 
 export type PackVideoKind = "PACK" | "UNBOX";
@@ -112,7 +112,7 @@ export function noteUploadV2Off(): void {
  * mã vận đơn, mã đơn hàng, khui thì cả mã yêu cầu trả hàng). Chỉ đọc.
  */
 export async function matchTem(code: string, kind: PackVideoKind) {
-  return api<{ order: TemOrder | null }>(
+  return api<{ order: TemOrder | null; recorded?: TemRecorded }>(
     `/api/pack-videos/match?code=${encodeURIComponent(code)}&kind=${kind}`,
     { headers: await hotHeaders() }
   );

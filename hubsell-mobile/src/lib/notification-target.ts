@@ -180,7 +180,7 @@ export function resolveNotificationTarget(n: NotificationLike): NotificationTarg
 /** Chỉ các cờ targetAllowed cần (bản đầy đủ: AppAccess ở lib/permissions.ts). */
 type AppAccess = Pick<
   import("./permissions").AppAccess,
-  "owner" | "orders" | "stock" | "returns" | "finance" | "adsShopee" | "adsLazada" | "adsTiktok"
+  "owner" | "orders" | "stock" | "returns" | "finance" | "adsShopee" | "adsLazada" | "adsTiktok" | "packing"
 >;
 
 /**
@@ -189,6 +189,8 @@ type AppAccess = Pick<
  * đá về tab đầu. Cùng luật với RequireAccess của từng màn.
  */
 export function targetAllowed(t: NotificationTarget, access: AppAccess): boolean {
+  // Tài khoản Hubsell Packing không có màn nào trong các đích dưới (kể cả Gói dịch vụ / Trợ lý của chủ shop Hubsell).
+  if (access.packing) return false;
   switch (t.kind) {
     case "orders":
       return access.orders;
