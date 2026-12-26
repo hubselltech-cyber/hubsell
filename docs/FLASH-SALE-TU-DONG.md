@@ -3,7 +3,7 @@
 > Tệp HIỆN TRẠNG ngắn của tính năng. Số đo trên gian thật, API ba sàn, đối thủ, lý do từng quyết định: [FLASH-SALE-TU-DONG-KHAO-SAT.md](FLASH-SALE-TU-DONG-KHAO-SAT.md).
 >
 > **Dựng 23–24/12/2026 theo mô hình CHIẾN DỊCH MỘT KHUNG GIỜ; LIVE `df5c5c09` 22:27 24/12/2026 (anh: "Dọn dẹp, commit và push lên nhé"). Trên production đang CHẠY THỬ: tính và ghi lại từng đợt, KHÔNG gửi lệnh ghi lên sàn cho tới khi đặt `FLASH_SALE_MODE=live` cho worker (⛔ em không tự bật). Phép thử sát giờ trên gian nhà đã xong (mục 0), tham số chốt theo số đo (mục 2), kết quả từng đợt ở mục 7b.**
-> **TikTok: dựng xong ở LOCAL 26/12/2026 ~11:20 (mục 7c) — CHƯA commit, CHƯA lên production, CHƯA gọi lệnh ghi nào của TikTok trên gian thật.** Anh Trung 26/12: "Làm trên local trước em nhé. Shop nào muốn tính năng thì ủy quyền lại thì để họ tự ủy quyền lại" · "Anh yêu cầu tiêu chuẩn làm cũng phải chất lượng cực cao giống như em đã làm với shopee".
+> **TikTok: LIVE `78e3b22d` 12:15 26/12/2026 (mục 7c; anh: "Dọn dẹp commit và push lên đi nhé") — production vẫn CHẠY THỬ, CHƯA gọi lệnh ghi nào của TikTok trên gian thật.** Anh Trung 26/12: "Làm trên local trước em nhé. Shop nào muốn tính năng thì ủy quyền lại thì để họ tự ủy quyền lại" · "Anh yêu cầu tiêu chuẩn làm cũng phải chất lượng cực cao giống như em đã làm với shopee".
 > Anh Trung 23/12 tối: "Chia thiết kế, phần nào làm được trước thì làm còn các phần phải đợi kết quả đo thì làm sau. Làm trên local, code gọn gàng sạch sẽ, bao quát chuẩn, tuân thủ mô hình tree, đặc biệt chú trọng tới vấn đề mô hình lớn để tránh vì một vấn đề mà sập cả app".
 
 ## 0. Phép thử sát giờ trên gian nhà — ĐÃ XONG 24/12/2026, không còn việc treo trên production
@@ -58,7 +58,7 @@ Anh 23/12 tối: "Em cứ thử đo trên darkman đi"; 24/12: "Đo lại đi em
 | Khách TẮT / XÓA chiến dịch khi đợt đang chạy | **ĐỔI 24/12 (anh: "Dừng luôn đợt"):** lượt chạy kế của worker gửi `update_shop_flash_sale` status 2, dòng đợt thành `STOPPED` ("Đã dừng"), đọc lại phần sàn giữ; khung đó không tạo lại dù bật lại chiến dịch. Chỉ SỬA thì đợt đang chạy giữ nguyên | Sàn CHO tắt đợt đang chạy và nhả tồn trong 5 giây; không cho xóa. Chưa đo bật lại nên không làm bật lại |
 | Sản phẩm bị sàn duyệt / từ chối SAU khi thêm | không đọc lại — GIỮ | Phân loại bật ngay sau khi thêm và vẫn bật khi đợt chạy; chưa gặp ca bị từ chối sau |
 
-**TikTok:** dựng ở local 26/12/2026, xem mục 7c (scope Promotion Modify bật 16:34 25/12/2026; gian ủy quyền trước mốc phải kết nối lại).
+**TikTok:** LIVE `78e3b22d` 12:15 26/12/2026, xem mục 7c (scope Promotion Modify bật 16:34 25/12/2026; gian ủy quyền trước mốc phải kết nối lại).
 
 **Chưa làm, không thuộc lượt này:** Lazada (chưa gọi thử lệnh nào); báo kết quả từng đợt bằng tiền; nhắc trước ngày sale; bật `FLASH_SALE_MODE=live`.
 
@@ -68,7 +68,7 @@ Trợ lý vận hành → **Tạo flash sale tự động** (`/operations-assist
 
 | Khối | Nội dung |
 | --- | --- |
-| Đầu trang | Hai tab **Shopee · TikTok** + ô chọn gian (khi có từ hai gian). Tab TikTok (bản local 26/12): gian đã có quyền khuyến mãi thì đủ màn như Shopee, gian còn token cũ hiện MỘT hộp với MỘT nút Kết nối lại (mục 7c). |
+| Đầu trang | Hai tab **Shopee · TikTok** + ô chọn gian (khi có từ hai gian). Tab TikTok (từ 26/12): gian đã có quyền khuyến mãi thì đủ màn như Shopee, gian còn token cũ hiện MỘT hộp với MỘT nút Kết nối lại (mục 7c). |
 | Chiến dịch của gian | Mỗi dòng một chiến dịch = một khung giờ: khung (nhãn "ngày sale" nếu là khung ngày sale), tên, lặp lại / chỉ ngày nào, số sản phẩm, lần chạy kế + giờ Hubsell đưa lên sàn, công tắc, Sửa · Sao chép · Xóa. |
 | Form tạo / sửa (mở ngay trên màn) | **1** Chọn khung giờ — khung lấy từ sàn, chia nhóm Ngày thường / Ngày sale (kèm ngày), khung đã có chiến dịch thì gạch; công tắc Lặp lại mỗi ngày; ô Đưa lên sàn trước giờ chạy. **2** Tên — tự đặt theo khung giờ, sửa được (Shopee không có trường tên cho đợt → tên chỉ nằm trong Hubsell). **3** Chọn sản phẩm — sản phẩm TRÊN SÀN của gian, tối đa 10. **4** Giá và số lượng — thanh giảm hàng loạt (theo % / theo số tiền + số lượng) cho các dòng đang tích; mỗi dòng có cột Giảm riêng (% hoặc đ), giá Flash Sale, số lượng, lãi mỗi cái; bấm dòng để chỉnh từng phân loại (giá riêng, số lượng riêng, tắt riêng). Chân form: tóm tắt · Sao chép sang khung giờ khác · Hủy · Lưu. |
 | Cảnh báo dưới hòa vốn | Phân loại có giá Flash Sale < giá hòa vốn bị LOẠI khỏi đợt; hộp cảnh báo nêu giá cũ → mới, giá hòa vốn, lãi mỗi cái, nút **Vẫn chạy** (cảnh báo, không khóa cứng). |
@@ -87,7 +87,7 @@ Màn hình KHÔNG tự tính giá / số lượng / lãi: form chỉ giữ các 
 | `FLASH_SALE_CONCURRENCY` | Số gian chạy cùng lúc mỗi tiến trình worker (mặc định 20). |
 | `FLASH_SALE_SPREAD_SEC` | Rải mốc đưa lên sàn giữa các gian (mặc định 60 giây). |
 | `GATEWAY_SHOPEE_FLASH_SALE_PER_SEC` | Trần lệnh Flash Sale Shopee của cả app (mặc định 10 / giây mỗi lệnh). |
-| `GATEWAY_TIKTOK_PROMOTION_PER_SEC` | Trần nhóm lệnh khuyến mãi TikTok của MỖI GIAN (mặc định 2 / giây, dồn 4) — bản local 26/12. |
+| `GATEWAY_TIKTOK_PROMOTION_PER_SEC` | Trần nhóm lệnh khuyến mãi TikTok của MỖI GIAN (mặc định 2 / giây, dồn 4) — từ 26/12. |
 
 Đường lui khi đã bật `live`: xóa biến (về chạy thử) — đợt đã lên sàn giữ nguyên cho tới hết khung; muốn gỡ ngay thì tắt chiến dịch TRƯỚC khi xóa biến (gỡ đợt cần quyền gửi lệnh ghi).
 
@@ -118,7 +118,7 @@ Ba cột mới ngoài cụm bảng: `ChannelProduct.channelReservedStock` (phầ
 | Bảng thưa dòng đơn mua trong đợt | `flash_sale_order_lines` (migration `20261224213000_flash_sale_order_lines`) |
 | Migration (bốn tệp, mỗi tệp chỉ đụng MỘT bảng nóng, lấy khóa có `lock_timeout` + thử lại) | `20261223100000_flash_sale_auto` (cột trên Channel + sáu bảng) · `…100100_flash_sale_product_promo_hold` · `…100200_flash_sale_channel_product_reserved` · `20261224213000_flash_sale_order_lines` |
 | Bộ đệm khung giờ | `services/flash-sale/slots.ts` |
-| Lớp nói chuyện với sàn | `services/flash-sale/driver.ts` (giao diện) · `shopee-driver.ts` + `integrations/shopee/flash-sale-api.ts` · `tiktok-driver.ts` + `integrations/tiktok/promotion-api.ts` (bản local 26/12) |
+| Lớp nói chuyện với sàn | `services/flash-sale/driver.ts` (giao diện) · `shopee-driver.ts` + `integrations/shopee/flash-sale-api.ts` · `tiktok-driver.ts` + `integrations/tiktok/promotion-api.ts` (từ 26/12) |
 | Chỗ hai sàn khác nhau (một bảng, mọi nơi đọc chung) | `services/flash-sale/rules.ts › PLATFORM_TRAITS` |
 | Worker lên lịch | `workers/flash-sale.ts` |
 | API | `routes/flash-sale.ts` → `/api/flash-sale` |
@@ -173,7 +173,9 @@ Anh Trung 24/12: "Có cách nào để lấy được hiệu quả của chiến
 - **Giới hạn:** chỉ đơn về SAU khi lên bản này mới có mã đợt (không điền bù đơn cũ bằng cách gọi lại sàn). Đợt khách tự tạo trên Kênh người bán cũng được ghi dòng nhưng chưa có màn nào hiện. Chưa lấy lượt nhắc / lượt bấm của sàn. Mức chắc của việc sàn ghi mã đợt: đo MỘT đơn, một gian.
 - **TikTok (rà tài liệu 24/12, chưa làm; trường mã khuyến mãi đã đo 29/10: đơn VN KHÔNG có — khảo sát mục 7.9):** chi tiết đơn không có mã khuyến mãi trên dòng hàng; lệnh chi tiết giá đơn (`/order/202407/orders/{id}/price_detail`, Hubsell ĐANG gọi 1 lần / đơn để lấy mã giảm giá của shop) vừa thêm `seller_funded_product_promotions[].activity_id` nhưng thông báo ghi "cho thị trường Mỹ"; báo cáo Analytics chỉ theo ngày / giờ / sản phẩm / SKU, không theo đợt. → Khi làm Flash Sale TikTok: chạy lại `scripts/tiktok-price-detail-probe.ts` một lần xem TikTok đã mở trường đó cho VN chưa; chưa mở thì ước theo khung giờ + SKU + giá và ghi rõ là số ước.
 
-## 7c. TikTok — dựng ở LOCAL 26/12/2026 (chưa commit, chưa lên production)
+## 7c. TikTok — dựng 26/12/2026, LIVE `78e3b22d` 12:15 26/12/2026 (production đang chạy thử)
+
+**Lên production 26/12:** anh xem ảnh bản local rồi "Dọn dẹp commit và push lên đi nhé". Commit `78e3b22d` (30 tệp, chỉ phần TikTok; `npm run build` web đạt trước khi push), push 12:13, máy chủ báo bản mới ở `/health` lúc 12:15. Đo `/health` 20 lần từ 12:15 tới 12:18: đều 200, chậm nhất 0,28 giây (`/health` không chạm database nên chưa phải bằng chứng database không nghẽn; em không đo database). Web: tệp JS của trang trên app.hubsell.vn có chữ "Đặt giờ chạy"; mở trang thật bằng tài khoản điều hành Hubsell (không có gian nào) thấy tab TikTok bản mới, trang tải được. CHƯA nhìn trên production: gian TikTok thật (hộp Kết nối lại, danh sách chiến dịch), nhật ký worker.
 
 Anh Trung 26/12: "Làm trên local trước em nhé. Shop nào muốn tính năng thì ủy quyền lại thì để họ tự ủy quyền lại" · "tiêu chuẩn làm cũng phải chất lượng cực cao giống như em đã làm với shopee". Quyền Promotion Modify kiểm lại trên Partner Center 10:40 26/12: vẫn bật, 13 quyền hoạt động, 0 chờ xét.
 
@@ -251,4 +253,4 @@ Bản dựng đầu (23/12 sáng: bật công tắc theo gian, chạy mãi, ba t
 6. Chưa làm: báo kết quả từng đợt bằng tiền; gói nào được dùng (hiện mọi gói).
 7. ~~Khách tắt chiến dịch lúc đợt đang chạy~~ — anh chốt 24/12 "Dừng luôn đợt", đã làm ở local (mục 2). Em áp luôn cho XÓA chiến dịch (đợt mất chủ mà vẫn chạy thì khó hiểu) — anh không ưng thì nói, sửa một dòng điều kiện ở `run.ts`.
 8. Kết quả từng đợt (mục 7b): anh xem bản local; nói nếu muốn lãi theo số quyết toán thật của đơn thay cho ước tính, hoặc muốn thêm lượt nhắc / lượt bấm của sàn.
-9. **TikTok (mục 7c, bản local 26/12):** (a) anh xem bản local; (b) cho commit + push hay chưa — lên production thì khách thấy tab TikTok, gian token cũ thấy hộp Kết nối lại, worker vẫn chạy thử; (c) Kết nối lại gian and.not.or để em đo 9 điểm "chưa đo" bằng một đợt thử nhỏ trên gian nhà trước khi nghĩ tới `FLASH_SALE_MODE=live`; (d) có đồng ý ba số tự chọn: 30 sản phẩm / chiến dịch, số lượng mặc định bỏ trống (không giới hạn), bước chọn giờ 5 phút.
+9. **TikTok (mục 7c, LIVE `78e3b22d` 12:15 26/12/2026):** (a) ~~anh xem bản local~~ đã xem; (b) ~~cho commit + push~~ đã lên: khách thấy tab TikTok, gian token cũ thấy hộp Kết nối lại, worker vẫn chạy thử; (c) Kết nối lại gian and.not.or để em đo 9 điểm "chưa đo" bằng một đợt thử nhỏ trên gian nhà trước khi nghĩ tới `FLASH_SALE_MODE=live`; (d) có đồng ý ba số tự chọn: 30 sản phẩm / chiến dịch, số lượng mặc định bỏ trống (không giới hạn), bước chọn giờ 5 phút.

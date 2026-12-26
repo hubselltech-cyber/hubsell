@@ -522,7 +522,7 @@ Kết luận TikTok: hiện không có mã đợt trên đơn VN. Khi làm Flash
 | 0 | Script đo G1–G7 (ĐÃ VIẾT, mục 7.1) → chạy trên gian nhà, ghi kết quả vào tệp này | Anh cho commit + push script rồi cho chạy |
 | 1 | Shopee: bảng cấu hình theo gian + worker cuốn chiếu + rào giá + nhật ký; **chạy bóng** (tính và ghi sẽ tạo gì, chưa gửi lệnh ghi) | G1–G3 đạt |
 | 2 | Shopee bật thật trên gian nhà → mở cho khách | Anh soi bản chạy bóng |
-| 3 | TikTok: bật scope Promotion Modify + hộp nhắc Kết nối lại + Republish | Scope đã bật 25/12; dựng xong ở LOCAL 26/12 (hiện trạng mục 7c), chưa commit, chưa đo trên gian thật; Republish chưa dùng |
+| 3 | TikTok: bật scope Promotion Modify + hộp nhắc Kết nối lại + Republish | Scope đã bật 25/12; LIVE `78e3b22d` 12:15 26/12/2026 ở chế độ chạy thử (hiện trạng `FLASH-SALE-TU-DONG.md` mục 7c), chưa đo trên gian thật; Republish chưa dùng |
 | 4 | Lazada | G6 đạt |
 | 5 | Báo kết quả từng đợt (lưu mã khuyến mãi trên dòng đơn) | Sau lát 2 |
 

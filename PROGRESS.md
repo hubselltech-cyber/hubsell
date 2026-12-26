@@ -6,7 +6,7 @@
 
 ---
 
-## Phiên 26/12 (sáng) — Flash Sale tự động: phần TikTok dựng xong ở LOCAL (chưa commit, chưa lên production)
+## Phiên 26/12 (sáng) — Flash Sale tự động: phần TikTok — LIVE `78e3b22d` 12:15 26/12/2026 (production vẫn chạy thử)
 
 Hiện trạng: `docs/FLASH-SALE-TU-DONG.md` mục 7c. Tham số từng lệnh TikTok: `docs/FLASH-SALE-TU-DONG-KHAO-SAT.md` mục 3.
 
@@ -15,8 +15,9 @@ Hiện trạng: `docs/FLASH-SALE-TU-DONG.md` mục 7c. Tham số từng lệnh T
 - Đọc lại tài liệu 6 lệnh Promotion của TikTok (26/12) rồi dựng: bảng luật riêng từng sàn `rules.ts › PLATFORM_TRAITS` (mọi nơi đọc chung, không rẽ theo tên sàn); tách `driver.ts` thành giao diện + `shopee-driver.ts` + `tiktok-driver.ts`; lớp gọi lệnh `integrations/tiktok/promotion-api.ts` qua cổng gọi sàn với khóa gian × nhóm lệnh; mốc quyền `tiktokNeedsReauthForPromotion`; màn web có ô đặt giờ, số lượng bỏ trống = không giới hạn, hộp Kết nối lại một nút. Không thêm bảng / cột / migration.
 - TikTok khác Shopee: shop tự đặt giờ; sàn không giữ tồn; sàn từ chối theo sản phẩm (lô lỗi thì gửi lại từng sản phẩm); một sản phẩm không nằm trong hai chiến dịch chồng giờ (chặn lúc lưu); chưa có kết quả từng đợt (đơn Việt Nam không mang mã đợt).
 - Đã kiểm (11:22 26/12/2026): 87 bài test Flash Sale + TikTok đạt (42 mới), cùng cổng gọi sàn / đẩy tồn / rào cấu trúc là 13 tệp 195 bài; kiểm kiểu backend + web, `npm run build` backend, eslint sạch; nhìn + bấm màn thật ở local (1440, 1280, 375, 320, sáng + tối), tab Shopee vẫn như cũ.
-- **CHƯA:** commit / push; gọi lệnh ghi TikTok trên gian thật (9 điểm phải đo ở docs 7c — đáng lo nhất: mã 17029022 áp theo khoảng giờ hay theo trạng thái đợt, và trần `quantity_limit`); bấm nút Kết nối lại tới trang TikTok thật; kết quả từng đợt cho TikTok.
-- ⏳ Anh: xem bản local; cho commit + push hay chưa; Kết nối lại gian and.not.or để đo trên gian nhà; ba số tự chọn (30 sản phẩm / chiến dịch, số lượng mặc định bỏ trống, bước giờ 5 phút).
+- **CHƯA:** gọi lệnh ghi TikTok trên gian thật (9 điểm phải đo ở docs 7c — đáng lo nhất: mã 17029022 áp theo khoảng giờ hay theo trạng thái đợt, và trần `quantity_limit`); bấm nút Kết nối lại tới trang TikTok thật; kết quả từng đợt cho TikTok.
+- **Sau khi xem ảnh bản local, anh: "Dọn dẹp commit và push lên đi nhé".** Tắt máy chủ dev, xóa tệp tạm của phiên, `npm run build` web đạt. Commit `78e3b22d` (30 tệp, chỉ phần TikTok), em tự push 12:13; `/health` báo bản mới 12:15; đo `/health` 20 lần tới 12:18 đều 200, chậm nhất 0,28 giây (không chạm database, em không đo database). Web trên app.hubsell.vn có chữ mới; mở trang thật bằng tài khoản điều hành (không có gian) thấy tab TikTok bản mới. Chưa nhìn gian TikTok thật trên production, chưa xem nhật ký worker.
+- ⏳ Anh: Kết nối lại gian and.not.or để đo trên gian nhà; ba số tự chọn (30 sản phẩm / chiến dịch, số lượng mặc định bỏ trống, bước giờ 5 phút).
 
 ## Phiên 25/12 (tối) — Tính giá bán: bản chỉnh giao diện (anh chê "hơi phẳng")
 
