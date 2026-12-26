@@ -56,9 +56,11 @@ export function PackVideoConsentCard() {
             <ul className="list-disc space-y-1.5 pl-5 text-left text-sm text-slate-700">
               <li>Video có hình tem vận đơn: tên, số điện thoại, địa chỉ người mua.</li>
               <li>Video lưu ở kho Cloudflare R2 đặt ngoài Việt Nam, chỉ tài khoản của shop xem được.</li>
+              {/* Thời hạn lưu = backend/src/lib/pack-video-retention.ts (60 = trần, 40 = video không có đơn, luật
+                  26/12/2026). Đổi luật thì sửa cả thẻ bật trên app (hubsell-mobile/src/app/pack-video.tsx). */}
               <li>
-                Hệ thống tự xóa video sau khi đơn qua hạn khiếu nại 3 ngày, lưu tối đa 60 ngày từ ngày quay. Shop tự xóa
-                từng video được bất cứ lúc nào.
+                Hệ thống tự xóa video sau khi đơn qua hạn khiếu nại 3 ngày, lưu tối đa 60 ngày từ ngày quay. Video không
+                gắn với đơn nào tự xóa sau 40 ngày. Shop tự xóa từng video được bất cứ lúc nào.
               </li>
               <li>Tặng 2 giờ quay đầu tiên. Sau đó 2.000 đ một giờ quay, mua trước, hết giờ thì dừng quay.</li>
             </ul>

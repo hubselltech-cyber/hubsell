@@ -112,7 +112,8 @@ hubsell/
 │       ├── middleware/auth.ts           # JWT, requireAuth, requirePermission, requirePlatformPermission
 │       ├── config/                      # permission-registry, platform-permission-registry, tax-config,
 │       │                                #   ads-cadence, capacity-plan, marketplace-read (lớp đọc sàn Pha B),
-│       │                                #   label-molds (sổ khuôn tem vận đơn: số đo từng sàn · hãng + công tắc theo sàn)
+│       │                                #   label-molds (sổ khuôn tem vận đơn: số đo từng sàn · hãng + công tắc theo sàn),
+│       │                                #   packing (gói PACKING của Hubsell Packing: mã gói, trần, trường HQ không được sửa)
 │       ├── lib/                         # Thuần + hạ tầng: prisma, queue (pg-boss), mailer, secret-box,
 │       │                                #   date-range, finance-definitions, pnl-formula, cost-price, image-fetch (tải ảnh về buffer),
 │       │                                #   image-normalize (sharp theo luật sàn), ttl-cache (đệm TTL có trần), stale-cache (trả đệm, làm mới nền), paginate, tree,
@@ -159,7 +160,7 @@ hubsell/
     └── so-lieu/ · chien-luoc/ · kenh/ · khach-hang/
 ```
 
-Không nằm trong repo: `hubsell-landing/` (repo riêng, ignore), `hubsell-packing/` (repo riêng, ignore — Hub Packing: tài liệu + app quay video đóng hàng dùng riêng; máy chủ và web quay video vẫn ở repo này), `certs/` (cert local), `.claude/worktrees/` (phiên phụ của app).
+Không nằm trong repo: `hubsell-landing/` (repo riêng, ignore), `hubsell-packing/` (repo riêng, ignore — Hubsell Packing: tài liệu + app quay video đóng hàng dùng riêng; máy chủ và web quay video vẫn ở repo này), `certs/` (cert local), `.claude/worktrees/` (phiên phụ của app).
 
 ## API hiện có — theo điểm mount trong `backend/src/app.ts` (rà 21/10/2026)
 

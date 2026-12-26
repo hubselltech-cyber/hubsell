@@ -122,7 +122,7 @@ const PRIVACY_URL = "https://hubsell.vn/privacy";
 const CONSENT_POINTS = [
   "Video có hình tem vận đơn: tên, số điện thoại, địa chỉ người mua.",
   "Video lưu ở kho Cloudflare R2 đặt ngoài Việt Nam, chỉ tài khoản của shop xem được.",
-  "Hệ thống tự xóa video sau khi đơn qua hạn khiếu nại 3 ngày, lưu tối đa 60 ngày từ ngày quay. Shop tự xóa từng video được bất cứ lúc nào trên web.",
+  "Hệ thống tự xóa video sau khi đơn qua hạn khiếu nại 3 ngày, lưu tối đa 60 ngày từ ngày quay. Video không gắn với đơn nào tự xóa sau 40 ngày. Shop tự xóa từng video được bất cứ lúc nào trên web.",
   "Tặng 2 giờ quay đầu tiên.",
 ];
 
