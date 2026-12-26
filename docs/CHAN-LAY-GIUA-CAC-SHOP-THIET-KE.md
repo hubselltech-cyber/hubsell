@@ -1,6 +1,6 @@
 # Chặn lây giữa các shop — bản thiết kế
 
-> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 đã code, commit 15:21 26/12 (mục 11); anh: "Đẩy sau 23:00" → đẩy theo lịch tự động 23:05 26/12. Làn webhook mặc định TẮT cho tới khi anh cho đặt biến.** Lát 2–4 chưa làm.
+> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 đã code, commit 15:21 26/12 (mục 11); anh: "Đẩy sau 23:00". CHƯA lên production: lịch tự động 23:05 26/12 đã chạy nhưng dừng ở chốt chặn, không đẩy (mục 11.6); chờ anh gọi đẩy. Làn webhook mặc định TẮT cho tới khi anh cho đặt biến.** Lát 2–4 chưa làm.
 > Bối cảnh và bảng điểm: `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.15 (đo cú chậm 26/12) và 10.16 (vì sao sửa hoài vẫn chậm).
 
 ## 1. Bài toán
@@ -195,7 +195,7 @@ Công tắc lát 1: `INGEST_DB_POOL` trên dịch vụ web. Không đặt = webh
 
 ### 11.4. Chưa
 
-- Đã commit 15:21 26/12, CHƯA đẩy: lịch tự động 23:05 26/12 sẽ đẩy (chỉ đẩy trong khung 23:00–06:00, và chỉ khi các commit chờ đẩy là commit này + commit ghi chép). Bảng chưa có trên production, biến chưa đặt.
+- Đã commit 15:21 26/12, CHƯA đẩy: lịch tự động 23:05 26/12 đã chạy và tự dừng, không đẩy (mục 11.6). Bảng chưa có trên production, biến chưa đặt.
 - Chưa xem thẻ trên production; chưa đối chiếu số của thẻ với số đếm tay từ log.
 - Dữ liệu gieo để soi màn (mã máy `seed-local`) đã xóa khỏi database dev; hai máy chủ local đã tắt.
 
@@ -205,3 +205,14 @@ Công tắc lát 1: `INGEST_DB_POOL` trên dịch vụ web. Không đặt = webh
 2. Sau deploy: `/health` báo bản mới, log có dòng `[DB] Làn webhook tắt`, thẻ HQ có số sau một phút.
 3. Anh nói rõ thì đặt `INGEST_DB_POOL=3` trên dịch vụ web (web khởi động lại khoảng nửa phút). Nhìn biểu đồ bộ nhớ database trước và sau.
 4. Ba ngày thường liên tiếp: đọc thẻ, đối chiếu một ngày với đếm tay.
+
+### 11.6. Lên production — CHƯA (lịch 23:05 26/12 dừng ở chốt chặn 2)
+
+- 23:05 26/12/2026 (giờ máy) lịch tự động chạy. Chốt giờ qua, nhánh `master`, `origin/master` không có gì mới hơn máy.
+- Chốt "những gì sẽ lên" KHÔNG qua: danh sách chờ đẩy có 10 commit, ngoài `0169aeb9` còn bốn commit không phải ghi chép thuần:
+  - `d0f3209f` (Hubsell Packing lát 1A, đổi `backend/`), `44e37dd3` (lát 1B, đổi `backend/`), `34db6521` (lát 1C, đổi `backend/` + `frontend/`): ba commit mã của Hubsell Packing, anh chưa cho đẩy.
+  - `ce2a429e` (commit gộp phần Tính giá bán đã đẩy riêng 20:15): không mang mã mới nhưng `git show --stat` liệt kê tệp `frontend/`.
+- Vì vậy không đẩy gì, không commit mã, không đụng Render. Anh đã chốt trước từ tối 26/12 ("chỉ push riêng phần này lên thôi") là lịch cứ để tự dừng.
+- Production lúc 23:05: `/health` trả `ok`, bản đang chạy `78e3b22d` (chưa có lát 0 + lát 1, chưa có bảng `request_hourly_stats`).
+- Chờ anh gọi: đẩy `0169aeb9` trong khung 23:00–05:59. Lưu ý master trên máy nay xếp ba commit Packing SAU `0169aeb9`; đẩy riêng tới `ce2a429e` (`git push origin ce2a429e:master`) thì chỉ lên lát 0 + lát 1, không kéo theo Packing.
+- Chưa kiểm (vì chưa lên): thẻ HQ trên production, số của thẻ so với đếm tay, làn webhook (còn TẮT).
