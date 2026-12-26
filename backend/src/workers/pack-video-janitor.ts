@@ -3,7 +3,8 @@
 //
 // Mỗi 6 giờ, theo thứ tự:
 //   1. gộp giờ đã quay theo ngày (pack_usage_daily) — PHẢI chạy trước mọi việc bỏ mảnh tháng;
-//   2. gán hạn giữ cho video đã lưu chưa có hạn (luật L1–L6 theo trạng thái đơn);
+//   1b. khớp lại sớm: video chưa khớp đơn quay cách đây 1 / 3 / 7 ngày, của chủ shop có gian — mỗi ngày một lượt (26/12/2026);
+//   2. gán hạn giữ cho video đã lưu chưa có hạn (luật L1–L7; video không có đơn = ngày quay + 40);
 //   3. video tới hạn: CHẠY BÓNG mặc định — chỉ đếm "sẽ xóa", KHÔNG xóa tệp nào trên R2.
 //      Xóa thật chỉ khi env PACK_VIDEO_DELETE_ENABLED=1 (sau một tuần chạy bóng + anh duyệt).
 //   4. lượt tải lên dở dang quá 7 ngày: cùng công tắc — chạy bóng chỉ đếm, bật thì hủy lượt tải + xóa mảnh.
@@ -14,7 +15,7 @@
 // ============================================================
 
 import { isR2Configured, getR2Storage } from "../integrations/r2/client";
-import { assignRetention, processDueVideos, sweepStalePending } from "../services/pack-video/retention";
+import { assignRetention, processDueVideos, rematchEarly, sweepStalePending } from "../services/pack-video/retention";
 import { recordPackStorage } from "../services/pack-video/storage-health";
 import { rollUpUsageDaily } from "../services/pack-video/usage-daily";
 import { packVideoDeleteEnabled } from "../config/pack-video";
@@ -33,6 +34,14 @@ export async function runPackVideoJanitor(now: Date = new Date()): Promise<void>
   try {
     const usage = await rollUpUsageDaily(now);
     console.log(`[pack-video-janitor] Gộp giờ theo ngày tới ${usage.watermark}: ghi ${usage.rows} dòng`);
+
+    // Khớp lại sớm TRƯỚC khi gán hạn: video vừa gắn được đơn thì lượt gán hạn ngay dưới tính luôn theo đơn.
+    const rematch = await rematchEarly({ now: () => now });
+    if (rematch.ran) {
+      console.log(
+        `[pack-video-janitor] Khớp lại sớm: xét ${rematch.scanned} video chưa khớp đơn của ${rematch.owners} chủ shop (${rematch.ownersWithoutChannel} chủ shop không có gian, bỏ qua) · gắn được đơn ${rematch.rematched}`
+      );
+    }
 
     const assigned = await assignRetention({ now: () => now });
     console.log(

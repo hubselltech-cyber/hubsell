@@ -95,6 +95,56 @@ export async function matchOrderByTrackingCode(
   return hit ? { orderId: hit.row.id, orderCode: hit.row.orderCode, channelId: hit.row.channelId } : null;
 }
 
+/** Mỗi câu tra theo lô mang tối đa ngần này mã (danh sách IN). SỐ TỰ CHỌN. */
+const BATCH_CODES = 200;
+
+/**
+ * Bản THEO LÔ cho pha "khớp lại sớm" của lượt dọn (services/pack-video/retention.ts → rematchEarly, 26/12/2026): nhiều
+ * mã của MỘT chủ shop trong một – hai câu thay vì mỗi video một lượt gọi. CHỈ hai bước đầu của luật ở `exactOne` —
+ * mã vận đơn chiều đi, và (quay KHUI) mã vận đơn chiều hoàn — vì đó là ca "sàn cấp mã vận đơn muộn" mà pha này sinh ra để
+ * bắt. Mã đơn hàng / mã yêu cầu trả hàng (người quay gõ tay) vẫn chỉ được thử ở lần khớp lại lúc video tới hạn.
+ * Cùng nguyên tắc: khớp ĐÚNG TUYỆT ĐỐI trong phạm vi chủ shop; một mã ra HƠN MỘT đơn → coi như không khớp, và không thử
+ * bước sau cho mã đó. Trả map mã → đơn (mã không khớp thì không có trong map).
+ */
+export async function matchOrdersByTrackingCodes(
+  ownerId: string,
+  codes: readonly string[],
+  kind: PackVideoKind
+): Promise<Map<string, OrderMatch>> {
+  const out = new Map<string, OrderMatch>();
+  const wanted = [...new Set(codes)].filter((c) => c && !MANUAL_CLIP_CODE.test(c));
+  for (let i = 0; i < wanted.length; i += BATCH_CODES) {
+    const chunk = wanted.slice(i, i + BATCH_CODES);
+    const outbound = await prisma.order.findMany({
+      where: { channel: { userId: ownerId }, trackingCode: { in: chunk } },
+      select: { ...MATCH_SELECT, trackingCode: true },
+    });
+    const seen = new Map<string, OrderMatch | null>(); // null = hơn một đơn cùng mã
+    for (const o of outbound) {
+      const code = o.trackingCode;
+      if (!code) continue;
+      seen.set(code, seen.has(code) ? null : { orderId: o.id, orderCode: o.orderCode, channelId: o.channelId });
+    }
+    for (const [code, hit] of seen) if (hit) out.set(code, hit);
+    if (kind !== "UNBOX") continue;
+
+    const rest = chunk.filter((c) => !seen.has(c)); // bước 1 không ra dòng nào mới thử chiều hoàn
+    if (rest.length === 0) continue;
+    const inbound = await prisma.order.findMany({
+      where: { channel: { userId: ownerId }, returnTrackingCode: { in: rest } },
+      select: { ...MATCH_SELECT, returnTrackingCode: true },
+    });
+    const seenIn = new Map<string, OrderMatch | null>();
+    for (const o of inbound) {
+      const code = o.returnTrackingCode;
+      if (!code) continue;
+      seenIn.set(code, seenIn.has(code) ? null : { orderId: o.id, orderCode: o.orderCode, channelId: o.channelId });
+    }
+    for (const [code, hit] of seenIn) if (hit) out.set(code, hit);
+  }
+  return out;
+}
+
 /** Cột của món hàng mà màn quay / hồ sơ đơn cần để vẽ dòng "tên · phân loại · số lượng · ảnh". */
 export const TEM_ITEM_SELECT = {
   productName: true,

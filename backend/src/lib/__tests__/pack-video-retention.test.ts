@@ -123,18 +123,30 @@ describe("đơn chưa xong → CHỜ", () => {
   });
 });
 
-describe("L1 — video đóng hàng không khớp đơn: ngày quay + 7", () => {
-  it("xóa ở ngày quay + 7", () => {
+describe("L1 — video không có đơn (đóng lẫn khui): ngày quay + 40 (anh Trung 26/12/2026)", () => {
+  it("số ngày là 40", () => {
+    expect(RETENTION_DAYS.L1_NO_ORDER).toBe(40);
+  });
+  it("video đóng hàng: xóa ở ngày quay + 40", () => {
     expect(decideRetention(video({ orderId: null }), null, NOW)).toEqual({
       kind: "DELETE_AFTER",
-      deleteAfter: "2026-11-17",
+      deleteAfter: "2026-12-20", // 10/11 + 40
       rule: "L1",
     });
   });
-  it("video KHUI chưa khớp đơn → GIỮ (là bằng chứng hàng hoàn)", () => {
+  it("video KHUI không có đơn: cùng luật, ngày quay + 40 (trước 26/12 là GIỮ tới trần 60)", () => {
     expect(decideRetention(video({ kind: "UNBOX", orderId: null }), null, NOW)).toEqual({
-      kind: "HOLD",
-      reason: "UNBOX_UNMATCHED",
+      kind: "DELETE_AFTER",
+      deleteAfter: "2026-12-20",
+      rule: "L1",
+    });
+  });
+  it("hạn không phụ thuộc ngày xét: xét muộn vẫn ra đúng ngày quay + 40, không dời", () => {
+    const late = new Date("2026-12-25T03:00:00.000Z");
+    expect(decideRetention(video({ orderId: null }), null, late)).toEqual({
+      kind: "DELETE_AFTER",
+      deleteAfter: "2026-12-20",
+      rule: "L1",
     });
   });
   it("có mã đơn mà không đọc được đơn → CHỜ, không áp L1", () => {
@@ -366,7 +378,6 @@ describe("L6 — trần 60 ngày từ ngày quay, áp cho MỌI video", () => {
     ["kho báo hỏng", video({ recordedDate: "2026-07-01" }), order({ returnStatus: "DAMAGED" })],
     ["kiện hủy đang quay đầu", video({ recordedDate: "2026-07-01" }), order({ shippingStatus: "CANCELLED", deliveredAt: null })],
     ["đơn không bao giờ giao / hủy trên sổ", video({ recordedDate: "2026-07-01" }), order({ shippingStatus: "SHIPPING", deliveredAt: null })],
-    ["video khui chưa khớp đơn", video({ recordedDate: "2026-07-01", kind: "UNBOX", orderId: null }), null],
     ["có mã đơn mà đơn không còn đọc được", video({ recordedDate: "2026-07-01" }), null],
   ])("%s đã quá trần → hạn = trần, không còn giữ vô thời hạn", (_label, v, o) => {
     expect(decideRetention(v, o, NOW)).toEqual({ kind: "DELETE_AFTER", deleteAfter: "2026-08-30", rule: "L6" });

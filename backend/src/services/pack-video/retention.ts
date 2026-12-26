@@ -9,6 +9,10 @@
 //       · hạn đã chắc → deleteAfter + deleteRule, MỘT lần (UPDATE có điều kiện "deleteAfter IS NULL");
 //       · phải giữ    → holdReason (chỉ ghi khi lý do đổi);
 //       · chưa đủ dữ liệu → không ghi gì, lượt sau xét lại.
+//  1b. KHỚP LẠI SỚM (26/12/2026) — video STORED chưa khớp đơn, quay cách đây 1 / 3 / 7 ngày, của chủ shop CÓ gian:
+//      tra lại mã vận đơn theo lô; khớp được thì gắn đơn + gỡ hạn để pha gán hạn tính theo đơn. Mỗi ngày (giờ VN) một
+//      lượt. Trước 26/12 việc khớp lại chỉ xảy ra lúc video tới hạn xóa (ngày quay + 7); luật "không có đơn = 40 ngày"
+//      đẩy mốc đó ra ngày 40 nên phải có pha riêng, không thì video quay trước khi đơn kịp về sẽ nằm "Chưa khớp đơn" 40 ngày.
 //  2. TỚI HẠN — video STORED có deleteAfter ≤ hôm nay (chỉ mục một phần pack_videos_delete_after_idx): đọc
 //     lại đơn, nếu giờ đã có dấu hiệu hoàn thì GỠ hạn (chặn xóa, ghi holdReason). Còn lại:
 //       · CHẠY BÓNG (mặc định): KHÔNG xóa gì trên R2, không đổi trạng thái — dòng STORED có deleteAfter đã qua
@@ -30,6 +34,7 @@ import {
 import type { R2Storage } from "../../integrations/r2/client";
 import { keyBelongsToOwner } from "../../lib/pack-video-key";
 import {
+  addDays,
   decideRetention,
   isSeenAnchoredRule,
   vnDateKey,
@@ -39,7 +44,7 @@ import {
 } from "../../lib/pack-video-retention";
 import { prisma } from "../../lib/prisma";
 import { complaintDueOf } from "../../lib/return-complaint-due";
-import { matchOrderByTrackingCode } from "./order-match";
+import { matchOrderByTrackingCode, matchOrdersByTrackingCodes } from "./order-match";
 
 export const ASSIGN_JOB_KEY = "pack-retention-assign";
 
@@ -49,8 +54,10 @@ export const ASSIGN_JOB_KEY = "pack-retention-assign";
  * 2026-11-25: hết hạn + 3 ngày, sàn ngày quay + 7, trần 60 ngày (anh Trung chốt).
  * 2026-12-09: L2 chỉ khi có bằng chứng CHẮC kiện chưa rời kho; thiếu → GIỮ PARCEL_RETURNING (docs mục 43).
  *             Số ngày không đổi.
+ * 2026-12-26: video KHÔNG có đơn (đóng lẫn khui) = ngày quay + 40 (anh Trung chốt; trước đó đóng + 7, khui giữ tới
+ *             trần 60). Kèm pha khớp lại sớm `rematchEarly`. Thiết kế: kho hubsell-packing, docs/LAT-1-THIET-KE.md 1A.
  */
-export const RETENTION_RULE_VERSION = "2026-12-09";
+export const RETENTION_RULE_VERSION = "2026-12-26";
 export const RULE_VERSION_JOB_KEY = "pack-retention-rule-version";
 
 export interface RetentionDeps {
@@ -185,6 +192,138 @@ function decideFor(
 }
 
 const bump = (m: Record<string, number>, k: string) => void (m[k] = (m[k] ?? 0) + 1);
+
+export const REMATCH_JOB_KEY = "pack-retention-rematch";
+
+/**
+ * Trong các chủ shop này, ai CÓ ít nhất một gian (kể cả gian đã ngắt — đơn cũ vẫn còn trong sổ). Chủ shop không có gian
+ * nào (tài khoản Hubsell Packing) thì không có đơn để khớp → mọi nơi khớp lại tem bỏ qua họ, không tốn câu tra đơn nào.
+ * MỘT câu cho cả lô.
+ */
+async function ownersWithChannel(ownerIds: readonly string[]): Promise<Set<string>> {
+  if (ownerIds.length === 0) return new Set();
+  const rows = await prisma.channel.findMany({
+    where: { userId: { in: [...ownerIds] } },
+    select: { userId: true },
+    distinct: ["userId"],
+  });
+  return new Set(rows.map((c) => c.userId));
+}
+
+/**
+ * Video chưa khớp đơn được thử khớp lại vào các ngày này SAU NGÀY QUAY. SỐ TỰ CHỌN (26/12/2026): chưa có số đo sàn cấp
+ * mã vận đơn muộn bao lâu; 7 giữ đúng mốc khớp lại của luật cũ (hạn L1 cũ = ngày quay + 7).
+ */
+export const EARLY_REMATCH_DAYS: readonly number[] = [1, 3, 7];
+
+export interface RematchReport {
+  /** false = hôm nay (giờ VN) đã chạy xong một lượt rồi → không làm gì. */
+  ran: boolean;
+  scanned: number;
+  /** Số chủ shop có video được xét / trong đó số KHÔNG có gian nào (tài khoản Hubsell Packing) → bỏ qua, không tra đơn. */
+  owners: number;
+  ownersWithoutChannel: number;
+  rematched: number;
+}
+
+interface RematchRow {
+  recordedDate: Date;
+  id: string;
+  ownerId: string;
+  kind: string;
+  trackingCode: string;
+}
+
+/**
+ * Pha 1b — KHỚP LẠI SỚM. Đọc theo lô theo khóa (ownerId, recordedDate, id) trong đúng ba ngày quay cần xét (khóa chia
+ * mảnh → chỉ chạm mảnh tháng chứa ba ngày đó), tra đơn THEO LÔ cho từng chủ shop, ghi một câu UPDATE cho mỗi lô.
+ * Lượt chạy thật (không `onlyOwnerId`) ghi mốc ngày vào maintenance_jobs: xong hết mới đánh dấu "hôm nay đã chạy";
+ * hết số lô cho phép mà chưa xong thì lượt dọn kế (6 giờ sau) làm lại từ đầu — dòng đã khớp không còn trong tập đọc.
+ */
+export async function rematchEarly(deps: RetentionDeps = {}): Promise<RematchReport> {
+  const now = (deps.now ?? (() => new Date()))();
+  const today = vnDateKey(now);
+  const size = deps.batchSize ?? PACK_VIDEO_JANITOR_BATCH;
+  const maxBatches = deps.maxBatches ?? PACK_VIDEO_JANITOR_MAX_BATCHES;
+  const report: RematchReport = { ran: false, scanned: 0, owners: 0, ownersWithoutChannel: 0, rematched: 0 };
+
+  const persist = !deps.onlyOwnerId;
+  if (persist) {
+    const job = await prisma.maintenanceJob.findUnique({ where: { key: REMATCH_JOB_KEY }, select: { cursor: true } });
+    if (job?.cursor === today) return report;
+  }
+  report.ran = true;
+
+  const dates = EARLY_REMATCH_DAYS.map((n) => addDays(today, -n));
+  const owner = ownerCond(deps);
+  const ownersSeen = new Set<string>();
+  const ownersNoChannel = new Set<string>();
+  let finished = false;
+  let after: { o: string; rd: string; id: string } | null = null;
+
+  for (let batch = 0; batch < maxBatches; batch++) {
+    const rows: RematchRow[] = await prisma.$queryRaw<RematchRow[]>(Prisma.sql`
+      SELECT v."recordedDate", v."id", v."ownerId", v."kind", v."trackingCode"
+      FROM "pack_videos" v
+      WHERE v."status" = 'STORED' AND v."orderId" IS NULL AND v."recordedDate" = ANY(${dates}::date[]) ${owner}
+        ${after ? Prisma.sql`AND (v."ownerId", v."recordedDate", v."id") > (${after.o}, ${after.rd}::date, ${after.id})` : Prisma.empty}
+      ORDER BY v."ownerId", v."recordedDate", v."id"
+      LIMIT ${size}`);
+    if (rows.length === 0) {
+      finished = true;
+      break;
+    }
+    report.scanned += rows.length;
+
+    const ownerIds = [...new Set(rows.map((r) => r.ownerId))];
+    for (const id of ownerIds) ownersSeen.add(id);
+    const withChannel = await ownersWithChannel(ownerIds);
+
+    const hits: { rd: string; id: string; o: string; c: string; ch: string }[] = [];
+    for (const ownerId of ownerIds) {
+      if (!withChannel.has(ownerId)) {
+        ownersNoChannel.add(ownerId);
+        continue;
+      }
+      const mine = rows.filter((r) => r.ownerId === ownerId);
+      for (const kind of ["PACK", "UNBOX"] as const) {
+        const ofKind = mine.filter((r) => (r.kind === "UNBOX" ? "UNBOX" : "PACK") === kind);
+        if (ofKind.length === 0) continue;
+        const found = await matchOrdersByTrackingCodes(ownerId, ofKind.map((r) => r.trackingCode), kind);
+        for (const r of ofKind) {
+          const m = found.get(r.trackingCode);
+          if (m) hits.push({ rd: dateKey(r.recordedDate), id: r.id, o: m.orderId, c: m.orderCode, ch: m.channelId });
+        }
+      }
+    }
+    if (hits.length) {
+      // Gắn đơn + GỠ hạn (hạn "không có đơn" không còn đúng) — pha gán hạn chạy ngay sau sẽ tính theo đơn.
+      report.rematched += await prisma.$executeRaw(Prisma.sql`
+        UPDATE "pack_videos" v
+        SET "orderId" = x.o, "orderCode" = x.c, "channelId" = x.ch, "deleteAfter" = NULL, "deleteRule" = NULL, "holdReason" = NULL
+        FROM unnest(${hits.map((h) => h.rd)}::date[], ${hits.map((h) => h.id)}::text[], ${hits.map((h) => h.o)}::text[],
+                    ${hits.map((h) => h.c)}::text[], ${hits.map((h) => h.ch)}::text[]) AS x(rd, id, o, c, ch)
+        WHERE v."recordedDate" = x.rd AND v."id" = x.id AND v."status" = 'STORED' AND v."orderId" IS NULL`);
+    }
+    const last = rows[rows.length - 1];
+    after = { o: last.ownerId, rd: dateKey(last.recordedDate), id: last.id };
+    if (rows.length < size) {
+      finished = true;
+      break;
+    }
+  }
+  report.owners = ownersSeen.size;
+  report.ownersWithoutChannel = ownersNoChannel.size;
+
+  if (persist && finished) {
+    await prisma.maintenanceJob.upsert({
+      where: { key: REMATCH_JOB_KEY },
+      create: { key: REMATCH_JOB_KEY, cursor: today, processed: report.rematched },
+      update: { cursor: today, processed: { increment: report.rematched }, updatedAt: new Date() },
+    });
+  }
+  return report;
+}
 
 /** Pha 1 — gán hạn cho video STORED chưa có hạn. */
 export async function assignRetention(deps: RetentionDeps = {}): Promise<AssignReport> {
@@ -334,11 +473,13 @@ export async function processDueVideos(deps: RetentionDeps = {}): Promise<DueRep
     if (rows.length === 0) break;
     report.scanned += rows.length;
     const orders = await loadOrders(rows);
+    // Tài khoản không có gian (Hubsell Packing) thì MỌI video đều không có đơn: không tra đơn cho từng video của họ.
+    const canMatch = await ownersWithChannel([...new Set(rows.filter((r) => !r.orderId).map((r) => r.ownerId))]);
 
     for (const row of rows) {
       // Video chưa khớp đơn: thử khớp lại tem MỘT lần trước khi xóa — Shopee cấp mã vận đơn muộn, đơn chưa đồng
       // bộ lúc quay (rủi ro X5). Khớp được thì gắn đơn + gỡ hạn, lượt gán sau tính hạn theo đơn.
-      if (!row.orderId) {
+      if (!row.orderId && canMatch.has(row.ownerId)) {
         const match = await matchOrderByTrackingCode(row.ownerId, row.trackingCode, row.kind === "UNBOX" ? "UNBOX" : "PACK");
         if (match) {
           await prisma.packVideo.updateMany({

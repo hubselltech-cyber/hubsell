@@ -180,16 +180,18 @@ export type PackVideoHoldReasonKey = "RETURN_OPEN" | "RETURN_DAMAGED" | "UNBOX_U
 export const HOLD_REASON_LABEL: Record<PackVideoHoldReasonKey, string> = {
   RETURN_OPEN: "Đơn có hoàn — giữ tới qua hạn khiếu nại",
   RETURN_DAMAGED: "Kiện hoàn hỏng / thiếu — giữ để khiếu nại",
+  // Luật từ 26/12/2026 không còn sinh lý do này (video không có đơn có hạn ngày quay + 40); giữ câu cho dòng cũ.
   UNBOX_UNMATCHED: "Video khui chưa khớp đơn — giữ lại",
   PARCEL_RETURNING: "Đơn hủy — giữ tới khi kho nhận lại kiện",
 };
 
 /**
  * LÝ DO XÓA cho tab Lịch sử xóa — đổi mã luật máy chủ ghi ở cột deleteRule (backend lib/pack-video-retention.ts)
- * ra câu khách đọc được. Luật anh Trung chốt 25/11/2026: xóa sau khi HẾT HẠN 3 ngày, lưu tối đa 60 ngày.
+ * ra câu khách đọc được. Luật anh Trung chốt 25/11/2026: xóa sau khi HẾT HẠN 3 ngày, lưu tối đa 60 ngày; 26/12/2026: video không
+ * gắn với đơn nào lưu 40 ngày (trước đó 7 ngày) — câu L1 không nêu số ngày để đúng cho cả dòng đã xóa theo luật cũ.
  */
 const DELETE_REASON_LABEL: Record<string, string> = {
-  L1: "Không khớp được đơn nào sau 7 ngày",
+  L1: "Không gắn với đơn nào, hết thời gian lưu",
   L2: "Đơn đã hủy trước khi giao cho đơn vị vận chuyển",
   L3: "Đơn hủy, kiện đã về kho nguyên vẹn",
   L4: "Đơn giao thành công, đã qua hạn người mua trả hàng 3 ngày",

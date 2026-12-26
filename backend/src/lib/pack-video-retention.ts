@@ -18,10 +18,13 @@
 //   L2  đơn hủy khi CHẮC kiện chưa rời kho   không có gì để khiếu nại                           → 1 ngày sau khi thấy hủy
 //       (chỉ khi có BẰNG CHỨNG chắc — `cancelledBeforePickup`; thiếu bằng chứng thì GIỮ PARCEL_RETURNING,
 //       xem dưới — sửa 09/12/2026, docs/VIDEO-DONG-HANG-THIET-KE.md mục 43)
-//   L1  video ĐÓNG HÀNG không khớp đơn nào   không có đơn để tính hạn                           → ngày quay + 7 ngày
+//   L1  video KHÔNG khớp đơn nào (đóng lẫn khui) không có đơn để tính hạn                        → ngày quay + 40 ngày
+//       (anh Trung chốt 26/12/2026: "không có đơn = 40 ngày, cho mọi tài khoản" — trước đó video đóng hàng + 7,
+//       video khui giữ tới trần 60. Tài khoản Hubsell Packing không nối gian nên MỌI video đi nhánh này.
+//       Thiết kế: kho hubsell-packing, docs/LAT-1-THIET-KE.md lát con 1A.)
 //   —   GIỮ: kho báo hỏng đang khiếu nại · kiện hoàn chưa về (hạn chưa bắt đầu / mới là hạn tạm của sàn) ·
 //       đơn hủy không có bằng chứng chắc kiện chưa rời kho (giao thất bại rồi hủy = kiện đang quay về) ·
-//       video khui chưa khớp đơn · đơn chưa giao xong.
+//       đơn chưa giao xong.
 //   SÀN không xóa video nào trước ngày quay + 7 ngày (hạn tính theo đơn có thể rơi vào quá khứ khi quay cho
 //       đơn cũ — số thật tuần chạy bóng: 4 / 55 video).
 //   L6  TRẦN ngày quay + 60 ngày, áp cho MỌI video kể cả đang GIỮ / đang chờ.
@@ -36,8 +39,8 @@
 //  · Hạn xóa tính theo NGÀY LỊCH giờ Việt Nam (cột deleteAfter là DATE). Xóa vào ngày deleteAfter hoặc sau.
 //
 // Số ngày: 3 và 60 = anh Trung chốt 25/11/2026. 15 / 30 = thời gian người mua được xin trả hàng (mục 16.5;
-// prod tháng 10 có ca Shopee xin hoàn ở ngày 16,2 — 15 + 3 = 18 vẫn phủ). 1 / 7 (chưa khớp đơn) / 7 (sàn) =
-// số EM TỰ CHỌN, chưa có số đo.
+// prod tháng 10 có ca Shopee xin hoàn ở ngày 16,2 — 15 + 3 = 18 vẫn phủ). 40 (không có đơn) = anh Trung chốt
+// 26/12/2026. 1 (hủy ngang) / 7 (sàn) = số EM TỰ CHỌN, chưa có số đo.
 // ============================================================
 
 /** Số ngày của từng luật — một chỗ để đổi, test đọc cùng hằng số. */
@@ -47,7 +50,8 @@ export const RETENTION_DAYS = {
   /** Người mua được xin trả hàng trong ngần này ngày kể từ ngày giao. */
   BUYER_RETURN_WINDOW: 15,
   BUYER_RETURN_WINDOW_LAZADA: 30,
-  L1_UNMATCHED: 7,
+  /** Video không khớp đơn nào (đóng lẫn khui): ngày quay + ngần này ngày (anh Trung 26/12/2026). */
+  L1_NO_ORDER: 40,
   L2_CANCELLED_IN_WAREHOUSE: 1,
   /** Sàn: không xóa trước ngày quay + ngần này ngày. */
   MIN_AFTER_RECORDING: 7,
@@ -58,7 +62,7 @@ export const RETENTION_DAYS = {
 } as const;
 
 /**
- * L1 chưa khớp đơn · L2 hủy ngang · L3 kiện quay đầu về nguyên vẹn · L4 giao xong, qua hạn người mua trả hàng ·
+ * L1 không có đơn (ngày quay + 40) · L2 hủy ngang · L3 kiện quay đầu về nguyên vẹn · L4 giao xong, qua hạn người mua trả hàng ·
  * L5 đơn hoàn đã xử lý xong · L6 trần · L7 đơn hoàn qua hạn khiếu nại. Ghi vào cột deleteRule; tab Lịch sử xóa
  * đổi ra câu tiếng Việt.
  */
@@ -68,7 +72,7 @@ export type RetentionRule = "L1" | "L2" | "L3" | "L4" | "L5" | "L6" | "L7";
 export type HoldReason =
   | "RETURN_OPEN" // đơn hoàn, hạn khiếu nại chưa bắt đầu / chưa chốt
   | "RETURN_DAMAGED" // kho báo hỏng / mất / tráo — đang khiếu nại
-  | "UNBOX_UNMATCHED" // video khui hàng hoàn chưa khớp được đơn
+  | "UNBOX_UNMATCHED" // (tới 26/12/2026) video khui chưa khớp đơn — luật mới không còn sinh, giữ cho dòng cũ còn mang chữ này
   | "PARCEL_RETURNING"; // đơn hủy, không chắc kiện chưa rời kho — chờ kiện quay về (hoặc tới trần)
 
 export type RetentionDecision =
@@ -195,11 +199,10 @@ export function decideRetention(
 
   // Video chưa khớp đơn (hoặc có mã đơn mà đơn đã mất khỏi sổ).
   if (!video.orderId || !order) {
-    // Video KHUI là bằng chứng hàng hoàn — chưa khớp đơn cũng không tự xóa sớm.
-    if (video.kind === "UNBOX") return kept(rec, today, { kind: "HOLD", reason: "UNBOX_UNMATCHED" });
     // Có orderId mà không đọc được đơn → chờ, không xóa theo L1 (L1 chỉ cho video chưa từng khớp).
     if (video.orderId) return kept(rec, today, { kind: "WAIT" });
-    return dated(rec, addDays(rec, RETENTION_DAYS.L1_UNMATCHED), "L1");
+    // Không có đơn để tính hạn → MỘT luật cho cả video đóng lẫn video khui: ngày quay + 40.
+    return dated(rec, addDays(rec, RETENTION_DAYS.L1_NO_ORDER), "L1");
   }
 
   // Đơn hoàn — mọi dấu hiệu hoàn (kể cả chính video là video khui).

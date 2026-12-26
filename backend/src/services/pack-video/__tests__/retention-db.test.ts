@@ -18,6 +18,8 @@ import { purgeOwnerPackVideos } from "../owner-purge";
 import {
   assignRetention,
   processDueVideos,
+  rematchEarly,
+  REMATCH_JOB_KEY,
   resetOnRuleChange,
   RETENTION_RULE_VERSION,
   RULE_VERSION_JOB_KEY,
@@ -167,15 +169,17 @@ describe.skipIf(!dbReady)("Video đóng hàng — luật giữ / tự xóa trên
     // Đơn hủy không có bằng chứng chắc kiện chưa rời kho (sửa 09/12/2026, docs mục 43) → GIỮ, không L2.
     expect(await row("huy-ngang")).toMatchObject({ deleteAfter: null, deleteRule: null, holdReason: "PARCEL_RETURNING" });
     expect(await row("dang-giao")).toMatchObject({ deleteAfter: null, holdReason: null });
+    // Không có đơn = ngày quay + 40, cho cả video đóng lẫn video khui (anh Trung 26/12/2026; trước đó + 7 / giữ tới trần).
     expect(await row("khong-khop")).toMatchObject({ deleteRule: "L1" });
-    expect(day((await row("khong-khop")).deleteAfter)).toBe("2026-11-17"); // ngày quay + 7
-    expect(await row("khui-khong-khop")).toMatchObject({ deleteAfter: null, holdReason: "UNBOX_UNMATCHED" });
+    expect(day((await row("khong-khop")).deleteAfter)).toBe("2026-12-20"); // 10/11 + 40
+    expect(await row("khui-khong-khop")).toMatchObject({ deleteRule: "L1", holdReason: null });
+    expect(day((await row("khui-khong-khop")).deleteAfter)).toBe("2026-12-20");
   });
 
   it("trang danh sách trả hạn giữ + lý do giữ; chip 'Sắp tự xóa' đếm hạn trong 3 ngày tới (kể cả đã qua)", async () => {
     const scope = { ownerId: owner, allowedChannelIds: null };
     const sum = await summarizeVideos(scope, {});
-    // Hôm nay thật (giờ máy) ≥ 25/11/2026 → L1 (17/11) nằm trong "3 ngày tới" (kể cả đã qua).
+    // Hôm nay thật (giờ máy) ≥ 26/12/2026 → hạn L4 của đơn "giao" (01/12) và L1 (20/12) đều đã qua → nằm trong chip.
     expect(sum.expiring).toBeGreaterThanOrEqual(1);
     const page = await listVideos(scope, {}, { chip: "expiring" });
     expect(page.items.every((v) => v.deleteAfter !== null)).toBe(true);
@@ -194,7 +198,7 @@ describe.skipIf(!dbReady)("Video đóng hàng — luật giữ / tự xóa trên
     // Khách xin hoàn đơn "hoan-muon" sau khi đã gán hạn L4.
     await prisma.order.update({ where: { id: orderIds["hoan-muon"] }, data: { returnRequestedAt: NOW } });
     const storage = createFakeStorage();
-    const later = new Date("2026-12-20T03:00:00.000Z"); // sau mọi hạn L1 / L4 (Lazada 16/12 cũng đã qua)
+    const later = new Date("2026-12-20T03:00:00.000Z"); // L4 Shopee 01/12, Lazada 16/12 đã qua; L1 (20/12) tới đúng hôm nay
     const r = await processDueVideos({
       now: () => later,
       deleteEnabled: false,
@@ -203,10 +207,10 @@ describe.skipIf(!dbReady)("Video đóng hàng — luật giữ / tự xóa trên
     });
     expect(r.shadow).toBe(true);
     expect(r.blockedAtDue).toBe(1); // hoan-muon
-    expect(r.wouldDelete).toBe(3); // giao, lazada, khong-khop — huy-ngang đang GIỮ
+    expect(r.wouldDelete).toBe(4); // giao, lazada, khong-khop, khui-khong-khop — huy-ngang đang GIỮ
     expect(r.deleted).toBe(0);
     expect(storage.calls).not.toContain("remove");
-    for (const k of ["giao", "lazada", "huy-ngang", "khong-khop"]) expect((await row(k)).status).toBe("STORED");
+    for (const k of ["giao", "lazada", "huy-ngang", "khong-khop", "khui-khong-khop"]) expect((await row(k)).status).toBe("STORED");
     expect(await row("huy-ngang")).toMatchObject({ deleteAfter: null, holdReason: "PARCEL_RETURNING" });
     expect(await row("hoan-muon")).toMatchObject({ deleteAfter: null, deleteRule: null, holdReason: "RETURN_OPEN" });
   });
@@ -216,17 +220,18 @@ describe.skipIf(!dbReady)("Video đóng hàng — luật giữ / tự xóa trên
     const g = await row("giao");
     storage.put(g.objectKey, 6_000_000);
     const r = await processDueVideos({
-      now: () => new Date("2026-12-05T03:00:00.000Z"), // chỉ L1, L4 Shopee tới hạn
+      now: () => new Date("2026-12-05T03:00:00.000Z"), // chỉ L4 Shopee tới hạn; video không có đơn còn tới 20/12
       deleteEnabled: true,
       storage: () => storage,
       onlyOwnerId: owner,
     });
-    expect(r.deleted).toBe(2);
+    expect(r.deleted).toBe(1);
     expect(storage.objects.has(g.objectKey)).toBe(false);
     expect((await row("giao")).status).toBe("DELETED");
     expect((await row("lazada")).status).toBe("STORED"); // hạn 16/12 chưa tới
     expect((await row("hoan")).status).toBe("STORED");
     expect((await row("huy-ngang")).status).toBe("STORED"); // đơn hủy, kiện có thể đang quay về
+    expect((await row("khong-khop")).status).toBe("STORED"); // luật cũ (ngày quay + 7) thì đã bị xóa ở đây
     expect((await row("khui-khong-khop")).status).toBe("STORED");
   });
 
@@ -266,7 +271,7 @@ describe.skipIf(!dbReady)("Video đóng hàng — luật giữ / tự xóa trên
     expect(await row("muon")).toMatchObject({ deleteRule: "L1" });
     const storage = createFakeStorage();
     const r = await processDueVideos({
-      now: () => new Date("2026-11-20T03:00:00.000Z"),
+      now: () => new Date("2026-12-21T03:00:00.000Z"), // qua hạn "không có đơn" (10/11 + 40 = 20/12)
       deleteEnabled: true,
       storage: () => storage,
       onlyOwnerId: owner,
@@ -276,6 +281,116 @@ describe.skipIf(!dbReady)("Video đóng hàng — luật giữ / tự xóa trên
     expect(await row("muon")).toMatchObject({ status: "STORED", deleteAfter: null, deleteRule: null });
     const linked = await prisma.packVideo.findFirstOrThrow({ where: { ownerId: owner, id: videoIds.muon }, select: { orderId: true } });
     expect(linked.orderId).toBe(orderIds["cap-muon"]);
+  });
+
+  it("KHỚP LẠI SỚM (26/12/2026): ngày quay + 1 tra lại mã vận đơn theo lô — gắn đơn, gỡ hạn 'không có đơn'; mã trùng hai đơn thì không đoán", async () => {
+    const delivered = new Date("2026-11-13T05:00:00.000Z");
+    await addOrder("som", chShopee, { shippingStatus: ShippingStatus.SHIPPING });
+    await addOrder("som-hoan", chShopee, {
+      shippingStatus: ShippingStatus.DELIVERED,
+      deliveredAt: delivered,
+      returnStatus: ReturnStatus.AWAITING,
+      returnTrackingCode: `${TAG}-RT-som`,
+    });
+    await addOrder("trung-1", chShopee, { shippingStatus: ShippingStatus.SHIPPING, trackingCode: `${TAG}-VD-trung` });
+    await addOrder("trung-2", chShopee, { shippingStatus: ShippingStatus.SHIPPING, trackingCode: `${TAG}-VD-trung` });
+    await addVideo("som", { trackingCode: `${TAG}-VD-som` }); // tem chiều đi, đơn về sau
+    await addVideo("som-khui", { kind: "UNBOX", trackingCode: `${TAG}-RT-som` }); // tem chiều hoàn
+    await addVideo("som-trung", { trackingCode: `${TAG}-VD-trung` }); // một mã, hai đơn
+    await addVideo("som-khong-co", { trackingCode: `${TAG}-VD-khong-co-don` });
+    await assignRetention({ now: () => NOW, onlyOwnerId: owner });
+    expect(await row("som")).toMatchObject({ deleteRule: "L1" });
+
+    // Ngày quay + 2: không thuộc các mốc 1 / 3 / 7 → không đọc dòng nào.
+    const off = await rematchEarly({ now: () => new Date("2026-11-12T03:00:00.000Z"), onlyOwnerId: owner });
+    expect(off).toMatchObject({ ran: true, scanned: 0, rematched: 0 });
+
+    // Ngày quay + 1.
+    const r = await rematchEarly({ now: () => new Date("2026-11-11T03:00:00.000Z"), onlyOwnerId: owner });
+    expect(r).toMatchObject({ ran: true, scanned: 4, owners: 1, ownersWithoutChannel: 0, rematched: 2 });
+    const linked = async (key: string) =>
+      prisma.packVideo.findFirstOrThrow({
+        where: { ownerId: owner, id: videoIds[key] },
+        select: { orderId: true, orderCode: true, channelId: true, deleteAfter: true, deleteRule: true },
+      });
+    expect(await linked("som")).toEqual({
+      orderId: orderIds.som,
+      orderCode: `${TAG}-som`,
+      channelId: chShopee,
+      deleteAfter: null, // hạn "không có đơn" đã gỡ — lượt gán hạn sau tính theo đơn
+      deleteRule: null,
+    });
+    expect((await linked("som-khui")).orderId).toBe(orderIds["som-hoan"]);
+    expect((await linked("som-trung")).orderId).toBeNull();
+    expect(await linked("som-khong-co")).toMatchObject({ orderId: null, deleteRule: "L1" }); // không khớp thì hạn cũ giữ nguyên
+
+    // Gán hạn lại: video vừa gắn đơn đang giao → CHỜ theo đơn, không còn hạn ngày quay + 40.
+    await assignRetention({ now: () => NOW, onlyOwnerId: owner });
+    expect(await row("som")).toMatchObject({ deleteAfter: null, deleteRule: null });
+    // Chạy lại cùng ngày: hai video đã khớp không còn trong tập đọc.
+    const again = await rematchEarly({ now: () => new Date("2026-11-11T03:00:00.000Z"), onlyOwnerId: owner });
+    expect(again).toMatchObject({ scanned: 2, rematched: 0 });
+    await prisma.packVideo.deleteMany({ where: { ownerId: owner, id: { in: ["som", "som-khui", "som-trung", "som-khong-co"].map((k) => videoIds[k]) } } });
+  });
+
+  it("KHỚP LẠI SỚM: chủ shop KHÔNG có gian nào (tài khoản Hubsell Packing) → bỏ qua, không tra đơn", async () => {
+    const solo = (
+      await prisma.user.create({ data: { email: `${TAG}-solo@test.local`, passwordHash: "x", fullName: `${TAG}-solo` }, select: { id: true } })
+    ).id;
+    const id = `${TAG.replace(/-/g, "")}solo`;
+    try {
+      await prisma.packVideo.create({
+        data: {
+          id,
+          recordedDate: new Date(`${REC_DATE}T00:00:00.000Z`),
+          ownerId: solo,
+          clientId: `${TAG}-solo`,
+          // Cố ý trùng mã vận đơn của một đơn thuộc chủ shop KHÁC: không được khớp chéo chủ shop.
+          trackingCode: `${TAG}-VD-giao`,
+          kind: "PACK",
+          recordedById: solo,
+          recordedAt: new Date(`${REC_DATE}T03:00:00.000Z`),
+          durationSec: 30,
+          sizeBytes: BigInt(3_000_000),
+          objectKey: buildPackVideoKey({ ownerId: solo, recordedDate: REC_DATE, id }),
+          status: "STORED",
+          uploadedAt: new Date(`${REC_DATE}T03:05:00.000Z`),
+        },
+      });
+      const r = await rematchEarly({ now: () => new Date("2026-11-17T03:00:00.000Z"), onlyOwnerId: solo }); // ngày quay + 7
+      expect(r).toMatchObject({ ran: true, scanned: 1, owners: 1, ownersWithoutChannel: 1, rematched: 0 });
+      const v = await prisma.packVideo.findFirstOrThrow({ where: { ownerId: solo, id }, select: { orderId: true } });
+      expect(v.orderId).toBeNull();
+      // Luật giữ của chính video đó: không có đơn → ngày quay + 40.
+      await assignRetention({ now: () => NOW, onlyOwnerId: solo });
+      const kept = await prisma.packVideo.findFirstOrThrow({ where: { ownerId: solo, id }, select: { deleteAfter: true, deleteRule: true } });
+      expect(kept.deleteRule).toBe("L1");
+      expect(day(kept.deleteAfter)).toBe("2026-12-20");
+      // Tới hạn: không có gian nên không thử khớp lại tem (kể cả khi mã trùng đơn của shop khác) → vào diện xóa.
+      const due = await processDueVideos({ now: () => new Date("2026-12-20T03:00:00.000Z"), deleteEnabled: false, onlyOwnerId: solo });
+      expect(due).toMatchObject({ scanned: 1, rematched: 0, wouldDelete: 1 });
+      const early = await processDueVideos({ now: () => new Date("2026-12-19T03:00:00.000Z"), deleteEnabled: false, onlyOwnerId: solo });
+      expect(early.scanned).toBe(0); // ngày 39: chưa tới hạn
+    } finally {
+      await prisma.packVideo.deleteMany({ where: { ownerId: solo } });
+      await prisma.user.deleteMany({ where: { id: solo } });
+    }
+  });
+
+  it("KHỚP LẠI SỚM: lượt chạy thật mỗi ngày (giờ VN) MỘT lần — mốc nằm ở maintenance_jobs", async () => {
+    // Ngày giả lập năm 2020: sổ không có video nào của ba ngày cần xét → lượt chạy thật không chạm dòng nào của DB local.
+    const saved = await prisma.maintenanceJob.findUnique({ where: { key: REMATCH_JOB_KEY }, select: { cursor: true, processed: true } });
+    try {
+      await prisma.maintenanceJob.deleteMany({ where: { key: REMATCH_JOB_KEY } });
+      const at = new Date("2020-01-10T03:00:00.000Z");
+      expect(await rematchEarly({ now: () => at })).toMatchObject({ ran: true, scanned: 0, rematched: 0 });
+      expect((await prisma.maintenanceJob.findUniqueOrThrow({ where: { key: REMATCH_JOB_KEY } })).cursor).toBe("2020-01-10");
+      expect((await rematchEarly({ now: () => at })).ran).toBe(false); // cùng ngày: không chạy lại
+      expect((await rematchEarly({ now: () => new Date("2020-01-11T03:00:00.000Z") })).ran).toBe(true); // sang ngày: chạy
+    } finally {
+      await prisma.maintenanceJob.deleteMany({ where: { key: REMATCH_JOB_KEY } });
+      if (saved) await prisma.maintenanceJob.create({ data: { key: REMATCH_JOB_KEY, cursor: saved.cursor, processed: saved.processed } });
+    }
   });
 
   it("đơn hoàn: xóa sau HẠN KHIẾU NẠI 3 ngày; sàn dời hạn muộn hơn thì ghi hạn mới, chưa xóa", async () => {
