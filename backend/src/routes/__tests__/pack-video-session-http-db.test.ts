@@ -114,7 +114,8 @@ describe.skipIf(!ready)("Video đóng hàng — vé phiên quay ở tầng HTTP"
 
   it("chỉ có vé (không token đăng nhập): đường nóng đi được, đường khác 401", async () => {
     const hot = await call("GET", MATCH, { ticket: ownerTicket });
-    expect([hot.status, hot.body]).toEqual([200, { order: null }]);
+    // `recorded` (26/12/2026): tem chưa có video nào trên kho → cả hai loại null.
+    expect([hot.status, hot.body]).toEqual([200, { order: null, recorded: { pack: null, unbox: null } }]);
     for (const path of ["/summary", "/hours", "/", "/stats", "/deleted"]) {
       expect((await call("GET", `/api/pack-videos${path}`, { ticket: ownerTicket })).status, path).toBe(401);
     }
