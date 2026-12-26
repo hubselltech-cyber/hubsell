@@ -4,6 +4,7 @@ import * as React from "react";
 import { ScanLine, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
+import { usePackingOnly } from "@/lib/use-feature";
 
 /**
  * Ô TÌM VIDEO — việc số một của trang: dán / gõ mã vận đơn hoặc mã đơn, hoặc bắn máy quét
@@ -28,14 +29,16 @@ export function VideoSearchBox({
   onSubmit: (code: string) => void;
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null);
+  // Tài khoản Hubsell Packing không có đơn hàng → chỉ tìm theo mã vận đơn.
+  const packingOnly = usePackingOnly();
   return (
     <div className="relative w-full sm:w-80">
       <ScanLine className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
       <Input
         ref={inputRef}
         className="pl-9 pr-9"
-        aria-label="Tìm video theo mã vận đơn hoặc mã đơn"
-        placeholder="Quét hoặc dán mã vận đơn, mã đơn…"
+        aria-label={packingOnly ? "Tìm video theo mã vận đơn" : "Tìm video theo mã vận đơn hoặc mã đơn"}
+        placeholder={packingOnly ? "Quét hoặc dán mã vận đơn…" : "Quét hoặc dán mã vận đơn, mã đơn…"}
         autoComplete="off"
         spellCheck={false}
         value={value}

@@ -29,7 +29,7 @@ import {
   packVideoOrderPath,
 } from "@/lib/pack-video";
 import { TEXT_SUB } from "@/lib/typography";
-import { usePackVideoCaps } from "@/lib/use-feature";
+import { usePackingOnly, usePackVideoCaps } from "@/lib/use-feature";
 import { cn } from "@/lib/utils";
 
 import {
@@ -72,6 +72,10 @@ export function VideoTable({
   const [downloadingId, setDownloadingId] = React.useState<string | null>(null);
   // Nhân viên xem được, không tải về (anh Trung 24/11/2026) — máy chủ cũng chặn download=1.
   const { manage } = usePackVideoCaps();
+  // Tài khoản Hubsell Packing (lib/packing.ts): video lưu theo mã vận đơn, không có đơn → không cảnh báo "Chưa khớp đơn",
+  // không có cột Sản phẩm.
+  const packingOnly = usePackingOnly();
+  const showProducts = !compact && !packingOnly;
 
   const showRetention = React.useMemo(() => rows.some((r) => r.deleteAfter !== null || r.holdReason !== null), [rows]);
 
@@ -96,7 +100,7 @@ export function VideoTable({
         <TableRow>
           <TableHead className="w-12 pr-0" aria-label="Xem nhanh" />
           <TableHead>Mã vận đơn</TableHead>
-          {!compact && <TableHead>Sản phẩm</TableHead>}
+          {showProducts && <TableHead>Sản phẩm</TableHead>}
           <TableHead aria-sort={sort.key === "recordedAt" ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}>
             <SortHeader
               label="Quay lúc"
@@ -116,7 +120,7 @@ export function VideoTable({
               title="Xếp các video đang hiện trên trang này theo thời lượng — video dài nhất cả kỳ xem ở tab Thống kê"
             />
           </TableHead>
-          <TableHead>Đơn</TableHead>
+          <TableHead>{packingOnly ? "Trạng thái" : "Đơn"}</TableHead>
           {showRetention && <TableHead>Giữ tới</TableHead>}
           <TableHead className="text-right">Thao tác</TableHead>
         </TableRow>
@@ -142,8 +146,10 @@ export function VideoTable({
                 </button>
               </TableCell>
 
-              <TableCell>
-                <CodeWithCopy value={v.trackingCode} what="mã vận đơn" strong />
+              {/* Hubsell Packing: mã vận đơn là thứ DUY NHẤT nhận ra video → mã dài (tới 35 ký tự) xuống dòng chứ không cắt "…",
+                  và ô có bề ngang tối đa để cột "Giữ tới" không bị đẩy ra ngoài bảng ở màn 1280–1366. */}
+              <TableCell className={packingOnly ? "max-w-72 whitespace-normal 2xl:max-w-none" : undefined}>
+                <CodeWithCopy value={v.trackingCode} what="mã vận đơn" strong wrap={packingOnly} />
                 <div className="mt-1 flex items-center gap-1.5">
                   {v.orderId ? (
                     <>
@@ -151,13 +157,13 @@ export function VideoTable({
                       <span className={cn(TEXT_SUB, "font-mono")}>{v.orderCode}</span>
                       {shop && <span className={cn(TEXT_SUB, "max-w-20 truncate 2xl:max-w-28")} title={shop}>· {shop}</span>}
                     </>
-                  ) : (
+                  ) : packingOnly ? null : (
                     <span className={cn(TEXT_SUB, "text-amber-700")}>Chưa khớp đơn</span>
                   )}
                 </div>
               </TableCell>
 
-              {!compact && (
+              {showProducts && (
                 <TableCell className="w-44 max-w-44 whitespace-normal 2xl:w-56 2xl:max-w-56">
                   <VideoProductsCell items={v.order?.items ?? []} />
                 </TableCell>

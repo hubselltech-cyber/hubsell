@@ -57,16 +57,22 @@ export function CodeWithCopy({
   value,
   what,
   strong,
+  wrap = false,
 }: {
   value: string | null;
   /** Tên đối tượng cho tooltip nút chép, vd "mã vận đơn". */
   what: string;
   strong?: boolean;
+  /** Mã dài thì XUỐNG DÒNG thay vì cắt "…" (bảng video của tài khoản Hubsell Packing). Mặc định: cắt + tooltip. */
+  wrap?: boolean;
 }) {
   if (!value) return <span className={TEXT_SUB}>—</span>;
   return (
     <span className="inline-flex max-w-full items-center gap-1">
-      <span className={cn("truncate font-mono", strong ? "text-sm font-semibold text-slate-900" : "text-xs text-slate-500")} title={value}>
+      <span
+        className={cn(wrap ? "break-all" : "truncate", "font-mono", strong ? "text-sm font-semibold text-slate-900" : "text-xs text-slate-500")}
+        title={value}
+      >
         {value}
       </span>
       <CopyIconButton value={value} what={what} />

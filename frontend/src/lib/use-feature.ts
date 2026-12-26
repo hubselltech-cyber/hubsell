@@ -4,6 +4,7 @@ import { useMemo, useSyncExternalStore } from "react";
 
 import { STORED_USER_EVENT, getStoredUser } from "./api";
 import { featureState, packVideoCapsOf, type FeatureKey, type FeatureState, type PackVideoCaps } from "./features";
+import { isPackingOnly } from "./packing";
 
 function subscribe(onChange: () => void) {
   window.addEventListener(STORED_USER_EVENT, onChange);
@@ -44,4 +45,16 @@ function capsKey(): string {
 export function usePackVideoCaps(): PackVideoCaps {
   const key = useSyncExternalStore<string>(subscribe, capsKey, () => "000");
   return useMemo(() => ({ pack: key[0] === "1", unbox: key[1] === "1", manage: key[2] === "1" }), [key]);
+}
+
+/**
+ * Người đang đăng nhập có thuộc tài khoản HUBSELL PACKING không (lib/packing.ts) — cho các TRANG ẩn phần gắn với đơn hàng /
+ * gian hàng. Cùng nguồn, cùng cách tự cập nhật như useFeature; lượt vẽ đầu / phía máy chủ: false.
+ */
+export function usePackingOnly(): boolean {
+  return useSyncExternalStore<boolean>(
+    subscribe,
+    () => isPackingOnly(getStoredUser()),
+    () => false
+  );
 }

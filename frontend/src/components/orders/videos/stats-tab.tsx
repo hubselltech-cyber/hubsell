@@ -38,6 +38,7 @@ import {
 import { qk } from "@/lib/query-keys";
 import { TEXT_SUB } from "@/lib/typography";
 import { useApiQuery } from "@/lib/use-api-query";
+import { usePackingOnly } from "@/lib/use-feature";
 
 import { HourLedgerCard } from "./hour-ledger";
 import { remainingLabel, usePackVideoHours } from "./hours-balance";
@@ -104,6 +105,7 @@ function SectionCard({
  * điều chỉnh, 18/11/2026); các khối dưới lọc theo kỳ.
  */
 export function StatsTab() {
+  const packingOnly = usePackingOnly();
   const [range, setRange] = React.useState<DateRange>(() => defaultRange());
   const [viewing, setViewing] = React.useState<PackVideoRow | null>(null);
 
@@ -281,6 +283,8 @@ export function StatsTab() {
               )}
             </SectionCard>
 
+            {/* Tài khoản Hubsell Packing không có gian hàng → không có gì để chia theo gian. */}
+            {!packingOnly && (
             <SectionCard title="Theo gian hàng">
               {stats.byChannel.length === 0 ? (
                 <p className="py-6 text-center text-sm text-muted-foreground">Chưa có số liệu.</p>
@@ -311,6 +315,7 @@ export function StatsTab() {
                 </Table>
               )}
             </SectionCard>
+            )}
           </div>
 
           <SectionCard

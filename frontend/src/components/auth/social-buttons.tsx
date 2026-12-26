@@ -90,9 +90,12 @@ export function SocialAuthButtons({
   entry = "login",
   disabled = false,
   onBlocked,
+  product,
 }: {
   /** Form chứa nút — backend ghi nguồn đồng ý điều khoản theo đây. */
   entry?: "login" | "register";
+  /** Form đăng ký ở chế độ Hubsell Packing → tài khoản MỚI tạo bằng Google nhận gói Packing. */
+  product?: "packing";
   /** Form đăng ký chưa tick đồng ý → nút vẫn bấm được nhưng gọi onBlocked thay vì đi Google. */
   disabled?: boolean;
   onBlocked?: () => void;
@@ -118,7 +121,7 @@ export function SocialAuthButtons({
             onBlocked?.();
             return;
           }
-          window.location.assign(googleAuthUrl(entry));
+          window.location.assign(googleAuthUrl(entry, product));
         }}
       >
         <GoogleIcon />

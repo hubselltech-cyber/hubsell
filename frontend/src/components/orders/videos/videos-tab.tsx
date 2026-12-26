@@ -26,6 +26,7 @@ import {
 import { rangeToQuery, type DateRange } from "@/lib/date-range";
 import { PACK_VIDEOS_PATH, packVideoOrderPath } from "@/lib/pack-video";
 import { qk } from "@/lib/query-keys";
+import { usePackingOnly } from "@/lib/use-feature";
 import { useApiQuery } from "@/lib/use-api-query";
 
 import { CursorPager, useCursorPages } from "./video-bits";
@@ -70,6 +71,8 @@ export function VideosTab() {
   const [q, setQ] = React.useState("");
   const [range, setRange] = React.useState<DateRange | null>(null);
   const [channelFilter, setChannelFilter] = React.useState<ChannelFilterValue>(ALL_CHANNELS);
+  // Tài khoản Hubsell Packing không có gian hàng → không có bộ lọc gian.
+  const packingOnly = usePackingOnly();
   const [chip, setChip] = React.useState<PackVideoChip>("all");
   const [pageSize, setPageSize] = React.useState(20);
   const [viewing, setViewing] = React.useState<PackVideoRow | null>(null);
@@ -144,7 +147,7 @@ export function VideosTab() {
       <div className="flex flex-wrap items-center gap-2">
         <VideoChips value={chip} onChange={setChip} counts={summaryQ.data ?? {}} />
         <div className="ml-auto">
-          <ChannelFilter value={channelFilter} onChange={setChannelFilter} />
+          {!packingOnly && <ChannelFilter value={channelFilter} onChange={setChannelFilter} />}
         </div>
       </div>
 

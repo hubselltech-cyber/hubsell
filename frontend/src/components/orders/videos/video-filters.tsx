@@ -6,6 +6,7 @@ import { FilterCard } from "@/components/warehouse/returns-filters";
 import type { PackVideoChip, PackVideoReturnCard } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { usePackingOnly } from "@/lib/use-feature";
 
 /**
  * BỘ LỌC MỘT CHẠM của trang Video đóng hàng:
@@ -43,6 +44,8 @@ export function VideoChips({
   counts: Partial<Record<PackVideoChip, number>>;
 }) {
   const all = counts.all ?? 0;
+  // Tài khoản Hubsell Packing không có đơn hàng: "Đơn có hoàn" không tồn tại, còn "Chưa khớp đơn" sẽ là MỌI video.
+  const packingOnly = usePackingOnly();
   return (
     <>
       <button
@@ -57,6 +60,7 @@ export function VideoChips({
       {CHIPS.map((c) => {
         const active = value === c.key;
         const count = counts[c.key] ?? 0;
+        if (packingOnly && (c.key === "returns" || c.key === "unmatched")) return null;
         if (count === 0 && !active) return null;
         return (
           <button

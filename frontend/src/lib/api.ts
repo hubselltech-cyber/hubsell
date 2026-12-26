@@ -284,6 +284,11 @@ export interface AuthUser {
     /** "consent" = cổng đã mở nhưng chủ shop chưa bấm đồng ý lần đầu (26/11/2026). */
     packVideo?: "open" | "locked" | "consent";
     packVideoCaps?: { pack?: boolean; unbox?: boolean; manage?: boolean };
+    /**
+     * Tài khoản HUBSELL PACKING (26/12/2026): chủ shop ở gói chỉ quay video đóng hàng, không nối gian → web vẽ khung gọn
+     * (lib/packing.ts). Máy chủ quyết theo gói của chủ shop; nhân viên theo chủ. Vắng / false = tài khoản Hubsell thường.
+     */
+    packingOnly?: boolean;
   };
 }
 
@@ -1539,6 +1544,8 @@ export function register(data: {
   referralCode?: string;
   /** Đã tick đồng ý Điều khoản dịch vụ + Chính sách bảo mật — backend từ chối nếu không true. */
   acceptTerms: true;
+  /** "packing" = đăng ký từ trang Hubsell Packing → tài khoản chỉ quay video đóng hàng (gói PACKING, không nối gian). */
+  product?: "packing";
 }) {
   return apiFetch<AuthResponse>("/api/auth/register", {
     method: "POST",
@@ -1567,8 +1574,9 @@ export function resetPassword(token: string, newPassword: string) {
  * entry="register" khi bấm từ form Tạo tài khoản đã tick đồng ý điều khoản —
  * backend ghi nguồn đồng ý tương ứng cho tài khoản mới.
  */
-export function googleAuthUrl(entry: "login" | "register" = "login"): string {
-  return `${API_URL}/api/auth/google?entry=${entry}`;
+export function googleAuthUrl(entry: "login" | "register" = "login", product?: "packing"): string {
+  // product chỉ có nghĩa khi Google tạo tài khoản MỚI; tài khoản đã có thì máy chủ chỉ đăng nhập, không đổi gói.
+  return `${API_URL}/api/auth/google?entry=${entry}${product ? `&product=${product}` : ""}`;
 }
 
 /**

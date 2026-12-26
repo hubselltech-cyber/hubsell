@@ -13,6 +13,7 @@ import { TEXT_SUB } from "@/lib/typography";
 import { cn } from "@/lib/utils";
 
 import type { PipSettings } from "@/lib/pack-video-recorder/pip-layout";
+import { usePackingOnly } from "@/lib/use-feature";
 
 import { ChannelBadge, shopNameOf } from "../video-bits";
 import { CloseupOverlay } from "./closeup-overlay";
@@ -130,6 +131,13 @@ function StatusPill({ state }: { state: RecorderState }) {
 /** Dòng phụ dưới mã tem: đơn khớp được, "Chưa khớp đơn", hoặc "Quay tay". */
 function TemSubline({ clip }: { clip: SessionClip }) {
   const unbox = clip.kind === "UNBOX";
+  // Tài khoản Hubsell Packing (lib/packing.ts) không có đơn hàng: video lưu theo mã vận đơn — không "đang tìm đơn", không
+  // cảnh báo "chưa khớp đơn" (với họ đó là trạng thái bình thường của mọi video).
+  const packingOnly = usePackingOnly();
+  if (packingOnly) {
+    if (clip.manual) return <p className={TEXT_SUB}>{unbox ? "Khui · quay tay" : "Quay tay · không gắn với tem nào"}</p>;
+    return <p className={TEXT_SUB}>{unbox ? "Khui · lưu theo mã vận đơn" : "Lưu theo mã vận đơn"}</p>;
+  }
   if (clip.manual) {
     return <p className={TEXT_SUB}>{unbox ? "Khui · quay tay, chưa khớp đơn" : "Quay tay · không gắn với tem nào"}</p>;
   }

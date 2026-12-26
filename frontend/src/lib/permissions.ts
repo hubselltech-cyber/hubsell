@@ -14,6 +14,8 @@
 import type { AuthUser } from "./api";
 import { hasPermission, HOME_PRIORITY } from "./permission-registry";
 
+import { isPackingOnly, PACKING_HOME_PATH } from "./packing";
+
 type MaybeUser = AuthUser | null | undefined;
 
 /** Chủ shop — toàn quyền. */
@@ -95,6 +97,8 @@ export function homePathFor(user?: MaybeUser): string {
     }
     return "/guide";
   }
+  // Tài khoản Hubsell Packing (chủ lẫn nhân viên): chỉ có khu video.
+  if (isPackingOnly(user)) return PACKING_HOME_PATH;
   if (isAdmin(user)) return "/";
   for (const { key, path } of HOME_PRIORITY) {
     if (can(user, key)) return path;

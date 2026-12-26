@@ -7,7 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2, MailCheck, Store } from "lucide-react";
+import { ArrowLeft, Loader2, MailCheck, Store, Video } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +48,7 @@ import {
   type AuthUser,
 } from "@/lib/api";
 import { homePathFor } from "@/lib/permissions";
+import { PACKING_PRODUCT, PACKING_PRODUCT_PARAM } from "@/lib/packing";
 
 // ----- Validation bằng zod -----
 
@@ -87,8 +88,16 @@ const forgotSchema = z.object({
   email: z.string().trim().email("Email không hợp lệ"),
 });
 
+// HUBSELL PACKING (26/12/2026, lib/packing.ts): khách tới từ trang Hubsell Packing (/login?product=packing) chỉ quay video
+// đóng hàng → form không hỏi mức chi quảng cáo; ô đồng ý có thêm câu về video (tem có thông tin người mua, kho ngoài Việt
+// Nam) nên vào là quay, không phải bấm thêm thẻ "Đồng ý và bắt đầu".
+const packingRegisterSchema = registerSchema.extend({
+  adSpendBand: z.enum(AD_SPEND_BAND_VALUES).optional(),
+});
+
 type LoginValues = z.infer<typeof loginSchema>;
-type RegisterValues = z.infer<typeof registerSchema>;
+// Một kiểu cho cả hai chế độ: ô mức chi quảng cáo có thể vắng (chế độ Packing không hỏi).
+type RegisterValues = z.infer<typeof packingRegisterSchema>;
 type ForgotValues = z.infer<typeof forgotSchema>;
 
 type Mode = "login" | "register" | "forgot";
@@ -182,15 +191,19 @@ function LoginForm({
 function RegisterForm({
   onSuccess,
   referralCode,
+  packing,
 }: {
   onSuccess: (user: AuthUser) => void;
   /** Mã giới thiệu Affiliate bắt từ ?ref= trên link — null nếu vào thẳng. */
   referralCode: string | null;
+  /** Đăng ký tài khoản Hubsell Packing (chỉ quay video đóng hàng). */
+  packing: boolean;
 }) {
   const [submitting, setSubmitting] = useState(false);
   const inApp = useInAppBrowser();
   const form = useForm<RegisterValues>({
-    resolver: zodResolver(registerSchema),
+    // Chế độ thường: mức chi quảng cáo BẮT BUỘC (registerSchema); chế độ Packing: không hỏi.
+    resolver: zodResolver(packing ? packingRegisterSchema : registerSchema),
     defaultValues: {
       fullName: "",
       country: "VN",
@@ -211,9 +224,10 @@ function RegisterForm({
         fullName: values.fullName,
         country: values.country,
         phoneNumber: values.phone,
-        adSpendBand: values.adSpendBand,
+        adSpendBand: packing ? undefined : values.adSpendBand,
         referralCode: referralCode ?? undefined,
         acceptTerms: true,
+        ...(packing ? { product: PACKING_PRODUCT } : {}),
       });
       setToken(res.token);
       setStoredUser(res.user);
@@ -308,6 +322,7 @@ function RegisterForm({
             </FormItem>
           )}
         />
+        {!packing && (
         <FormField
           control={form.control}
           name="adSpendBand"
@@ -341,6 +356,7 @@ function RegisterForm({
             </FormItem>
           )}
         />
+        )}
         <FormField
           control={form.control}
           name="acceptTerms"
@@ -360,6 +376,13 @@ function RegisterForm({
                   Tôi đã đọc và đồng ý với{" "}
                   <LegalLink href={TERMS_URL}>Điều khoản dịch vụ</LegalLink> và{" "}
                   <LegalLink href={PRIVACY_URL}>Chính sách bảo mật</LegalLink> của Hubsell.
+                  {packing && (
+                    <>
+                      {" "}
+                      Tôi hiểu video quay cả tem vận đơn (tên, số điện thoại, địa chỉ người mua), được lưu ở kho Cloudflare R2 đặt
+                      ngoài Việt Nam và tự xóa sau 40 ngày kể từ ngày quay.
+                    </>
+                  )}
                 </span>
               </label>
               <FormMessage />
@@ -374,6 +397,7 @@ function RegisterForm({
             thay vì bay sang Google rồi tạo tài khoản không có đồng ý rõ ràng. */}
         <SocialAuthButtons
           entry="register"
+          product={packing ? PACKING_PRODUCT : undefined}
           disabled={!termsAccepted}
           onBlocked={() =>
             form.setError("acceptTerms", {
@@ -466,6 +490,12 @@ const MODE_COPY: Record<Mode, { title: string; description: string }> = {
   },
 };
 
+/** Tiêu đề form tạo tài khoản ở chế độ Hubsell Packing. Số giờ tặng + giá: backend/src/config/pack-video.ts. */
+const PACKING_REGISTER_COPY = {
+  title: "Tạo tài khoản Hubsell Packing",
+  description: "Quay video đóng hàng, không cần nối gian. Tặng 2 giờ quay đầu tiên, sau đó 2.000 đ một giờ.",
+};
+
 /** Khóa sessionStorage mà trang /channels/tiktok/callback giữ mã ủy quyền khi người
  *  bán cài Hubsell từ App Store của Seller Center lúc chưa đăng nhập. Có mã → đăng
  *  nhập / tạo tài khoản xong quay lại đó hoàn tất kết nối thay vì về Tổng quan. */
@@ -487,9 +517,16 @@ export default function LoginPage() {
   // Mã giới thiệu Affiliate bắt từ ?ref= — giữ trong sessionStorage để sống
   // sót qua chuyến khứ hồi Google OAuth (backend redirect về /login sạch query).
   const [refCode, setRefCode] = useState<string | null>(null);
+  // Tới từ trang Hubsell Packing (?product=packing): mở thẳng form tạo tài khoản ở chế độ Packing. Chỉ đọc từ đường dẫn —
+  // sau chuyến khứ hồi Google máy chủ đã biết (dấu nằm trong state đã ký), trang không cần nhớ.
+  const [packing, setPacking] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get(PACKING_PRODUCT_PARAM) === PACKING_PRODUCT) {
+      setPacking(true);
+      setMode("register");
+    }
     const fromUrl = params.get("ref")?.trim().toUpperCase() || null;
     if (fromUrl) {
       sessionStorage.setItem("hubsell_ref", fromUrl);
@@ -557,9 +594,17 @@ export default function LoginPage() {
             className="size-16 rounded-2xl shadow-sm"
           />
           <div className="text-center">
-            <p className="text-xl font-bold">Hubsell</p>
-            <p className="flex items-center gap-1 text-sm text-muted-foreground">
-              <Store className="size-3.5" /> Trợ lý quảng cáo đa sàn
+            <p className="text-xl font-bold">{packing ? "Hubsell Packing" : "Hubsell"}</p>
+            <p className="flex items-center justify-center gap-1 text-sm text-muted-foreground">
+              {packing ? (
+                <>
+                  <Video className="size-3.5" /> Quay video đóng hàng
+                </>
+              ) : (
+                <>
+                  <Store className="size-3.5" /> Trợ lý quảng cáo đa sàn
+                </>
+              )}
             </p>
           </div>
         </div>
@@ -576,15 +621,18 @@ export default function LoginPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>{MODE_COPY[mode].title}</CardTitle>
-            <CardDescription>{MODE_COPY[mode].description}</CardDescription>
+            <CardTitle>{packing && mode === "register" ? PACKING_REGISTER_COPY.title : MODE_COPY[mode].title}</CardTitle>
+            <CardDescription>
+              {packing && mode === "register" ? PACKING_REGISTER_COPY.description : MODE_COPY[mode].description}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {mode === "login" && (
               <LoginForm onSuccess={goToDashboard} onForgot={() => setMode("forgot")} />
             )}
             {mode === "register" && (
-              <RegisterForm onSuccess={goToDashboard} referralCode={refCode} />
+              // key: đổi chế độ thì dựng lại form — bộ kiểm tra của form được chọn một lần lúc dựng.
+              <RegisterForm key={packing ? "packing" : "hubsell"} onSuccess={goToDashboard} referralCode={refCode} packing={packing} />
             )}
             {mode === "forgot" && <ForgotForm onBack={() => setMode("login")} />}
 
@@ -621,7 +669,7 @@ export default function LoginPage() {
         {/* KHÔNG in tài khoản demo ra đây nữa: URL production công khai
             (Vercel), lộ credentials admin là lộ dữ liệu shop thật. */}
         <p className="text-center text-xs text-muted-foreground">
-          Hubsell · Trợ lý quảng cáo đa sàn
+          {packing ? "Hubsell Packing · Quay video đóng hàng" : "Hubsell · Trợ lý quảng cáo đa sàn"}
         </p>
         {/* 09/10/2026: NĐ 248/2026 bắt công khai chính sách ngay trên nền tảng
             nơi khách đăng ký/thanh toán, không chỉ trên landing (Sở Công Thương

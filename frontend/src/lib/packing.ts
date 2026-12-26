@@ -1,0 +1,30 @@
+import type { AuthUser } from "./api";
+
+/**
+ * HUBSELL PACKING phía web (26/12/2026 — thiết kế: kho hubsell-packing, docs/LAT-1-THIET-KE.md lát con 1C).
+ *
+ * Tài khoản Hubsell Packing là chủ shop ở gói chỉ quay video đóng hàng: không nối gian, không dùng các trang Hubsell.
+ * Máy chủ quyết (cờ `features.packingOnly` trong /api/auth/*, theo gói của chủ shop) và máy chủ cũng là lớp chặn thật
+ * (từ chối nối gian, mở gian quầy). Web chỉ HIỂN THỊ theo cờ: menu gọn, không màn mời nối gian, trang khác thì đưa về
+ * trang video.
+ */
+export function isPackingOnly(user: Pick<AuthUser, "features"> | null | undefined): boolean {
+  return user?.features?.packingOnly === true;
+}
+
+/** Tham số trên đường dẫn trang đăng nhập khi khách tới từ trang Hubsell Packing: /login?product=packing. */
+export const PACKING_PRODUCT_PARAM = "product";
+export const PACKING_PRODUCT = "packing" as const;
+
+/** Trang đầu tiên của tài khoản Hubsell Packing sau khi đăng nhập. */
+export const PACKING_HOME_PATH = "/orders/videos";
+
+/**
+ * Những đường dẫn tài khoản Hubsell Packing được ở lại; còn lại khung giao diện đưa về PACKING_HOME_PATH.
+ * (Gõ tay đường dẫn trang Hubsell thì máy chủ vẫn trả "chưa có gian hàng" — đây chỉ là để khách không lạc.)
+ */
+const PACKING_ALLOWED_PREFIXES = ["/orders/videos", "/staff", "/settings/general", "/guide"];
+
+export function isPackingAllowedPath(pathname: string): boolean {
+  return PACKING_ALLOWED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}

@@ -37,6 +37,7 @@ import { parsePosReturn } from "../lib/pos-return";
 import { parsePosBank, parsePosStore } from "../lib/pos-settings";
 import { parseCollectInput, parseCustomerInput } from "../lib/customer-debt-input";
 import { ensurePosChannel, findPosChannel } from "../services/pos-channel";
+import { respondPlanLimit } from "../services/plan-enforcement";
 import {
   getPosBank,
   getPosStore,
@@ -112,6 +113,9 @@ router.post("/enable", async (req: AuthRequest, res, next) => {
     }
     res.json({ channel: await ensurePosChannel(req.ownerId!) });
   } catch (err) {
+    // Tài khoản Hubsell Packing không mở gian quầy (services/pos-channel.ts) → 409 có mã PLAN_LIMIT_CHANNELS + câu báo rõ,
+    // không phải "Lỗi máy chủ nội bộ".
+    if (respondPlanLimit(res, err)) return;
     next(err);
   }
 });

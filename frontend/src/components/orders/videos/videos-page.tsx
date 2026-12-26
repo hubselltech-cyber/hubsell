@@ -12,7 +12,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { PageHeaderBand, PageTabs, type PageTabItem } from "@/components/ui/page-tabs";
 import { getToken } from "@/lib/api";
 import { PACK_VIDEO_UNBOX_RECORD_PATH, PACK_VIDEOS_PATH } from "@/lib/pack-video";
-import { useFeature, usePackVideoCaps } from "@/lib/use-feature";
+import { useFeature, usePackingOnly, usePackVideoCaps } from "@/lib/use-feature";
 import { cn } from "@/lib/utils";
 
 import { HoursBalanceBar } from "./hours-balance";
@@ -42,6 +42,8 @@ const TABS: readonly PageTabItem<TabKey>[] = [
 ];
 
 const STAFF_TABS: readonly PageTabItem<TabKey>[] = [TABS[0]];
+// Tài khoản Hubsell Packing (26/12/2026, lib/packing.ts) không nối gian nên không có đơn hoàn để đối chiếu → bỏ tab Đơn hoàn.
+const PACKING_TABS: readonly PageTabItem<TabKey>[] = TABS.filter((t) => t.key !== "returns");
 
 /**
  * KHUNG CHUNG của hai trang video: kiểm đăng nhập + CỔNG TÍNH NĂNG (tầng 2).
@@ -91,8 +93,9 @@ export function PackVideosPage() {
   const [tab, setTab] = React.useState<TabKey>("videos");
   // Nhân viên (24/11/2026, docs mục 28): chỉ tab Video đóng hàng (xem, không tải về); Đơn hoàn + Thống kê + Lịch sử xóa là của chủ.
   const caps = usePackVideoCaps();
-  const tabs = caps.manage ? TABS : STAFF_TABS;
-  const shown: TabKey = caps.manage ? tab : "videos";
+  const packingOnly = usePackingOnly();
+  const tabs = !caps.manage ? STAFF_TABS : packingOnly ? PACKING_TABS : TABS;
+  const shown: TabKey = !caps.manage || (packingOnly && tab === "returns") ? "videos" : tab;
   // Chỉ có quyền khui → nút quay mở thẳng chế độ khui.
   const recordHref = !caps.pack && caps.unbox ? PACK_VIDEO_UNBOX_RECORD_PATH : `${PACK_VIDEOS_PATH}/record`;
   return (

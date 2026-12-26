@@ -53,6 +53,7 @@ import {
   isPlatformWorkspace,
 } from "@/lib/permissions";
 import { featureState, type FeatureKey } from "@/lib/features";
+import { isPackingAllowedPath, isPackingOnly, PACKING_HOME_PATH } from "@/lib/packing";
 import { prefetchRoute } from "@/lib/prefetch";
 import { themeBaseIsSystem } from "@/lib/theme";
 import { TEXT_PAGE_TITLE } from "@/lib/typography";
@@ -137,6 +138,11 @@ export interface NavItem {
    * ẩn hẳn với mọi chủ shop thường. Backend vẫn chặn 403 độc lập với UI.
    */
   platformOnly?: boolean;
+  /**
+   * Mục LÁ chỉ sáng khi đường dẫn khớp TUYỆT ĐỐI (mặc định: khớp tiền tố) — cho mục là cha của một mục lá khác cùng
+   * tiền tố, vd "Video đã quay" (/orders/videos) đứng cạnh "Quay video" (/orders/videos/record) ở menu Hubsell Packing.
+   */
+  exact?: boolean;
   children?: NavChild[];
 }
 
@@ -324,6 +330,20 @@ const NAV_ITEMS: NavItem[] = [
   // redirect về /products?tab=links, không còn mục sidebar riêng.
   { href: "/staff", label: "Nhân viên", icon: "group", adminOnly: true },
 ];
+
+// MENU CỦA TÀI KHOẢN HUBSELL PACKING (26/12/2026, lib/packing.ts): chỉ quay video đóng hàng, không nối gian → thay trọn bộ
+// menu Hubsell bằng hai mục. Không khai `perm`: nhân viên của tài khoản Packing chỉ có quyền quay đóng hàng hoặc khui hàng,
+// trang video tự hiện theo quyền đó (cổng packVideo). Trang Nhân viên CHƯA đưa vào: màn phân quyền hiện là cây quyền của
+// Hubsell, phải làm bản hai quyền "quay đóng hàng / quay khui hàng" trước.
+const NAV_ITEMS_PACKING: NavItem[] = [
+  { href: "/orders/videos/record", label: "Quay video", icon: "videocam" },
+  { href: "/orders/videos", label: "Video đã quay", icon: "video_library", exact: true },
+];
+const NAV_ITEMS_PACKING_BOTTOM: NavItem[] = [
+  { href: "/settings/general", label: "Tài khoản", icon: "settings", adminOnly: true },
+];
+/** Trang giới thiệu Hubsell cho thẻ "Cần quản lý đơn, tồn kho, quảng cáo?" ở chân menu Hubsell Packing. */
+const HUBSELL_FEATURES_URL = "https://hubsell.vn/tinh-nang";
 
 // Khu CHÂN SIDEBAR — tách hẳn khỏi khu làm việc bên trên, ghim sát đáy với
 // đường kẻ phân cách (anh Trung chốt 08/08): đây là chỗ "cài một lần rồi
@@ -687,17 +707,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
   // Không gian điều hành Hubsell → thay trọn bộ menu bằng sidebar HQ.
   const hqWorkspace = isPlatformWorkspace(user);
+  // Tài khoản Hubsell Packing (máy chủ quyết theo gói, lib/packing.ts) → menu gọn, không màn mời nối gian.
+  const packingOnly = !hqWorkspace && isPackingOnly(user);
+  // Đang đứng ở trang Hubsell (đường dẫn cũ, gõ tay) → đưa về trang video; trong lúc chờ chuyển không dựng trang đó.
+  const packingMisplaced = packingOnly && !isPackingAllowedPath(pathname);
+  useEffect(() => {
+    if (packingMisplaced) router.replace(PACKING_HOME_PATH);
+  }, [packingMisplaced, router]);
 
   // Trạng thái trần gói (GĐ2): nuôi banner cảnh báo + màn khóa tầng giá trị
   // gia tăng. Nhân viên cũng cần (màn khóa phải giải thích được vì sao),
   // khu HQ thì không — văn phòng công ty không có thuê bao.
   const { data: planState } = useMyPlan(user !== null && !hqWorkspace);
   const planLocked = planState !== undefined && !planState.exempt && planState.locked;
-  const items = (hqWorkspace ? NAV_ITEMS_HQ : NAV_ITEMS)
+  const items = (hqWorkspace ? NAV_ITEMS_HQ : packingOnly ? NAV_ITEMS_PACKING : NAV_ITEMS)
     .filter(visible)
     .map(visibleChildren)
     .filter((i) => !i.children || i.children.length > 0);
-  const bottomItems = (hqWorkspace ? NAV_ITEMS_HQ_BOTTOM : NAV_ITEMS_BOTTOM)
+  const bottomItems = (hqWorkspace ? NAV_ITEMS_HQ_BOTTOM : packingOnly ? NAV_ITEMS_PACKING_BOTTOM : NAV_ITEMS_BOTTOM)
     .filter(visible)
     .map(visibleChildren)
     .filter((i) => !i.children || i.children.length > 0);
@@ -708,7 +735,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   // Đang kiểm tra trạng thái — hiện spinner nhẹ để tránh nháy nội dung
-  if (hasChannels === null) {
+  if (hasChannels === null || packingMisplaced) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-muted/40">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />
@@ -730,7 +757,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     pathname === "/channels" || pathname.startsWith("/channels/");
   const canPos = user !== null && can(user, "warehouse.pos");
   const onPosPage = canPos && (pathname === "/pos" || pathname.startsWith("/pos/"));
-  if (!hasChannels && !hqWorkspace && !onConnectPage && !onPosPage) {
+  //  - tài khoản Hubsell Packing (26/12/2026): chỉ quay video, không bao giờ nối gian — màn này không dành cho họ.
+  if (!hasChannels && !hqWorkspace && !packingOnly && !onConnectPage && !onPosPage) {
     return (
       <OnboardingOverlay
         isAdmin={user?.role === "ADMIN"}
@@ -851,7 +879,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     // "/" và "/admin" là CHA của các route khác cùng tiền tố → phải khớp
     // tuyệt đối, không thì "Tổng quan" sáng đèn cả khi đang ở /admin/finance.
     const active =
-      item.href === "/" || item.href === "/admin"
+      item.exact || item.href === "/" || item.href === "/admin"
         ? pathname === item.href
         : pathname.startsWith(item.href!);
     return (
@@ -897,10 +925,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           />
           <div className="min-w-0">
             <p className="text-base font-bold leading-tight tracking-tight">
-              Hubsell
+              {packingOnly ? "Hubsell Packing" : "Hubsell"}
             </p>
             <p className="truncate text-xs leading-tight text-muted-foreground">
-              {hqWorkspace ? "Điều hành Hubsell" : "Trợ lý quảng cáo đa sàn"}
+              {hqWorkspace ? "Điều hành Hubsell" : packingOnly ? "Quay video đóng hàng" : "Trợ lý quảng cáo đa sàn"}
             </p>
           </div>
         </Link>
@@ -915,6 +943,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {bottomItems.length > 0 && (
           <div className="space-y-0.5 border-t px-3 py-3">
             {bottomItems.map(renderNavItem)}
+          </div>
+        )}
+
+        {/* Tài khoản Hubsell Packing: lối sang Hubsell đầy đủ. Lát 2 mới có nút "Mở Hubsell" ngay trong app; trước đó dẫn
+            sang trang giới thiệu (mở tab mới). Chỉ chủ shop — nhân viên không quyết việc này. */}
+        {packingOnly && user && isAdmin(user) && (
+          <div className="border-t px-4 py-3">
+            <p className="text-xs leading-relaxed text-muted-foreground">Cần quản lý đơn hàng, tồn kho, quảng cáo?</p>
+            <a
+              href={HUBSELL_FEATURES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1 inline-block text-sm font-medium text-primary underline-offset-2 hover:underline"
+            >
+              Tìm hiểu Hubsell
+            </a>
           </div>
         )}
 
@@ -1114,7 +1158,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* planLocked: /api/assistant cũng bị khóa — giấu bong bóng thay vì để
           khách chat vào tường lỗi 403; banner + màn khóa đã giải thích đủ. */}
       {/* Màn bán tại quầy: bong bóng nằm đúng chỗ nút Thanh toán → giấu. */}
-      {user && isAdmin(user) && !hqWorkspace && !planLocked && !posFocus && <AssistantWidget />}
+      {/* Tài khoản Hubsell Packing: trợ lý trả lời về đơn / quảng cáo / tài chính — không có gì để hỏi → giấu. */}
+      {user && isAdmin(user) && !hqWorkspace && !packingOnly && !planLocked && !posFocus && <AssistantWidget />}
     </div>
   );
 }
