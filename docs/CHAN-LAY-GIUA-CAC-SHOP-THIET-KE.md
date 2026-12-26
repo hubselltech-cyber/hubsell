@@ -1,0 +1,207 @@
+# Chặn lây giữa các shop — bản thiết kế
+
+> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 đã code, commit 15:21 26/12 (mục 11); anh: "Đẩy sau 23:00" → đẩy theo lịch tự động 23:05 26/12. Làn webhook mặc định TẮT cho tới khi anh cho đặt biến.** Lát 2–4 chưa làm.
+> Bối cảnh và bảng điểm: `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.15 (đo cú chậm 26/12) và 10.16 (vì sao sửa hoài vẫn chậm).
+
+## 1. Bài toán
+
+Hôm nay một shop làm việc nặng thì mọi shop chậm, và tin đơn từ sàn bị trả lỗi. Thiết kế này nhằm đúng ba cam kết:
+
+1. **Tin đơn từ sàn không bao giờ xếp hàng sau báo cáo của khách.**
+2. **Việc nặng của shop nào chỉ làm chậm shop đó.**
+3. **Việc chạy hàng chục giây không nằm trong lúc khách chờ và không chiếm kết nối của web.**
+
+Thiết kế này KHÔNG làm từng màn nhanh hơn. Màn tự nó chậm (danh sách Đơn hàng, báo cáo tài chính, Quảng cáo Shopee…) vẫn chậm với chính shop đó cho tới khi sửa theo bảng điểm (việc 2 ở mục 10.16).
+
+## 2. Hiện trạng đã kiểm (26/12, 13:25–14:10)
+
+| Điều | Số | Nguồn |
+|---|---|---|
+| Web có một bể kết nối dùng chung cho khách, webhook, báo cáo | 5 kết nối, chờ tối đa 30 giây; giao dịch chờ tối đa 2 giây | đọc mã `lib/prisma.ts`, `lib/db-url.ts` |
+| Rào request nặng | chỉ gắn một đường dẫn (`finance.ts`, `apply-search`); không có trần theo shop | đọc mã `lib/request-ledger.ts` |
+| Webhook ba sàn ghi `webhook_events` + xếp việc trong một giao dịch trên bể chung | `services/webhook-inbox.ts` (`recordOrderEvent`, `recordAuthEvent`) | đọc mã |
+| Câu ghi `webhook_events` | 7,66 triệu lượt, trung bình 2,2 ms, chậm nhất 2,1 giây | `pg_stat_statements` |
+| Nhịp webhook 11:00–14:10 thứ Bảy | 37.738 sự kiện (3,5 / giây); giây đông nhất 126; 413 giây có từ 10 sự kiện; 161 giây có từ 20 | đếm `webhook_events` theo giây |
+| Kết nối qua bộ gộp Supabase (Session pooler, mỗi kết nối của máy khách giữ một kết nối Postgres) | đang dùng 14 (2 đang chạy lúc đo) | `pg_stat_activity` |
+| Chia 14 kết nối | web 6 (Prisma 5 + hàng đợi 1), worker 8 (Prisma 5 + hàng đợi 2 + 1 kết nối nghe) | suy từ mã + số đếm; chưa đọc biến trên Render |
+| Trần của bộ gộp | ô "Connection pool size" đang là 30 (mặc định của máy Small là 15); tối đa 400 máy khách | trang Database Settings của Supabase, đọc một lần |
+| Trần của Postgres | `max_connections` 90, tổng đang mở ~24; `shared_buffers` 512 MB, `work_mem` 5 MB | SQL |
+| Lượt chậm hôm nay "tự nó chậm" (chạy khi có tối đa một request khác) | 266 / 691 lượt ở 14 đường dẫn chậm nhất (38 %) | log web tới 13:28 |
+| Lỗi hết kết nối (`P2028`) | 800–1.200 / ngày thường; ~90 % là webhook (đo 18/12) | mục 10.16, 10.12 |
+
+Phần còn lại của lượt chậm (62 %) là chậm khi chạy chung với request khác. Đó là phần thiết kế này nhắm tới; em chưa tách được bao nhiêu trong đó sẽ hết.
+
+## 3. Cách làm
+
+Ba lớp, mỗi lớp giữ một cam kết:
+
+| Cam kết | Lớp | Cơ chế |
+|---|---|---|
+| 1 | **Làn webhook** | Một bể kết nối riêng, nhỏ, chỉ đường nhận webhook dùng. Báo cáo có chiếm hết bể chính thì webhook vẫn có chỗ. |
+| 2 | **Cổng công bằng theo shop** | Ngay sau bước đăng nhập: mỗi shop chỉ được chạy cùng lúc một số request nặng; cả tiến trình cũng có trần. Vượt trần thì request của CHÍNH shop đó xếp hàng, shop khác đi tiếp. |
+| 2 (lưới cuối) | **Làn nhẹ** | Bể riêng cho các câu kiểm đăng nhập / gói / đếm thông báo. Chỉ làm nếu sau hai lớp trên bảng điểm còn cho thấy cần. |
+| 3 | **Việc nặng rời request** | Nút "Áp giá vốn cho đơn cũ" và lượt đồng bộ trong quét mã tra đơn chuyển sang chạy nền, có tiến độ. |
+
+Vì sao trần và hàng chờ đặt trong bộ nhớ của tiến trình web mà không trái nguyên tắc 5 của mô hình lớn (không giữ trạng thái trong RAM): thứ cần bảo vệ là bể kết nối, và bể kết nối là của từng tiến trình. Chạy nhiều máy web thì mỗi máy có bể riêng và cổng riêng, không cần đồng bộ với nhau. Đây là van an toàn, không phải khóa nghiệp vụ; mất khi khởi động lại là vô hại.
+
+## 4. Ngân sách kết nối
+
+| Bể | Hiện tại | Sau thiết kế |
+|---|---|---|
+| Web, bể chính | 5 | 5 (không đổi) |
+| Web, làn webhook | — | 3 |
+| Web, làn nhẹ (nếu làm lát 3) | — | 2 |
+| Web, hàng đợi | 1 | 1 |
+| Worker (Prisma + hàng đợi + nghe) | 8 | 8 (không đổi) |
+| **Tổng** | **14** | **17, hoặc 19 nếu có làn nhẹ** |
+
+Trần bộ gộp đang 30, trần Postgres 90: còn chỗ, không phải đổi cài đặt Supabase, không nâng máy. Rủi ro phải đo: mỗi kết nối thêm là một tiến trình Postgres giữ bộ nhớ, trong khi máy database 2 GB đã dùng một ít swap. Hai làn mới chỉ chạy vài dạng câu nên phần bộ nhớ giữ cho câu lệnh nhỏ; vẫn phải nhìn biểu đồ bộ nhớ Supabase trước / sau khi bật, và mỗi làn có công tắc tắt.
+
+Không tăng bể chính: lúc nghẽn nặng nhất (13:19) đĩa database đã chạm trần, thêm câu chạy song song chỉ làm tệ hơn.
+
+## 5. Các lát
+
+Luật chung: mỗi lát một công tắc bằng biến môi trường, mặc định TẮT, đường lui là xóa biến. Đẩy mã ngoài giờ bán. Em không tự đặt biến trên Render; từng lần đều hỏi anh.
+
+### Lát 0 — Bảng điểm tự động
+
+Lát đầu vì mọi lát sau nghiệm thu bằng nó. Hiện em đếm tay từ log và log chỉ giữ 7 ngày.
+
+- **Làm gì:** web đếm theo giờ: tổng request, request từ 5 giây, lỗi hết kết nối (`P2028` + `P2024`), webhook bị trả 500, và các số của cổng (lát 2). Mỗi phút cộng dồn vào một bảng nhỏ `request_hourly_stats` (khóa: giờ + mã máy). Trang HQ Sức khỏe thêm một thẻ 14 ngày, có vạch đích.
+- **Đổi database:** một bảng mới, bật RLS. Em trình câu SQL trước khi chạy.
+- **Chấp nhận:** tiến trình chết thì mất tối đa một phút số đếm.
+- **Nghiệm thu:** số một ngày trên thẻ khớp số em đếm tay từ log cùng ngày, lệch dưới 2 %.
+
+### Lát 1 — Làn webhook
+
+- **Làm gì:** `lib/prisma.ts` thêm `prismaIngest`, một `PrismaClient` riêng với `connection_limit = INGEST_DB_POOL`. `recordOrderEvent` và `recordAuthEvent` mở giao dịch trên nó; việc xếp vào hàng đợi đã đi chung giao dịch (`enqueue(…, { tx })`) nên không phải sửa gì thêm. Chỉ tiến trình web mở bể này.
+- **Công tắc:** `INGEST_DB_POOL` trống hoặc 0 = dùng bể chính như hôm nay; đề xuất bật với 3.
+- **Vì sao 3:** giây đông nhất 126 sự kiện. Một giao dịch gồm bốn lượt đi về tới database, em ước 10–15 ms (chưa đo), tức một kết nối chạy được 70–100 giao dịch / giây. Ba kết nối xử lý hết đợt 126 trong khoảng nửa giây, dưới hạn chờ 2 giây. Hai kết nối cũng vừa nhưng sát.
+- **Phải kiểm trước khi code:** đo thời gian thật của một giao dịch webhook trên dev; đọc ba đường còn lại trong `routes/webhooks.ts` (payOS, Apple, MISA) xem có nên đi cùng làn.
+- **Test:** chiếm hết 5 kết nối bể chính bằng câu ngủ 3 giây, `recordOrderEvent` vẫn phải xong dưới 1 giây. Cùng test đó với công tắc tắt phải đỏ, để chắc test bắt được lỗi.
+- **Nghiệm thu:** dòng "Không ghi được vào hàng đợi bền" từ 800–1.200 / ngày xuống dưới 20 / ngày, ba ngày thường liên tiếp. Bộ nhớ database không tăng thấy rõ.
+- **Không hứa:** lúc đĩa database chạm trần, chính câu ghi có thể chậm (từng thấy 2,1 giây). Làn riêng cho webhook một kết nối, không cho database nhanh hơn.
+
+### Lát 2 — Cổng công bằng theo shop
+
+- **Làm gì:** một cổng nằm ngay sau bước xác thực trong `requireAuth` (một chỗ, mọi đường dẫn có đăng nhập đều đi qua). Mỗi đường dẫn thuộc một lớp, khai trong một tệp `config/request-lanes.ts`:
+  - **nhẹ** (không qua cổng): `auth/me`, `subscription/me`, đếm thông báo, danh sách gian, các luồng mở lâu.
+  - **nặng** (qua cổng): danh sách và tra cứu đơn, in phiếu hàng loạt, `finance/*`, `analytics`, `dashboard`, `quang-cao/*`, đơn hoàn, thuế, nối kho, giá vốn, và `admin/*` của HQ.
+  - còn lại là **thường**, không qua cổng.
+- **Luật của cổng:** một shop chạy cùng lúc tối đa `S` request nặng; cả tiến trình tối đa `G`; HQ tối đa 1. Vượt trần thì xếp hàng theo shop; khi có chỗ, shop đang chạy ít nhất được vào trước. Chờ quá `W` giây, hoặc hàng của shop dài quá `Q`, thì trả 503 `SERVER_BUSY` kèm `Retry-After` (mã và cách trả đã có sẵn). Khách ngắt kết nối thì trả chỗ ngay.
+- **Công tắc:** `REQUEST_GATE_MODE` trống = tắt · `shadow` = chỉ đếm "lượt này lẽ ra phải chờ", không giữ ai lại · `on`.
+- **Chạy bóng trước:** ít nhất ba ngày, có ngày thường. Mỗi 10 phút một dòng log và ghi vào bảng điểm: đỉnh request nặng cùng lúc của một shop và của cả tiến trình, số lượt vượt trần, số shop dính. Bóng không giữ ai lại nên không đo được thời gian chờ thật; nó chỉ cho biết trần nào chạm bao nhiêu lần.
+- **Test:** shop A bắn 20 request nặng, shop B bắn 1 thì B chạy ngay và A không bao giờ quá `S` cùng lúc; hết hạn chờ ra 503; ngắt kết nối trả chỗ; mọi tiền tố trong tệp lớp phải khớp một đường dẫn thật (không để mục chết).
+- **Nghiệm thu sau khi bật:** trong một phút có shop chạy việc nặng, shop khác không có `auth/me` hay `subscription/me` từ 5 giây; số 503 của cổng dưới 0,1 % request; request từ 5 giây cả ngày giảm so với tuần trước (em không đặt trước con số, xem mục 7).
+
+### Lát 3 — Làn nhẹ (có điều kiện)
+
+- **Điều kiện làm:** sau khi lát 1 + 2 bật đủ ba ngày, bảng điểm còn từ 20 lượt `auth/me` + `subscription/me` từ 5 giây mỗi ngày. Không còn thì bỏ lát này.
+- **Làm gì:** `prismaLight` (bể 2) cho đúng các câu của `requireAuth`, `requireChannel`, kiểm gói, đếm thông báo. Công tắc `LIGHT_DB_POOL`.
+- **Vì sao để có điều kiện:** cổng đếm request chứ không đếm kết nối, một request nặng bắn nhiều câu song song vẫn có thể giữ nhiều kết nối. Làn nhẹ là lưới chắc chắn cho trường hợp đó, nhưng tốn thêm 2 kết nối và phải sửa năm chỗ gọi; chưa có số thì chưa làm.
+
+### Lát 4 — Việc nặng rời request
+
+**4a. Nút "Áp giá vốn cho đơn cũ"** (hôm nay 72,8 giây, quét mọi dòng đơn của shop, đi kèm cú nghẽn nặng nhất ngày).
+
+- Bấm nút chỉ ghi một yêu cầu rồi trả lời ngay. Worker nhặt yêu cầu, chạy theo lô (từng gian, từng khoảng đơn), có nghỉ giữa các lô, mỗi lúc chỉ một shop. Trang Giá vốn hiện "đang áp, đã xong N dòng" và kết quả cuối như hiện nay.
+- Dùng mẫu "ghi mốc xin, worker nhặt" đang chạy ở kéo danh mục (`requestProductSyncNow`), không nhét việc dài vào pg-boss (bẫy đã ghi).
+- Chỉ đổi web và máy chủ, app không có nút này nên không cần OTA.
+- Phải kiểm trước khi code: cỡ lô và nhịp nghỉ đo trên dev với shop giả 300.000 đơn; kết quả phải khớp từng dòng với cách chạy một lượt hiện nay.
+- Đổi database: một bảng trạng thái nhỏ, trình SQL trước.
+
+**4b. Quét mã tra đơn bị trượt** (hôm nay 60–114 giây vì đồng bộ lần lượt mọi gian ngay trong request).
+
+- Chưa thiết kế được, vì chưa có số: bao nhiêu lượt "cứu quét" thật sự tìm ra đơn. Nếu phần lớn tìm ra thì rút ngắn chờ sẽ làm nhân viên kho quét hụt nhiều hơn; nếu phần lớn không ra (mã phân tuyến, tem hãng khác) thì khách đang chờ một phút vô ích.
+- Bước đầu chỉ thêm một dòng đo (trượt → đồng bộ → có ra đơn không, mất bao lâu), đọc số ba ngày rồi trình hai hướng: giới hạn thời gian chờ, hoặc xin worker kéo rồi hỏi lại database theo nhịp.
+
+Làm mới Dòng tiền và `sync-products` cũng gọi sàn ngay trong request; hai việc này vào lớp nặng của cổng, còn đưa ra nền là việc của bảng điểm (việc 2).
+
+## 6. Số tự chọn và cách chốt
+
+Các số dưới đây là mặc định em tự chọn, không có nguồn ngoài. Số của cổng chỉ chốt sau khi có dữ liệu chạy bóng.
+
+| Số | Đề xuất | Căn cứ |
+|---|---|---|
+| Làn webhook | 3 kết nối | mục lát 1 |
+| `S`, request nặng cùng lúc mỗi shop | 2 | app mở lạnh bắn 13 request (đo 18/12), khoảng một nửa là nặng; khi máy khỏe mỗi lượt dưới 1 giây nên hàng 6–8 lượt hết trong ~4 giây |
+| `G`, request nặng cùng lúc cả tiến trình | 6 | bể chính 5; phần lớn request nặng chạy từng câu một |
+| HQ | 1 | trang HQ 7–21 giây mỗi lượt, hai lần mở trùng hai cú nghẽn 26/12 |
+| `W`, chờ tối đa | 25 giây | bằng hạn chờ đã dùng cho phát hành hóa đơn đơn lẻ (dưới mức trình duyệt cắt); hôm nay request đang chờ tới 54 giây |
+| `Q`, hàng chờ tối đa mỗi shop | 30 | hai thiết bị cùng mở app lạnh là 26 request |
+
+Cách chốt `S` và `G`: chọn mức mà trong giờ máy khỏe dưới 1 % request nặng chạm trần.
+
+## 7. Giới hạn, nói trước
+
+- **Không chữa được lúc đĩa database chạm trần.** Việc của worker và câu nặng của chính shop vẫn tranh đĩa với mọi người. Giảm đọc đĩa là việc 2 và bản vá giá vốn theo mã (đổi `keyed` 28/12).
+- **Request tự nó chậm vẫn chậm với chủ của nó**: 38 % lượt chậm hôm nay thuộc loại này.
+- **Shop bị xếp hàng sẽ thấy app của mình tải lần lượt** khi chính họ bắn nhiều request nặng. Đây là chủ ý: người gây tải chờ, không phải người khác.
+- **Kỳ vọng:** lỗi hết kết nối về gần đích sau lát 1 (dựa trên số 18/12: ~90 % là webhook). Request từ 5 giây giảm một phần sau lát 2; em không đưa con số vì chưa tách được. Cả hai chỉ coi là đạt khi bảng điểm cho thấy.
+
+## 8. Cố ý không làm
+
+- Tăng bể chính, nâng máy database, nâng máy Render.
+- Gộp lượt gọi trùng ở máy chủ (chưa có số, đã ghi là chưa làm).
+- Đổi sang Transaction pooler (đụng cách Prisma giữ câu lệnh, rủi ro lớn hơn lợi).
+- Sửa từng màn chậm: làm sau, theo thứ tự bảng điểm.
+
+## 9. Anh cần chốt
+
+1. Thứ tự lát 0 → 1 → 2 → (3) → 4a, 4b đo song song.
+2. Lát 0: thêm một bảng nhỏ và một thẻ trên HQ Sức khỏe.
+3. Lát 1: thêm 3 kết nối cho làn webhook (tổng 14 → 17 trên trần 30).
+4. Lát 2: HQ chỉ chạy một request nặng mỗi lúc, tức trang HQ mở lần lượt từng phần khi bận.
+5. Lát 4a: nút "Áp giá vốn cho đơn cũ" đổi thành chạy nền có tiến độ.
+
+## 10. Ước lượng công
+
+Ước của em, chưa có căn cứ đo: lát 0 một buổi; lát 1 một buổi rồi ba ngày đo; lát 2 hai ngày code rồi ít nhất ba ngày chạy bóng; lát 4a hai ngày; dòng đo của 4b một giờ.
+
+## 11. Đã làm: lát 0 + lát 1 (26/12/2026 ~14:12–14:41 code + test; commit 15:21; đẩy theo lịch 23:05 26/12 — anh: "Duyệt, làm đi", "Đẩy sau 23:00")
+
+### 11.1. Mã
+
+| Tệp | Thay đổi |
+|---|---|
+| `backend/prisma/migrations/20261226150000_request_hourly_stats/` + model `RequestHourlyStat` | Bảng `request_hourly_stats`, khóa (giờ, mã máy), bật RLS. Bảng mới rỗng, tạo không khóa gì |
+| `backend/src/lib/request-scoreboard.ts` (mới) | Bộ đếm theo giờ trong tiến trình web, không chạm database |
+| `backend/src/services/request-scoreboard-store.ts` (mới) | Mỗi phút cộng dồn xuống bảng (một câu); đọc theo ngày giờ Việt Nam; tự xóa dòng quá 90 ngày |
+| `request-ledger.ts`, `routes/webhooks.ts`, `app.ts`, `middleware/auth.ts`, `index.ts` | Các điểm móc: request xong · webhook ba sàn bị trả 500 · lỗi lọt tới bộ xử lý lỗi chung · chốt đăng nhập gặp database bận · bật nhịp ghi ở tiến trình web |
+| `routes/admin-health.ts` | `GET /api/admin/health/scoreboard?days=14` (quyền `hq.health`) |
+| `frontend/src/components/admin/request-scoreboard-card.tsx` (mới) + trang HQ Sức khỏe | Thẻ "Bảng điểm tốc độ", nằm trên thẻ "Câu lệnh đọc đĩa nhiều nhất" |
+| `backend/src/lib/db-url.ts`, `lib/prisma.ts` | `ingestPoolSize`, `laneDatabaseUrl`, `prismaIngest`, `ingestLaneEnabled` |
+| `backend/src/services/webhook-inbox.ts` | Hai giao dịch nhận sự kiện (`recordOrderEvent`, `recordAuthEvent`) mở trên `prismaIngest` |
+
+Công tắc lát 1: `INGEST_DB_POOL` trên dịch vụ web. Không đặt = webhook dùng bể chính như hôm nay; lúc khởi động web in một dòng `[DB] Làn webhook BẬT / tắt`. Lát 0 không có công tắc (chỉ đếm và ghi một câu mỗi phút).
+
+### 11.2. Khác bản thiết kế
+
+1. **Lỗi hết kết nối đếm ở chỗ bắt lỗi**, không ở gốc Prisma: ba đường webhook của sàn, bộ xử lý lỗi chung, chốt đăng nhập. Lỗi bị một route tự nuốt rồi ghi log riêng sẽ không vào số đếm. Bước nghiệm thu "lệch dưới 2 % so với đếm tay" sẽ cho biết có sót không.
+2. **Bảng chưa có cột của cổng** (lát 2); thêm khi làm lát 2.
+3. **Thẻ chỉ đọc tới "bây giờ"**, ngày hôm nay còn trong đích thì ghi "Đang đo" chứ không ghi "Đạt".
+4. **payOS, Apple, MISA để nguyên bể chính.** payOS và Apple xử lý nghiệp vụ ngay trong request (không phải ghi rồi xếp việc), không chuyển làn bằng một dòng được. MISA ghi một dòng rồi xếp việc nhưng lượng rất nhỏ.
+5. **Chưa đo thời gian một giao dịch webhook** như mục lát 1 đã hẹn: database ở máy không đại diện cho độ trễ production. Cỡ làn 3 vẫn là ước; số thật đọc từ bảng điểm sau khi bật.
+
+### 11.3. Đã kiểm
+
+- **Ca chính của lát 1** (`webhook-ingest-lane-db.test.ts`, trên database dev): chiếm hết bể chính bằng câu ngủ 4 giây; một giao dịch trên bể chính thất bại `P2028` sau 2 giây, cùng lúc `recordOrderEvent` vẫn ghi `webhook_events` + xếp việc dưới 1,5 giây. Trả `webhook-inbox.ts` về bể chính thì chính test này đỏ với đúng câu lỗi của production ("Unable to start a transaction in the given time"); đã trả mã lại như cũ.
+- **Bộ đếm và bảng:** 5 ca thuần + 3 ca trên database (hai lượt ghi cộng dồn, hai máy cộng lại, tách ngày theo giờ Việt Nam, database lỗi lúc ghi thì giữ số cho lượt sau, không cộng số của tương lai); `db-url` thêm 4 ca (đè `connection_limit` đặt tay trong chuỗi).
+- **Nhóm liên quan trực tiếp** (bảng điểm, làn, webhook ba sàn qua app thật, đăng nhập, sổ request, hai rào cấu trúc): 11 tệp, 107 ca đạt.
+- **Bộ test đầy đủ:** 4.539 đạt, 8 trượt. Tám ca trượt là tám ca đỏ sẵn ở 5 tệp đã ghi ngày 23/12 (`ads-rows-ledger-db` 2, `channel-delete-db` 3, `order-ledger-db` 1, `realized-pnl-ledger-db` 1, `label-template-http-db` 1); đã chạy lại riêng 5 tệp để đối chiếu.
+- `tsc` máy chủ + web sạch, `npm run build` máy chủ đạt, `next build` web đạt (chạy lại sau lần chỉnh ghim cột), eslint sạch.
+- **Chạy thật ở máy:** đường dẫn trả đúng số, thiếu token trả 401; sau một phút bộ đếm thật ghi một dòng xuống bảng.
+- **Nhìn thẻ ở máy** với 14 ngày dữ liệu gieo (có ngày đạt, chưa đạt, hôm nay, ngày đo 9 giờ, số bảy chữ số): 1280 / 1440 / 1700 bản sáng, 1280 bản tối, 375 bản tối. Màn hẹp bảng cuộn ngang trong thẻ, cột Ngày đứng im, trang không tràn.
+
+### 11.4. Chưa
+
+- Đã commit 15:21 26/12, CHƯA đẩy: lịch tự động 23:05 26/12 sẽ đẩy (chỉ đẩy trong khung 23:00–06:00, và chỉ khi các commit chờ đẩy là commit này + commit ghi chép). Bảng chưa có trên production, biến chưa đặt.
+- Chưa xem thẻ trên production; chưa đối chiếu số của thẻ với số đếm tay từ log.
+- Dữ liệu gieo để soi màn (mã máy `seed-local`) đã xóa khỏi database dev; hai máy chủ local đã tắt.
+
+### 11.5. Trình tự lên production (chờ anh)
+
+1. Lịch tự động 23:05 26/12 đẩy commit của hai lát. Migration tự áp lúc deploy (tạo một bảng rỗng).
+2. Sau deploy: `/health` báo bản mới, log có dòng `[DB] Làn webhook tắt`, thẻ HQ có số sau một phút.
+3. Anh nói rõ thì đặt `INGEST_DB_POOL=3` trên dịch vụ web (web khởi động lại khoảng nửa phút). Nhìn biểu đồ bộ nhớ database trước và sau.
+4. Ba ngày thường liên tiếp: đọc thẻ, đối chiếu một ngày với đếm tay.

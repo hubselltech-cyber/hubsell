@@ -70,3 +70,39 @@ export function resolveDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string
     statementCacheSize: normalizeNonNegativeInt(env.DB_STATEMENT_CACHE_SIZE),
   });
 }
+
+// ============================================================
+// LÀN KẾT NỐI RIÊNG (26/12/2026, lát 1 của docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md).
+//
+// Web có MỘT bể kết nối cho khách, báo cáo và webhook của sàn. Vài báo cáo dài chiếm hết bể là webhook
+// không mở nổi giao dịch trong 2 giây (P2028) và bị trả 500 — 800–1.200 lượt mỗi ngày (đo 20–25/12/2026).
+// Một làn = một PrismaClient thứ hai, cùng database, bể riêng nhỏ; việc của làn nào chỉ chờ việc của làn đó.
+// ============================================================
+
+/** Trần số kết nối của một làn. Bộ gộp Supabase đang cho 30 kết nối cho cả web + worker (đo 26/12/2026: dùng 14). */
+export const MAX_LANE_POOL = 10;
+
+/** Số kết nối của làn webhook theo INGEST_DB_POOL. 0 = không tách làn (webhook dùng bể chính như trước). */
+export function ingestPoolSize(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.INGEST_DB_POOL);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_LANE_POOL ? n : 0;
+}
+
+/**
+ * Chuỗi kết nối của một làn: như bể chính nhưng `connection_limit = limit`. Khác withPoolParams ở chỗ
+ * ĐÈ con số có sẵn trong chuỗi — DATABASE_URL trên máy chủ có thể đã mang connection_limit của bể chính,
+ * giữ nguyên thì làn sẽ to bằng bể chính.
+ */
+export function laneDatabaseUrl(limit: number, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const base = resolveDatabaseUrl(env);
+  if (!base) return base;
+  let parsed: URL;
+  try {
+    parsed = new URL(base);
+  } catch {
+    return base;
+  }
+  if (!/^postgres(ql)?:$/.test(parsed.protocol)) return base;
+  parsed.searchParams.set("connection_limit", String(limit));
+  return parsed.toString();
+}

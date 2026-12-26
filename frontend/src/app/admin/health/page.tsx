@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { AdminError, AdminPageHeader, StatCard, formatCount, useAdminPage } from "@/components/admin/shared";
 import { PackStorageCard } from "@/components/admin/pack-storage-card";
 import { DbStatementCard } from "@/components/admin/db-statement-card";
+import { RequestScoreboardCard } from "@/components/admin/request-scoreboard-card";
 
 /**
  * HQ → SỨC KHỎE (docs/HQ-SUC-KHOE.md, 12/09/2026)
@@ -403,6 +404,9 @@ export default function AdminHealthPage() {
                 )}
               </div>
             </div>
+
+            {/* ---- Bảng điểm tốc độ (lát 0 chặn lây, 26/12/2026): lỗi hết kết nối + yêu cầu chậm theo ngày ---- */}
+            <RequestScoreboardCard />
 
             {/* ---- Câu lệnh đọc đĩa nhiều nhất (lát 4.0, 11/12/2026) — bảng rộng nên nằm trọn bề ngang, dưới cùng ---- */}
             <DbStatementCard />

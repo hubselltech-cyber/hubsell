@@ -40,6 +40,7 @@ import { handlePayosWebhook } from "../services/gateway-checkout";
 import { AppleIapError, handleAppleNotification } from "../services/apple-iap";
 import { AppleVerifyError } from "../integrations/apple-iap/verifier";
 import { isQueueReady } from "../lib/queue";
+import { noteWebhookRejected } from "../lib/request-scoreboard";
 import { recordAuthEvent, recordOrderEvent } from "../services/webhook-inbox";
 
 const router = Router();
@@ -354,6 +355,7 @@ router.post("/tiktok", async (req: Request & { rawBody?: Buffer }, res) => {
           });
     res.status(200).json({ ok: true, type: payload.type, queued: r.queued, duplicate: r.duplicate });
   } catch (err) {
+    noteWebhookRejected(err);
     console.error("[Webhook TikTok] Không ghi được vào hàng đợi bền:", err);
     res.status(500).json({ error: "Không ghi nhận được sự kiện, hãy gửi lại" });
   }
@@ -448,6 +450,7 @@ router.post("/shopee", async (req: Request & { rawBody?: Buffer }, res) => {
       : await recordAuthEvent({ source: "SHOPEE", eventType: String(code), shopId, rawBody: raw, payload });
     res.status(200).json({ ok: true, code, queued: r.queued, duplicate: r.duplicate });
   } catch (err) {
+    noteWebhookRejected(err);
     console.error("[Webhook Shopee] Không ghi được vào hàng đợi bền:", err);
     res.status(500).json({ error: "Không ghi nhận được sự kiện, hãy gửi lại" });
   }
@@ -519,6 +522,7 @@ router.post("/lazada", async (req: Request & { rawBody?: Buffer }, res) => {
         `${r.duplicate ? "gửi trùng, bỏ qua" : r.queued ? "việc mới" : "gộp vào việc đang chờ"} (${Date.now() - started} ms)`
     );
   } catch (err) {
+    noteWebhookRejected(err);
     console.error(`[Webhook Lazada] Không ghi được đơn ${orderId} vào hàng đợi:`, err);
     res.status(500).json({ error: "Không ghi nhận được sự kiện, hãy gửi lại" });
   }

@@ -907,6 +907,83 @@ Sáu nhóm, khoảng 40 điểm: đồng bộ đơn 3 sàn và webhook; đối s
 | Gian + trạng thái giao + ngày tạo | (gian, trạng thái giao, ngày tạo) |
 | Theo ngày giao, ngày quyết toán | chỉ mục chứa từng cột ngày |
 | Quét mã vận đơn ở kho | (gian, mã vận đơn), (gian, mã vận đơn hoàn) |
+### 10.15. Anh thấy cả app và web chậm — đo 26/12/2026 13:25–13:30 (chỉ đọc, chưa sửa gì)
+
+Khung đo: log web Render 00:00–13:28 26/12, `db_statement_samples` theo giờ, `pg_stat_statements` chênh từ 13:04, biểu đồ Render + Supabase.
+
+**Kết luận: máy chủ không sập, không phải do bản Flash Sale 12:14. Chậm theo từng cú đứng cả app 1–2 phút.** `/health` lúc đo 0,17–0,35 giây; CPU web dưới ~20 %, RAM ~55 %. Hôm nay tới 13:28: 821 request ≥ 5 giây (41 cái bị trần log gộp), 39 shop; 540 dòng `P2028`.
+
+| Giờ | `P2028` | Request ≥ 5 giây | Đọc đĩa 26/12 (25/12) | Phút database 26/12 (25/12) |
+|---|---|---|---|---|
+| 08h | 129 | 202 | 50,9 GB (29,6) | 56 (36) |
+| 09h | 74 | 107 | 53,7 GB (27,3) | 57 (37) |
+| 10h | 92 | 131 | 39,5 GB (34,0) | 53 (46) |
+| 11h | 30 | 43 | 30,2 GB (35,4) | 41 (51) |
+| 12h (deploy 12:14) | 25 | 43 | 33,7 GB (33,0) | 42 (45) |
+| 13h (tới 13:28) | 180 | 197 | chưa có mẫu | — |
+
+Tổng 00–12h: 371 GB (25/12: 297; 24/12: 361) → nặng hơn hôm qua, ngang hôm kia.
+
+- **Cú 13:19–13:20 (nặng nhất, 141 `P2028` hai phút):** shop `…v30str` lưu giá vốn ~12 lượt từ 13:15 (mỗi lượt quét cả gian), rồi 13:18:31 bấm "Áp giá vốn cho đơn cũ" (`POST /api/finance/cost-prices/backfill-orders`, 72,8 giây) + `sync-products` 14,8 giây. Read IOPS chạm trần ~3.200, IOwait ~70 %. Từ 13:19:06 request của mọi shop bắt đầu xếp hàng, kể cả `auth/me` 49 giây; việc này xong 13:19:44 thì các request kia xong dồn 13:19:49–13:20:07. Trùng giờ rất khớp nhưng chưa có số đọc đĩa riêng của câu này (không còn trong `pg_stat_statements`).
+- **Cú 08:43–08:44 (106 `P2028`):** app của shop `…pbgsst` gọi lại cùng bộ request bốn đợt trong ~10 giây (08:43:37 · 38 · 41 · 46), cùng lúc trang HQ (`admin/stats`, `admin/users`) và màn Quảng cáo TikTok của `…in8j01`. Chưa chứng minh cái nào mở đầu; chưa rõ vì sao app gọi bốn đợt.
+- **Cú 10:21 và 10:28–10:29:** một shop mở app (~10 request cùng giây) là đủ làm hàng xếp dài. Không thấy câu giá vốn.
+- **Giá vốn = 28,4 GB đọc đĩa riêng 08–09h** (34 lượt; `…fd3emw` lưu từng món) trên phần tăng 47,7 GB so với cùng hai giờ hôm qua.
+- **Trang HQ của mình cũng nặng:** `admin/users` 7–21 giây, `admin/investor-report` 16–21 giây, `admin/stats` 9–11 giây; có mở lúc 08:42–08:44 và 13:14–13:15, trùng hai cú. Mới là trùng giờ.
+- `GET /api/orders/lookup` vẫn 60–114 giây khi trượt mã (`…wtiicf`, `…o30wnl`), như 10.14 (b), chưa tra.
+- Máy web chết một lần 17:56 25/12 (Render ghi "Instance failed"), tự lên lại; chưa tra gốc.
+
+**Vì sao một shop làm chậm mọi shop:** web chỉ có 5 kết nối database dùng chung cho khách, webhook và báo cáo (mặc định trong mã; biến trên Render chưa đọc). Vài câu dài là hết chỗ. Tăng số kết nối không chữa được lúc 13:19 vì đĩa đã chạm trần.
+
+**Chạy bóng giá vốn:** các dòng nhìn được từ 09:25 tới 13:18 đều KHỚP (32 lượt mới; 90 lượt trước đó cũng KHỚP). ⚠️ Khi đổi `keyed`, nút "Áp giá vốn cho đơn cũ" (`backfillOwnerCostPrices`) VẪN quét cả shop — cố ý ngoài phạm vi ở bản thiết kế 9, nay có bằng chứng nó đi kèm cú nghẽn nặng nhất ngày.
+
+**Đề xuất, chờ anh:** (1) trình thiết kế tách làn kết nối: webhook + request nhẹ không xếp chung hàng với báo cáo / việc nặng (là (3) của 10.12), kèm đưa nút "Áp giá vốn cho đơn cũ" ra khỏi hàng của khách; (2) giữ mốc 28/12 cho `keyed` vì đường sản phẩm kho mới 3 lượt, chưa lượt nào có dòng vá.
+
+---
+
+### 10.16. Anh hỏi: "sao lúc nào cũng nói sửa gốc mà kết quả vẫn chậm, đã có mô hình lớn mà vẫn không triệt để" — rà lại 26/12/2026 ~13:35–13:53 (chỉ đọc, chưa sửa gì)
+
+Khung đo: log web Render từng ngày 20–25/12 (mỗi ngày một khoảng 00:00–24:00 giờ Việt Nam, đếm theo mã dòng), đọc lại mục 4–7 + 10 của tệp này, kiểm mã.
+
+**Bảng điểm (đích đặt 11/12: `P2028` < 20 / ngày, request ≥ 5 giây < 30 / giờ cao điểm):**
+
+| Ngày | `P2028` | Request ≥ 5 giây (kể cả dòng bị trần gộp) | Shop có request chậm |
+|---|---|---|---|
+| 19/11 | 5–15 | — | — |
+| 11/12 | 533 | — | — |
+| 14/12 | ≈ 2.135 | 2.760 | — |
+| 17/12 | ≈ 2.250 | 2.593 | — |
+| 20/12 (Chủ nhật) | 144 | 711 | 43 |
+| 21/12 | 781 | 1.606 | 60 |
+| 22/12 | 1.223 | 1.510 | 55 |
+| 23/12 | ≥ 4.273 (mới đếm từ 09:24) | ≥ 3.599 | 72 |
+| 24/12 | 1.031 | 1.760 | 52 |
+| 25/12 | 961 | 1.522 | 52 |
+| 26/12 (thứ Bảy, tới 13:28) | 540 | 862 | 39 |
+
+Ngày thường hiện ~800–1.200 `P2028` và ~1.500–1.750 request chậm: giảm khoảng một nửa so với 14–17/12, nhưng vẫn gấp 40–60 lần đích. Chưa lần nào đạt đích.
+
+**(a) Mỗi lần "sửa gốc" là sửa gốc của MỘT câu lệnh, không phải gốc của việc chậm.** Từng lần đều đúng ở chỗ nó sửa (màn Sửa sản phẩm 1.285 ms → 3 ms; đếm đơn hoàn 232 ms → 1,3 ms; HQ Sức khỏe 315 s → 0,86 s; bảng hàng đợi). Nhưng em chọn việc theo chỗ khách vừa kêu, không theo bảng điểm. Nhóm đường dẫn chậm nhiều lượt nhất giống nhau suốt 20–26/12 và chưa cái nào được sửa thiết kế: danh sách Đơn hàng (143–426 lượt / ngày), làm mới Dòng tiền (217–294; phần lớn từ app, chạy ngầm), báo cáo tài chính (80–298), Quảng cáo Shopee (67–116), quét mã tra đơn (48–217, giữa 64 giây). Từng cái đang nằm trong ghi chép với chữ "chờ anh gọi" / "chưa tra" / "đo đêm".
+
+**(b) Thứ làm một shop nặng thành mọi shop chậm chưa bao giờ được sửa.** Web có một bể 5 kết nối dùng chung (một `PrismaClient`, `lib/prisma.ts`); rào request nặng `heavyRouteGuard` chỉ gắn đúng một đường dẫn (`finance.ts`, `apply-search`); không có trần theo shop. Em đã ghi chẩn đoán "bể 5 kết nối" ở 19/11, 04/12, 11/12, 15/12, 18/12 và 26/12 nhưng chỉ đưa nó thành đề xuất thứ ba ngày 18/12 rồi để "chờ anh gọi", chưa từng trình bản thiết kế. Đây là thiếu sót của em.
+
+**(c) Mô hình lớn (29/09) không nhắm vào chuyện này.** Sáu khuôn lỗi ở mục 4 là về số sai, trần im lặng, trạng thái trong RAM, vòng for của worker; tám nguyên tắc ở mục 5 không có nguyên tắc nào cho đường request của khách. GĐ 0–3 đã làm xong phần đó và có kết quả (báo cáo khớp sổ, webhook bền, mốc nước). Phần của mô hình có liên quan tới tốc độ thì chưa xong: tiêu chí GĐ 1 "báo cáo tháng shop 300.000 đơn dưới 2 giây" chưa từng đo; ý cuối mục 6.2 "việc chạy trong request chuyển thành việc nền" mới làm một phần (còn: Áp giá vốn cho đơn cũ, đồng bộ trong quét mã tra đơn, làm mới Dòng tiền, `sync-products`); GĐ 4 mới có 4.0, 4.1, nửa 4.2, 4.4.
+
+**(d) Trong lúc bảng điểm chưa đạt, việc chính vẫn là tính năng mới.** Từ 11/12 có 92 commit mã; đếm theo tiêu đề khoảng 13 cái là chống chậm. Có tính năng thêm tải vào màn nóng: câu đếm số đơn theo hãng vận chuyển (19/12) sáng nay chiếm ~10 % thời gian database giờ 8h (335 / 3.360 giây). Dữ liệu cũng lớn dần: 7,06 GB (25/11) → 10,7 GB (11/12) → 13,4 GB (26/12) trên RAM database 2 GB, nên mỗi câu quét chưa sửa nặng thêm mỗi ngày dù mã không đổi.
+
+**(e) Đính chính báo cáo cũ:** mục 10.13 (c) em ghi đợt nghẽn sau deploy 23/12 dài ~9 phút (em ngừng nhìn lúc 13:58). Log cả ngày cho thấy chiều 23/12 lỗi kéo tới 17h: `P2028` theo giờ 13h 1.670 · 14h 792 · 15h 518 · 16h 600. Chưa tra gốc của ba giờ sau.
+
+**Đề xuất để triệt để, chờ anh:**
+
+1. **Chặn lây trước** (trình thiết kế rồi mới code): webhook có làn kết nối riêng; trần số request nặng cùng lúc cho mỗi shop và cho cả hệ thống; đưa nút "Áp giá vốn cho đơn cũ" và lượt đồng bộ trong quét mã ra hàng đợi nền. Phải tính ngân sách kết nối web + worker so với bộ gộp Supabase trước. Dấu hiệu đạt: `P2028` < 20 / ngày. Kỳ vọng dựa trên số 18/12 (~90 % `P2028` là webhook không giành được kết nối); chưa chứng minh cho tới khi đo.
+2. **Sửa theo bảng điểm, không theo chỗ vừa kêu:** danh sách Đơn hàng → báo cáo tài chính → Quảng cáo Shopee → quét mã tra đơn → làm mới Dòng tiền, từng cái có số trước / sau trên production; cùng với `keyed` ngày 28/12.
+3. **Bảng điểm tự động:** worker ghi `P2028` + request ≥ 5 giây mỗi ngày vào database, hiện trên HQ. Hiện em đếm tay và log chỉ giữ 7 ngày.
+
+**Anh 26/12: "Viết thiết kế đi" → bản thiết kế của việc 1 (kèm bảng điểm tự động làm lát đầu): `docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md`, viết xong 14:08 26/12, chưa code, chờ anh duyệt.**
+
+Luật em tự đặt: không gọi là "sửa gốc" khi bảng điểm chưa đổi; tính năng đụng màn nóng phải kèm số trước / sau. Không đề xuất nâng máy: xong 1 + 2 rồi đo ba đồng hồ theo luật anh chốt 31/10.
+
+---
+
 | Dòng hàng theo sản phẩm | (sản phẩm) |
 | Tìm gian theo mã shop của sàn khi nhận webhook | (sàn, mã shop sàn) |
 | Lấy việc webhook theo thứ tự | chỉ mục riêng phần cho việc đang chờ, theo ngày tạo |

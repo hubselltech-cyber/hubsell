@@ -6,6 +6,9 @@ import { createApp } from "./app";
 import { backfillInvoiceSecrets } from "./integrations/invoice/config-secrets";
 import { stopProductCatalogSync } from "./workers/product-catalog-sync";
 import { startMemoryWatch } from "./lib/memory-watch";
+import { startScoreboard } from "./services/request-scoreboard-store";
+import { ingestPoolSize } from "./lib/db-url";
+import { ingestLaneEnabled } from "./lib/prisma";
 import { startQueue, stopQueue } from "./lib/queue";
 import { checkSecretBoxAtBoot, secretBoxEnabled } from "./lib/secret-box";
 import { startNotificationSseBridge } from "./services/notifications";
@@ -134,6 +137,13 @@ function tuneKeepAlive(server: http.Server): void {
 
 function startWebServer(): void {
   const app = createApp();
+  // Bảng điểm tốc độ: mỗi phút cộng dồn số đếm request của tiến trình này vào database.
+  startScoreboard();
+  console.log(
+    ingestLaneEnabled
+      ? `[DB] Làn webhook BẬT: bể riêng ${ingestPoolSize()} kết nối (INGEST_DB_POOL)`
+      : "[DB] Làn webhook tắt: webhook dùng chung bể chính (đặt INGEST_DB_POOL để bật)"
+  );
   // Cầu SSE: worker ở tiến trình khác ghi thông báo vào DB → web đẩy tới trình
   // duyệt đang mở (vai "all" thì notify() đẩy thẳng, cầu chỉ là lưới an toàn).
   startNotificationSseBridge();

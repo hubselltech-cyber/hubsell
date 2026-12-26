@@ -8663,6 +8663,32 @@ export function fetchDbStatementReport(range: DbStatementRange, sort: DbStatemen
   return apiFetch<DbStatementReport>(`/api/admin/health/db-statements?range=${range}&sort=${sort}`);
 }
 
+/** Thẻ "Bảng điểm tốc độ" ở HQ Sức khỏe (lát 0, 26/12/2026): số theo ngày giờ Việt Nam, mới nhất trước. */
+export interface RequestScoreboardDay {
+  /** YYYY-MM-DD. */
+  day: string;
+  requests: number;
+  slowRequests: number;
+  /** Lỗi không lấy được kết nối database (P2028 + P2024). */
+  poolTimeouts: number;
+  webhookRejected: number;
+  /** Số yêu cầu chậm của giờ đông nhất trong ngày. */
+  peakHourSlow: number;
+  /** Số giờ có số đo (dưới 24 = ngày chưa đủ). */
+  hours: number;
+}
+
+export interface RequestScoreboardReport {
+  days: RequestScoreboardDay[];
+  targets: { poolTimeoutsPerDay: number; slowPerPeakHour: number };
+  slowMs: number;
+  today: string;
+}
+
+export function fetchRequestScoreboard(days = 14) {
+  return apiFetch<RequestScoreboardReport>(`/api/admin/health/scoreboard?days=${days}`);
+}
+
 export function markPlatformMilestone(key: string, done: boolean, note?: string) {
   return apiFetch<{ ok: true }>(`/api/admin/health/milestones/${encodeURIComponent(key)}/${done ? "done" : "undone"}`, {
     method: "POST",

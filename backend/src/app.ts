@@ -1,3 +1,4 @@
+import { notePoolTimeout } from "./lib/request-scoreboard";
 import { trackInFlight } from "./lib/request-ledger";
 import express from "express";
 import cors from "cors";
@@ -400,6 +401,7 @@ export function createApp() {
       res: express.Response,
       _next: express.NextFunction
     ) => {
+      notePoolTimeout(err);
       console.error("[Lỗi API]", err);
       res.status(500).json({ error: "Lỗi máy chủ nội bộ" });
     }

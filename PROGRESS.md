@@ -6,6 +6,14 @@
 
 ---
 
+## Phiên 26/12 (trưa, ghi 13:31) — Anh thấy app + web chậm: đã đo, chưa sửa gì
+
+- Không sập, không do bản Flash Sale 12:14. Chậm theo cú 1–2 phút (08:43, 10:21, 10:29, 13:19): việc nặng của một vài shop chiếm hết 5 kết nối database của web, mọi shop phải chờ. Cú nặng nhất 13:19 bắt đầu ngay sau khi một shop bấm "Áp giá vốn cho đơn cũ" (72,8 giây).
+- Số đo + chỗ chưa biết: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.15. ⏳ Anh chốt: trình thiết kế tách làn kết nối.
+- **Anh: "sao lúc nào cũng nói sửa gốc mà kết quả vẫn chậm … mô hình lớn mà vẫn không triệt để".** Rà lại tới 13:53 (chỉ đọc): bảng điểm từng ngày 20–26/12 + đối chiếu mô hình lớn ở mục 10.16. Tóm tắt: các lần sửa đúng ở từng câu nhưng em chọn theo chỗ khách kêu, không theo bảng điểm; thứ làm một shop nặng thành mọi shop chậm (bể 5 kết nối dùng chung, không trần theo shop) chẩn đoán sáu lần mà chưa trình thiết kế; mô hình lớn nhắm số đúng + việc nền, phần tốc độ của nó chưa xong. Đính chính: nghẽn 23/12 kéo tới 17h, không phải 9 phút. ⏳ Anh chốt thứ tự: chặn lây → sửa theo bảng điểm → bảng điểm tự động.
+- **Anh: "Viết thiết kế đi".** Viết xong 14:08: `docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md` (chưa code). Năm lát: 0 bảng điểm tự động · 1 làn kết nối riêng cho webhook (3 kết nối) · 2 cổng công bằng theo shop (chạy bóng trước) · 3 làn nhẹ, chỉ làm nếu số còn cho thấy cần · 4a nút "Áp giá vốn cho đơn cũ" chạy nền, 4b quét mã tra đơn đo trước. Đã đo để viết (chỉ đọc): bộ gộp Supabase đang đặt 30 kết nối, dùng 14; câu ghi webhook trung bình 2,2 ms; giây đông nhất 126 sự kiện. ⏳ Anh duyệt 5 điểm ở mục 9 của bản thiết kế. Còn một tab SQL Editor của Supabase em mở trên Chrome của anh không tự đóng được (câu chỉ đọc chưa lưu).
+- **Anh: "Duyệt, làm đi" → lát 0 + lát 1 đã code ở máy, xong 14:41; commit 15:21, anh: "Đẩy sau 23:00" → lịch tự động đẩy 23:05 26/12 (làn webhook vẫn TẮT tới khi anh cho đặt biến).** Lát 0: bảng `request_hourly_stats` (migration `20261226150000`, có RLS) + bộ đếm trong tiến trình web ghi mỗi phút + thẻ "Bảng điểm tốc độ" ở HQ Sức khỏe. Lát 1: `prismaIngest`, bể kết nối riêng cho hai giao dịch nhận webhook, bật bằng `INGEST_DB_POOL` (không đặt = như cũ). Đã kiểm: ca "bể chính kín chỗ, webhook vẫn ghi được" đạt và đỏ đúng lỗi production khi tắt làn; 107 ca nhóm liên quan đạt; bộ đầy đủ 4.539 đạt / 8 trượt = 8 ca đỏ sẵn ở 5 tệp cũ; `tsc` + build máy chủ + build web đạt; nhìn thẻ ở máy 1280–1700 sáng, tối, màn 375. Chưa: production, đối chiếu số thẻ với đếm tay. Dữ liệu gieo soi màn đã xóa, máy chủ local đã tắt. Chi tiết: bản thiết kế mục 11. ⏳ Sau khi lên production: đặt `INGEST_DB_POOL=3` cần anh nói rõ.
+
 ## Phiên 26/12 (sáng) — Flash Sale tự động: phần TikTok — LIVE `78e3b22d` 12:15 26/12/2026 (production vẫn chạy thử)
 
 Hiện trạng: `docs/FLASH-SALE-TU-DONG.md` mục 7c. Tham số từng lệnh TikTok: `docs/FLASH-SALE-TU-DONG-KHAO-SAT.md` mục 3.

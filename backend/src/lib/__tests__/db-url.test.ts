@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveDatabaseUrl, withPoolParams } from "../db-url";
+import { MAX_LANE_POOL, ingestPoolSize, laneDatabaseUrl, resolveDatabaseUrl, withPoolParams } from "../db-url";
 
 const BASE =
   "postgresql://postgres.abc:p%2Fw%2Ass@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require";
@@ -58,5 +58,36 @@ describe("withPoolParams", () => {
     expect(
       resolveDatabaseUrl({ DATABASE_URL: `${BASE}&statement_cache_size=7`, DB_STATEMENT_CACHE_SIZE: "20" })
     ).toContain("statement_cache_size=7");
+  });
+});
+
+describe("làn kết nối riêng (lát 1, docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md)", () => {
+  it("INGEST_DB_POOL: không đặt / 0 / sai / quá trần → 0 (không tách làn); số hợp lệ → đúng số đó", () => {
+    for (const off of [undefined, "", "0", "-1", "2.5", "abc", String(MAX_LANE_POOL + 1)]) {
+      expect(ingestPoolSize({ INGEST_DB_POOL: off })).toBe(0);
+    }
+    expect(ingestPoolSize({ INGEST_DB_POOL: "3" })).toBe(3);
+    expect(ingestPoolSize({ INGEST_DB_POOL: String(MAX_LANE_POOL) })).toBe(MAX_LANE_POOL);
+  });
+
+  it("chuỗi của làn: cùng database, connection_limit = cỡ làn, giữ pool_timeout + sslmode + mật khẩu", () => {
+    const out = laneDatabaseUrl(3, { DATABASE_URL: BASE })!;
+    expect(out).toContain("connection_limit=3");
+    expect(out).toContain("pool_timeout=30");
+    expect(out).toContain("sslmode=require");
+    expect(out).toContain("p%2Fw%2Ass");
+    expect(new URL(out).host).toBe(new URL(BASE).host);
+  });
+
+  it("ĐÈ connection_limit đặt tay trong chuỗi — không thì làn to bằng bể chính", () => {
+    const manual = `${BASE}&connection_limit=5&pool_timeout=30`;
+    expect(resolveDatabaseUrl({ DATABASE_URL: manual })).toContain("connection_limit=5");
+    const out = laneDatabaseUrl(3, { DATABASE_URL: manual, DB_CONNECTION_LIMIT: "8" })!;
+    expect(new URL(out).searchParams.getAll("connection_limit")).toEqual(["3"]);
+  });
+
+  it("không có DATABASE_URL hoặc chuỗi lạ → không tách làn được, trả nguyên", () => {
+    expect(laneDatabaseUrl(3, {})).toBeUndefined();
+    expect(laneDatabaseUrl(3, { DATABASE_URL: "file:./dev.db" })).toBe("file:./dev.db");
   });
 });

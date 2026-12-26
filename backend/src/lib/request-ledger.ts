@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import type { NextFunction, Request, Response } from "express";
 import { watchDuplicate } from "./duplicate-watch";
+import { noteRequestDone } from "./request-scoreboard";
 
 /**
  * SỔ REQUEST ĐANG CHẠY + RÀO ROUTE NẶNG (03/11/2026 — web Render 512 MB OOM 11 lần
@@ -206,12 +207,15 @@ export function shortQueryHash(url: string | undefined): string | undefined {
 function logFinishedRequest(row: InFlight, req: Request, res: Response): void {
   try {
     const end = process.memoryUsage.rss();
+    const durationMs = Date.now() - row.startedAt;
+    // Bảng điểm tốc độ (lib/request-scoreboard.ts): đếm MỌI request đã xong, không chỉ dòng được in.
+    if (!LONG_LIVED_PATHS.has(row.path)) noteRequestDone(durationMs);
     const line = formatFinishedRequest(
       {
         method: row.method,
         path: row.path,
         status: res.statusCode,
-        durationMs: Date.now() - row.startedAt,
+        durationMs,
         rssStartMb: Math.round(row.rssStart / MB),
         rssPeakMb: Math.round(Math.max(row.rssPeak, end) / MB),
         rssEndMb: Math.round(end / MB),

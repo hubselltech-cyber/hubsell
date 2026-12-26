@@ -30,7 +30,7 @@
 import crypto from "crypto";
 import { Prisma, WebhookJobStatus } from "@prisma/client";
 
-import { prisma } from "../lib/prisma";
+import { prisma, prismaIngest } from "../lib/prisma";
 import { enqueue, QUEUES, upsertQueued } from "../lib/queue";
 
 /** Sàn có sự kiện đơn đi qua hộp thư đến. Thêm sàn = thêm handler ở workers/event-queue.ts. */
@@ -100,7 +100,7 @@ export async function recordOrderEvent(input: RecordOrderEventInput): Promise<Re
     ...(input.trackingNo ? { trackingNo: input.trackingNo } : {}),
     eventType: input.eventType,
   };
-  return prisma.$transaction(async (tx) => {
+  return prismaIngest.$transaction(async (tx) => {
     // createMany + skipDuplicates thay cho create + bắt P2002: lỗi trùng khóa
     // bên trong giao dịch sẽ làm hỏng cả giao dịch.
     const inserted = await tx.webhookEvent.createMany({
@@ -151,7 +151,7 @@ export interface RecordAuthEventInput {
 export async function recordAuthEvent(input: RecordAuthEventInput): Promise<RecordOrderEventResult> {
   const bodyHash = crypto.createHash("sha256").update(input.rawBody).digest("hex");
   const eventId = crypto.randomUUID();
-  return prisma.$transaction(async (tx) => {
+  return prismaIngest.$transaction(async (tx) => {
     const inserted = await tx.webhookEvent.createMany({
       data: [
         {

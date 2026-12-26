@@ -449,3 +449,7 @@ cần quyền trên Supabase (role thường được phép); nếu bị chặn 
 - Từ 26/11 mọi shop cộng thẳng bộ đếm "đang giữ" vào cột Tồn kho, nên bộ đếm lệch là khách thấy Tồn kho sai. Dấu hiệu đọc hai dòng `maintenance_jobs` (`stock-committed-check`, `stock-committed-sweep`) theo khóa chính, không đụng bảng đơn.
 - ĐỎ: lần đối chiếu gần nhất có lệch cứng; đối chiếu quá 26 giờ chưa chạy (nhịp 24 giờ + 2 giờ dư) hoặc chưa từng chạy; `STOCK_COMMITTED_OFF=1` đang bật. VÀNG: quét bù lỗi 3 nhịp liền (cùng quy ước "lỗi ≥ 3 lượt" của các dấu hiệu khác). Ảnh chụp trước 26/11 không có trường này nên không vẽ dấu hiệu.
 - Khi đỏ: không tự sửa số; đọc log worker `[stock-committed]`; cần gấp thì đặt `STOCK_MODEL_FORCE=LEGACY` trên web để mọi shop về cách hiển thị cũ.
+
+## 26/12/2026 — Thẻ "Bảng điểm tốc độ" (lát 0 chặn lây; commit 15:21 26/12, lên production theo lịch đẩy 23:05 26/12)
+
+Thẻ mới, nằm trên thẻ "Câu lệnh đọc đĩa nhiều nhất": mỗi ngày (giờ Việt Nam, 14 ngày) một dòng gồm lỗi hết kết nối database (`P2028` + `P2024`), webhook bị trả 500, request từ 5 giây, số request chậm của giờ đông nhất, tổng request, tỷ lệ chậm, và nhãn Đạt / Chưa đạt / Đang đo theo đích đặt 11/12 (dưới 20 lỗi hết kết nối mỗi ngày, giờ đông nhất dưới 30 request chậm). Máy chủ web tự đếm và ghi mỗi phút vào `request_hourly_stats`; thẻ chỉ đọc. Thay cho việc đếm tay từ log Render. Chi tiết, đã kiểm / chưa kiểm: `docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md` mục 11.

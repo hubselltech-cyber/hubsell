@@ -23,6 +23,7 @@ import {
   type ReportRange,
   type ReportSort,
 } from "../services/db-statement-watch";
+import { readScoreboard } from "../services/request-scoreboard-store";
 
 const router = Router();
 
@@ -54,6 +55,19 @@ router.get("/health/db-statements", requirePlatformPermission("hq.health"), asyn
     const range = REPORT_RANGES.find((r) => r === req.query.range) ?? ("last" satisfies ReportRange);
     const sort = REPORT_SORTS.find((s) => s === req.query.sort) ?? ("read" satisfies ReportSort);
     res.json(await readStatementReport(range, sort));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/admin/health/scoreboard?days=14 — thẻ "Bảng điểm tốc độ" (26/12/2026, lát 0 của
+ * docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md): lỗi hết kết nối database + request từ 5 giây theo ngày.
+ */
+router.get("/health/scoreboard", requirePlatformPermission("hq.health"), async (req: AuthRequest, res, next) => {
+  try {
+    const days = Number(req.query.days);
+    res.json(await readScoreboard({ days: Number.isFinite(days) && days > 0 ? days : 14 }));
   } catch (err) {
     next(err);
   }
