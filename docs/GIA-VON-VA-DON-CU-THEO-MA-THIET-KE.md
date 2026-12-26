@@ -205,10 +205,10 @@ Hệ quả phải nói rõ: **cách quét (mặc định) cũng đổi hình câ
 
 ### 9.9. Kế hoạch chạy bóng → chạy thật (anh hỏi 26/12: "chạy bóng tới khi nào? Em đặt lịch đi để lên kế hoạch chạy thật")
 
-**Số đầu tiên — đọc 10:05–10:15 26/12, sau ~11 giờ chạy bóng (chỉ đọc):**
+**Số đầu tiên — đọc 10:03–10:06 26/12 (giờ máy), sau ~11 giờ chạy bóng (chỉ đọc):**
 
 - Log web lọc `Vá giá vốn bóng`, 23:17 25/12 → 09:25 26/12: 90 lượt, **90 KHỚP, 0 LỆCH, 0 LỖI**. 89 lượt "theo mã sàn" (46 lượt có vá dòng, 43 lượt 0 dòng), 1 lượt "theo sản phẩm kho" (0 dòng). Tổng 303 dòng đơn được vá, lượt lớn nhất 68 dòng.
-- `pg_stat_statements` lúc 10:13 (cộng dồn từ khi bản mới chạy), câu theo mã sàn:
+- `pg_stat_statements` lúc ~10:05 (cộng dồn từ khi bản mới chạy), câu theo mã sàn:
 
 | Câu | Lượt | Trung bình | Chậm nhất | Trang / lượt | Trang đọc từ đĩa / lượt |
 |---|---|---|---|---|---|
@@ -267,4 +267,4 @@ commit;
 
 | Lúc đọc | Khoảng log | Lượt | KHỚP | LỆCH | LỖI | Mã sàn (có dòng) | Sản phẩm kho (có dòng) | Câu quét: ms · trang / lượt | Câu thử: ms · trang / lượt |
 |---|---|---|---|---|---|---|---|---|---|
-| 10:10 26/12 | 23:17 25/12 → 09:25 26/12 | 90 | 90 | 0 | 0 | 89 (46) | 1 (0) | 4.787 · 70.888 (101 lượt) | 18 · 64 (98 lượt) |
+| 10:05 26/12 | 23:17 25/12 → 09:25 26/12 | 90 | 90 | 0 | 0 | 89 (46) | 1 (0) | 4.787 · 70.888 (101 lượt) | 18 · 64 (98 lượt) |
