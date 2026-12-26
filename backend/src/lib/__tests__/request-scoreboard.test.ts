@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  SCORE_FIELDS,
   SLOW_REQUEST_MS,
   createScoreboard,
   hourStartMs,
@@ -37,8 +38,20 @@ describe("bộ đếm theo giờ", () => {
     b.bump("poolTimeouts", T0 + H, 4);
     b.restore(taken);
     const again = b.drain();
-    expect(again.get(T0)).toEqual({ requests: 0, slowRequests: 3, poolTimeouts: 0, webhookRejected: 0 });
+    expect(again.get(T0)).toMatchObject({ requests: 0, slowRequests: 3, poolTimeouts: 0, webhookRejected: 0 });
     expect(again.get(T0 + H)!.poolTimeouts).toBe(4);
+  });
+});
+
+describe("danh sách cột", () => {
+  it("mỗi số đếm có đúng một cột, dòng mới bắt đầu từ 0 ở mọi cột", () => {
+    expect(new Set(SCORE_FIELDS).size).toBe(SCORE_FIELDS.length);
+    const b = createScoreboard();
+    b.bump("gateWaitMs", T0, 1234);
+    const row = b.drain().get(T0)!;
+    expect(Object.keys(row).sort()).toEqual([...SCORE_FIELDS].sort());
+    expect(row.gateWaitMs).toBe(1234);
+    expect(SCORE_FIELDS.filter((f) => f !== "gateWaitMs").every((f) => row[f] === 0)).toBe(true);
   });
 });
 
@@ -48,7 +61,7 @@ describe("điểm móc", () => {
     noteRequestDone(SLOW_REQUEST_MS - 1, T0);
     noteRequestDone(SLOW_REQUEST_MS, T0);
     noteRequestDone(72_800, T0);
-    expect(scoreboard.drain().get(T0)).toEqual({ requests: 3, slowRequests: 2, poolTimeouts: 0, webhookRejected: 0 });
+    expect(scoreboard.drain().get(T0)).toMatchObject({ requests: 3, slowRequests: 2, poolTimeouts: 0, webhookRejected: 0 });
   });
 
   it("chỉ P2028 và P2024 là lỗi hết kết nối", () => {
@@ -67,6 +80,6 @@ describe("điểm móc", () => {
     scoreboard.drain();
     noteWebhookRejected({ code: "P2028" }, T0);
     noteWebhookRejected(new Error("database mất mạng"), T0);
-    expect(scoreboard.drain().get(T0)).toEqual({ requests: 0, slowRequests: 0, poolTimeouts: 1, webhookRejected: 2 });
+    expect(scoreboard.drain().get(T0)).toMatchObject({ requests: 0, slowRequests: 0, poolTimeouts: 1, webhookRejected: 2 });
   });
 });

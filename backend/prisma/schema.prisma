@@ -5862,5 +5862,18 @@ model RequestHourlyStat {
   updatedAt       DateTime @default(now())
 
   @@id([bucketStart, instance])
+  /// Cổng công bằng theo shop (lát 2, 27/12/2026): lượt nặng tới cổng; lúc tới cùng shop đã có ≥ 1 / 2 / 3 / 4 lượt
+  /// đang chạy; cả tiến trình đã có ≥ 4 / 6 / 8; lượt phải xếp hàng, tổng mili giây chờ, lượt bị từ chối.
+  gateHeavy       Int      @default(0)
+  gateOver1       Int      @default(0)
+  gateOver2       Int      @default(0)
+  gateOver3       Int      @default(0)
+  gateOver4       Int      @default(0)
+  gateBusy4       Int      @default(0)
+  gateBusy6       Int      @default(0)
+  gateBusy8       Int      @default(0)
+  gateQueued      Int      @default(0)
+  gateWaitMs      Int      @default(0)
+  gateRejected    Int      @default(0)
   @@map("request_hourly_stats")
 }

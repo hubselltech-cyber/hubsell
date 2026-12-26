@@ -4,6 +4,7 @@ import { Role } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { SERVER_BUSY_CODE } from "../lib/request-ledger";
 import { notePoolTimeout } from "../lib/request-scoreboard";
+import { admitAfterAuth } from "./request-gate";
 import { hasPermission } from "../config/permission-registry";
 import { hasHqPermission } from "../config/platform-permission-registry";
 
@@ -131,7 +132,9 @@ export async function requireAuth(
       req.allowedChannelIds = null;
     }
 
-    next();
+    // Cổng công bằng theo shop (lát 2 chặn lây, middleware/request-gate.ts): việc nặng của shop nào xếp hàng
+    // trong hàng của shop đó. REQUEST_GATE_MODE trống = gọi thẳng next() như trước.
+    admitAfterAuth(req, res, next);
   } catch (err) {
     replyServerBusy(res, "requireAuth", err);
   }

@@ -1,6 +1,6 @@
 # Chặn lây giữa các shop — bản thiết kế
 
-> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 LIVE `ce2a429e` 23:50 26/12 (mục 11.6). Làn webhook BẬT từ 00:12 27/12 (`INGEST_DB_POOL=3`, mục 11.7), trần bộ gộp Supabase đã nâng 30 → 40. Còn phải theo dõi bằng bảng điểm ba ngày thường.** Lát 2–4 chưa làm.
+> 26/12/2026 ~14:10 viết thiết kế; anh duyệt cùng ngày ("Duyệt, làm đi"). **Lát 0 + lát 1 LIVE `ce2a429e` 23:50 26/12 (mục 11.6). Làn webhook BẬT từ 00:12 27/12 (`INGEST_DB_POOL=3`, mục 11.7), trần bộ gộp Supabase đã nâng 30 → 40. Còn phải theo dõi bằng bảng điểm ba ngày thường.** **Lát 2 (cổng công bằng theo shop) đã code + test ở máy 00:52 27/12 (mục 12), mặc định TẮT, chưa lên production.** Lát 3–4 chưa làm.
 > Bối cảnh và bảng điểm: `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.15 (đo cú chậm 26/12) và 10.16 (vì sao sửa hoài vẫn chậm).
 
 ## 1. Bài toán
@@ -251,3 +251,71 @@ Làm từng bước, đo sau mỗi bước. Mọi mốc giờ theo đồng hồ 
 **Đường lui:** xóa biến `INGEST_DB_POOL` trên dịch vụ web rồi "Save and deploy" (khoảng nửa phút), webhook quay về bể chính như trước. Trần bộ gộp 40 để nguyên, không cần lùi.
 
 Ghi lúc 00:19 27/12.
+
+## 12. Đã làm: lát 2 — cổng công bằng theo shop (27/12/2026 ~00:30–00:52; anh: "Vậy thì làm luôn lát 2. Phần này cũng làm cẩn thận em nhé") — ở máy, CHƯA lên production
+
+Em đã đề nghị chờ số ba ngày của lát 1 rồi mới làm; anh chốt làm luôn. Mã mặc định TẮT nên có đẩy lên cũng chưa đổi gì; bật chạy bóng thì chỉ đếm.
+
+### 12.1. Mã
+
+| Tệp | Thay đổi |
+|---|---|
+| `backend/src/lib/request-gate.ts` (mới) | Lõi cổng, thuần: trần mỗi khóa + trần cả tiến trình, hàng chờ theo khóa, chọn người vào kế, hết hạn, hàng đầy, bỏ chờ; đọc `REQUEST_GATE_MODE` và năm trần từ biến môi trường |
+| `backend/src/config/request-lanes.ts` (mới) | Bảng lớp của request: `heavy`, `hq`, còn lại không qua cổng |
+| `backend/src/middleware/request-gate.ts` (mới) | Nối cổng vào Express: đếm lúc tới, chạy bóng / xếp hàng thật, trả 503, trả chỗ khi phản hồi đóng, một dòng log mỗi 10 phút |
+| `backend/src/middleware/auth.ts` | Bước cuối của `requireAuth` gọi `admitAfterAuth` thay cho `next()` |
+| `lib/request-scoreboard.ts`, `services/request-scoreboard-store.ts` | Thêm 11 số đếm của cổng; câu ghi dựng từ một danh sách cột `SCORE_FIELDS` |
+| `prisma/migrations/20261227010000_request_gate_counters/` + model | 11 cột số nguyên mặc định 0 trên `request_hourly_stats` (bảng vài trăm dòng, thêm tức thì) |
+
+Biến môi trường (dịch vụ web; đọc từng lượt, đường lui = xóa biến):
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `REQUEST_GATE_MODE` | (trống) = tắt | `shadow` = chỉ đếm, không giữ ai lại · `on` = xếp hàng thật |
+| `REQUEST_GATE_PER_SHOP` | 2 | Lượt nặng chạy cùng lúc của một shop (chủ shop và nhân viên chung một hàng) |
+| `REQUEST_GATE_GLOBAL` | 6 | Lượt nặng chạy cùng lúc của cả tiến trình |
+| `REQUEST_GATE_HQ` | 1 | Lượt chạy cùng lúc của trang HQ (mọi tài khoản HQ chung một hàng) |
+| `REQUEST_GATE_WAIT_MS` | 25000 | Chờ tối đa rồi trả 503 |
+| `REQUEST_GATE_QUEUE` | 30 | Hàng chờ tối đa của một shop; đầy thì trả 503 ngay |
+
+### 12.2. Khác bản thiết kế (mục 5, lát 2)
+
+1. **Bốn việc "chờ sàn" KHÔNG qua cổng:** làm mới Dòng tiền, `sync-products`, tra mã đơn, in phiếu hàng loạt. Bản thiết kế xếp tra cứu đơn và in phiếu vào lớp nặng. Lý do đổi: các việc này chạy 10–60 giây mà phần lớn là chờ sàn, không giữ kết nối database. Tính chúng vào 2 chỗ của shop thì mỗi lần mở app (app tự gọi làm mới Dòng tiền ~14 giây) các báo cáo khác của chính shop đó phải nối đuôi qua một chỗ còn lại, tức làm chậm khách bình thường mà database không nhẹ đi. Chúng thuộc lát 4.
+2. **Chỉ hai lớp bị đếm** (`heavy`, `hq`). "Nhẹ" và "thường" không cần tách vì cả hai đều không qua cổng.
+3. **Trang HQ** có hàng riêng (không dùng chỗ của shop nào) nhưng vẫn tính vào trần cả tiến trình.
+4. **Số đếm chạy bóng là các bậc cộng dồn**, ghi theo giờ vào bảng điểm: lúc tới, cùng shop đã có ≥ 1 / 2 / 3 / 4 lượt đang chạy; cả tiến trình đã có ≥ 4 / 6 / 8. Nhờ vậy đọc một lần là so được nhiều mức trần, không phải chạy bóng lại. Kèm một dòng log mỗi 10 phút (`[Cổng bóng] …`) có đỉnh một shop và đỉnh cả máy.
+5. **503** kèm `Retry-After: 5`, cùng mã `SERVER_BUSY` mà bước đăng nhập đã dùng từ 25/11.
+
+### 12.3. Đã kiểm
+
+- **Luật của cổng** (`request-gate.test.ts`, 14 ca): shop A chỉ 2 lượt một lúc trong khi shop B vào ngay; trong một shop ai tới trước vào trước; cả máy đủ lượt thì shop chưa chạy gì cũng chờ; có chỗ trống thì shop đang chạy ít nhất vào trước kể cả khi shop kia chờ lâu hơn; hết hạn chờ; hàng đầy từ chối ngay và không ảnh hưởng shop khác; khách bỏ khi đang chờ; bỏ sau khi đã vào; trả chỗ hai lần; HQ dùng trần riêng; chạy bóng không giữ ai.
+- **Bảng lớp** (`request-lanes.test.ts`, 34 ca): từng đường dẫn chậm nhất 20–26/12 ra đúng lớp; việc nhẹ và việc của kho không bao giờ qua cổng; ranh giới tên (`/api/adsense`, `/api/administrator`); và mọi mục trong bảng phải ứng với một đường dẫn thật trong `app.ts` + `routes/` (đổi tên route mà quên bảng là test đỏ).
+- **Qua HTTP thật** (`request-gate-http.test.ts`, 6 ca): shop A bắn 8 báo cáo thì đúng 2 chạy cùng lúc, shop B xong trong thời gian của một lượt, việc nhẹ của chính A không chờ; quá hạn ra 503 `SERVER_BUSY` + `Retry-After`; khách ngắt kết nối khi đang chờ không chiếm chỗ; HQ mỗi lúc một lượt; chạy bóng không giữ ai nhưng đếm đúng các bậc; tắt thì không đếm gì.
+- **Chỗ nối với đăng nhập thật** (`request-gate-auth-wiring.test.ts`, 4 ca): token thật qua `requireAuth` thật tới đúng cổng của tiến trình; chủ shop và nhân viên của shop đó chung một hàng; đường dẫn có tham số vẫn nhận đúng lớp; token sai 401 và không tới cổng. Gỡ lời gọi cổng khỏi `requireAuth` thì 2 ca đỏ; đã trả mã lại.
+- **Bảng điểm:** số đếm của cổng cộng dồn đúng theo giờ trên database dev.
+- **Bộ test đầy đủ:** 4.620 đạt, 8 trượt = đúng 8 ca đỏ sẵn ở 5 tệp cũ. `tsc` + `npm run build` máy chủ đạt. Web không đổi.
+
+### 12.4. Chưa
+
+- Chưa lên production, chưa đặt biến nào.
+- Các trần 2 / 6 / 1 / 25 giây / 30 vẫn là mặc định tự chọn; chỉ chốt sau khi có số chạy bóng.
+- Chưa rà từng màn web / app khi nhận 503 `SERVER_BUSY` ở đường dẫn báo cáo (chỉ gặp khi bật `on`). Phải rà trước khi bật thật.
+- Chạy bóng không đo được thời gian chờ thật (không ai bị giữ lại); nó cho biết mỗi mức trần bị chạm bao nhiêu lượt.
+
+### 12.5. Trình tự đề xuất (chờ anh)
+
+1. Đẩy lát 2 trong khung 23:00–05:59 (migration thêm 11 cột, tức thì). Chưa đặt biến thì hệ thống y như cũ.
+2. Anh nói rõ thì đặt `REQUEST_GATE_MODE=shadow` trên dịch vụ web (khởi động lại khoảng nửa phút). Chạy bóng ít nhất ba ngày, có ngày thường.
+3. Đọc số (chỉ đọc):
+
+```sql
+select to_char(("bucketStart" + interval '7 hours')::date, 'DD/MM') as ngay,
+       sum("gateHeavy") as nang,
+       sum("gateOver1") as cung_shop_1, sum("gateOver2") as cung_shop_2,
+       sum("gateOver3") as cung_shop_3, sum("gateOver4") as cung_shop_4,
+       sum("gateBusy4") as ca_may_4, sum("gateBusy6") as ca_may_6, sum("gateBusy8") as ca_may_8
+from request_hourly_stats group by 1 order by 1 desc;
+```
+
+   Với trần 2 lượt mỗi shop, số lượt lẽ ra phải chờ ≈ `cung_shop_2`; với trần 6 cả máy ≈ `ca_may_6`. Chọn mức mà trong giờ máy khỏe dưới 1 % lượt nặng chạm trần.
+4. Rà màn web / app khi gặp 503, chốt trần, rồi xin anh bật `on`.

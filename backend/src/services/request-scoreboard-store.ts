@@ -13,7 +13,7 @@ import os from "os";
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
-import { SLOW_REQUEST_MS, scoreboard, type ScoreCounts } from "../lib/request-scoreboard";
+import { SCORE_FIELDS, SLOW_REQUEST_MS, scoreboard, type ScoreCounts } from "../lib/request-scoreboard";
 
 type Db = Pick<typeof prisma, "$executeRaw" | "$queryRaw">;
 
@@ -57,23 +57,18 @@ export async function flushScoreboard(
   const taken = board.drain();
   if (taken.size === 0) return 0;
   const hours = [...taken.keys()];
-  const col = (field: keyof ScoreCounts) => hours.map((h) => taken.get(h)![field]);
+  // Cột lấy từ SCORE_FIELDS (hằng trong mã, không bao giờ từ người dùng) nên ghép thẳng tên cột được.
+  const quoted = SCORE_FIELDS.map((f) => `"${f}"`);
+  const alias = SCORE_FIELDS.map((_, i) => `c${i}`);
+  const values = SCORE_FIELDS.map((f) => Prisma.sql`${hours.map((h) => taken.get(h)![f])}::int[]`);
   try {
-    await db.$executeRaw`
-      INSERT INTO "request_hourly_stats"
-        ("bucketStart", "instance", "requests", "slowRequests", "poolTimeouts", "webhookRejected", "updatedAt")
-      SELECT t.b, ${instance}, t.r, t.s, t.p, t.w, (now() AT TIME ZONE 'UTC')
-      FROM unnest(
-        ${hours.map(utcStamp)}::timestamp[],
-        ${col("requests")}::int[], ${col("slowRequests")}::int[],
-        ${col("poolTimeouts")}::int[], ${col("webhookRejected")}::int[]
-      ) AS t(b, r, s, p, w)
+    await db.$executeRaw(Prisma.sql`
+      INSERT INTO "request_hourly_stats" ("bucketStart", "instance", ${Prisma.raw(quoted.join(", "))}, "updatedAt")
+      SELECT t.b, ${instance}, ${Prisma.raw(alias.map((c) => `t.${c}`).join(", "))}, (now() AT TIME ZONE 'UTC')
+      FROM unnest(${hours.map(utcStamp)}::timestamp[], ${Prisma.join(values)}) AS t(b, ${Prisma.raw(alias.join(", "))})
       ON CONFLICT ("bucketStart", "instance") DO UPDATE SET
-        "requests" = "request_hourly_stats"."requests" + EXCLUDED."requests",
-        "slowRequests" = "request_hourly_stats"."slowRequests" + EXCLUDED."slowRequests",
-        "poolTimeouts" = "request_hourly_stats"."poolTimeouts" + EXCLUDED."poolTimeouts",
-        "webhookRejected" = "request_hourly_stats"."webhookRejected" + EXCLUDED."webhookRejected",
-        "updatedAt" = EXCLUDED."updatedAt"`;
+        ${Prisma.raw(quoted.map((q) => `${q} = "request_hourly_stats".${q} + EXCLUDED.${q}`).join(", "))},
+        "updatedAt" = EXCLUDED."updatedAt"`);
   } catch (err) {
     board.restore(taken);
     console.warn("[Bảng điểm] Chưa ghi được số đếm, giữ lại cho lượt sau:", (err as Error).message.split("\n").pop());
@@ -99,7 +94,7 @@ export function startScoreboard(): void {
   timer.unref();
 }
 
-export interface ScoreboardDay extends ScoreCounts {
+export interface ScoreboardDay extends Pick<ScoreCounts, "requests" | "slowRequests" | "poolTimeouts" | "webhookRejected"> {
   /** Ngày giờ Việt Nam, dạng YYYY-MM-DD. */
   day: string;
   /** Số request chậm của giờ đông nhất trong ngày. */
