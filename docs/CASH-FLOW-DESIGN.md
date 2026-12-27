@@ -118,7 +118,7 @@ cục bộ mới trên Order — phải dựng chỉ mục trên bảng 1,18 GB;
 **5. Chưa đo:** câu của mục 3 trên gian có tập tiền treo lớn nhất (đo đêm, trước khi bật); đơn COD giao thất bại quay đầu rơi vào
 trạng thái nào; `pay_time` của đơn COD có luôn về cùng lúc sàn báo đã giao không (mới thấy ở một gian, 33 đơn COD).
 
-### Lát 1 đã làm ở máy (27/12 10:17, anh: "Làm lát 1") — CHƯA commit, CHƯA đẩy; giao diện chưa đổi
+### Lát 1 đã làm ở máy (27/12 10:17, anh: "Làm lát 1") — commit `f7a9009f` ở máy, CHƯA đẩy; giao diện chưa đổi
 
 **Làm gì:** lưu dấu COD + giờ sàn thu tiền trên đơn Shopee, tính bóng "tiền đơn COD đang trên đường" lúc đồng bộ, lưu trên gian.
 Không thêm lượt gọi sàn, không thêm câu nào vào GET `/cash-flow`, không chỉ mục mới, không đụng trigger / phiên bản sổ cái.
@@ -152,7 +152,36 @@ chỉ mục tiền treo → vòng lặp → `Order_pkey`, cắt mảnh theo ngà
 
 **Đẩy:** bản có đổi máy chủ + migration khóa bảng `Order` → đẩy sau 23:00, ⛔ không đẩy giữa giờ bán. Đường lui: `SHOPEE_COD_TRANSIT=0`
 (ngừng câu tính); hai cột trên đơn vô hại, không cần gỡ.
-**Lát 2 (chờ anh gọi):** GET trả thêm phần COD, ô Shopee = số sàn + phần COD, sửa chú thích web, app nhận số từ máy chủ.
+**Lát 2:** xem tiểu mục kế.
+
+### Lát 2 đã làm ở máy (27/12 10:33, anh: "Commit và làm lát tiếp theo") — CHƯA commit, CHƯA đẩy; mặc định CHƯA hiện
+
+**Làm gì:** bảng Phân bổ dòng tiền cộng phần COD đang trên đường vào ô "Tiền đang giao" của gian Shopee, chú thích tách hai
+phần. Có công tắc: lên bản xong vẫn chạy bóng, đối chiếu xong mới bật — một lần deploy cho cả hai lát.
+
+- Biến `SHOPEE_COD_TRANSIT` nay có ba mức (`lib/cod-payment.ts` `codInTransitMode`): trống = chạy bóng (mặc định) ·
+  `show` = cộng + hiện (chỉ web đọc, đổi là ăn ngay) · `0` = tắt câu tính (web + worker). Giá trị lạ = chạy bóng.
+- GET `/cash-flow` (`routes/finance.ts`): đọc thêm 2 cột đã lưu trên gian — không thêm câu truy vấn. Dòng trả thêm
+  `pendingIncomePlatform` (số sàn nguyên bản), `codInTransit`, `codInTransitCount`; khi `show`, `pendingIncome` của gian
+  Shopee = số sàn + phần COD, `totalExpected` theo đó. Phép ghép là hàm thuần `pendingWithCod` (sàn chưa báo số → "—",
+  không lấy phần COD đứng một mình; gian chưa được tính → giữ số sàn).
+- Web (`components/finance/cash-flow-table.tsx`, `lib/cash-flow-pending.ts`): ô hiện TỔNG; gian có phần COD > 0 thì con số
+  có gạch chấm, trỏ vào hiện hộp ba dòng "Shopee báo Chưa thanh toán: X / + N đơn trả tiền khi nhận hàng đang giao: Y /
+  cập nhật …". Chú thích tiêu đề cột thêm một câu về Shopee, chỉ khi bảng có gian được cộng. Chú thích cột Tổng sửa chữ cũ
+  "Chưa thanh toán + Ví sàn" → "Tiền đang giao + Ví sàn" (khớp tên cột từ 23/10).
+- App: không sửa. App đọc `pendingIncome` nên bật `show` là thấy tổng mới, không cần OTA; app không có hộp tách hai phần.
+- Ở máy: `backend/scripts/dev-seed-cod-transit.ts` (shop thử 7 gian, đủ ca) + cấu hình `backend-http-cod-show` trong
+  `.claude/launch.json`.
+
+**Đã kiểm ở máy:** `tsc` máy chủ + web sạch, eslint 2 tệp web sạch, build máy chủ qua; 102 tệp / 1.189 ca máy chủ + 6 ca web xanh.
+Soi shop thử: 439.948.288 = 310.948.360 + 128.999.928; nền sáng + tối; 375 / 1280 / 1700 — số một dòng, nằm trong ô; hộp chú
+thích ở 375 nằm trọn màn (16 → 359 px). Ảnh đã gửi anh.
+**CHƯA kiểm:** build web chạy TRƯỚC lần sửa cuối của ô (đổi sang hộp chú thích) — chạy lại `npm run build` trước khi đẩy; app
+(chưa mở app với `show`); màn cảm ứng: hộp chú thích mở bằng trỏ chuột, bấm trên điện thoại không mở (như mọi dấu hỏi của bảng).
+
+**Trình tự lên bản:** đẩy cả hai lát sau 23:00 (riêng, không kèm Hubsell Packing) → vài ngày chạy bóng → chạy
+`shopee-cod-transit-probe.ts` trên gian khách báo + một gian nhiều đơn, đo câu tính gian lớn nhất ban đêm → anh cho bật thì đặt
+`SHOPEE_COD_TRANSIT=show` trên web Render. ⛔ Em không tự bật. Đường lui: xóa biến (về chạy bóng) hoặc `0`.
 
 ## Làm mới: bỏ qua gian vừa đồng bộ (04/12/2026, anh Trung: "Vậy sửa trang HQ và mức 1 dòng tiền")
 

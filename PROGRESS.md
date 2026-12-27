@@ -11,7 +11,8 @@
 - Số Hubsell = số Shopee, nhưng Shopee chỉ tính đơn đã cầm tiền người mua: gian khách thiếu 17 đơn COD đang vận chuyển, 8.999.928 đ. TikTok không bị.
 - Bảng đo + đề xuất: `docs/CASH-FLOW-DESIGN.md` mục "Số Shopee THIẾU đơn trả tiền khi nhận hàng đang trên đường". ⏳ Anh chốt có làm không.
 - **Khảo sát lại 10:06 (anh: tránh ảnh hưởng mô hình lớn):** không thêm lượt gọi sàn; tiền từng đơn có sẵn (số ở Lãi/Lỗ thực hiện), chỉ thiếu dấu "sàn chưa thu tiền"; phương án A (2 cột NULL trên Order, tính lúc đồng bộ, GET không thêm câu nào) + số tải hiện tại ở cùng mục, tiểu mục "Khảo sát lại". ⏳ Anh chốt.
-- **Lát 1 đã làm ở máy 10:17 (anh: "Làm lát 1") — CHƯA commit, CHƯA đẩy:** lưu dấu COD + giờ sàn thu tiền trên đơn Shopee (migration `20261227110000_order_cod_paid_at`), tính bóng tiền COD đang đi lúc đồng bộ và lưu trên gian; giao diện chưa đổi. `tsc` + build + test xanh. Tệp, việc chưa kiểm, cách đẩy: cùng mục docs, tiểu mục "Lát 1 đã làm ở máy". ⏳ Anh cho đẩy sau 23:00; lát 2 chờ anh gọi.
+- **Lát 1 đã làm ở máy 10:17 (anh: "Làm lát 1") — CHƯA commit, CHƯA đẩy:** lưu dấu COD + giờ sàn thu tiền trên đơn Shopee (migration `20261227110000_order_cod_paid_at`), tính bóng tiền COD đang đi lúc đồng bộ và lưu trên gian; giao diện chưa đổi. `tsc` + build + test xanh. Tệp, việc chưa kiểm, cách đẩy: cùng mục docs, tiểu mục "Lát 1 đã làm ở máy". Commit `f7a9009f` ở máy.
+- **Lát 2 đã làm ở máy 10:33 (anh: "Commit và làm lát tiếp theo") — CHƯA commit, CHƯA đẩy:** bảng dòng tiền cộng phần COD vào ô Tiền đang giao của gian Shopee + hộp chú thích tách hai phần (web); công tắc `SHOPEE_COD_TRANSIT` ba mức, mặc định vẫn chạy bóng, `show` mới hiện. Ảnh shop thử đã gửi anh. Tệp, việc chưa kiểm, trình tự lên bản: cùng mục docs, tiểu mục "Lát 2 đã làm ở máy". ⏳ Anh xem giao diện → cho commit + đẩy sau 23:00 → đối chiếu → anh cho bật `show` (⛔ em không tự bật).
 
 ## Phiên 26/12 (trưa, ghi 13:31) — Anh thấy app + web chậm: đã đo, chưa sửa gì
 

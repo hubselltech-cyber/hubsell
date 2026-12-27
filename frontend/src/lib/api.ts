@@ -1319,6 +1319,13 @@ export interface CashFlowRow {
   pendingIncomeSource: "PLATFORM" | "ORDERS" | null;
   /** Mốc sàn báo số Chưa thanh toán (ISO) — chỉ khi nguồn PLATFORM. */
   pendingIncomeSyncedAt: string | null;
+  /** Số SÀN TỰ CÔNG BỐ nguyên bản (Shopee: ô "Chưa thanh toán" Seller Center). Từ 27/12/2026 pendingIncome
+   *  của gian Shopee có thể = số này + codInTransit. Máy chủ bản cũ không trả trường này. */
+  pendingIncomePlatform?: number | null;
+  /** Shopee: tiền dự kiến của đơn trả tiền khi nhận hàng còn trên đường (sàn chưa thu nên chưa tính vào số sàn),
+   *  ĐÃ cộng vào pendingIncome. null / thiếu = không cộng. */
+  codInTransit?: number | null;
+  codInTransitCount?: number | null;
   /** Số dư Ví sàn THẬT (Shopee: API ví; Lazada: sao kê đã chốt chưa chi;
    *  TikTok: đợt chi tiền đang xử lý). null = sàn không có ví / chưa sync
    *  được — hiển thị "—", không phải 0. */

@@ -50,9 +50,55 @@ export function codPaymentChanges(existing: StoredCodPayment, next: CodPaymentFi
 export const COD_IN_TRANSIT_MAX_AGE_DAYS = 60;
 
 /**
- * Công tắc tắt gấp câu tính "tiền COD đang trên đường" lúc đồng bộ: SHOPEE_COD_TRANSIT=0 (đặt ở cả web
- * lẫn worker — cả hai đều chạy syncShopeePendingIncome). Tắt thì hai cột trên gian giữ số cũ.
+ * Ba mức của biến SHOPEE_COD_TRANSIT:
+ *   · "0"    → off: không tính (tắt gấp; đặt ở cả web lẫn worker — cả hai đều chạy syncShopeePendingIncome).
+ *              Hai cột trên gian giữ số cũ, bảng không hiện.
+ *   · trống  → shadow: tính + lưu trên gian, bảng CHƯA cộng (mặc định — chạy bóng để đối chiếu với sàn).
+ *   · "show" → tính + bảng Phân bổ dòng tiền cộng phần COD vào ô "Tiền đang giao" của gian Shopee. Chỉ dịch
+ *              vụ web đọc mức này (GET /cash-flow); đổi biến là đổi ngay, không cần deploy.
  */
+export type CodInTransitMode = "off" | "shadow" | "show";
+
+export function codInTransitMode(env: NodeJS.ProcessEnv = process.env): CodInTransitMode {
+  const v = env.SHOPEE_COD_TRANSIT?.trim().toLowerCase();
+  if (v === "0") return "off";
+  if (v === "show") return "show";
+  return "shadow";
+}
+
+/** Có chạy câu tính lúc đồng bộ không (shadow lẫn show). */
 export function codInTransitEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.SHOPEE_COD_TRANSIT !== "0";
+  return codInTransitMode(env) !== "off";
+}
+
+/** Ô "Tiền đang giao" của một gian Shopee/TikTok sau khi ghép phần COD. */
+export interface PendingWithCod {
+  /** Số hiện ở ô = số sàn công bố (+ phần COD đang trên đường khi được hiện). null = sàn chưa báo số. */
+  pendingIncome: number | null;
+  /** Số SÀN TỰ CÔNG BỐ (Shopee: ô "Chưa thanh toán" Seller Center) — để chú thích tách hai phần. */
+  pendingIncomePlatform: number | null;
+  /** Phần COD đang trên đường đã cộng vào pendingIncome; null = không cộng (chạy bóng / chưa tính / sàn khác). */
+  codInTransit: number | null;
+  codInTransitCount: number | null;
+}
+
+/**
+ * Ghép số sàn với phần COD đang trên đường. Sàn chưa báo số → mọi trường null (bảng hiện "—", không lấy
+ * phần COD đứng một mình). `show` = false hoặc chưa có số COD → ô giữ nguyên số sàn như trước 27/12.
+ */
+export function pendingWithCod(
+  platform: number | null,
+  cod: { amount: number | null; count: number | null },
+  show: boolean
+): PendingWithCod {
+  if (platform == null) return { pendingIncome: null, pendingIncomePlatform: null, codInTransit: null, codInTransitCount: null };
+  if (!show || cod.amount == null) {
+    return { pendingIncome: platform, pendingIncomePlatform: platform, codInTransit: null, codInTransitCount: null };
+  }
+  return {
+    pendingIncome: platform + cod.amount,
+    pendingIncomePlatform: platform,
+    codInTransit: cod.amount,
+    codInTransitCount: cod.count ?? 0,
+  };
 }

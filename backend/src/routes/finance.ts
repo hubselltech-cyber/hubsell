@@ -104,6 +104,7 @@ import { loadOffOrderCostInputs } from "../services/off-order-costs";
 import { fillMissingSkuImages } from "../lib/sku-images";
 import { cashFlowNetProfit } from "../lib/net-profit";
 import { cashFlowFreshMs, parseAutoFlag, splitByFreshness } from "../lib/cash-flow-freshness";
+import { codInTransitMode, pendingWithCod } from "../lib/cod-payment";
 import { DAMAGED_LOSS_HINT, DAMAGED_LOSS_LABEL } from "../lib/damaged-loss";
 import {
   alignDaily,
@@ -862,6 +863,9 @@ router.get("/realized-pnl/insights", async (req: AuthRequest, res, next) => {
 //     giao chờ chi, ĐÃ trừ phí). Shopee get_income_overview.pending_amount;
 //     TikTok Σ ước tính /orders/unsettled; Lazada không có API → tính từ đơn
 //     (pendingIncomeSource = ORDERS); Offline null. Anh Trung chốt 09/10/2026.
+//     27/12/2026: số Shopee chỉ gồm đơn sàn ĐÃ CẦM tiền người mua → thiếu đơn COD còn trên đường. Khi
+//     SHOPEE_COD_TRANSIT=show, pendingIncome của gian Shopee = số sàn + codInTransit (tính sẵn lúc đồng
+//     bộ, lib/cod-payment.ts); pendingIncomePlatform giữ số sàn nguyên bản; codInTransit(+Count) = phần cộng.
 //   - walletBalance : số dư ví THẬT của sàn. Shopee = current_balance giao dịch
 //     ví mới nhất (sync lưu Channel.walletBalance); TikTok = cộng dồn sổ cái
 //     withdrawals từ 90 ngày trước ủy quyền (tiktok/wallet.ts, 23/10/2026, cũng
@@ -921,6 +925,8 @@ router.get("/cash-flow", async (req: AuthRequest, res, next) => {
             walletReconciledAt: true,
             pendingIncome: true,
             pendingIncomeSyncedAt: true,
+            codInTransit: true,
+            codInTransitCount: true,
           },
         }),
         // NGUỒN SỐ GỐC: cùng công thức computePnlRow với mọi báo cáo (chốt
@@ -959,6 +965,7 @@ router.get("/cash-flow", async (req: AuthRequest, res, next) => {
     const inTransitByChannel = openCash.inTransit;
     const pendingSettleByChannel = openCash.pendingSettle;
 
+    const showCod = codInTransitMode() === "show";
     const rows = channels.map((c) => {
       const inTransit = inTransitByChannel.get(c.id) ?? 0;
       const pendingSettle = pendingSettleByChannel.get(c.id) ?? 0;
@@ -974,11 +981,22 @@ router.get("/cash-flow", async (req: AuthRequest, res, next) => {
       // "Chưa thanh toán": Shopee/TikTok = số sàn đã sync (chưa sync → null,
       // KHÔNG lùi về số đơn vì số đơn đang phồng); Lazada không có API → tổng
       // đang giao + chờ đối soát từ đơn, gắn nguồn ORDERS để UI nói rõ.
+      // Shopee (27/12/2026): số sàn KHÔNG gồm đơn COD còn trên đường (sàn chưa thu tiền) → cộng phần đã
+      // tính sẵn lúc đồng bộ (Channel.codInTransit) khi SHOPEE_COD_TRANSIT=show; kèm số sàn riêng để chú
+      // thích tách hai phần. Không thêm câu truy vấn nào ở đây — chỉ đọc cột đã lưu.
       let pendingIncome: number | null = null;
       let pendingIncomeSource: "PLATFORM" | "ORDERS" | null = null;
+      let pendingIncomePlatform: number | null = null;
+      let codInTransit: number | null = null;
+      let codInTransitCount: number | null = null;
       if (c.channelName === ChannelName.SHOPEE || c.channelName === ChannelName.TIKTOK) {
         if (c.pendingIncome != null) {
-          pendingIncome = Number(c.pendingIncome);
+          const withCod = pendingWithCod(
+            Number(c.pendingIncome),
+            { amount: c.codInTransit == null ? null : Number(c.codInTransit), count: c.codInTransitCount },
+            showCod && c.channelName === ChannelName.SHOPEE
+          );
+          ({ pendingIncome, pendingIncomePlatform, codInTransit, codInTransitCount } = withCod);
           pendingIncomeSource = "PLATFORM";
         }
       } else if (c.channelName === ChannelName.LAZADA) {
@@ -995,6 +1013,9 @@ router.get("/cash-flow", async (req: AuthRequest, res, next) => {
         pendingSettle,
         pendingIncome,
         pendingIncomeSource,
+        pendingIncomePlatform,
+        codInTransit,
+        codInTransitCount,
         pendingIncomeSyncedAt:
           pendingIncomeSource === "PLATFORM" ? (c.pendingIncomeSyncedAt?.toISOString() ?? null) : null,
         walletBalance,
