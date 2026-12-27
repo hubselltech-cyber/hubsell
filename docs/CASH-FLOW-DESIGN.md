@@ -218,6 +218,20 @@ thích ở 375 nằm trọn màn (16 → 359 px). Ảnh đã gửi anh.
   (10.286.355) — 0 đơn thiếu trong danh sách; 0 đơn chưa có dấu. KHỚP luật.
 - Gian khác: KHÔNG điền bù, đầy dần (anh chốt). Ô của gian này vẫn hiện số sàn cho tới khi bật `show`.
 
+### ĐÃ BẬT HIỆN (27/12 11:00, anh: "Bật hiện") — `SHOPEE_COD_TRANSIT=show` trên web Render
+
+- Đặt biến ở dịch vụ web `hubsell-backend-sg` (Environment → thêm dòng → "Save and deploy", không dựng lại). Web khởi động
+  lại 35 giây, lên lúc 11:00:42. Worker không đặt gì (để trống = vẫn tính).
+- Trước khi bật (10:59): database 3 câu đang chạy, 0 chờ khóa. Sau khi bật (11:02): 1 câu đang chạy, 0 chờ khóa, `/health` 0,2 giây.
+- Kiểm trên máy web (Shell, chỉ đọc): biến = `show`, `codInTransitMode()` = show; gian khách báo sẽ hiện
+  **20.225.047 = 12.699.729 (Shopee báo) + 7.525.318 (14 đơn COD đang giao)**.
+- CHƯA kiểm: chưa nhìn tận mắt màn của khách (không đăng nhập tài khoản khách) và chưa mở app; số trên là kết quả đúng hàm
+  ghép + dữ liệu của máy web.
+- Lúc bật mới 32 / 231 gian Shopee có số COD (gian còn lại được tính ở lượt đồng bộ giờ kế tiếp; trước đó ô vẫn là số sàn).
+  Gian khác ngoài gian khách báo: phần COD đầy dần trong vài ngày (không điền bù).
+- **Đường lui:** xóa biến `SHOPEE_COD_TRANSIT` ở web (về chạy bóng, ô về số sàn) — web khởi động lại; `0` = tắt cả câu tính.
+- Còn lại: đo câu tính trên gian nhiều đơn treo nhất ban đêm; đơn COD giao thất bại quay đầu rơi vào trạng thái nào.
+
 ## Làm mới: bỏ qua gian vừa đồng bộ (04/12/2026, anh Trung: "Vậy sửa trang HQ và mức 1 dòng tiền")
 
 **Vì sao:** `POST /cash-flow/refresh` gọi sàn TUẦN TỰ từng gian ngay trong request mỗi
