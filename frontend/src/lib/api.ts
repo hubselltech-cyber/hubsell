@@ -8693,11 +8693,40 @@ export interface RequestScoreboardDay {
   hours: number;
 }
 
+/**
+ * Một dòng của bảng "Theo sản phẩm" (lát S1, 27/12/2026 — docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): số của một nhóm lưu
+ * lượng. Nhóm suy từ đường dẫn ở máy chủ (backend config/products.ts): hai sản phẩm + lõi chung, tin từ sàn, HQ.
+ */
+export interface RequestGroupRow {
+  group: "hubsell" | "packing" | "core" | "webhook" | "hq";
+  name: string;
+  requests: number;
+  slowRequests: number;
+  /** Trả lời 5xx, không kể 503. */
+  errors: number;
+  /** 503 + 429. */
+  busy: number;
+  poolTimeouts: number;
+  /** Tổng thời gian chạy của mọi yêu cầu, mili giây. */
+  durationMs: number;
+}
+
+export interface RequestGroupReport {
+  today: string;
+  todayRows: RequestGroupRow[];
+  /** Số ngày của `rangeRows`, tính cả hôm nay. */
+  days: number;
+  rangeRows: RequestGroupRow[];
+  slowMs: number;
+}
+
 export interface RequestScoreboardReport {
   days: RequestScoreboardDay[];
   targets: { poolTimeoutsPerDay: number; slowPerPeakHour: number };
   slowMs: number;
   today: string;
+  /** Máy chủ bản cũ không trả trường này. */
+  byGroup?: RequestGroupReport;
 }
 
 export function fetchRequestScoreboard(days = 14) {

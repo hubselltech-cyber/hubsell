@@ -148,7 +148,7 @@ export async function requireAuth(
  */
 function replyServerBusy(res: Response, where: string, err: unknown): void {
   const e = err as { code?: string; message?: string };
-  notePoolTimeout(err);
+  notePoolTimeout(err, Date.now(), res.req?.originalUrl);
   const lastLine = String(e?.message ?? err).trim().split(/\r?\n/).pop() ?? "";
   console.error(`[Auth] ${where}: database không trả lời (${e?.code ?? "?"}) — ${lastLine.slice(0, 200)}`);
   if (res.headersSent) return;

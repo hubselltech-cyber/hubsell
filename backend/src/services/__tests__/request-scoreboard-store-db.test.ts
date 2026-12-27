@@ -4,8 +4,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { prisma } from "../../lib/prisma";
-import { createScoreboard } from "../../lib/request-scoreboard";
-import { SCOREBOARD_TARGETS, flushScoreboard, readScoreboard, vnDay, vnDayStartMs } from "../request-scoreboard-store";
+import { createGroupScoreboard, createScoreboard } from "../../lib/request-scoreboard";
+import {
+  SCOREBOARD_TARGETS,
+  flushGroupScoreboard,
+  flushScoreboard,
+  readGroupScoreboard,
+  readScoreboard,
+  vnDay,
+  vnDayStartMs,
+} from "../request-scoreboard-store";
 
 const H = 3_600_000;
 const INSTANCE = `test-${Date.now().toString(36)}`;
@@ -14,8 +22,10 @@ const NOON = Date.UTC(2001, 0, 10, 5, 0, 0);
 /** 23:59 cùng ngày: thẻ chỉ đọc tới "bây giờ", nên đọc ở cuối ngày mới thấy đủ các giờ đã gieo. */
 const LATE = NOON + 12 * 3_600_000 - 60_000;
 
-const wipe = () =>
-  prisma.$executeRaw`DELETE FROM "request_hourly_stats" WHERE "bucketStart" < '2002-01-01'::timestamp`;
+const wipe = async () => {
+  await prisma.$executeRaw`DELETE FROM "request_hourly_stats" WHERE "bucketStart" < '2002-01-01'::timestamp`;
+  await prisma.$executeRaw`DELETE FROM "request_group_hourly_stats" WHERE "bucketStart" < '2002-01-01'::timestamp`;
+};
 
 beforeAll(wipe);
 afterAll(wipe);
@@ -94,3 +104,71 @@ describe("ghi và đọc", () => {
     expect(board.drain().get(Math.floor(NOON / H) * H)!.poolTimeouts).toBe(9);
   });
 });
+
+// ───────── Theo nhóm lưu lượng (lát S1, docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md) ─────────
+
+describe("bảng điểm theo nhóm lưu lượng", () => {
+  it("cộng dồn theo (giờ, máy, nhóm); đọc ra hôm nay + khoảng ngày, đủ mọi nhóm kể cả nhóm chưa có số", async () => {
+    const board = createGroupScoreboard();
+    const day10 = vnDayStartMs(NOON);
+    board.bump("packing", "requests", day10 + 9 * H, 300);
+    board.bump("packing", "busy", day10 + 9 * H, 12);
+    board.bump("packing", "durationMs", day10 + 9 * H, 45_000);
+    board.bump("hubsell", "requests", day10 + 9 * H, 1000);
+    board.bump("hubsell", "slowRequests", day10 + 9 * H, 4);
+    expect(await flushGroupScoreboard({ board, instance: INSTANCE, now: NOON })).toBe(2);
+    // Lượt hai cùng giờ: cộng dồn. Máy thứ hai: cộng lại khi đọc. Hôm qua: chỉ vào tổng khoảng ngày.
+    board.bump("packing", "requests", day10 + 9 * H, 50);
+    board.bump("packing", "poolTimeouts", day10 + 9 * H, 2);
+    expect(await flushGroupScoreboard({ board, instance: INSTANCE, now: NOON })).toBe(1);
+    board.bump("packing", "requests", day10 + 9 * H, 8);
+    board.bump("packing", "errors", day10 - 2 * H, 3);
+    expect(await flushGroupScoreboard({ board, instance: `${INSTANCE}-b`, now: NOON })).toBe(2);
+    expect(await flushGroupScoreboard({ board, instance: INSTANCE, now: NOON })).toBe(0);
+
+    const report = await readGroupScoreboard({ days: 3, now: LATE });
+    expect(report.today).toBe("2001-01-10");
+    expect(report.days).toBe(3);
+    expect(report.todayRows.map((r) => r.group)).toEqual(["hubsell", "packing", "core", "webhook", "hq"]);
+    const today = Object.fromEntries(report.todayRows.map((r) => [r.group, r]));
+    expect(today.packing).toEqual({
+      group: "packing",
+      name: "Hubsell Packing",
+      requests: 358,
+      slowRequests: 0,
+      errors: 0,
+      busy: 12,
+      poolTimeouts: 2,
+      durationMs: 45_000,
+    });
+    expect(today.hubsell).toMatchObject({ requests: 1000, slowRequests: 4 });
+    expect(today.core).toMatchObject({ requests: 0, durationMs: 0 });
+    const range = Object.fromEntries(report.rangeRows.map((r) => [r.group, r]));
+    expect(range.packing).toMatchObject({ requests: 358, errors: 3 });
+    // Đọc lúc trưa thì chưa thấy gì của tương lai; khoảng 1 ngày không gồm hôm qua.
+    const one = await readGroupScoreboard({ days: 1, now: LATE });
+    expect(one.rangeRows.find((r) => r.group === "packing")!.errors).toBe(0);
+  });
+
+  it("tổng thời gian chạy vượt 2,1 tỷ mili giây vẫn ghi và đọc đúng (cột BIGINT)", async () => {
+    const board = createGroupScoreboard();
+    const hour = vnDayStartMs(NOON) + 4 * H;
+    board.bump("webhook", "durationMs", hour, 3_000_000_000);
+    board.bump("webhook", "durationMs", hour, 3_000_000_000);
+    expect(await flushGroupScoreboard({ board, instance: INSTANCE, now: NOON })).toBe(1);
+    const report = await readGroupScoreboard({ days: 1, now: LATE });
+    expect(report.todayRows.find((r) => r.group === "webhook")!.durationMs).toBe(6_000_000_000);
+  });
+
+  it("database lỗi lúc ghi: không ném, số đếm giữ nguyên cho lượt sau", async () => {
+    const board = createGroupScoreboard();
+    board.bump("packing", "busy", NOON, 9);
+    const broken = {
+      $executeRaw: () => Promise.reject(new Error("Timed out fetching a new connection from the connection pool")),
+      $queryRaw: () => Promise.resolve([]),
+    };
+    expect(await flushGroupScoreboard({ board, instance: INSTANCE, now: NOON, db: broken as never })).toBe(0);
+    expect(board.drain()[0].counts.busy).toBe(9);
+  });
+});
+

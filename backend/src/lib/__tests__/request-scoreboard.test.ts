@@ -2,9 +2,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  GROUP_FIELDS,
   SCORE_FIELDS,
   SLOW_REQUEST_MS,
+  createGroupScoreboard,
   createScoreboard,
+  groupScoreboard,
   hourStartMs,
   isPoolTimeout,
   noteRequestDone,
@@ -83,3 +86,80 @@ describe("điểm móc", () => {
     expect(scoreboard.drain().get(T0)).toMatchObject({ requests: 0, slowRequests: 0, poolTimeouts: 1, webhookRejected: 2 });
   });
 });
+
+// ───────── Theo nhóm lưu lượng (lát S1, docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md) ─────────
+
+describe("bộ đếm theo nhóm lưu lượng", () => {
+  it("tách theo giờ VÀ theo nhóm; rút ra là về 0", () => {
+    const b = createGroupScoreboard();
+    b.bump("packing", "requests", T0, 5);
+    b.bump("hubsell", "requests", T0, 2);
+    b.bump("packing", "requests", T0 + H, 1);
+    b.bump("packing", "durationMs", T0, 1234);
+    const out = b.drain().sort((x, y) => x.hour - y.hour || x.group.localeCompare(y.group));
+    expect(out.map((r) => [r.hour, r.group, r.counts.requests, r.counts.durationMs])).toEqual([
+      [T0, "hubsell", 2, 0],
+      [T0, "packing", 5, 1234],
+      [T0 + H, "packing", 1, 0],
+    ]);
+    expect(b.drain()).toEqual([]);
+  });
+
+  it("ghi hỏng → trả lại: cộng vào phần mới đếm, không mất, không đếm đôi", () => {
+    const b = createGroupScoreboard();
+    b.bump("packing", "busy", T0, 3);
+    const taken = b.drain();
+    b.bump("packing", "busy", T0, 1);
+    b.bump("core", "requests", T0, 7);
+    b.restore(taken);
+    const out = b.drain();
+    expect(out.find((r) => r.group === "packing")!.counts.busy).toBe(4);
+    expect(out.find((r) => r.group === "core")!.counts.requests).toBe(7);
+    expect(out).toHaveLength(2);
+  });
+
+  it("mọi cột khởi đầu bằng 0", () => {
+    const b = createGroupScoreboard();
+    b.bump("hq", "requests", T0);
+    const [row] = b.drain();
+    for (const f of GROUP_FIELDS) expect(row.counts[f]).toBe(f === "requests" ? 1 : 0);
+  });
+});
+
+describe("noteRequestDone gắn nhãn theo đường dẫn", () => {
+  it("đếm vào đúng nhóm; 503 / 429 là bận, 5xx khác là lỗi, chậm tính từ 5 giây", () => {
+    scoreboard.drain();
+    groupScoreboard.drain();
+    noteRequestDone(120, T0, "/api/pack-videos/match", 200);
+    noteRequestDone(SLOW_REQUEST_MS, T0, "/api/pack-videos", 503);
+    noteRequestDone(40, T0, "/api/pack-videos/v2", 429);
+    noteRequestDone(10, T0, "/api/orders", 500);
+    noteRequestDone(10, T0, "/api/auth/me", 401);
+    const by = Object.fromEntries(groupScoreboard.drain().map((r) => [r.group, r.counts]));
+    expect(by.packing).toEqual({ requests: 3, slowRequests: 1, errors: 0, busy: 2, poolTimeouts: 0, durationMs: 120 + SLOW_REQUEST_MS + 40 });
+    expect(by.hubsell).toMatchObject({ requests: 1, errors: 1, busy: 0 });
+    expect(by.core).toMatchObject({ requests: 1, errors: 0, busy: 0 });
+    // Bộ đếm tổng vẫn đếm đủ như trước.
+    expect(scoreboard.drain().get(hourStartMs(T0))).toMatchObject({ requests: 5, slowRequests: 1 });
+  });
+
+  it("không truyền đường dẫn (cách gọi cũ) thì chỉ bộ đếm tổng chạy", () => {
+    scoreboard.drain();
+    groupScoreboard.drain();
+    noteRequestDone(10, T0);
+    expect(groupScoreboard.drain()).toEqual([]);
+    expect(scoreboard.drain().get(hourStartMs(T0))!.requests).toBe(1);
+  });
+
+  it("lỗi hết kết nối đếm vào nhóm của đường dẫn; webhook bị trả lại đếm vào nhóm webhook", () => {
+    scoreboard.drain();
+    groupScoreboard.drain();
+    expect(notePoolTimeout({ code: "P2024" }, T0, "/api/pack-videos/hours")).toBe(true);
+    expect(notePoolTimeout({ code: "P2002" }, T0, "/api/pack-videos/hours")).toBe(false);
+    noteWebhookRejected({ code: "P2028" }, T0);
+    const by = Object.fromEntries(groupScoreboard.drain().map((r) => [r.group, r.counts.poolTimeouts]));
+    expect(by).toEqual({ packing: 1, webhook: 1 });
+    expect(scoreboard.drain().get(hourStartMs(T0))).toMatchObject({ poolTimeouts: 2, webhookRejected: 1 });
+  });
+});
+

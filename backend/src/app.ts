@@ -397,11 +397,11 @@ export function createApp() {
   app.use(
     (
       err: unknown,
-      _req: express.Request,
+      req: express.Request,
       res: express.Response,
       _next: express.NextFunction
     ) => {
-      notePoolTimeout(err);
+      notePoolTimeout(err, Date.now(), req.originalUrl || req.url);
       console.error("[Lỗi API]", err);
       res.status(500).json({ error: "Lỗi máy chủ nội bộ" });
     }

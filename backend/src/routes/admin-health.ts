@@ -23,7 +23,7 @@ import {
   type ReportRange,
   type ReportSort,
 } from "../services/db-statement-watch";
-import { readScoreboard } from "../services/request-scoreboard-store";
+import { readGroupScoreboard, readScoreboard } from "../services/request-scoreboard-store";
 
 const router = Router();
 
@@ -67,7 +67,10 @@ router.get("/health/db-statements", requirePlatformPermission("hq.health"), asyn
 router.get("/health/scoreboard", requirePlatformPermission("hq.health"), async (req: AuthRequest, res, next) => {
   try {
     const days = Number(req.query.days);
-    res.json(await readScoreboard({ days: Number.isFinite(days) && days > 0 ? days : 14 }));
+    // byGroup (27/12/2026, lát S1 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): cùng thẻ, thêm số theo nhóm lưu lượng
+    // (sản phẩm · lõi · webhook · HQ) của hôm nay và 7 ngày gần nhất. Chạy NỐI nhau: trang HQ chỉ giữ một kết nối.
+    const report = await readScoreboard({ days: Number.isFinite(days) && days > 0 ? days : 14 });
+    res.json({ ...report, byGroup: await readGroupScoreboard({ days: 7 }) });
   } catch (err) {
     next(err);
   }

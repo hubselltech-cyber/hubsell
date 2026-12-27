@@ -11,7 +11,13 @@
 // mỗi máy tự đếm và ghi một dòng riêng theo mã máy; thẻ HQ cộng lại.
 //
 // Tệp này KHÔNG chạm database để request-ledger và các middleware gọi được mà không kéo Prisma theo.
+//
+// 27/12/2026 (lát S1 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): thêm một bộ đếm THỨ HAI theo NHÓM LƯU LƯỢNG
+// (sản phẩm · lõi · webhook · HQ — config/products.ts) để biết sản phẩm nào đang tiêu bao nhiêu. Bộ đếm cũ
+// (tổng của cả tiến trình + số của cổng) giữ nguyên: đích nghiệm thu và thẻ HQ cũ vẫn đọc nó.
 // ============================================================
+
+import { trafficGroupOf, type TrafficGroup } from "../config/products";
 
 /** Ngưỡng "request chậm" của bảng điểm. Cố định 5 giây = đúng định nghĩa của đích nghiệm thu (KIEN-TRUC mục 10.3). */
 export const SLOW_REQUEST_MS = 5_000;
@@ -107,10 +113,81 @@ export function createScoreboard() {
 /** Bộ đếm của tiến trình này. */
 export const scoreboard = createScoreboard();
 
-/** Một request vừa xong. Gọi từ request-ledger (đã bỏ luồng mở lâu). */
-export function noteRequestDone(durationMs: number, now: number = Date.now()): void {
+// ───────── Bộ đếm theo nhóm lưu lượng (lát S1) ─────────
+
+export interface GroupCounts {
+  /** Mọi request đã xong của nhóm (trừ luồng mở lâu). */
+  requests: number;
+  /** Request chạy từ SLOW_REQUEST_MS. */
+  slowRequests: number;
+  /** Trả lời 5xx, KHÔNG kể 503 (đếm riêng ở `busy`). */
+  errors: number;
+  /** Bị báo bận: 503 (cổng, rào, database không trả lời) hoặc 429 (hạn tốc). */
+  busy: number;
+  /** Lỗi hết kết nối database (P2028 + P2024) xảy ra trong request của nhóm. */
+  poolTimeouts: number;
+  /** Tổng thời gian chạy của mọi request (mili giây) — thước "nhóm này chiếm máy chủ bao lâu". */
+  durationMs: number;
+}
+
+export type GroupField = keyof GroupCounts;
+
+/** Thứ tự cột của bảng request_group_hourly_stats — nguồn duy nhất cho câu ghi và câu đọc. */
+export const GROUP_FIELDS = ["requests", "slowRequests", "errors", "busy", "poolTimeouts", "durationMs"] as const satisfies readonly GroupField[];
+
+const zeroGroup = (): GroupCounts => Object.fromEntries(GROUP_FIELDS.map((f) => [f, 0])) as unknown as GroupCounts;
+
+export interface GroupBucket {
+  hour: number;
+  group: TrafficGroup;
+  counts: GroupCounts;
+}
+
+/** Bộ đếm theo (giờ, nhóm): cùng ba thao tác cộng / rút / trả lại như bộ đếm tổng. Thuần, để test. */
+export function createGroupScoreboard() {
+  let pending = new Map<string, GroupBucket>();
+  const key = (hour: number, group: TrafficGroup) => `${hour}|${group}`;
+  return {
+    bump(group: TrafficGroup, field: GroupField, now: number = Date.now(), by = 1): void {
+      const hour = hourStartMs(now);
+      const k = key(hour, group);
+      let row = pending.get(k);
+      if (!row) pending.set(k, (row = { hour, group, counts: zeroGroup() }));
+      row.counts[field] += by;
+    },
+    drain(): GroupBucket[] {
+      const out = [...pending.values()];
+      pending = new Map();
+      return out;
+    },
+    restore(taken: GroupBucket[]): void {
+      for (const b of taken) {
+        const k = key(b.hour, b.group);
+        const row = pending.get(k);
+        if (row) for (const f of GROUP_FIELDS) row.counts[f] += b.counts[f];
+        else pending.set(k, { hour: b.hour, group: b.group, counts: { ...b.counts } });
+      }
+    },
+  };
+}
+
+/** Bộ đếm theo nhóm của tiến trình này. */
+export const groupScoreboard = createGroupScoreboard();
+
+/**
+ * Một request vừa xong. Gọi từ request-ledger (đã bỏ luồng mở lâu).
+ * `path` + `status` có thì đếm thêm vào nhóm lưu lượng của đường dẫn đó.
+ */
+export function noteRequestDone(durationMs: number, now: number = Date.now(), path?: string, status?: number): void {
   scoreboard.bump("requests", now);
   if (durationMs >= SLOW_REQUEST_MS) scoreboard.bump("slowRequests", now);
+  if (!path) return;
+  const group = trafficGroupOf(path);
+  groupScoreboard.bump(group, "requests", now);
+  groupScoreboard.bump(group, "durationMs", now, Math.max(0, Math.round(durationMs)));
+  if (durationMs >= SLOW_REQUEST_MS) groupScoreboard.bump(group, "slowRequests", now);
+  if (status === 503 || status === 429) groupScoreboard.bump(group, "busy", now);
+  else if (status !== undefined && status >= 500) groupScoreboard.bump(group, "errors", now);
 }
 
 /** true = đây là lỗi không lấy được kết nối database của Prisma. */
@@ -119,15 +196,16 @@ export function isPoolTimeout(err: unknown): boolean {
   return code === "P2028" || code === "P2024";
 }
 
-/** Đếm nếu `err` là lỗi hết kết nối; lỗi khác bỏ qua. Trả true khi đã đếm. */
-export function notePoolTimeout(err: unknown, now: number = Date.now()): boolean {
+/** Đếm nếu `err` là lỗi hết kết nối; lỗi khác bỏ qua. Trả true khi đã đếm. `path` có thì đếm thêm vào nhóm của nó. */
+export function notePoolTimeout(err: unknown, now: number = Date.now(), path?: string): boolean {
   if (!isPoolTimeout(err)) return false;
   scoreboard.bump("poolTimeouts", now);
+  if (path) groupScoreboard.bump(trafficGroupOf(path), "poolTimeouts", now);
   return true;
 }
 
 /** Một webhook của sàn bị trả 500 vì không ghi được. Kèm đếm lỗi hết kết nối nếu đó là nguyên nhân. */
 export function noteWebhookRejected(err: unknown, now: number = Date.now()): void {
   scoreboard.bump("webhookRejected", now);
-  notePoolTimeout(err, now);
+  notePoolTimeout(err, now, "/api/webhooks");
 }

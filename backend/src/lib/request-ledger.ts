@@ -209,7 +209,7 @@ function logFinishedRequest(row: InFlight, req: Request, res: Response): void {
     const end = process.memoryUsage.rss();
     const durationMs = Date.now() - row.startedAt;
     // Bảng điểm tốc độ (lib/request-scoreboard.ts): đếm MỌI request đã xong, không chỉ dòng được in.
-    if (!LONG_LIVED_PATHS.has(row.path)) noteRequestDone(durationMs);
+    if (!LONG_LIVED_PATHS.has(row.path)) noteRequestDone(durationMs, Date.now(), row.path, res.statusCode);
     const line = formatFinishedRequest(
       {
         method: row.method,

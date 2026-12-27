@@ -7,13 +7,25 @@
 //   · readScoreboard: số theo NGÀY giờ Việt Nam cho thẻ HQ "Bảng điểm tốc độ".
 //
 // Bảng nhỏ (24 dòng / ngày / máy), giữ SCOREBOARD_KEEP_DAYS ngày, tự dọn mỗi giờ.
+//
+// 27/12/2026 (lát S1 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): thêm bảng request_group_hourly_stats — cùng nhịp
+// ghi, cùng hạn giữ, tách theo nhóm lưu lượng (sản phẩm · lõi · webhook · HQ). flushGroupScoreboard / readGroupScoreboard.
 // ============================================================
 
 import os from "os";
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
-import { SCORE_FIELDS, SLOW_REQUEST_MS, scoreboard, type ScoreCounts } from "../lib/request-scoreboard";
+import { TRAFFIC_GROUPS, TRAFFIC_GROUP_NAMES, type TrafficGroup } from "../config/products";
+import {
+  GROUP_FIELDS,
+  SCORE_FIELDS,
+  SLOW_REQUEST_MS,
+  groupScoreboard,
+  scoreboard,
+  type GroupCounts,
+  type ScoreCounts,
+} from "../lib/request-scoreboard";
 
 type Db = Pick<typeof prisma, "$executeRaw" | "$queryRaw">;
 
@@ -85,12 +97,59 @@ export async function flushScoreboard(
   return hours.length;
 }
 
+let lastPrunedGroupHour = 0;
+
+/**
+ * Cộng dồn bộ đếm theo nhóm vào request_group_hourly_stats. Trả số dòng (giờ × nhóm) đã ghi.
+ * KHÔNG ném: ghi hỏng thì trả phần đã rút về bộ đếm, lượt sau ghi tiếp.
+ */
+export async function flushGroupScoreboard(
+  opts: { db?: Db; instance?: string; now?: number; board?: typeof groupScoreboard } = {}
+): Promise<number> {
+  const db = opts.db ?? prisma;
+  const board = opts.board ?? groupScoreboard;
+  const instance = opts.instance ?? scoreboardInstance();
+  const now = opts.now ?? Date.now();
+  const taken = board.drain();
+  if (taken.length === 0) return 0;
+  // Tên cột lấy từ GROUP_FIELDS (hằng trong mã) nên ghép thẳng được. durationMs là BIGINT, các cột khác INTEGER.
+  const quoted = GROUP_FIELDS.map((f) => `"${f}"`);
+  const alias = GROUP_FIELDS.map((_, i) => `c${i}`);
+  const values = GROUP_FIELDS.map((f) =>
+    f === "durationMs"
+      ? Prisma.sql`${taken.map((b) => String(b.counts[f]))}::bigint[]`
+      : Prisma.sql`${taken.map((b) => b.counts[f])}::int[]`
+  );
+  try {
+    await db.$executeRaw(Prisma.sql`
+      INSERT INTO "request_group_hourly_stats" ("bucketStart", "instance", "trafficGroup", ${Prisma.raw(quoted.join(", "))}, "updatedAt")
+      SELECT t.b, ${instance}, t.g, ${Prisma.raw(alias.map((c) => `t.${c}`).join(", "))}, (now() AT TIME ZONE 'UTC')
+      FROM unnest(${taken.map((b) => utcStamp(b.hour))}::timestamp[], ${taken.map((b) => b.group)}::text[], ${Prisma.join(values)})
+        AS t(b, g, ${Prisma.raw(alias.join(", "))})
+      ON CONFLICT ("bucketStart", "instance", "trafficGroup") DO UPDATE SET
+        ${Prisma.raw(quoted.map((q) => `${q} = "request_group_hourly_stats".${q} + EXCLUDED.${q}`).join(", "))},
+        "updatedAt" = EXCLUDED."updatedAt"`);
+  } catch (err) {
+    board.restore(taken);
+    console.warn("[Bảng điểm] Chưa ghi được số đếm theo nhóm, giữ lại cho lượt sau:", (err as Error).message.split("\n").pop());
+    return 0;
+  }
+  const hour = Math.floor(now / HOUR_MS);
+  if (hour !== lastPrunedGroupHour) {
+    lastPrunedGroupHour = hour;
+    await db.$executeRaw`
+      DELETE FROM "request_group_hourly_stats"
+      WHERE "bucketStart" < ${utcStamp(now - SCOREBOARD_KEEP_DAYS * DAY_MS)}::timestamp`.catch(() => undefined);
+  }
+  return taken.length;
+}
+
 let timer: NodeJS.Timeout | null = null;
 
-/** Bật nhịp ghi cho tiến trình web. Gọi lại là vô hại. */
+/** Bật nhịp ghi cho tiến trình web. Gọi lại là vô hại. Hai bảng ghi NỐI nhau để mỗi phút chỉ giữ một kết nối. */
 export function startScoreboard(): void {
   if (timer) return;
-  timer = setInterval(() => void flushScoreboard(), SCOREBOARD_FLUSH_MS);
+  timer = setInterval(() => void flushScoreboard().then(() => flushGroupScoreboard()), SCOREBOARD_FLUSH_MS);
   timer.unref();
 }
 
@@ -145,3 +204,58 @@ export async function readScoreboard(
     ORDER BY 1 DESC`);
   return { days: rows, targets: SCOREBOARD_TARGETS, slowMs: SLOW_REQUEST_MS, today: vnDay(now) };
 }
+
+// ───────── Theo nhóm lưu lượng (lát S1) ─────────
+
+export interface GroupScoreboardRow extends GroupCounts {
+  group: TrafficGroup;
+  /** Tên hiện cho người. */
+  name: string;
+}
+
+export interface GroupScoreboardReport {
+  /** Hôm nay theo giờ Việt Nam (YYYY-MM-DD) và số của hôm nay; luôn đủ mọi nhóm, nhóm chưa có số thì toàn 0. */
+  today: string;
+  todayRows: GroupScoreboardRow[];
+  /** Tổng `days` ngày gần nhất, tính cả hôm nay. */
+  days: number;
+  rangeRows: GroupScoreboardRow[];
+  slowMs: number;
+}
+
+/**
+ * Số theo nhóm lưu lượng cho thẻ HQ: hôm nay và tổng `days` ngày gần nhất.
+ * Đọc theo khóa chính (bucketStart đứng đầu), tối đa `days` × 24 × số máy × số nhóm dòng.
+ */
+export async function readGroupScoreboard(opts: { days?: number; now?: number; db?: Db } = {}): Promise<GroupScoreboardReport> {
+  const db = opts.db ?? prisma;
+  const now = opts.now ?? Date.now();
+  const days = Math.min(Math.max(Math.trunc(opts.days ?? 7), 1), SCOREBOARD_KEEP_DAYS);
+  const from = utcStamp(vnDayStartMs(now, days - 1));
+  const todayFrom = utcStamp(vnDayStartMs(now));
+  type Raw = { g: string; today: boolean; r: number; s: number; e: number; b: number; p: number; d: number };
+  const raw = await db.$queryRaw<Raw[]>(Prisma.sql`
+    SELECT "trafficGroup" AS g, ("bucketStart" >= ${todayFrom}::timestamp) AS today,
+           sum("requests")::int AS r, sum("slowRequests")::int AS s, sum("errors")::int AS e,
+           sum("busy")::int AS b, sum("poolTimeouts")::int AS p, sum("durationMs")::float8 AS d
+    FROM "request_group_hourly_stats"
+    WHERE "bucketStart" >= ${from}::timestamp AND "bucketStart" <= ${utcStamp(now)}::timestamp
+    GROUP BY 1, 2`);
+  const build = (pick: (r: Raw) => boolean): GroupScoreboardRow[] =>
+    TRAFFIC_GROUPS.map((group) => {
+      const mine = raw.filter((r) => r.g === group && pick(r));
+      const sum = (k: "r" | "s" | "e" | "b" | "p" | "d") => mine.reduce((t, r) => t + Number(r[k]), 0);
+      return {
+        group,
+        name: TRAFFIC_GROUP_NAMES[group],
+        requests: sum("r"),
+        slowRequests: sum("s"),
+        errors: sum("e"),
+        busy: sum("b"),
+        poolTimeouts: sum("p"),
+        durationMs: sum("d"),
+      };
+    });
+  return { today: vnDay(now), todayRows: build((r) => r.today), days, rangeRows: build(() => true), slowMs: SLOW_REQUEST_MS };
+}
+

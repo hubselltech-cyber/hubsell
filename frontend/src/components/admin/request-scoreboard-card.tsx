@@ -1,13 +1,19 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatCount, useAdminPage } from "@/components/admin/shared";
-import { fetchRequestScoreboard, type RequestScoreboardDay, type RequestScoreboardReport } from "@/lib/api";
+import {
+  fetchRequestScoreboard,
+  type RequestGroupReport,
+  type RequestGroupRow,
+  type RequestScoreboardDay,
+  type RequestScoreboardReport,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -46,6 +52,119 @@ function verdict(d: RequestScoreboardDay, report: RequestScoreboardReport) {
 function coverage(d: RequestScoreboardDay, today: string): string | null {
   if (d.day === today) return "hôm nay";
   return d.hours < 24 ? `đo ${d.hours} giờ` : null;
+}
+
+/** Thời gian chạy cộng dồn: "42 giây" · "18 phút" · "3 giờ 05 phút". */
+function durationLabel(ms: number): string {
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return `${num(sec)} giây`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${num(min)} phút`;
+  return `${num(Math.floor(min / 60))} giờ ${String(min % 60).padStart(2, "0")} phút`;
+}
+
+const share = (part: number, total: number) => (total > 0 ? `${num((part / total) * 100, 1)} %` : "—");
+
+/**
+ * Bảng "Theo sản phẩm" (lát S1, 27/12/2026 — docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): mỗi nhóm lưu lượng đang chiếm bao
+ * nhiêu yêu cầu và bao nhiêu thời gian chạy của máy chủ web. Dùng để biết sản phẩm con (Hubsell Packing) có đang lấn
+ * Hubsell không, và làm mốc cho các ngưỡng tách tầng ở mục 8 của bản thiết kế.
+ */
+function GroupScoreboard({ report }: { report: RequestGroupReport }) {
+  const [range, setRange] = useState<"today" | "range">("today");
+  const rows = range === "today" ? report.todayRows : report.rangeRows;
+  const total = rows.reduce(
+    (t, r) => ({
+      requests: t.requests + r.requests,
+      durationMs: t.durationMs + r.durationMs,
+      slowRequests: t.slowRequests + r.slowRequests,
+      busy: t.busy + r.busy,
+      errors: t.errors + r.errors,
+      poolTimeouts: t.poolTimeouts + r.poolTimeouts,
+    }),
+    { requests: 0, durationMs: 0, slowRequests: 0, busy: 0, errors: 0, poolTimeouts: 0 }
+  );
+  const cells = (r: Omit<RequestGroupRow, "group" | "name">, strong = false) => {
+    const base = cn("px-3 text-right tabular-nums whitespace-nowrap", strong ? "font-semibold text-slate-900" : "text-slate-700");
+    return (
+      <>
+        <TableCell className={base}>{formatCount(r.requests)}</TableCell>
+        <TableCell className={base}>{strong ? "100 %" : share(r.requests, total.requests)}</TableCell>
+        <TableCell className={base}>{durationLabel(r.durationMs)}</TableCell>
+        <TableCell className={base}>{strong ? "100 %" : share(r.durationMs, total.durationMs)}</TableCell>
+        <TableCell className={base}>{formatCount(r.slowRequests)}</TableCell>
+        <TableCell className={cn(base, r.busy > 0 && "text-amber-700")}>{formatCount(r.busy)}</TableCell>
+        <TableCell className={cn(base, r.errors > 0 && OVER)}>{formatCount(r.errors)}</TableCell>
+        <TableCell className={cn(base, r.poolTimeouts > 0 && OVER)}>{formatCount(r.poolTimeouts)}</TableCell>
+      </>
+    );
+  };
+  return (
+    <div className="mt-6 border-t pt-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold text-slate-900">Theo sản phẩm</p>
+        <div className="inline-flex rounded-full border bg-background p-0.5 text-xs font-medium">
+          {(
+            [
+              ["today", "Hôm nay"],
+              ["range", `${report.days} ngày`],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={range === key}
+              onClick={() => setRange(key)}
+              className={cn(
+                "rounded-full px-3 py-1 transition-colors",
+                // Màu theo biến của giao diện (không dùng slate cứng): nền tối thì nút đang chọn vẫn đọc được.
+                range === key ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {total.requests === 0 ? (
+        <p className="py-2 text-sm text-muted-foreground">Chưa có số theo sản phẩm trong khoảng này.</p>
+      ) : (
+        <Table className="min-w-[52rem]">
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className={cn("px-3", PIN_HEAD)}>Nhóm</TableHead>
+              <TableHead className="px-3 text-right">Yêu cầu</TableHead>
+              <TableHead className="px-3 text-right">Phần yêu cầu</TableHead>
+              <TableHead className="px-3 text-right">Thời gian chạy</TableHead>
+              <TableHead className="px-3 text-right">Phần thời gian</TableHead>
+              <TableHead className="px-3 text-right">Chậm</TableHead>
+              <TableHead className="px-3 text-right">Bị báo bận</TableHead>
+              <TableHead className="px-3 text-right">Lỗi máy chủ</TableHead>
+              <TableHead className="px-3 text-right">Lỗi hết kết nối</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.group}>
+                <TableCell className={cn("px-3 whitespace-nowrap font-medium text-slate-900", PIN)}>{r.name}</TableCell>
+                {cells(r)}
+              </TableRow>
+            ))}
+            <TableRow className="hover:bg-transparent">
+              <TableCell className={cn("px-3 whitespace-nowrap font-semibold text-slate-900", PIN)}>Tổng</TableCell>
+              {cells(total, true)}
+            </TableRow>
+          </TableBody>
+        </Table>
+      )}
+      <p className="mt-3 text-xs text-muted-foreground">
+        Nhóm xếp theo đường dẫn của yêu cầu: “Hubsell Packing” = các đường quay video đóng hàng; “Lõi chung” = đăng nhập,
+        gói, thông báo, nhân viên (cả hai sản phẩm đều gọi); “Tin từ sàn” = webhook của sàn và cổng thanh toán. “Thời gian
+        chạy” = tổng thời gian máy chủ web bận với nhóm đó. “Bị báo bận” = trả lời 503 hoặc 429. Chưa đo được thời gian
+        database của từng sản phẩm.
+      </p>
+    </div>
+  );
 }
 
 export function RequestScoreboardCard() {
@@ -141,6 +260,7 @@ export function RequestScoreboardCard() {
           “Giờ đông nhất” = số yêu cầu chậm của giờ nhiều nhất trong ngày. Ngày tính theo giờ Việt Nam, {DAYS} ngày gần
           nhất. Máy chủ khởi động lại thì mất tối đa một phút số đếm.
         </p>
+        {data?.byGroup && <GroupScoreboard report={data.byGroup} />}
       </CardContent>
     </Card>
   );

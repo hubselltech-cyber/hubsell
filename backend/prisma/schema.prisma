@@ -5886,3 +5886,29 @@ model RequestHourlyStat {
   gateRejected    Int      @default(0)
   @@map("request_hourly_stats")
 }
+
+/// BẢNG ĐIỂM THEO NHÓM LƯU LƯỢNG (27/12/2026, lát S1 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): cùng nhịp với
+/// bảng trên nhưng tách theo nhóm — sản phẩm (hubsell, packing) và ba nhóm chung (core, webhook, hq), nhãn suy từ
+/// đường dẫn (config/products.ts). Trả lời "sản phẩm nào đang tiêu bao nhiêu". Giữ 90 ngày.
+model RequestGroupHourlyStat {
+  /// Đầu giờ (UTC).
+  bucketStart  DateTime
+  /// Mã máy web (RENDER_INSTANCE_ID).
+  instance     String
+  /// hubsell · packing · core · webhook · hq
+  trafficGroup String
+  requests     Int      @default(0)
+  slowRequests Int      @default(0)
+  /// Trả lời 5xx, không kể 503.
+  errors       Int      @default(0)
+  /// 503 + 429.
+  busy         Int      @default(0)
+  /// P2028 + P2024 xảy ra trong request của nhóm.
+  poolTimeouts Int      @default(0)
+  /// Tổng thời gian chạy của mọi request (mili giây).
+  durationMs   BigInt   @default(0)
+  updatedAt    DateTime @default(now())
+
+  @@id([bucketStart, instance, trafficGroup])
+  @@map("request_group_hourly_stats")
+}
