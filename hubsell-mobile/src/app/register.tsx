@@ -58,17 +58,40 @@ const PRODUCT_LOGO: Record<SignupProduct, number> = {
   packing: require("@/assets/images/logo-hubsell-packing.png"),
 };
 
-/** Khuôn chung cho logo sản phẩm: vuông, bo góc, viền mảnh, không co khi chữ bên cạnh dài. */
-const LOGO_BOX = (size: number, radius: number) =>
-  ({
-    width: size,
-    height: size,
-    borderRadius: radius,
-    borderWidth: 1,
-    borderColor: "#e2e8f0",
-    backgroundColor: "#ffffff",
-    flexShrink: 0,
-  }) as const;
+/**
+ * Logo sản phẩm trong khung vuông bo góc. Hai tệp ảnh KHÁC kiểu: logo Packing tràn kín khung (hình chiếm 79 % bề ngang),
+ * logo Hubsell là dấu H trên nền trắng có lề (dấu chỉ chiếm 68 %). Đặt cùng cỡ khung thì dấu H trông nhỏ hẳn → phóng ảnh
+ * Hubsell 1,16 lần rồi cắt theo khung (68 % × 1,16 ≈ 79 %) cho hai hình nặng ngang nhau. Số đo lấy từ chính hai tệp ảnh;
+ * đổi tệp logo thì đo lại.
+ */
+const LOGO_ZOOM: Record<SignupProduct, number> = { hubsell: 1.16, packing: 1 };
+
+function ProductLogo({ product, size }: { product: SignupProduct; size: number }) {
+  const inner = Math.round(size * LOGO_ZOOM[product]);
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.round(size * 0.25),
+        overflow: "hidden",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        backgroundColor: "#ffffff",
+        // Nền trắng của logo Hubsell cần viền mảnh để không lẫn vào thẻ trắng; logo Packing đã có nền xanh.
+        borderWidth: product === "hubsell" ? 1 : 0,
+        borderColor: "#e2e8f0",
+      }}
+    >
+      <Image
+        source={PRODUCT_LOGO[product]}
+        style={{ width: inner, height: inner, flexShrink: 0 }}
+        accessibilityIgnoresInvertColors
+      />
+    </View>
+  );
+}
 
 export default function RegisterScreen() {
   const { signUp } = useAuth();
@@ -187,18 +210,16 @@ export default function RegisterScreen() {
             {SIGNUP_PRODUCTS.map((item) => (
               <Pressable
                 key={item.key}
-                className="flex-row items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 active:opacity-80 dark:border-slate-700 dark:bg-slate-900"
+                className="flex-row items-center rounded-2xl border border-slate-200 bg-white p-4 active:opacity-80 dark:border-slate-700 dark:bg-slate-900"
+                // Khoảng cách logo — chữ — mũi tên đặt thẳng bằng style. 27/12 dùng lớp gap-3.5 (lớp chưa từng có trong app)
+                // thì bản web ở máy đo ra gap = 0, chữ dính sát logo; chưa rõ trên máy thật có bị không nên không dựa vào nó.
+                style={{ gap: 14 }}
                 onPress={() => chooseProduct(item.key)}
                 accessibilityRole="button"
                 accessibilityLabel={`${item.title}. ${item.description}`}
                 testID={`signup-product-${item.key}`}
               >
-                {/* Logo Hubsell là PNG nền trắng: viền mảnh + bo góc cho hai logo cùng một khuôn (như màn Đăng nhập). */}
-                <Image
-                  source={PRODUCT_LOGO[item.key]}
-                  style={LOGO_BOX(48, 12)}
-                  accessibilityIgnoresInvertColors
-                />
+                <ProductLogo product={item.key} size={48} />
                 <View className="flex-1">
                   <Text className="text-base font-semibold text-slate-900 dark:text-slate-100">
                     {item.title}
@@ -224,11 +245,7 @@ export default function RegisterScreen() {
         >
           {/* Sản phẩm đã chọn + lối chọn lại. Các ô đã gõ giữ nguyên khi đổi. */}
           <View className="mb-4 flex-row items-center gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-950">
-            <Image
-              source={PRODUCT_LOGO[product]}
-              style={LOGO_BOX(32, 8)}
-              accessibilityIgnoresInvertColors
-            />
+            <ProductLogo product={product} size={32} />
             <Text className="flex-1 text-sm font-medium text-slate-900 dark:text-slate-100">
               {signupProductCopy(product).title}
             </Text>
