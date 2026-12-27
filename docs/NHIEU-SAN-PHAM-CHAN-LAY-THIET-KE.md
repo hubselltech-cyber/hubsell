@@ -760,3 +760,18 @@ chặn, bảng điểm không ghi lỗi hết kết nối. Em chạy lại bằn
 đỏ sẵn không thuộc các lát này (`ads-rows-ledger-db` 2, `channel-delete-db` 3, `order-ledger-db` 1, `realized-pnl-ledger-db` 1, `label-template-http-db` 1,
 `plan-overage` 1). Hai tệp đỏ do các lát này (`pack-videos-http-db`, `no-module-state`) nay đã xanh.
 
+### 26.2. OTA app 17:25 27/12/2026 (anh: "OTA app"; ghi 17:26 27/12/2026)
+
+- **Đã đẩy:** kênh production, **runtime 1.6.2**, nhóm `2c200b0f` (Android + iOS), dựng từ `d57bc288` trên một bản sao sạch của phần app (cây chính còn mã dở
+  của việc khác: phí App Store, `PlanCard`, `crash-guard` — KHÔNG lẫn vào). **Rút lại = republish nhóm `8f2c5369`** (bản 25/12).
+- **Nội dung** = đúng sáu commit đụng tới app kể từ bản OTA 25/12, tất cả của việc này: chế độ gọn cho tài khoản chỉ quay video (lát 1E: tab Quay video làm
+  trang chủ, ẩn phần Hubsell) · logo Packing trên màn đó · thẻ đồng ý quay video thêm câu "video không gắn đơn = 40 ngày" (1F) · tài khoản Packing không hỏi gói
+  định kỳ (S3) · app đọc địa chỉ API của Packing do máy chủ báo (S8, hiện chưa có gì đổi). Không thêm gói native, `app.json` / `package.json` không đổi.
+- **Kiểm trước khi đẩy:** `tsc` sạch và test app 393 / 393 trên bản sao sạch. **Soát gói sau khi đẩy:** 226 tệp `/src/**` trong gói khớp từng chữ với bản sao
+  sạch ở cả Android lẫn iOS, không màn lạ, không thiếu màn; gói ghim địa chỉ máy chủ production, không có địa chỉ mạng nội bộ.
+- **CHƯA thử trên điện thoại thật.** Em chỉ thử chế độ gọn trên bản web của app ở máy (26–27/12). Máy nhận OTA sau khi tắt hẳn app và mở lại hai lần; ở Cài đặt,
+  dòng phiên bản có thêm "· cập nhật 27/12 …" là đã nhận.
+- **Runtime cũ KHÔNG đẩy:** 1.6.1 (`bb6295a6`) và 1.6.0 (`4a78b8a3`) vẫn là bản 25/12. Khách còn ở hai bản đó không có chế độ gọn; thẻ đồng ý của họ chưa có câu
+  40 ngày. Tài khoản Packing mới sẽ cài bản kho hiện tại (1.6.2) nên nhận được. Lưu ý đã biết: khách MỚI CÀI thì lần mở đầu chạy mã của bản kho (dựng 15/12, chưa
+  có chế độ gọn), tới lần mở sau mới có OTA — tài khoản chỉ Packing sẽ thấy giao diện Hubsell đầy đủ ở lần mở đầu. Sửa hẳn điều này cần một bản kho mới.
+
