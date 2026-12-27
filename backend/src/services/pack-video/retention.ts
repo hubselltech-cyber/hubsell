@@ -39,6 +39,7 @@ import {
   addDays,
   decideRetention,
   isSeenAnchoredRule,
+  RETENTION_DAYS,
   vnDateKey,
   type RetentionDecision,
   type RetentionOrder,
@@ -47,6 +48,7 @@ import {
 // Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
 import { prismaPacking as prisma } from "../../lib/prisma";
 import { complaintDueOf } from "../../lib/return-complaint-due";
+import { hubsellOpenedAtOf } from "../packing/convert";
 import { matchOrderByTrackingCode, matchOrdersByTrackingCodes } from "./order-match";
 
 export const ASSIGN_JOB_KEY = "pack-retention-assign";
@@ -112,6 +114,8 @@ interface VideoRow {
   orderId: string | null;
   objectKey: string;
   holdReason: string | null;
+  /** Lúc quay — so với mốc mở Hubsell của chủ shop (luật không xóa sớm, lát 2). */
+  recordedAt: Date;
 }
 
 type DueRow = VideoRow & { deleteAfter: Date; deleteRule: string | null; trackingCode: string };
@@ -189,7 +193,8 @@ async function loadOrders(rows: VideoRow[]): Promise<Map<string, { ownerId: stri
 function decideFor(
   row: VideoRow,
   orders: Map<string, { ownerId: string; order: RetentionOrder }>,
-  now: Date
+  now: Date,
+  opened: ReadonlyMap<string, Date>
 ): RetentionDecision {
   const found = row.orderId ? orders.get(row.orderId) : undefined;
   const order = found && found.ownerId === row.ownerId ? found.order : null;
@@ -197,8 +202,18 @@ function decideFor(
     kind: row.kind === "UNBOX" ? "UNBOX" : "PACK",
     recordedDate: dateKey(row.recordedDate),
     orderId: row.orderId,
+    keepUntil: keepUntilOf(row, opened),
   };
   return decideRetention(video, order, now);
+}
+
+/**
+ * Lời hứa 40 ngày của video quay khi tài khoản còn là Hubsell Packing (lát 2): chủ shop có mốc mở Hubsell và video quay
+ * TRƯỚC mốc đó → không xóa trước ngày quay + 40. Chủ shop không có mốc (mọi khách Hubsell từ trước) → không có lời hứa.
+ */
+function keepUntilOf(row: Pick<VideoRow, "ownerId" | "recordedAt" | "recordedDate">, opened: ReadonlyMap<string, Date>): string | undefined {
+  const at = opened.get(row.ownerId);
+  return at && row.recordedAt.getTime() < at.getTime() ? addDays(dateKey(row.recordedDate), RETENTION_DAYS.L1_NO_ORDER) : undefined;
 }
 
 const bump = (m: Record<string, number>, k: string) => void (m[k] = (m[k] ?? 0) + 1);
@@ -360,7 +375,7 @@ export async function assignRetention(deps: RetentionDeps = {}): Promise<AssignR
 
   for (let batch = 0; batch < maxBatches; batch++) {
     const rows = await prisma.$queryRaw<VideoRow[]>(Prisma.sql`
-      SELECT v."recordedDate", v."id", v."ownerId", v."kind", v."orderId", v."objectKey", v."holdReason"
+      SELECT v."recordedDate", v."id", v."ownerId", v."kind", v."orderId", v."objectKey", v."holdReason", v."recordedAt"
       FROM "pack_videos" v
       WHERE v."status" = 'STORED' AND v."deleteAfter" IS NULL ${owner}
         ${cursor ? Prisma.sql`AND (v."recordedDate", v."id") > (${cursor.date}::date, ${cursor.id})` : Prisma.empty}
@@ -372,11 +387,12 @@ export async function assignRetention(deps: RetentionDeps = {}): Promise<AssignR
     }
     report.scanned += rows.length;
     const orders = await loadOrders(rows);
+    const opened = await hubsellOpenedAtOf(rows.map((r) => r.ownerId));
 
     const set: { rd: string; id: string; d: string; r: string }[] = [];
     const hold: { rd: string; id: string; h: string }[] = [];
     for (const row of rows) {
-      const d = decideFor(row, orders, now);
+      const d = decideFor(row, orders, now, opened);
       if (d.kind === "DELETE_AFTER") {
         set.push({ rd: dateKey(row.recordedDate), id: row.id, d: d.deleteAfter, r: d.rule });
         bump(report.assigned, d.rule);
@@ -518,7 +534,7 @@ export async function processDueVideos(deps: RetentionDeps = {}): Promise<DueRep
   let after: { d: string; rd: string; id: string } | null = null;
   for (let batch = 0; batch < maxBatches; batch++) {
     const rows: DueRow[] = await prisma.$queryRaw<DueRow[]>(Prisma.sql`
-      SELECT v."recordedDate", v."id", v."ownerId", v."kind", v."orderId", v."objectKey", v."holdReason",
+      SELECT v."recordedDate", v."id", v."ownerId", v."kind", v."orderId", v."objectKey", v."holdReason", v."recordedAt",
              v."deleteAfter", v."deleteRule", v."trackingCode"
       FROM "pack_videos" v
       WHERE v."status" = 'STORED' AND v."deleteAfter" <= ${today}::date ${ownerCond(deps)}
@@ -530,6 +546,7 @@ export async function processDueVideos(deps: RetentionDeps = {}): Promise<DueRep
     const orders = await loadOrders(rows);
     // Tài khoản không có gian (Hubsell Packing) thì MỌI video đều không có đơn: không tra đơn cho từng video của họ.
     const canMatch = await ownersWithChannel([...new Set(rows.filter((r) => !r.orderId).map((r) => r.ownerId))]);
+    const opened = await hubsellOpenedAtOf(rows.map((r) => r.ownerId));
 
     for (const row of rows) {
       // Video chưa khớp đơn: thử khớp lại tem MỘT lần trước khi xóa — Shopee cấp mã vận đơn muộn, đơn chưa đồng
@@ -553,7 +570,7 @@ export async function processDueVideos(deps: RetentionDeps = {}): Promise<DueRep
         }
       }
       // ĐỌC LẠI đơn lúc tới hạn và tính lại theo luật hiện hành.
-      const d = decideFor(row, orders, now);
+      const d = decideFor(row, orders, now, opened);
       if (d.kind !== "DELETE_AFTER") {
         // Giờ phải GIỮ / CHỜ (đơn mới có dấu hiệu hoàn, kho báo hỏng, đơn không đọc được) → gỡ hạn, CHẶN xóa.
         await prisma.packVideo.updateMany({
@@ -565,7 +582,11 @@ export async function processDueVideos(deps: RetentionDeps = {}): Promise<DueRep
       }
       // Hạn tính lại MUỘN hơn hôm nay (hạn khiếu nại của sàn dời, đơn đổi nhánh luật) → ghi hạn mới, chưa xóa.
       // Luật tính từ "lúc thấy" (L2 / L3 / L5) tính lại luôn ra ngày muộn hơn: cùng luật đó thì KHÔNG dời nữa.
-      if (d.deleteAfter > today && !(d.rule === row.deleteRule && isSeenAnchoredRule(d.rule))) {
+      // Ngoại lệ của "không dời nữa": video còn trong lời hứa 40 ngày (lát 2) thì LUÔN dời tới hạn đã tính — lưới thứ hai
+      // cho ca hạn đã lưu được ghi trước khi chủ shop mở Hubsell.
+      const promised = keepUntilOf(row, opened);
+      const stillPromised = promised !== undefined && promised > today;
+      if (d.deleteAfter > today && (stillPromised || !(d.rule === row.deleteRule && isSeenAnchoredRule(d.rule)))) {
         await prisma.packVideo.updateMany({
           where: { recordedDate: row.recordedDate, id: row.id, status: "STORED" },
           data: { deleteAfter: new Date(`${d.deleteAfter}T00:00:00.000Z`), deleteRule: d.rule },

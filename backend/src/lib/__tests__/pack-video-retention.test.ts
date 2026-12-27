@@ -383,3 +383,46 @@ describe("L6 — trần 60 ngày từ ngày quay, áp cho MỌI video", () => {
     expect(decideRetention(v, o, NOW)).toEqual({ kind: "DELETE_AFTER", deleteAfter: "2026-08-30", rule: "L6" });
   });
 });
+
+// Hubsell Packing lát 2 (anh Trung chốt 27/12/2026): video quay khi tài khoản còn là Packing mang LỜI HỨA "không xóa trước
+// ngày quay + 40". Người gọi đưa lời hứa vào `keepUntil`; hàm chỉ được DỜI hạn ra sau.
+describe("lời hứa keepUntil — không bao giờ xóa sớm hơn ngày đã hứa", () => {
+  // Đơn giao từ 01/10: hạn theo luật (giao + 15 + 3 = 19/10) đã qua từ lâu so với ngày quay 10/11.
+  const longAgo = order({ deliveredAt: new Date("2026-10-01T05:00:00.000Z") });
+
+  it("không có lời hứa: theo luật đơn, hạn đã qua thì rơi về sàn ngày quay + 7", () => {
+    expect(decideRetention(video(), longAgo, NOW)).toEqual({ kind: "DELETE_AFTER", deleteAfter: "2026-11-17", rule: "L4" });
+  });
+
+  it("có lời hứa: hạn dời tới ngày đã hứa, giữ tên luật", () => {
+    expect(decideRetention(video({ keepUntil: "2026-12-20" }), longAgo, NOW)).toEqual({
+      kind: "DELETE_AFTER",
+      deleteAfter: "2026-12-20",
+      rule: "L4",
+    });
+  });
+
+  it("lời hứa SỚM hơn hạn của luật: không đổi gì (chỉ dời ra sau, không kéo vào)", () => {
+    const base = decideRetention(video(), order(), NOW);
+    expect(decideRetention(video({ keepUntil: "2026-11-12" }), order(), NOW)).toEqual(base);
+  });
+
+  it("lời hứa không vượt trần ngày quay + 60", () => {
+    expect(decideRetention(video({ keepUntil: "2027-06-01" }), longAgo, NOW)).toEqual({
+      kind: "DELETE_AFTER",
+      deleteAfter: hardCapOf("2026-11-10"),
+      rule: "L6",
+    });
+  });
+
+  it("không đổi quyết định GIỮ / CHỜ: đơn hoàn đang mở vẫn GIỮ, đơn không đọc được vẫn CHỜ", () => {
+    expect(decideRetention(video({ keepUntil: "2026-12-20" }), order({ returnStatus: "AWAITING" }), NOW).kind).toBe("HOLD");
+    expect(decideRetention(video({ keepUntil: "2026-12-20" }), null, NOW).kind).toBe("WAIT");
+  });
+
+  it("video không có đơn: luật vốn đã là ngày quay + 40, lời hứa trùng đúng ngày đó", () => {
+    const d = decideRetention(video({ orderId: null, keepUntil: addDays("2026-11-10", RETENTION_DAYS.L1_NO_ORDER) }), null, NOW);
+    expect(d).toEqual({ kind: "DELETE_AFTER", deleteAfter: "2026-12-20", rule: "L1" });
+  });
+});
+

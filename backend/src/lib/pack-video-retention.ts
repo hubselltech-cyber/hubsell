@@ -91,6 +91,12 @@ export interface RetentionVideo {
   recordedDate: string;
   /** Đã khớp đơn chưa. */
   orderId: string | null;
+  /**
+   * LỜI HỨA VỚI KHÁCH: video này không bao giờ bị xóa TRƯỚC ngày này ("YYYY-MM-DD"), luật nào ra hạn sớm hơn thì dời tới
+   * đây. Hubsell Packing lát 2 (anh Trung chốt 27/12/2026): video quay trước lúc tài khoản mở Hubsell giữ ít nhất ngày
+   * quay + 40 như đã hứa lúc quay. Bỏ trống = không có lời hứa nào (mọi video của khách Hubsell từ trước).
+   */
+  keepUntil?: string;
 }
 
 /**
@@ -189,6 +195,22 @@ function kept(recordedDate: string, today: string, decision: RetentionDecision):
  * `now` = lúc xét (mốc của "kể từ lúc thấy hủy / thấy ca đóng" — luôn ≥ mốc thật nên chỉ giữ LÂU hơn).
  */
 export function decideRetention(
+  video: RetentionVideo,
+  order: RetentionOrder | null,
+  now: Date
+): RetentionDecision {
+  const d = decideByRule(video, order, now);
+  // Lời hứa "không xóa trước ngày keepUntil" chỉ DỜI hạn xóa ra sau, không bao giờ kéo vào sớm, và không vượt trần
+  // (người gọi đặt keepUntil = ngày quay + 40, luôn dưới trần ngày quay + 60). Quyết định GIỮ / CHỜ không đổi.
+  if (d.kind !== "DELETE_AFTER" || !video.keepUntil || d.deleteAfter >= video.keepUntil) return d;
+  const cap = hardCapOf(video.recordedDate);
+  return video.keepUntil >= cap
+    ? { kind: "DELETE_AFTER", deleteAfter: cap, rule: "L6" }
+    : { kind: "DELETE_AFTER", deleteAfter: video.keepUntil, rule: d.rule };
+}
+
+/** Quyết định theo bảng luật, CHƯA áp lời hứa `keepUntil`. */
+function decideByRule(
   video: RetentionVideo,
   order: RetentionOrder | null,
   now: Date
