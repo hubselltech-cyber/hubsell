@@ -1,0 +1,341 @@
+# Nhiều sản phẩm trên một nền — chặn lây giữa các sản phẩm (bản thiết kế)
+
+> 27/12/2026 ~15:00 viết thiết kế. **Chưa code gì, chờ anh duyệt.** Anh Trung: "Trước khi làm lát 2 mình cần tối ưu ngay từ đầu để tránh làm sập app
+> Hubsell sau này, sau này mình còn ra nhiều sản phẩm khác dạng như này nối vào Hubsell nữa nên cần em phải đưa ra một phương án tổng quát và chi
+> tiết, phòng tránh từ xa."
+>
+> Tệp này là phần NỐI của `CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md` (chặn lây giữa các SHOP). Ở đó trục chặn là shop; ở đây thêm trục SẢN PHẨM. Dùng lại
+> đúng các cơ chế đã có (làn kết nối, cổng, bảng điểm, công tắc), không dựng thêm bộ máy thứ hai.
+> Sản phẩm con đầu tiên: Hubsell Packing (kho `hubsell-packing`, `docs/THIET-KE.md`). Các lát của Packing (lát 2–4 ở đó) làm SAU các lát S ở mục 11.
+
+## 1. Bài toán
+
+Hubsell Packing chạy chung máy chủ, chung database, chung app với Hubsell ("một ruột, hai mặt tiền", anh chốt 26/12). Cách đó rẻ và khách đổi qua lại
+được, nhưng có một cái giá: sản phẩm con dùng chung mọi thứ khan hiếm của Hubsell. Sản phẩm con lại dễ đông người hơn Hubsell, vì tạo tài khoản là
+dùng được ngay, không phải nối gian.
+
+Bối cảnh phải nói thẳng: **Hubsell hôm nay chưa đạt đích của chính nó.** Lỗi hết kết nối 800–1.200 lượt một ngày thường, đích là dưới 20
+(`KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.16). Làn webhook mới bật đêm 27/12, cổng theo shop mới chạy bóng. Thêm một sản phẩm vào đúng cái bể đang
+thiếu thì không phải rủi ro xa.
+
+Thiết kế này giữ bốn cam kết:
+
+1. **Sản phẩm con làm gì thì Hubsell vẫn chạy.** Tin đơn từ sàn, đăng nhập, các màn của khách Hubsell không bao giờ xếp hàng sau sản phẩm con.
+2. **Mỗi sản phẩm tiêu trong ngân sách của nó.** Vượt thì chính nó chờ hoặc bị từ chối; khách của nó không mất dữ liệu.
+3. **Tắt hoặc bóp một sản phẩm không phải khởi động lại Hubsell.**
+4. **Tách một sản phẩm ra máy riêng không phải phát hành lại app và không phải chuyển dữ liệu.**
+
+Thiết kế này KHÔNG làm Hubsell nhanh hơn. Việc đó vẫn là bảng điểm và các lát của tệp chặn lây giữa các shop.
+
+## 2. Hiện trạng đã kiểm (27/12/2026, đọc mã ở máy; cây ở máy đi trước production)
+
+Mức chắc: các dòng dưới là đọc mã, chưa đo trên hệ thống thật trừ khi ghi nguồn đo. Biến môi trường trên Render em không đọc lại lượt này.
+
+### 2.1. Thứ mọi sản phẩm đang dùng chung
+
+| Thứ | Hiện trạng | Nguồn |
+|---|---|---|
+| Tiến trình | Một bản dựng, một tệp vào. `HUBSELL_ROLE` = `web` / `worker` / `all`. Chưa có cách cho một tiến trình chỉ chạy một nhóm đường dẫn | `backend/src/index.ts`, `workers/index.ts:63` |
+| Máy web | Render Starter 512 MB, 0,5 CPU; vùng nhớ Node mặc định 320 MB; ~200 nghìn request một ngày (đo 04/12) | `docs/HQ-SUC-KHOE.md` |
+| Bể kết nối chính của web | 5 kết nối, chờ tối đa 30 giây. Khách, HQ, đăng nhập, bảng điểm và **toàn bộ Packing** dùng chung | `lib/prisma.ts`, `lib/db-url.ts:23` |
+| Làn webhook | Bể riêng 3 kết nối, chỉ đường nhận webhook đơn và ủy quyền dùng; bật 27/12 | `lib/prisma.ts:31`, `services/webhook-inbox.ts` |
+| Cổng theo shop | Chạy bóng. Chỉ đếm các tiền tố nặng của Hubsell. **`/api/pack-videos` không nằm trong danh sách** | `config/request-lanes.ts:33` |
+| Bảng điểm | Đếm theo giờ và theo máy. **Không có chiều đường dẫn, shop hay sản phẩm** | `lib/request-scoreboard.ts`, bảng `request_hourly_stats` |
+| Giới hạn thời gian một câu lệnh | Không có (`statement_timeout` không được đặt) | tìm trong mã: không thấy |
+| Lỗi bất đồng bộ không bắt | Express 4: middleware `async` ném lỗi là cả tiến trình web thoát. Đã xảy ra 25/11 (web tự thoát hai lần). Không có bộ bắt ở cấp tiến trình | `middleware/auth.ts:143` |
+| Công tắc | Đều là biến môi trường. Nhiều cái đọc theo từng request, nhưng muốn ĐỔI vẫn phải lưu trên Render, tức khởi động lại ~30 giây | `config/pack-video.ts`, `lib/request-gate.ts` |
+| Worker | Một tiến trình cho mọi việc nền, kể cả lượt dọn video của Packing (6 giờ một lần) | `workers/index.ts:73-178` |
+| Deploy | Web và worker cùng lấy từ thư mục `backend`: sửa một dòng của Packing là cả hai khởi động lại | `render.yaml` |
+| Kết nối database | Đang dùng 17 (web 5 + 3 + 1, worker 8). Lúc deploy bản cũ và bản mới cùng giữ nên cần gấp đôi. Trần bộ gộp Supabase 40, trần Postgres 90 | `CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md` mục 4 |
+
+### 2.2. Packing đang chạm vào Hubsell ở đâu
+
+| Chỗ | Hiện trạng | Nguồn |
+|---|---|---|
+| Video | Máy khách tải THẲNG lên R2 bằng đường dẫn ký sẵn. Byte video không đi qua máy chủ | `services/pack-video/upload.ts:212` |
+| Đăng nhập trên đường nóng | Có vé phiên quay 10 phút: quay, tải, khớp tem không đọc database để xác thực | `middleware/pack-session.ts:37` |
+| Hạn tốc | 5 lượt / giây, dồn tối đa 50, theo NGƯỜI DÙNG, trong bộ nhớ từng tiến trình; đang chạy bóng | `config/pack-video.ts:262` |
+| Một video tốn gì ở database | Khoảng 8–9 lượt đi về: mở (đọc trùng + khớp đơn + ghi), xong (đọc + ghi), khớp tem (khớp đơn + đọc), cộng 3–4 lượt đọc số dư mỗi 15 giây. Bản tải lên 2 gom lượt ghi theo lô nhưng đang tắt | `upload.ts:318,450`, `library.ts:558`, `hours.ts:78` |
+| Chạm bảng đơn | Mỗi lần mở video và mỗi lần khớp tem, tài khoản KHÔNG có gian vẫn hỏi bảng Order một câu + bảng Channel một câu rồi mới dừng | `services/pack-video/order-match.ts:50-69` |
+| Kiểm gói | Hết đệm 60 giây thì chạy ít nhất 5 câu SONG SONG, có câu đếm đơn. Năm câu song song trên bể 5 kết nối = chiếm cả bể trong một nhịp | `services/plan-enforcement.ts:319-369` |
+| Web của tài khoản Packing | Vẫn gọi phần của Hubsell: `/auth/me` mỗi lần chuyển trang, gói 5 phút một lần, chuông thông báo 60 giây một lần **kèm một luồng mở thường trực**, danh sách gian 5 phút một lần, tin hỗ trợ chưa đọc | `components/shell/app-shell.tsx:608,723,1055,1085` |
+| App của tài khoản Packing | Còn gọi `/me` và gói mỗi lần mở lại app. Thông báo đã tắt | `hubsell-mobile/src/auth/AuthContext.tsx`, `plan/PlanContext.tsx` |
+| Bảng riêng | `pack_videos` (chia mảnh theo tháng), `pack_hour_grants`, `pack_usage_daily`. Không có khóa ngoại nào. Không ghi vào Order hay Channel | `prisma/schema.prisma:5597` |
+| Lượt dọn | Sáu pha chạy nối nhau qua mọi chủ shop. Đổi phiên bản luật giữ thì xóa hạn của MỌI video đang lưu trong MỘT giao dịch. Pha quét video dở và pha thống kê dung lượng chưa có chỉ mục khớp | `services/pack-video/retention.ts:415,561`, `storage-health.ts:118` |
+| Xóa tài khoản | Chạy ngầm ngay trong tiến trình web đang phục vụ request, lặp tới khi xong | `services/account-deletion.ts:136` |
+| Không có | Trần đăng ký theo ngày hay theo máy; trần số phiên quay cùng lúc; trần dung lượng theo tài khoản; giờ quay không được giữ chỗ lúc mở video | tìm trong mã: không thấy |
+| Thanh toán | Dùng chung bảng lệnh thanh toán, webhook payOS, sổ nền tảng, hóa đơn với mua gói Hubsell | `services/gateway-checkout.ts:230` |
+| Nhận diện | "Tài khoản Packing" = chủ shop ở gói có mã `PACKING`. Không có khái niệm "tài khoản có những sản phẩm nào" | `services/pack-video/subject.ts:65` |
+
+Điều đã làm đúng, giữ nguyên: video đi thẳng R2; vé phiên quay; bảng của Packing không khóa ngoại và chia mảnh sẵn (tháo ra được); mọi đường của
+`routes/pack-videos.ts` đã bọc bắt lỗi (`handle`).
+
+## 3. Sản phẩm con làm sập Hubsell bằng đường nào
+
+Xếp theo mức nặng em đánh giá. "Chắn hiện có" là thứ đang có trong mã hôm nay.
+
+| # | Đường lây | Vì sao là thật | Chắn hiện có |
+|---|---|---|---|
+| R1 | **Bể 5 kết nối của web** | Packing quay một video tốn 8–9 lượt database trên đúng bể mà Hubsell đang thiếu | Không |
+| R2 | **Tiến trình web thoát** | Một lỗi bất đồng bộ không bắt ở bất kỳ middleware nào là cả web thoát (đã xảy ra 25/11) | Riêng `requireAuth` đã bọc |
+| R3 | **Bộ nhớ và vòng xử lý của web** | Một tiến trình 512 MB phục vụ mọi sản phẩm; mỗi tab Packing đang mở giữ một luồng thông báo thường trực | Rào RSS ở hai đường của tài chính |
+| R4 | **Đĩa và CPU của database** | Câu quét của lượt dọn, câu thống kê toàn bảng, giao dịch khổng lồ khi đổi luật giữ. Database 13,4 GB trên RAM 2 GB (26/12) | Không; không có giới hạn thời gian câu lệnh |
+| R5 | **Worker** | Lượt dọn của Packing chạy chung tiến trình với đồng bộ đơn; nó chạy lâu thì việc của Hubsell chờ | Tắt được bằng `PACK_VIDEO_JANITOR_OFF=1` (phải khởi động lại) |
+| R6 | **Deploy** | Sửa Packing là khởi động lại web của Hubsell; sau deploy từng nghẽn nhiều giờ (23/12) | Không |
+| R7 | **Đổi công tắc** | Muốn bóp hay tắt Packing lúc nguy cấp phải khởi động lại web, đúng lúc web đang yếu nhất | Không |
+| R8 | **Hạn mức bên ngoài dùng chung** | Thư: Zoho đã chặn gửi hai lần; một đợt đăng ký Packing gửi thư chào dồn dập có thể làm thư đặt lại mật khẩu của Hubsell không đi được. OTA: gói miễn phí có trần người dùng tháng, khách Packing dùng app Hubsell cũng tính vào đó. R2: một thùng, một bộ khóa | Thư nhắc đã có trần 25 / ngày; thư chào thì không |
+| R9 | **Lạm dụng** | Tạo tài khoản không cần nối gian, được tặng 2 giờ; không có trần đăng ký, không trần phiên quay, không trần dung lượng | Hạn tốc 5 lượt / giây theo người dùng (đang chạy bóng) |
+| R10 | **App chung** | Một bản OTA lỗi của màn Packing tới tay mọi khách Hubsell | Màn Packing là tuyến riêng |
+| R11 | **Mô hình tài khoản** | Sản phẩm = mã gói. Thêm sản phẩm thứ ba, hoặc một tài khoản dùng hai sản phẩm với hai cách tính tiền, là phải vá vào chỗ kiểm gói của Hubsell | Không |
+| R12 | **Số liệu trộn** | Bảng điểm và số HQ không tách sản phẩm: Packing đông lên làm số của Hubsell đẹp hoặc xấu giả, không ai biết sản phẩm nào gây tải | Không |
+
+## 4. Tám luật cho mọi sản phẩm nối vào Hubsell
+
+Đây là bất biến, thêm vào tám nguyên tắc của `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 5.
+
+1. **Lõi trước.** Thứ tự ưu tiên cố định: tin đơn từ sàn → khách Hubsell → việc nền của Hubsell → khách sản phẩm con → việc nền sản phẩm con.
+   Khi thiếu, bóp từ dưới lên.
+2. **Khai ngân sách trước dòng mã đầu tiên.** Mỗi sản phẩm có một mục trong `config/products.ts`: tiền tố đường dẫn, cỡ làn kết nối, trần request
+   cùng lúc, hạn tốc theo tài khoản, khe việc nền, trần đăng ký một ngày, tên công tắc. Không có mục thì không có đường dẫn.
+3. **Sản phẩm con không dùng bể chính.** Mọi câu lệnh của nó chạy trên làn của nó. Thứ nó cần ở lõi (đăng nhập, quyền dùng, số dư) lấy qua một
+   lối hẹp có đệm.
+4. **Bị bóp không mất dữ liệu.** Sản phẩm con phải chịu được câu trả lời "bận, thử lại sau": máy khách giữ việc lại, lùi có ngẫu nhiên, gửi lại
+   không ghi trùng. Chỉ khi đó mới được xếp nó dưới Hubsell.
+5. **Việc dài không nằm trong request và không nằm trong một giao dịch.** Theo lô, có điểm dừng, có trần thời gian mỗi lượt, có công tắc; chạy
+   giờ vắng nếu chạm bảng lớn.
+6. **Lõi nhỏ, không phụ thuộc ngược.** Lõi (tài khoản, quyền dùng, thanh toán, thông báo) không nhập mã của sản phẩm. Sản phẩm không nhập ruột của
+   sản phẩm khác; chạm nhau qua một hàm có tên hoặc một việc nền.
+7. **Dữ liệu của sản phẩm tháo ra được.** Bảng riêng, tên có tiền tố, không khóa ngoại cứng sang bảng lõi, chia mảnh theo ngày nếu lớn nhanh,
+   không nối bảng với bảng nóng của Hubsell trên đường nóng.
+8. **Đo theo sản phẩm rồi mới mở rộng.** Mọi số trên bảng điểm có chiều sản phẩm. Mở bán theo nấc, mỗi nấc nghiệm thu bằng bảng điểm. Tiền (máy
+   riêng, gói cao hơn) chỉ nêu khi mốc ở mục 8 chạm bằng số đo.
+
+## 5. Mô hình: lõi chung và các sản phẩm
+
+```
+                 máy khách (web, app)
+   Hubsell ──────────────┐      ┌────────────── Hubsell Packing, sản phẩm sau
+                         ▼      ▼
+              [ cửa vào: nhãn sản phẩm · cổng · hạn tốc ]
+                         │      │
+        làn chính (5) ◄──┘      └──► làn của sản phẩm (2)
+        làn webhook (3)                │
+                 │                     │
+          LÕI: tài khoản · quyền dùng · thanh toán · thông báo   (lối hẹp, có đệm)
+                 │                     │
+        bảng của Hubsell        bảng của sản phẩm (pack_*)
+                 └──────── một database ────────┘
+        worker: khe của Hubsell │ khe của sản phẩm (có trần thời gian)
+```
+
+**Lõi** gồm đúng bốn thứ: tài khoản và đăng nhập; quyền dùng sản phẩm; thanh toán và sổ nền tảng; thông báo và thư. Lõi phải rẻ: mọi câu hỏi "người
+này là ai, được dùng gì" trả lời từ đệm trong đa số lượt.
+
+**Quyền dùng (entitlement)** thay cho "sản phẩm = mã gói". Một hàm duy nhất `productsOf(chủ shop)` trả về tập sản phẩm tài khoản đang được dùng và
+trạng thái từng cái. Mọi chỗ đang hỏi `packingOnly` hoặc so mã gói `PACKING` đổi sang hỏi hàm này.
+
+- Bước đầu KHÔNG thêm bảng: hàm suy ra từ dữ liệu đang có (gói `PACKING` → chỉ Packing; gói Hubsell còn hạn → Hubsell và Packing).
+- Thêm bảng `account_products` khi có một trong hai: sản phẩm thứ ba, hoặc một tài khoản cần hai sản phẩm với hai cách tính tiền mà gói không
+  diễn đạt được. Hàm giữ nguyên chữ ký, chỉ đổi nguồn đọc.
+- Luật phải có ngay cho lát 2 của Packing: **Hubsell hết hạn thì tài khoản trở về chỉ Packing; video và giờ quay đã mua vẫn dùng được.** Sản phẩm
+  này hết hạn không được khóa sản phẩm kia.
+
+## 6. Sáu tầng chặn
+
+Từ ngoài vào trong. Tầng 1–4 làm trước khi mở bán, không tốn tiền. Tầng 5–6 chuẩn bị sẵn đường, chỉ đi khi có số.
+
+### Tầng 1 — Máy khách: gọi ít, lùi đúng, địa chỉ riêng
+
+- Tài khoản chỉ dùng một sản phẩm thì máy khách không gọi API của sản phẩm khác. Với Packing: bỏ chuông thông báo và luồng mở thường trực, bỏ
+  danh sách gian, bỏ vòng hỏi gói; `/auth/me` chỉ gọi lúc mở và lúc quay lại tab.
+- Gặp 503 hoặc 429: đọc `Retry-After`, lùi có ngẫu nhiên, không bắn lại ngay. Việc đang dở (video đã quay) giữ ở máy tới khi gửi được.
+- **Địa chỉ API riêng cho từng sản phẩm ngay từ đầu.** Máy khách của Packing gọi một tên miền riêng (ví dụ `packing-api.hubsell.vn`); hôm nay tên đó
+  trỏ về đúng máy web hiện tại. Ngày tách máy chỉ đổi nơi tên miền trỏ tới: không phát hành lại app, không OTA. Đây là thứ rẻ nhất hôm nay và đắt
+  nhất nếu để sau, vì app đã nằm trong máy khách.
+
+### Tầng 2 — Cửa vào: nhãn, cổng, hạn tốc
+
+- Mọi request mang nhãn sản phẩm, suy từ tiền tố đường dẫn khai trong `config/products.ts`.
+- **Cổng sản phẩm**: trần số request của một sản phẩm chạy cùng lúc trong tiến trình. Vượt trần thì chờ ngắn rồi trả 503 kèm `Retry-After`. Dùng
+  lại máy của cổng theo shop (`lib/request-gate.ts`), thêm một khóa theo sản phẩm; chế độ `shadow` / `on` như cũ.
+- **Hạn tốc theo TÀI KHOẢN** (chủ shop), không chỉ theo người dùng: mười nhân viên của một shop không được thành mười lần hạn mức.
+- **Van tổng**: một công tắc đưa cả sản phẩm về "bận" hoặc "chỉ đọc" (xem và tải video cũ được, không mở video mới).
+
+### Tầng 3 — Làn kết nối riêng và giới hạn câu lệnh
+
+- Mỗi sản phẩm một `PrismaClient` riêng, bể nhỏ, chờ ngắn (3 giây thay vì 30) để hết chỗ thì báo bận ngay chứ không dồn hàng. Mã đã có sẵn khuôn
+  này cho webhook (`prismaIngest`, trần 10 mỗi làn).
+- Mọi câu lệnh trong `services/<sản phẩm>/` dùng làn đó. Có test rào: tệp trong thư mục sản phẩm mà nhập bể chính là đỏ.
+- Giới hạn thời gian một câu lệnh đặt trên làn sản phẩm (đề nghị 5 giây). Phải thử: tham số này có đi qua được bộ gộp của Supabase không.
+- Lối hẹp sang lõi: quyền dùng và tình trạng gói của tài khoản sản phẩm con lấy từ đệm trong tiến trình; hết đệm thì MỘT câu, không phải năm câu
+  song song. Tài khoản không có gian thì không hỏi bảng đơn.
+- Vì có một client riêng, đo được **số giây database mỗi sản phẩm tiêu mỗi giờ**. Đây là thước ngân sách thật, vì thứ khan hiếm là đĩa và thời
+  gian của database chứ không phải số request.
+
+### Tầng 4 — Việc nền và giao dịch
+
+- Việc nền của sản phẩm có khe riêng: mỗi lượt có trần thời gian, chạy theo lô nhỏ có nghỉ, lưu điểm dừng, lượt sau chạy tiếp.
+- Cấm một giao dịch chạm số dòng không có trần. Đổi luật giữ video phải xóa hạn theo lô.
+- Câu nào của việc nền cũng phải đi bằng chỉ mục hoặc theo mảnh; có `EXPLAIN` trước khi lên production.
+- Việc dài do request khởi động (xóa dữ liệu tài khoản, gắn video cũ vào đơn) ghi một yêu cầu rồi worker nhặt, theo mẫu `requestProductSyncNow`.
+- Thư của sản phẩm con có trần riêng theo ngày và nhường thư của lõi (đặt lại mật khẩu, hóa đơn).
+
+### Tầng 5 — Tiến trình riêng (đường đã dọn sẵn, đi khi chạm mốc)
+
+- Thêm biến `APP_SURFACE`: tiến trình chỉ gắn các đường dẫn của một sản phẩm cộng lõi. Cùng mã, cùng database, cùng bản dựng.
+- Trên Render là một dịch vụ web thứ hai. Tên miền riêng của tầng 1 trỏ sang nó. Bể chính của Hubsell không còn thấy sản phẩm con.
+- Lợi thêm: sản phẩm con sập hay hết bộ nhớ thì Hubsell không biết; deploy sản phẩm con không khởi động lại Hubsell nếu tách cả nhánh deploy.
+- Tốn một máy Render Starter (theo bảng mốc trong `HQ-SUC-KHOE.md` là 7 USD một tháng). Chỉ làm khi mốc ở mục 8 chạm.
+
+### Tầng 6 — Database riêng (chỉ nêu để không tự khóa đường)
+
+- Nhờ luật 7, bảng của sản phẩm chuyển sang database khác được mà không sửa nghiệp vụ. Khớp video với đơn khi đó chạy bằng việc nền qua mã vận đơn,
+  đúng như hôm nay.
+- Không làm, không trình, cho tới khi database là nút thắt đo được và nguyên nhân là sản phẩm con.
+
+## 7. Ngân sách kết nối
+
+| Bể | Hôm nay | Sau tầng 3 | Thêm làn nhẹ (lát 3 của chặn lây theo shop, nếu làm) |
+|---|---|---|---|
+| Web, bể chính | 5 | 5 | 5 |
+| Web, làn webhook | 3 | 3 | 3 |
+| Web, làn Packing | — | 2 | 2 |
+| Web, làn nhẹ | — | — | 2 |
+| Web, hàng đợi | 1 | 1 | 1 |
+| Worker | 8 | 8 | 8 |
+| **Tổng** | **17** | **19** | **21** |
+| Cần lúc deploy (gấp đôi) | 34 | 38 | 42 |
+
+Trần bộ gộp đang 40: tầng 3 vừa. Thêm làn nhẹ, hoặc sản phẩm thứ ba, thì phải nâng ô "Connection pool size" lên 50 trước (cài đặt, không tốn tiền;
+Postgres cho 90). Mỗi sản phẩm mới tốn 2 kết nối, tức 4 lúc deploy: với Postgres 90 kết nối và các kết nối khác đang mở (~10), nền hiện tại chứa
+được khoảng ba làn sản phẩm nữa trước khi phải nghĩ tới cách gộp kết nối khác. Con số này là phép tính, chưa đo bộ nhớ database khi thêm kết nối.
+
+Vì sao làn 2 kết nối là đủ để bắt đầu (ước, sẽ đo ở S0): một video 8–9 lượt đi về, mỗi lượt vài mili giây, tức một kết nối chạy được vài chục video
+mỗi giây. Làn nhỏ không phải để Packing chạy chậm, mà để khi nó quá tải thì nó chạm trần của chính nó.
+
+## 8. Mốc chuyển tầng
+
+Tiền chỉ nêu khi số đo chạm mốc; chạm mốc là lúc rà, chưa phải lệnh mua (luật anh chốt 31/10).
+
+| Dấu hiệu, ba ngày thường liên tiếp | Việc |
+|---|---|
+| Cổng sản phẩm từ chối trên 0,1 % request của sản phẩm trong giờ máy khỏe | Rà câu lệnh của sản phẩm trước; rồi mới tăng làn 2 → 3 |
+| Sản phẩm con chiếm trên 30 % số request của web, hoặc trên 30 % số giây database của web | Trình tách tiến trình (tầng 5) |
+| Máy web từ 70 % bộ nhớ thường xuyên và phần tăng đi cùng lưu lượng sản phẩm con | Trình tách tiến trình (tầng 5) |
+| Lượt dọn của sản phẩm chạm trần thời gian ba lượt liền | Rà câu lệnh; rồi mới tách worker |
+| Số kết nối cần lúc deploy vượt 80 % trần bộ gộp | Nâng trần bộ gộp (không tốn tiền); vượt 60 % trần Postgres thì trình phương án gộp kết nối |
+| Database chạm trần đĩa và câu đứng đầu thuộc sản phẩm con | Sửa câu; không tách database |
+
+Các ngưỡng 0,1 %, 30 %, 70 %, 80 % là mặc định em tự chọn, chưa có nguồn ngoài. Chốt lại sau khi có hai tuần bảng điểm theo sản phẩm.
+
+## 9. Mở bán theo nấc
+
+- **Trần đăng ký mỗi ngày** cho từng sản phẩm, đổi được lúc đang chạy. Vượt trần thì trang đăng ký nhận email và hẹn, không tạo tài khoản.
+- Nấc đề nghị cho Packing: 20 tài khoản → 100 → 500 → bỏ trần. Lên nấc khi ba ngày liền bảng điểm của Hubsell không xấu đi và sản phẩm con trong
+  ngân sách. Các con số nấc là em tự chọn.
+- Trước nấc đầu: thử tải ở máy (S0) phải cho thấy Hubsell không đổi khi Packing bị dội gấp 10 lần ngân sách.
+- Chống lạm dụng trước nấc đầu: hạn tốc đăng ký theo địa chỉ mạng; giờ tặng chỉ cấp sau khi xác nhận email (phải kiểm luồng đăng ký hiện có xác
+  nhận email chưa); trần phiên quay cùng lúc và trần dung lượng cho tài khoản chưa từng trả tiền.
+
+## 10. Sổ tay "thêm một sản phẩm"
+
+Sản phẩm thứ ba trở đi đi đúng danh sách này, không thiết kế lại:
+
+1. Một mục trong `config/products.ts` (luật 2), kèm tên công tắc và chủ sản phẩm.
+2. Thư mục riêng `services/<sản phẩm>/`, `routes/<sản phẩm>.ts`; bảng có tiền tố; không khóa ngoại sang bảng lõi.
+3. Làn kết nối riêng; test rào không nhập bể chính.
+4. Mọi đường dẫn bọc bắt lỗi bất đồng bộ; có trong cổng sản phẩm; có hạn tốc theo tài khoản.
+5. Việc nền khai khe, trần thời gian, điểm dừng; `EXPLAIN` từng câu.
+6. Máy khách: tên miền API riêng; không gọi API sản phẩm khác; xử lý 503 / 429; màn của sản phẩm nằm sau một rào lỗi riêng trong app.
+7. Bảng điểm có dòng của sản phẩm; HQ đếm tách.
+8. Quyền dùng khai trong `productsOf`; nêu rõ hết hạn thì còn gì.
+9. Thử tải ở máy: dội gấp 10 lần ngân sách, Hubsell không đổi.
+10. Mở bán theo nấc.
+
+## 11. Các lát (S0 → S8), làm TRƯỚC lát 2 của Packing
+
+Luật chung như tệp chặn lây theo shop: mỗi lát một công tắc, mặc định tắt hoặc chạy bóng, đường lui là tắt công tắc; đẩy mã ngoài giờ bán; em không
+tự đặt biến trên Render.
+
+**S0 — Thử tải ở máy, lấy số nền.** Viết một bộ dội giả lập máy quay của Packing (mở, khớp tem, xong, hỏi số dư) chạy song song với một bộ gọi các
+đường chính của Hubsell trên database ở máy. Đo: số lượt database thật của một video; độ trễ của Hubsell khi Packing dội 1, 10, 50 video mỗi giây.
+Đây là bài kiểm sẽ ĐỎ hôm nay và phải XANH sau S2. Không đổi mã sản phẩm.
+
+**S1 — Nhãn sản phẩm và bảng điểm theo sản phẩm.** `config/products.ts` (mục của Hubsell và Packing). Bảng điểm thêm chiều sản phẩm: request, request
+từ 5 giây, lỗi hết kết nối, bị cổng từ chối, số giây database. Thẻ HQ Sức khỏe thêm dòng theo sản phẩm. Đổi database: thêm cột hoặc một bảng nhỏ,
+bật RLS, trình SQL trước.
+
+**S2 — Làn và cổng của Packing.** `prismaProduct("packing")` (biến `PACKING_DB_POOL`, đề nghị 2, chờ 3 giây); mọi câu trong `services/pack-video/`
+chuyển sang làn; cổng sản phẩm chạy bóng trước; hạn tốc thêm khóa theo chủ shop. Test: chiếm hết làn Packing thì `/auth/me` và danh sách đơn của
+Hubsell vẫn dưới 1 giây; chiếm hết bể chính thì Packing vẫn quay được.
+
+**S3 — Lối hẹp sang lõi.** Tài khoản không có gian: bỏ câu hỏi bảng đơn và bảng gian khi khớp tem; kiểm gói của tài khoản Packing còn một câu, có
+đệm. Máy khách Packing bỏ chuông, luồng thông báo, danh sách gian, vòng hỏi gói. Mục tiêu đo được: một tài khoản Packing mở tab cả ngày mà không
+quay thì không sinh request nào ngoài lúc mở.
+
+**S4 — Lưới chống sập tiến trình.** Bọc bắt lỗi cho mọi middleware `async` trên đường của sản phẩm (rà `packVideoGateway`, `requirePackVideo`); bộ
+bắt cấp tiến trình ghi log và đếm lên bảng điểm; giới hạn thời gian câu lệnh trên làn sản phẩm. Phải kiểm trước: còn bao nhiêu middleware `async`
+chưa bọc ở cả hệ thống; tham số giới hạn thời gian có qua được bộ gộp Supabase không.
+
+**S5 — Công tắc đổi được lúc đang chạy.** Một bảng nhỏ `platform_switches` (khóa, giá trị, lúc đổi, ai đổi); tiến trình đọc có đệm 30 giây, mất
+database thì giữ giá trị đọc được gần nhất, chưa từng đọc được thì theo biến môi trường. Chuyển vào đây: van tổng, chế độ cổng, hạn tốc, trần đăng
+ký của từng sản phẩm. Cỡ bể kết nối vẫn là biến môi trường vì chỉ đọc lúc khởi động. Ban đầu đổi bằng SQL; nút trên HQ để sau.
+
+**S6 — Quyền dùng.** Hàm `productsOf`, thay mọi chỗ so mã gói `PACKING` và `packingOnly`; luật "Hubsell hết hạn thì về chỉ Packing". Không thêm
+bảng. Đây là nền của lát 2.
+
+**S7 — Việc nền của Packing theo luật 5.** Xóa hạn khi đổi luật giữ chạy theo lô; chỉ mục cho pha quét video dở và pha thống kê; trần thời gian mỗi
+lượt dọn; xóa dữ liệu tài khoản chuyển sang worker; trần thư chào mỗi ngày. Kèm một luật vòng đời trên R2 để tự hủy lượt tải nhiều phần bỏ dở
+(bản tải lên 2 không để lại dòng nào trong database nên lượt dọn không thấy).
+
+**S8 — Tên miền API riêng và công tắc tách tiến trình.** Máy khách Packing (web, app) gọi qua tên miền riêng, hôm nay trỏ về máy web hiện tại.
+`APP_SURFACE` viết sẵn và có test, CHƯA tạo dịch vụ thứ hai. Phải làm trước lần OTA đầu tiên của Packing, vì sau đó địa chỉ nằm trong máy khách.
+
+Sau đó mới tới lát 2 của Packing, với ba điều kiện rút từ thiết kế này: "Mở Hubsell" chỉ đổi quyền dùng trong một giao dịch nhỏ; gắn video cũ vào
+đơn là việc nền theo lô, có tiến độ, mỗi lúc một tài khoản; nối gian xong mới xếp việc, không chạy trong request nối gian.
+
+**Thứ tự và cái nào chặn mở bán:** S0 → S1 → S2 → S3 → S4 → S5 → S6 → S7 → S8. Chặn mở bán: S0–S6 và S8. S7 chặn nấc 100 tài khoản, chưa chặn nấc 20.
+
+**Ước công (ước của em, chưa có căn cứ đo):** S0 nửa ngày · S1 nửa ngày · S2 một ngày · S3 nửa ngày · S4 nửa ngày · S5 một ngày · S6 một ngày ·
+S7 một ngày · S8 nửa ngày.
+
+## 12. Số tự chọn và cách chốt
+
+| Số | Đề nghị | Căn cứ |
+|---|---|---|
+| Làn Packing | 2 kết nối, chờ 3 giây | mục 7; chốt bằng S0 |
+| Trần request Packing cùng lúc | 8 | bốn lần cỡ làn; chốt sau khi chạy bóng |
+| Hạn tốc theo chủ shop | 20 lượt / giây, dồn 200 | bốn lần mức theo người dùng hiện có (5 / 50); một bàn đóng nhanh là một video mỗi 5–10 giây |
+| Giới hạn một câu lệnh trên làn sản phẩm | 5 giây | đường nóng của Packing toàn câu theo chỉ mục; chốt bằng S0 |
+| Đệm công tắc | 30 giây | đổi công tắc có hiệu lực trong nửa phút, đủ nhanh cho lúc nguy cấp |
+| Nấc mở bán | 20 → 100 → 500 → bỏ trần | chưa có căn cứ; chỉnh theo bảng điểm |
+
+## 13. Giới hạn, nói trước
+
+- **Không chữa được lúc đĩa database chạm trần.** Làn riêng cho mỗi bên một kết nối, không cho database nhanh hơn. Sản phẩm con có câu nặng thì
+  vẫn tranh đĩa; tầng 4 và giới hạn câu lệnh chỉ giữ cho nó không nặng quá lâu.
+- **Cùng một tiến trình thì vẫn chung bộ nhớ và CPU** cho tới tầng 5. Cổng sản phẩm bớt rủi ro này, không xóa được.
+- **Hạn tốc và cổng nằm trong bộ nhớ từng tiến trình.** Chạy hai máy web thì trần thực tế gấp đôi. Chấp nhận, cùng lý do với cổng theo shop: đây
+  là van an toàn, không phải khóa nghiệp vụ.
+- **Khách của sản phẩm con sẽ có lúc thấy "bận, thử lại"** khi sản phẩm vượt ngân sách. Đây là chủ ý.
+- **Thiết kế này không thay việc đưa Hubsell về đích bảng điểm.** Mở Packing khi Hubsell còn 800–1.200 lỗi hết kết nối mỗi ngày thì dù có làn
+  riêng, database chung vẫn là nơi hai bên gặp nhau.
+
+## 14. Cố ý không làm
+
+- Tách mã nguồn, tách database, hay dựng máy chủ riêng cho Packing ngay bây giờ.
+- Tăng bể chính, nâng máy database, nâng máy Render.
+- Đưa giới hạn tốc độ ra một kho ngoài (Redis). Chưa cần và thêm một thứ có thể hỏng.
+- Bảng quyền dùng `account_products` khi mới có hai sản phẩm.
+- Sửa các màn chậm của Hubsell (việc của bảng điểm).
+
+## 15. Anh cần chốt
+
+1. Thứ tự S0 → S8 rồi mới tới lát 2 của Packing.
+2. Thêm 2 kết nối cho làn Packing (17 → 19; lúc deploy 38 trên trần bộ gộp 40).
+3. Thêm một bảng nhỏ `platform_switches` và chiều sản phẩm cho bảng điểm (em trình SQL trước khi chạy).
+4. Tên miền API riêng cho Packing, và tên cụ thể (em đề nghị `packing-api.hubsell.vn`); anh là người thêm bản ghi DNS và tên miền trên Render.
+5. Luật "Hubsell hết hạn thì tài khoản về chỉ Packing, video và giờ quay vẫn dùng được".
+6. Mở bán theo nấc 20 → 100 → 500, có trần đăng ký mỗi ngày.
+7. Có chờ Hubsell đạt đích bảng điểm rồi mới mở Packing cho khách ngoài không. Em đề nghị: nấc 20 mở được sau S0–S6 và S8; nấc 100 trở lên chờ
+   ba ngày thường của Hubsell dưới 20 lỗi hết kết nối.
