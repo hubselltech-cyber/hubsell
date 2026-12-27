@@ -7,7 +7,7 @@
 // Tắt: PACKING_REMATCH_OFF=1 (video cũ khi đó chỉ còn được khớp lại bởi lượt dọn 6 giờ, theo ngày 1 / 3 / 7).
 // ============================================================
 
-import { ownersDueForRematch, rematchOwnerAll } from "../services/pack-video/rematch-owner";
+import { markRematchTried, ownersDueForRematch, rematchOwnerAll } from "../services/pack-video/rematch-owner";
 
 /** Nhịp hỏi. MẶC ĐỊNH TỰ CHỌN: một phút là đủ nhanh cho khách vừa nối gian, đủ thưa để không thành tải. */
 const TICK_MS = 60_000;
@@ -23,12 +23,19 @@ export async function runPackingRematchTick(): Promise<number> {
   let done = 0;
   try {
     for (const ownerId of await ownersDueForRematch()) {
-      const r = await rematchOwnerAll(ownerId);
-      done += 1;
-      if (r.scanned > 0) {
-        console.log(
-          `[packing-rematch] ${ownerId}: quét ${r.scanned} video chưa có đơn · gắn được ${r.matched} · còn ${r.left}${r.wrapped ? "" : " · chưa hết vòng"}`
-        );
+      // Lỗi của MỘT chủ shop không được chặn những người sau, và không được làm người đó đứng đầu hàng mỗi phút: ghi "đã thử"
+      // để họ quay lại theo nhịp thường (10 phút / 6 giờ).
+      try {
+        const r = await rematchOwnerAll(ownerId);
+        done += 1;
+        if (r.scanned > 0) {
+          console.log(
+            `[packing-rematch] ${ownerId}: quét ${r.scanned} video chưa có đơn · gắn được ${r.matched} · còn ${r.left}${r.wrapped ? "" : " · chưa hết vòng"}`
+          );
+        }
+      } catch (err) {
+        console.error(`[packing-rematch] ${ownerId}: lỗi, thử lại ở nhịp sau:`, (err as Error).message);
+        await markRematchTried(ownerId).catch(() => undefined);
       }
     }
   } catch (err) {

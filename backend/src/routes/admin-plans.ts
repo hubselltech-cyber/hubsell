@@ -9,7 +9,9 @@
 
 import { Router } from "express";
 import { BillingCycle, PackagePaymentMethod, Prisma } from "@prisma/client";
-import { PACKING_PLAN_CODE, stripLockedPackingFields } from "../config/packing";
+import { PACKING_PLAN_CODE, isPackingPlanCode, stripLockedPackingFields } from "../config/packing";
+import { markLeftPacking } from "../services/packing/left-packing";
+import { forgetRematchOpen } from "../services/packing/convert";
 import { prisma } from "../lib/prisma";
 import {
   requirePlatformAdmin,
@@ -716,7 +718,7 @@ router.post(
       const sub = await prisma.subscription.findUnique({
         where: { userId: req.params.userId },
         include: {
-          plan: { select: { id: true, name: true } },
+          plan: { select: { id: true, name: true, code: true } },
           user: { select: { id: true, email: true, fullName: true } },
         },
       });
@@ -726,7 +728,7 @@ router.post(
       }
       const plan = await prisma.servicePlan.findUnique({
         where: { id: String(planId ?? "") },
-        select: { id: true, name: true, maxOrdersPerMonth: true },
+        select: { id: true, name: true, code: true, maxOrdersPerMonth: true },
       });
       if (!plan) {
         res.status(400).json({ error: "Gói không hợp lệ" });
@@ -736,12 +738,20 @@ router.post(
         res.status(400).json({ error: `Khách đang ở gói ${plan.name} rồi` });
         return;
       }
-      const updated = await prisma.subscription.update({
-        where: { id: sub.id },
-        data: { planId: plan.id },
-        select: { id: true, planId: true, isTrial: true, currentPeriodEnd: true, status: true },
+      // Tài khoản chỉ quay video được HQ đưa sang gói Hubsell: ghi cùng mốc như khi khách tự bấm Mở Hubsell, để video đã quay
+      // không bị xóa sớm hơn ngày quay + 40 và được gắn vào đơn sau khi nối gian (services/packing/left-packing.ts).
+      const leavesPacking = isPackingPlanCode(sub.plan.code) && !isPackingPlanCode(plan.code);
+      const updated = await prisma.$transaction(async (tx) => {
+        const u = await tx.subscription.update({
+          where: { id: sub.id },
+          data: { planId: plan.id },
+          select: { id: true, planId: true, isTrial: true, currentPeriodEnd: true, status: true },
+        });
+        if (leavesPacking) await markLeftPacking(tx, sub.userId);
+        return u;
       });
       invalidatePlanState(sub.userId);
+      if (leavesPacking) forgetRematchOpen();
 
       await writeAuditLog(req, {
         action: "subscription.change-plan",

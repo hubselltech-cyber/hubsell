@@ -134,6 +134,11 @@ export async function rematchOwnerAll(
   return report;
 }
 
+/** Lượt quét của chủ shop này hỏng giữa chừng: ghi "đã thử lúc này" để nhịp sau xếp họ theo lịch thường. */
+export async function markRematchTried(ownerId: string, now: Date = new Date()): Promise<void> {
+  await corePrisma.packingConversion.updateMany({ where: { ownerId }, data: { rematchLastRunAt: now, updatedAt: now } });
+}
+
 function parseCursor(raw: string | null): { date: string; id: string } | null {
   const m = raw ? /^(\d{4}-\d{2}-\d{2})\|(.+)$/.exec(raw) : null;
   return m ? { date: m[1], id: m[2] } : null;

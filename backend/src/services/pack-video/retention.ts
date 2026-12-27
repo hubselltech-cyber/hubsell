@@ -45,7 +45,9 @@ import {
   type RetentionOrder,
   type RetentionVideo,
 } from "../../lib/pack-video-retention";
-// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — tệp này không nhập bể chính. Ngoại lệ duy nhất đi qua
+// hubsellOpenedAtOf (services/packing/convert.ts): một câu theo khóa chính mỗi lô trên bảng packing_conversions (bể chính);
+// câu đó hỏng thì cả lô dừng, không xóa gì.
 import { prismaPacking as prisma } from "../../lib/prisma";
 import { complaintDueOf } from "../../lib/return-complaint-due";
 import { hubsellOpenedAtOf } from "../packing/convert";

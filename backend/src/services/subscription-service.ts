@@ -23,6 +23,8 @@ import {
 } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { invalidatePlanState } from "./plan-enforcement";
+import { isPackingPlanCode } from "../config/packing";
+import { markLeftPacking } from "./packing/left-packing";
 import { wakeHibernatedChannelsTx } from "./plan-hibernation";
 import { markCarePaidTx } from "./care-auto-status";
 import { creditReferralCommission } from "./referral-wallet";
@@ -186,6 +188,14 @@ export async function recordPackagePaymentTx(tx: Tx, input: RecordPaymentInput) 
 
   const occurredAt = input.occurredAt ?? new Date();
   const existing = await tx.subscription.findUnique({ where: { userId: input.userId } });
+
+  // Tài khoản chỉ quay video trả tiền một gói Hubsell (ví dụ mã QR tạo từ trước, tiền về sau): ghi cùng mốc như khi khách tự
+  // bấm Mở Hubsell — video đã quay giữ lời hứa "không xóa sớm hơn ngày quay + 40" (services/packing/left-packing.ts).
+  // Mốc là LÚC NÀY, không phải ngày thu tiền (HQ có thể ghi lùi ngày): video quay tới giờ phút này đều là "quay trước".
+  if (existing && existing.planId !== plan.id && !isPackingPlanCode(plan.code)) {
+    const prev = await tx.servicePlan.findUnique({ where: { id: existing.planId }, select: { code: true } });
+    if (isPackingPlanCode(prev?.code)) await markLeftPacking(tx, input.userId);
+  }
 
   const samePlanStillRunning =
     existing !== null &&

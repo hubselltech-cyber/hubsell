@@ -32,7 +32,7 @@ import {
   switchToPacking,
 } from "../../services/packing/convert";
 import { assertChannelSlot, getOwnerPlanState, invalidatePlanState } from "../../services/plan-enforcement";
-import { ensureDefaultSubscription } from "../../services/subscription-service";
+import { ensureDefaultSubscription, recordPackagePaymentTx } from "../../services/subscription-service";
 
 const dbReady: boolean = await (async () => {
   try {
@@ -192,6 +192,46 @@ describe.skipIf(!dbReady)("Hubsell Packing lát 2 — đổi sản phẩm của 
     expect(await switchBlockOf(fake({ owner: false }), "x")).toBe("admin");
     // Thứ tự: có gian được báo trước (lý do khách hiểu nhất).
     expect(await switchBlockOf(fake({ channels: 2, paid: 1, staff: 50 }), "x")).toBe("channels");
+  });
+
+  it("mua giờ quay / phí vượt KHÔNG tính là đã trả tiền gói: Packing đã mua giờ, mở Hubsell rồi vẫn tự quay về được", async () => {
+    const id = await mkPacking("mua-gio");
+    const subId = (await prisma.subscription.findUniqueOrThrow({ where: { userId: id }, select: { id: true } })).id;
+    const pay = (kind: "PACK_HOURS" | "OVERAGE" | "PLAN") =>
+      prisma.packagePayment.create({
+        data: { subscriptionId: subId, userId: id, planCode: "X", planName: "X", cycle: "MONTHLY", amount: 20000, method: "GATEWAY", confirmedByName: "vitest", kind, periodStart: new Date(), periodEnd: new Date() },
+      });
+    await pay("PACK_HOURS");
+    await openHubsell(id);
+    await pay("OVERAGE");
+    expect(await switchBlockOf(prisma, id)).toBeNull();
+    expect((await conversionState(id)).canSwitchToPacking).toBe(true);
+    expect(await switchToPacking(id, META)).toBe(true);
+    // Còn khoản trả tiền GÓI thì chặn như thiết kế.
+    await openHubsell(id);
+    await pay("PLAN");
+    expect(await switchBlockOf(prisma, id)).toBe("paid");
+    await expect(switchToPacking(id, META)).rejects.toMatchObject({ code: "HAS_PAID" });
+  });
+
+  it("rời gói chỉ quay video bằng đường KHÁC (thanh toán gói về) cũng ghi mốc: lời hứa ngày quay + 40 và cửa sổ gắn video", async () => {
+    const id = await mkPacking("tra-tien");
+    expect((await hubsellOpenedAtOf([id])).has(id)).toBe(false);
+    const t0 = Date.now();
+    // Ngày thu tiền ghi LÙI 3 ngày: mốc vẫn phải là lúc ghi nhận, không phải ngày thu.
+    await prisma.$transaction((tx) =>
+      recordPackagePaymentTx(tx, { userId: id, planId: defaultPlan!.id, cycle: "MONTHLY", amount: 1000, method: "BANK_TRANSFER", occurredAt: new Date(t0 - 3 * DAY) })
+    );
+    invalidatePlanState(id);
+    expect((await subOf(id))!.plan.id).toBe(defaultPlan!.id);
+    const conv = await prisma.packingConversion.findUnique({ where: { ownerId: id } });
+    expect(Math.abs(conv!.hubsellOpenedAt!.getTime() - t0)).toBeLessThan(60_000);
+    expect(Math.abs(conv!.rematchUntil!.getTime() - (t0 + REMATCH_WINDOW_DAYS * DAY))).toBeLessThan(60_000);
+
+    // Tài khoản Hubsell gia hạn / đổi gói bình thường thì KHÔNG sinh dòng nào.
+    const hub = await mkHubsell("gia-han");
+    await prisma.$transaction((tx) => recordPackagePaymentTx(tx, { userId: hub, planId: defaultPlan!.id, cycle: "MONTHLY", amount: 1000, method: "BANK_TRANSFER" }));
+    expect(await prisma.packingConversion.findUnique({ where: { ownerId: hub } })).toBeNull();
   });
 
   it("trên DB thật: tài khoản quản trị nền tảng và tài khoản quá số nhân viên bị từ chối, gói KHÔNG đổi", async () => {

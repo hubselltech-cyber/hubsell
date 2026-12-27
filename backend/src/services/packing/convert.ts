@@ -25,11 +25,12 @@ import { entitlementsFromPlan } from "../entitlements";
 import { forgetOwnerChannels } from "../pack-video/order-match";
 import { PACK_VIDEO_CONSENT_SOURCE, forgetPackVideoConsents } from "../pack-video/consent";
 import { PackingSignupClosedError, assertPackingSignupOpen, ensurePackingPlan } from "./account";
+import { markLeftPacking } from "./left-packing";
 
 type Tx = Prisma.TransactionClient;
 
-/** Cửa sổ gắn video cũ vào đơn sau khi mở Hubsell. SỐ TỰ CHỌN: đủ cho khách nối gian vài hôm sau + đơn lịch sử đổ về. */
-export const REMATCH_WINDOW_DAYS = 30;
+// Mốc rời gói chỉ quay video + cửa sổ gắn video cũ: MỘT chỗ ghi cho cả ba đường đổi gói (xem left-packing.ts).
+export { REMATCH_WINDOW_DAYS } from "./left-packing";
 
 export type ConversionErrorCode =
   | "NOT_OWNER"
@@ -101,8 +102,8 @@ export async function openHubsell(ownerId: string, now: Date = new Date()): Prom
     if (!sub || !isPackingPlanCode(sub.code)) return { changed: false, mode: null, planName: null, trialDays: null, periodEnd: null };
 
     const conv = await tx.packingConversion.findUnique({ where: { ownerId } });
-    // Từng là Hubsell rồi tự chuyển sang Packing → về đúng gói + hạn cũ (hạn đã qua thì tài khoản ở trạng thái "hết hạn",
-    // tức vẫn giao diện gọn + nút Gia hạn — không có kỳ dùng thử thứ hai).
+    // Từng là Hubsell rồi tự chuyển sang Packing → về đúng gói + hạn cũ (hạn đã qua thì tài khoản ở trạng thái "hết hạn":
+    // giao diện Hubsell, tính năng nâng cao khóa, quay video vẫn dùng — không có kỳ dùng thử thứ hai).
     const prevPlan = conv?.prevPlanId
       ? await tx.servicePlan.findUnique({ where: { id: conv.prevPlanId }, select: { id: true, name: true, code: true } })
       : null;
@@ -149,20 +150,7 @@ export async function openHubsell(ownerId: string, now: Date = new Date()): Prom
         expiryNotifiedKey: null,
       },
     });
-    const rematchUntil = new Date(now.getTime() + REMATCH_WINDOW_DAYS * 86_400_000);
-    await tx.packingConversion.upsert({
-      where: { ownerId },
-      create: { ownerId, hubsellOpenedAt: now, rematchUntil },
-      update: {
-        hubsellOpenedAt: now,
-        rematchUntil,
-        // Gói cũ đã dùng xong: xóa để lần chuyển sau lưu lại từ đầu.
-        prevPlanId: null,
-        prevIsTrial: null,
-        prevPeriodEnd: null,
-        updatedAt: now,
-      },
-    });
+    await markLeftPacking(tx, ownerId, now);
     return { changed: true, mode, planName, trialDays, periodEnd };
   });
   if (result.changed) {
@@ -192,7 +180,9 @@ export async function switchBlockOf(db: Db, ownerId: string): Promise<Exclude<Sw
   const user = await db.user.findUnique({ where: { id: ownerId }, select: { ownerId: true, isPlatformAdmin: true } });
   if (!user || user.ownerId !== null || user.isPlatformAdmin) return "admin";
   if ((await db.channel.count({ where: { userId: ownerId } })) > 0) return "channels";
-  if ((await db.packagePayment.count({ where: { userId: ownerId } })) > 0) return "paid";
+  // Chỉ khoản trả tiền GÓI mới chặn. Mua giờ quay (PACK_HOURS) và phí vượt (OVERAGE) cũng nằm ở bảng này: khách Packing đã
+  // mua giờ, mở Hubsell xem thử rồi muốn quay về thì phải về được.
+  if ((await db.packagePayment.count({ where: { userId: ownerId, kind: "PLAN" } })) > 0) return "paid";
   const packing = await db.servicePlan.findUnique({ where: { code: PACKING_PLAN_CODE }, select: { maxStaff: true } });
   if (packing?.maxStaff != null && (await db.user.count({ where: { ownerId, deletedAt: null } })) > packing.maxStaff) return "staff";
   return null;
