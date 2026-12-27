@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  hubsellStateOf,
   PACKING_PRODUCT,
   PACKING_SIGNUP_CONSENT,
   SIGNUP_PRODUCTS,
@@ -58,3 +59,14 @@ test("câu đồng ý ở app trùng nguyên văn với form web", async () => {
   const gọn = (s: string) => s.replace(/\s+/g, " ").trim();
   assert.ok(gọn(web).includes(gọn(PACKING_SIGNUP_CONSENT)), "chữ ở app và ở web đã lệch nhau");
 });
+
+test("trạng thái Hubsell của tài khoản (lát 2): đọc theo máy chủ; máy chủ bản cũ thì suy từ cờ giao diện gọn", () => {
+  const u = (features: Record<string, unknown> | undefined) => ({ features }) as Parameters<typeof hubsellStateOf>[0];
+  assert.equal(hubsellStateOf(u({ packingOnly: true, products: { hubsell: "none", packing: "active" } })), "none");
+  assert.equal(hubsellStateOf(u({ packingOnly: true, products: { hubsell: "expired", packing: "active" } })), "expired");
+  assert.equal(hubsellStateOf(u({ packingOnly: false, products: { hubsell: "active", packing: "active" } })), "active");
+  assert.equal(hubsellStateOf(u({ packingOnly: true })), "none");
+  assert.equal(hubsellStateOf(u({})), "active");
+  assert.equal(hubsellStateOf(null), "active");
+});
+

@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fetchPackHours } from "@/api/pack-video";
 import { useAuth } from "@/auth/AuthContext";
+import { OpenHubsellCard } from "@/components/PackingProductSwitch";
 import { hapticTap } from "@/lib/haptics";
 import {
   canStartPackVideoConsent,
@@ -172,6 +173,9 @@ export function PackingHomeScreen() {
             này.
           </Text>
         </View>
+
+        {/* Lát 2: chủ shop mở thêm Hubsell ngay trên tài khoản này, hoặc gia hạn khi gói Hubsell đã hết hạn. */}
+        {isOwner && !user?.staffUsername ? <OpenHubsellCard /> : null}
       </ScrollView>
     </View>
   );

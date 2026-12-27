@@ -2,6 +2,7 @@ import React from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Card } from "@/components/Card";
+import { SwitchToPackingLink } from "@/components/PackingProductSwitch";
 
 /**
  * MÀN CHỌN của chủ shop MỚI chưa có gian nào (04/12/2026, lát 2 app — web: tour/onboarding-overlay.tsx, docs/
@@ -68,6 +69,9 @@ export function OnboardingChoice({
       <Text className="text-center text-xs leading-5 text-slate-500 dark:text-slate-400">
         Bán cả hai nơi? Chọn một nơi để bắt đầu, nơi còn lại thêm sau lúc nào cũng được.
       </Text>
+      {/* Đăng ký nhầm cửa (Hubsell Packing lát 2): khách chỉ cần quay video chuyển tài khoản ngay tại đây. Máy chủ chỉ cho
+          chuyển khi chưa có gian và chưa thanh toán. */}
+      <SwitchToPackingLink />
       <Pressable className="mt-3 items-center" onPress={onReload} hitSlop={8} accessibilityRole="button">
         <Text className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
           Tải lại

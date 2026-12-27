@@ -11,7 +11,7 @@ import { useThemePref, type ThemePref } from "../theme/ThemeContext";
 import { useBiometricLock } from "../auth/BiometricGate";
 import { SegmentedTabs } from "./SegmentedTabs";
 import { UserAvatar } from "./UserAvatar";
-import { isPackingOnly } from "../lib/packing";
+import { hubsellStateOf, isPackingOnly } from "../lib/packing";
 
 /**
  * Trang công khai trên landing (hubsell.vn) — cả App Store lẫn Google Play đều
@@ -89,6 +89,8 @@ export function SettingsScreen() {
   // Tài khoản Hubsell Packing (lib/packing.ts): không có gói dịch vụ Hubsell để mua, không có mục thông báo nào của
   // Hubsell (đơn mới, quảng cáo, kho…) → giấu hai lối vào đó.
   const packingOnly = isPackingOnly(user);
+  // Gói Hubsell hết hạn → giao diện gọn (lát 2): vẫn phải thấy mục Gói dịch vụ để gia hạn.
+  const hubsellExpired = hubsellStateOf(user) === "expired";
 
   return (
     <View className="flex-1 bg-slate-50 dark:bg-slate-950">
@@ -122,7 +124,7 @@ export function SettingsScreen() {
 
         {/* Gói dịch vụ — mua qua App Store (10/10/2026, Apple 3.1.1). Chỉ iOS +
             chủ shop; Android chưa nối Google Play Billing nên không có lối vào. */}
-        {Platform.OS === "ios" && user.role === "ADMIN" && !packingOnly ? (
+        {Platform.OS === "ios" && user.role === "ADMIN" && (!packingOnly || hubsellExpired) ? (
           <Pressable
             className="mb-4 flex-row items-center gap-3 rounded-2xl bg-white p-4 active:opacity-70 dark:bg-slate-900"
             style={{ elevation: 2 }}
