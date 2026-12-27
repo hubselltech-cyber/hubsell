@@ -428,10 +428,18 @@ Có dấu hiệu nào vượt ngưỡng: ghi đúng con số, báo anh NGAY ở 
 | Lượt soi | Ngày số liệu | Request | Chậm (giờ chậm nhất) | Lỗi kết nối | Webhook trả lại | Lượt nặng | Cùng shop ≥ 2 / 3 / 4 | Cả máy ≥ 4 / 6 / 8 | Kết nối bộ gộp | Ghi chú |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 01:11 27/12 (em, lúc bật) | 27/12, 5 phút đầu chạy bóng, một máy | 625 | 1 | 0 | 0 | 94 | 12 / 4 / 2 | 2 / 0 / 0 | 24 | giờ đêm; 13 % lượt nặng chạm trần 2 |
+| 13:35 27/12 (lịch tự động) | 27/12, 00h → 13:35 (cổng đếm từ 01:06) | 121.376 | 566 (11h: 140) | 0 | 0 | 10.149 | 2.387 / 1.542 / 890 | 1.772 / 1.144 / 951 | 17 | Chủ nhật, tải thấp hơn ngày thường. `/health` 10 lượt đều 200, chậm nhất 0,33 giây; tổng 23 / 90 kết nối; chờ 0, từ chối 0; không dấu hiệu nào vượt ngưỡng 13.3. ⚠️ Các cột của cổng bị ĐẾM DƯ, xem ghi chú dưới bảng |
+
+**⚠️ Ghi chú lượt 13:35 27/12 — số chạy bóng bị đếm dư, CHƯA dùng để chọn trần được:**
+
+- Dấu hiệu: cả máy ≥ 6 là 78 / 1.469 lượt nặng ở giờ 11h, 184 / 1.403 ở 12h, rồi **761 / 761** ở 13h (các giờ 01–10h: 0,3–3,5 %), trong khi `/health` vẫn 0,2 giây. Tức số "đang chạy" không về 0 nữa.
+- Nguyên nhân đã thử ra ở máy: `middleware/request-gate.ts`, chế độ `shadow` trả chỗ bằng `res.once("close", gate.observe(key))`. Khách ngắt kết nối lúc `requireAuth` còn chờ database thì `close` đã xảy ra TRƯỚC khi gắn, nên chỗ đó kẹt tới khi web khởi động lại. Thử 5 lượt ngắt sớm: `shadow` kẹt 5, `on` kẹt 0 (nhánh `on` có kiểm `res.destroyed`). Trên production mới là suy ra từ số đếm, chưa soi log `[Cổng bóng]`.
+- Ảnh hưởng: không giữ request nào của khách, không ảnh hưởng làn webhook. Nhưng các cột cùng shop và cả máy đều cao hơn thật, càng lâu không khởi động lại càng lệch. Chưa biết lệch bao nhiêu ở từng giờ.
+- ⏳ Chờ anh: sửa nhánh `shadow` (đã đóng thì trả chỗ ngay) + một ca test, đẩy trong khung 23:00–05:59. Ngày bóng dùng để chốt trần phải tính lại TỪ SAU bản sửa; lượt 31/12 KHÔNG được đề xuất trần từ số trước bản sửa.
 
 ### 13.5. Lượt tổng kết 31/12
 
 1. **Lát 1 (làn webhook):** lấy `loi_ket_noi` và `webhook_tra_lai` của ba ngày thường 28, 29, 30/12 (câu A). Cả ba ngày dưới 20 lỗi là ĐẠT. Chưa đạt thì dùng câu B xem dồn vào giờ nào, và so `webhook_tra_lai` với `loi_ket_noi`: nếu lỗi còn lại không phải của webhook thì gốc nằm ở đường khác, ghi rõ, không đề xuất tăng cỡ làn.
 2. **Đối chiếu thẻ với đếm tay** cho ngày 30/12: log web Render, khoảng `r=2026-12-29@17:00:00~2026-12-30@17:00:00` (mốc trong `r=` là giờ UTC), lọc `Unable to start a transaction`; cuộn nạp hết dòng rồi đếm theo `data-log-id` (cách làm ở tệp ghi nhớ `hubsell-khach-keu-app-cham-2026-12-23.md`). So với `loi_ket_noi` của 30/12. Lệch dưới 2 % (hoặc không quá 3 lượt khi số nhỏ) là khớp. Lệch nhiều thì ghi rõ, nguyên nhân có thể là lỗi bị một route tự nuốt (mục 11.2 điểm 1).
-3. **Lát 2 (trần của cổng):** cộng ba ngày thường. Tính tỷ lệ `cung_shop_2`, `_3`, `_4` trên `nang` và `ca_may_4`, `_6`, `_8` trên `nang`. Đề xuất trần mỗi shop = mức nhỏ nhất mà dưới 1 % lượt nặng chạm; nếu cả mức 4 vẫn trên 1 % thì nói rõ và đề xuất đo thêm bậc cao hơn thay vì đoán. Tương tự cho trần cả máy. Đây là đề xuất để anh chốt, KHÔNG tự đặt biến, KHÔNG bật `on`.
+3. **Lát 2 (trần của cổng):** (⚠️ đọc ghi chú 13:35 27/12 ở mục 13.4 trước: chỉ dùng số sau bản sửa bộ đếm; chưa sửa thì không đề xuất trần.) cộng ba ngày thường. Tính tỷ lệ `cung_shop_2`, `_3`, `_4` trên `nang` và `ca_may_4`, `_6`, `_8` trên `nang`. Đề xuất trần mỗi shop = mức nhỏ nhất mà dưới 1 % lượt nặng chạm; nếu cả mức 4 vẫn trên 1 % thì nói rõ và đề xuất đo thêm bậc cao hơn thay vì đoán. Tương tự cho trần cả máy. Đây là đề xuất để anh chốt, KHÔNG tự đặt biến, KHÔNG bật `on`.
 4. Nhắc việc còn phải làm trước khi bật `on`: rà từng màn web và app khi nhận 503 `SERVER_BUSY`.
