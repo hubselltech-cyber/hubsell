@@ -1,3 +1,4 @@
+import { installAsyncErrorNet } from "./lib/express-async-net";
 import { notePoolTimeout } from "./lib/request-scoreboard";
 import { trackInFlight } from "./lib/request-ledger";
 import express from "express";
@@ -13,7 +14,7 @@ import {
   requireRole,
 } from "./middleware/auth";
 import { packVideoGateway } from "./middleware/pack-session";
-import { createProductGate } from "./middleware/product-gate";
+import { createProductGate, createProductValve } from "./middleware/product-gate";
 import adminRouter from "./routes/admin";
 import authRouter from "./routes/auth";
 import analyticsRouter from "./routes/analytics";
@@ -110,6 +111,8 @@ export function responseCompression() {
 }
 
 export function createApp() {
+  // Lưới bắt lỗi bất đồng bộ (lát S4): phải gắn TRƯỚC khi đăng ký bất kỳ đường dẫn nào.
+  installAsyncErrorNet();
   const app = express();
 
   // ============================================================
@@ -251,7 +254,8 @@ export function createApp() {
   // còn lại vẫn requireAuth → requirePackVideo (middleware/pack-session.ts).
   // Cổng sản phẩm (lát S2 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): đứng SAU bước xác thực (đã biết chủ shop),
   // TRƯỚC router — Packing vượt ngân sách thì chính nó chờ / nhận "bận". Tắt mặc định (PACKING_GATE_MODE).
-  app.use("/api/pack-videos", packVideoGateway, createProductGate("packing"), packVideosRouter);
+  // Van tổng (lát S5) đứng TRƯỚC bước xác thực: lượt bị chặn không chạm database. Đổi bằng bảng platform_switches.
+  app.use("/api/pack-videos", createProductValve("packing"), packVideoGateway, createProductGate("packing"), packVideosRouter);
   // 03/12/2026: màn Công nợ (lá finance.debts) đọc + trả nợ NHÀ CUNG CẤP bằng chính các đường sẵn có của kho —
   // supplierDebtGate chỉ mở thêm đúng các đường đó cho người có lá finance.debts, mọi đường kho khác giữ nguyên cổng.
   app.use(
@@ -406,6 +410,8 @@ export function createApp() {
     ) => {
       notePoolTimeout(err, Date.now(), req.originalUrl || req.url);
       console.error("[Lỗi API]", err);
+      // Handler đã trả lời rồi mới lỗi (lưới lib/express-async-net.ts đưa về đây): không trả lời lần hai.
+      if (res.headersSent) return;
       res.status(500).json({ error: "Lỗi máy chủ nội bộ" });
     }
   );

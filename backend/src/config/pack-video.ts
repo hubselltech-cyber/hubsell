@@ -5,6 +5,8 @@
 // em đặt, chưa có số đo / chưa có quyết định của anh Trung — đổi thì đổi ở đây.
 // ============================================================
 
+import { readSwitch } from "../lib/runtime-switches";
+
 /**
  * Tài khoản THÍ ĐIỂM được mở tính năng (anh Trung 16/11: "chỉ mở cho một mình tài khoản
  * admin@hubsell.vn, còn lại mọi người sẽ chỉ thấy mờ"). So khớp không phân biệt hoa thường,
@@ -24,7 +26,8 @@ export const PACK_VIDEO_PILOT_EMAILS: readonly string[] = ["admin@hubsell.vn"];
  */
 export type PackVideoGate = "all" | "pilot" | "off";
 export function packVideoGate(env: NodeJS.ProcessEnv = process.env): PackVideoGate {
-  const v = env.PACK_VIDEO_GATE?.trim().toLowerCase();
+  // Đọc qua lớp công tắc đổi được lúc đang chạy (lib/runtime-switches.ts, lát S5): bảng platform_switches đè biến môi trường.
+  const v = readSwitch("PACK_VIDEO_GATE", env).trim().toLowerCase();
   return v === "pilot" || v === "off" ? v : "all";
 }
 

@@ -16,7 +16,9 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { PACKING_PLAN_CODE, PACKING_PLAN_DEFAULTS } from "../../config/packing";
+import { productBudget } from "../../config/products";
 import { PRIVACY_VERSION, TERMS_VERSION } from "../../lib/legal";
+import { isRuntimeSwitchKey, readSwitch } from "../../lib/runtime-switches";
 import { PACK_VIDEO_CONSENT_SOURCE } from "../pack-video/consent";
 
 type Tx = Prisma.TransactionClient;
@@ -92,3 +94,99 @@ export async function attachPackingSignup(userId: string, meta: PackingSignupMet
     return false;
   }
 }
+
+// ============================================================
+// MỞ BÁN THEO NẤC (27/12/2026, lát S5 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md mục 9).
+//
+// Tạo tài khoản Hubsell Packing không cần nối gian nên một đợt đăng ký dồn dập — hoặc một kẻ phá — có thể đẩy lưu lượng
+// lên nhanh hơn mọi thứ Hubsell từng gặp. Hai lối chặn, đều kiểm TRƯỚC khi tạo tài khoản:
+//   · trần số tài khoản Packing tạo mới mỗi NGÀY (giờ Việt Nam), đổi được lúc đang chạy bằng công tắc
+//     PACKING_SIGNUP_PER_DAY (bảng platform_switches): trống = không trần · 0 = đóng đăng ký · N = tối đa N / ngày.
+//   · hạn tốc theo địa chỉ mạng: tối đa PACKING_SIGNUPS_PER_IP_HOUR lượt tạo mỗi giờ từ một địa chỉ.
+// Cả hai là van an toàn trong bộ nhớ từng tiến trình (số đếm trong ngày đọc từ database, nhớ 30 giây).
+// ============================================================
+
+/** Trần đăng ký Packing mỗi ngày theo công tắc. null = không trần. */
+export function packingSignupCap(env: NodeJS.ProcessEnv = process.env): number | null {
+  const name = productBudget("packing").signupCapEnv;
+  const raw = (isRuntimeSwitchKey(name) ? readSwitch(name, env) : (env[name] ?? "")).trim();
+  if (raw === "") return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+export class PackingSignupClosedError extends Error {
+  readonly code = "SIGNUP_CAP";
+  constructor(readonly reason: "closed" | "full" | "ip") {
+    super(
+      reason === "ip"
+        ? "Bạn vừa tạo nhiều tài khoản từ mạng này. Vui lòng thử lại sau một giờ."
+        : reason === "closed"
+          ? "Hubsell Packing đang tạm ngưng nhận tài khoản mới. Mời bạn quay lại sau."
+          : "Hubsell Packing đang mở theo đợt và hôm nay đã đủ số tài khoản mới. Mời bạn quay lại vào ngày mai."
+    );
+    this.name = "PackingSignupClosedError";
+  }
+}
+
+const VN_OFFSET_MS = 7 * 3_600_000;
+const DAY_MS = 86_400_000;
+/** 00:00 giờ Việt Nam của ngày chứa `ms`, tính bằng mili giây UTC. */
+const vnDayStart = (ms: number): number => Math.floor((ms + VN_OFFSET_MS) / DAY_MS) * DAY_MS - VN_OFFSET_MS;
+
+const SIGNUP_COUNT_TTL_MS = 30_000;
+let signupCount: { dayStart: number; n: number; at: number } | null = null;
+
+/** Số tài khoản Packing đã tạo hôm nay (giờ Việt Nam). Đọc theo chỉ mục ngày tạo của bảng User, nhớ 30 giây. */
+export async function packingSignupsToday(now: number = Date.now()): Promise<number> {
+  const dayStart = vnDayStart(now);
+  if (signupCount && signupCount.dayStart === dayStart && now - signupCount.at < SIGNUP_COUNT_TTL_MS) return signupCount.n;
+  const n = await prisma.user.count({
+    where: { createdAt: { gte: new Date(dayStart) }, ownerId: null, subscription: { plan: { code: PACKING_PLAN_CODE } } },
+  });
+  signupCount = { dayStart, n, at: now };
+  return n;
+}
+
+/** Vừa tạo xong một tài khoản Packing: cộng vào số đang nhớ để 30 giây tới không cho quá trần. */
+export function notePackingSignup(now: number = Date.now()): void {
+  if (signupCount && signupCount.dayStart === vnDayStart(now)) signupCount.n += 1;
+}
+
+/** Quên số đang nhớ (test). */
+export function forgetPackingSignupCount(): void {
+  signupCount = null;
+}
+
+/** Ném PackingSignupClosedError nếu hôm nay không còn chỗ cho một tài khoản Packing mới. Không trần thì không đọc database. */
+export async function assertPackingSignupOpen(opts: { env?: NodeJS.ProcessEnv; now?: number } = {}): Promise<void> {
+  const cap = packingSignupCap(opts.env);
+  if (cap === null) return;
+  if (cap === 0) throw new PackingSignupClosedError("closed");
+  if ((await packingSignupsToday(opts.now)) >= cap) throw new PackingSignupClosedError("full");
+}
+
+/** MẶC ĐỊNH TỰ CHỌN: một cửa hàng thật tạo một, hai tài khoản; năm lượt mỗi giờ từ một địa chỉ là dư cho người thật. */
+export const PACKING_SIGNUPS_PER_IP_HOUR = 5;
+const IP_WINDOW_MS = 3_600_000;
+const ipSignups = new Map<string, { count: number; resetAt: number }>();
+
+/** Một lượt tạo tài khoản Packing từ địa chỉ này. false = đã quá hạn mức trong giờ. Không biết địa chỉ thì cho qua. */
+export function takePackingSignupSlot(ip: string | null, now: number = Date.now()): boolean {
+  if (!ip) return true;
+  const hit = ipSignups.get(ip);
+  if (!hit || now > hit.resetAt) {
+    if (ipSignups.size > 50_000) ipSignups.clear();
+    ipSignups.set(ip, { count: 1, resetAt: now + IP_WINDOW_MS });
+    return true;
+  }
+  if (hit.count >= PACKING_SIGNUPS_PER_IP_HOUR) return false;
+  hit.count += 1;
+  return true;
+}
+
+/** Quên sổ địa chỉ (test). */
+export function forgetPackingSignupIps(): void {
+  ipSignups.clear();
+}
+

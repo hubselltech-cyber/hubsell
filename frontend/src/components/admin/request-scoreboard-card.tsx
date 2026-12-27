@@ -167,6 +167,23 @@ function GroupScoreboard({ report }: { report: RequestGroupReport }) {
   );
 }
 
+/**
+ * Dòng báo "lỗi không ai bắt" (lát S4, 27/12/2026): chỉ hiện khi khác 0. Mỗi lượt là một lỗi lập trình mà trước đây
+ * làm cả máy chủ web thoát; giờ máy chủ giữ lại, ghi log và đếm. Con số đích là 0.
+ */
+function UnhandledNote({ days }: { days: RequestScoreboardDay[] }) {
+  const hit = days.filter((d) => (d.unhandledRejections ?? 0) > 0);
+  if (hit.length === 0) return null;
+  const total = hit.reduce((t, d) => t + (d.unhandledRejections ?? 0), 0);
+  return (
+    <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200">
+      <span className="font-semibold">{formatCount(total)} lỗi không ai bắt</span> trong {DAYS} ngày (
+      {hit.map((d) => `${dayLabel(d.day)}: ${formatCount(d.unhandledRejections ?? 0)}`).join(" · ")}). Máy chủ đã giữ lại thay vì
+      thoát; tìm dòng “[Lưới] Lỗi không ai bắt” trong log để sửa.
+    </p>
+  );
+}
+
 export function RequestScoreboardCard() {
   const fetcher = useCallback(() => fetchRequestScoreboard(DAYS), []);
   const { data, loading, denied, error } = useAdminPage<RequestScoreboardReport>(fetcher);
@@ -260,6 +277,7 @@ export function RequestScoreboardCard() {
           “Giờ đông nhất” = số yêu cầu chậm của giờ nhiều nhất trong ngày. Ngày tính theo giờ Việt Nam, {DAYS} ngày gần
           nhất. Máy chủ khởi động lại thì mất tối đa một phút số đếm.
         </p>
+        <UnhandledNote days={data?.days ?? []} />
         {data?.byGroup && <GroupScoreboard report={data.byGroup} />}
       </CardContent>
     </Card>

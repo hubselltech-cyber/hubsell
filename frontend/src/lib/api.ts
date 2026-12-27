@@ -289,6 +289,11 @@ export interface AuthUser {
      * (lib/packing.ts). Máy chủ quyết theo gói của chủ shop; nhân viên theo chủ. Vắng / false = tài khoản Hubsell thường.
      */
     packingOnly?: boolean;
+    /**
+     * Quyền dùng từng sản phẩm của chủ shop (máy chủ services/entitlements.ts, 27/12/2026): active · expired · none.
+     * Máy chủ bản cũ không trả. Dùng khi cần phân biệt "chưa có Hubsell" với "Hubsell hết hạn".
+     */
+    products?: { hubsell: "active" | "expired" | "none"; packing: "active" | "expired" | "none" };
   };
 }
 
@@ -8687,6 +8692,8 @@ export interface RequestScoreboardDay {
   /** Lỗi không lấy được kết nối database (P2028 + P2024). */
   poolTimeouts: number;
   webhookRejected: number;
+  /** Lỗi bất đồng bộ không ai bắt, giữ lại bởi lưới cấp tiến trình (lát S4). Máy chủ bản cũ không trả. Đích là 0. */
+  unhandledRejections?: number;
   /** Số yêu cầu chậm của giờ đông nhất trong ngày. */
   peakHourSlow: number;
   /** Số giờ có số đo (dưới 24 = ngày chưa đủ). */

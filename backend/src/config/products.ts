@@ -29,6 +29,25 @@ export interface ProductBudget {
   dbPoolEnv: string;
   /** Làn riêng hết chỗ thì báo lỗi sau bấy nhiêu giây (bể chính chờ 30 giây — quá lâu cho một sản phẩm đang quá tải). */
   dbPoolTimeoutSec: number;
+  /**
+   * Biến môi trường đặt giới hạn thời gian MỘT CÂU LỆNH trên làn của sản phẩm, mili giây (lát S4). Không đặt = không
+   * giới hạn (như bể chính). Đề nghị 5000: đường của Packing toàn câu theo chỉ mục, câu chạy quá 5 giây là câu hỏng.
+   * ⚠️ Giới hạn đi qua tham số `options` của chuỗi kết nối; CHƯA kiểm nó có qua được bộ gộp của Supabase không —
+   * phải thử trên production trước khi dựa vào.
+   */
+  statementTimeoutEnv: string;
+  /**
+   * VAN TỔNG của sản phẩm (lát S5) — công tắc đổi được lúc đang chạy (lib/runtime-switches.ts), kiểm TRƯỚC bước xác thực
+   * nên lượt bị chặn không chạm database:
+   *   (trống)   mở.
+   *   readonly  không nhận VIỆC MỚI (các đường trong `newWork`), việc đang dở và việc xem vẫn chạy.
+   *   busy      mọi request của sản phẩm nhận 503 kèm Retry-After.
+   */
+  valveEnv: string;
+  /** Đường "nhận việc mới" của sản phẩm, tính từ sau tiền tố: [phương thức, đường dẫn]. */
+  newWork: readonly (readonly [string, string])[];
+  /** Công tắc trần số tài khoản tạo mới mỗi ngày (mở bán theo nấc): trống = không trần · 0 = đóng đăng ký. */
+  signupCapEnv: string;
   /** Biến môi trường của cổng sản phẩm: trống = tắt · shadow = chỉ đếm · on = xếp hàng thật. */
   gateModeEnv: string;
   gate: {
@@ -66,6 +85,14 @@ export const PRODUCTS: readonly ProductDef[] = [
     budget: {
       dbPoolEnv: "PACKING_DB_POOL",
       dbPoolTimeoutSec: 3,
+      statementTimeoutEnv: "PACKING_STATEMENT_TIMEOUT_MS",
+      valveEnv: "PACKING_VALVE",
+      // Mở một video mới (bản tải lên 1 và 2). Báo "tải xong", xem, tải về, xin vé phiên vẫn chạy khi van ở "readonly".
+      newWork: [
+        ["POST", "/"],
+        ["POST", "/v2"],
+      ],
+      signupCapEnv: "PACKING_SIGNUP_PER_DAY",
       gateModeEnv: "PACKING_GATE_MODE",
       // Đo 27/12/2026 (bản thiết kế mục 16): một request của màn quay tốn 3–4 lượt database; làn 2 kết nối chạy được
       // khoảng 100 request / giây. 8 lượt cùng lúc = hàng chờ ở bể luôn ngắn (dưới ~100 ms).

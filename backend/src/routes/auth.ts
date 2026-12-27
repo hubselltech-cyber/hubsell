@@ -28,7 +28,15 @@ import { findReferrerByCode } from "../services/referral-wallet";
 import { ensureDefaultSubscription, getDefaultTrialDays } from "../services/subscription-service";
 import { sendPackingWelcomeMail, sendPasswordChangedMail, sendWelcomeMail } from "../services/customer-mails";
 import { isPackingProduct } from "../config/packing";
-import { attachPackingSignup, attachPackingSignupTx, ensurePackingPlan } from "../services/packing/account";
+import {
+  PackingSignupClosedError,
+  assertPackingSignupOpen,
+  attachPackingSignup,
+  attachPackingSignupTx,
+  ensurePackingPlan,
+  notePackingSignup,
+  takePackingSignupSlot,
+} from "../services/packing/account";
 import { deleteOwnAccount } from "../services/account-deletion";
 import { userFeatures } from "../services/pack-video/subject";
 import {
@@ -85,6 +93,7 @@ async function afterPackingGoogleSignup(req: Request, user: { id: string; email:
     afterSocialSignup(user, "google");
     return;
   }
+  notePackingSignup();
   sendPackingWelcomeMail({ id: user.id, email: user.email, fullName: user.fullName, source: "google" });
 }
 
@@ -287,6 +296,20 @@ router.post("/register", async (req, res, next) => {
     // Affiliate Tiếp Thị: đăng ký qua link ?ref= thì ghi nhận người giới thiệu.
     // Mã sai/không tồn tại thì BỎ QUA trong im lặng — không được chặn đăng ký.
     const referrer = await findReferrerByCode(referralCode);
+    // Mở bán theo nấc (lát S5 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): trần tài khoản Packing mỗi ngày + hạn tốc theo
+    // địa chỉ mạng, kiểm sau khi dữ liệu đã hợp lệ và trước khi tạo bất cứ thứ gì.
+    if (packing) {
+      try {
+        await assertPackingSignupOpen();
+        if (!takePackingSignupSlot(clientIp(req))) throw new PackingSignupClosedError("ip");
+      } catch (err) {
+        if (err instanceof PackingSignupClosedError) {
+          res.status(429).json({ error: err.message, code: err.code });
+          return;
+        }
+        throw err;
+      }
+    }
     // Gói PACKING phải có TRƯỚC khi mở giao dịch tạo tài khoản (upsert theo mã, gọi lại không đổi gì).
     const packingPlanId = packing ? await ensurePackingPlan() : null;
 
@@ -318,6 +341,7 @@ router.post("/register", async (req, res, next) => {
     });
 
     if (packing) {
+      notePackingSignup();
       sendPackingWelcomeMail({ id: user.id, email: user.email, fullName: user.fullName, source: "form", phone: user.phone });
     } else {
       // Gán gói mặc định (Starter — dùng thử 14 ngày) — fire-and-forget, không chặn luồng đăng ký.
@@ -834,7 +858,7 @@ router.post("/reset-password", async (req, res, next) => {
 // ============================================================
 
 // GET /api/auth/google — chuyển hướng sang trang chọn tài khoản Google.
-router.get("/google", (req, res) => {
+router.get("/google", async (req, res, next) => {
   if (!isGoogleConfigured()) {
     res.status(503).json({
       error:
@@ -847,7 +871,23 @@ router.get("/google", (req, res) => {
   // không đi qua Google nên phải nhét vào state.
   const entry = req.query.entry === "register" ? "register" : "login";
   // ?product=packing: nút Google trên form Tạo tài khoản ở chế độ Hubsell Packing — chỉ có nghĩa khi tạo tài khoản MỚI.
-  res.redirect(buildGoogleAuthorizeUrl(signGoogleState(entry, isPackingProduct(req.query.product))));
+  const packing = isPackingProduct(req.query.product);
+  // Mở bán theo nấc (lát S5): hết chỗ hôm nay thì báo ngay ở đây, không đưa khách sang Google rồi mới từ chối. Tài khoản
+  // Google ĐÃ CÓ vẫn đăng nhập được bằng nút Google ở form Đăng nhập (không mang product=packing).
+  if (packing) {
+    try {
+      await assertPackingSignupOpen();
+      if (!takePackingSignupSlot(clientIp(req))) throw new PackingSignupClosedError("ip");
+    } catch (err) {
+      if (!(err instanceof PackingSignupClosedError)) {
+        next(err);
+        return;
+      }
+      res.redirect(`${FRONTEND_BASE_URL}/login?${new URLSearchParams({ product: "packing", social: "error", msg: err.message }).toString()}`);
+      return;
+    }
+  }
+  res.redirect(buildGoogleAuthorizeUrl(signGoogleState(entry, packing)));
 });
 
 // GET /api/auth/google/callback — Google redirect về kèm ?code=&state=.

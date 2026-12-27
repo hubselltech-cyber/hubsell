@@ -97,7 +97,9 @@ export function laneDatabaseUrl(
   limit: number,
   env: NodeJS.ProcessEnv = process.env,
   /** Đè hạn chờ của bể (giây). Bỏ trống = giữ như bể chính. */
-  poolTimeoutSec?: number
+  poolTimeoutSec?: number,
+  /** Giới hạn thời gian một câu lệnh trên làn (mili giây), gửi qua tham số `options` lúc mở kết nối. 0 / bỏ trống = không đặt. */
+  statementTimeoutMs?: number
 ): string | undefined {
   const base = resolveDatabaseUrl(env);
   if (!base) return base;
@@ -110,6 +112,11 @@ export function laneDatabaseUrl(
   if (!/^postgres(ql)?:$/.test(parsed.protocol)) return base;
   parsed.searchParams.set("connection_limit", String(limit));
   if (poolTimeoutSec !== undefined) parsed.searchParams.set("pool_timeout", String(poolTimeoutSec));
+  if (statementTimeoutMs && statementTimeoutMs > 0) {
+    // Giữ nguyên `options` có sẵn (nếu có), nối thêm cài đặt của làn.
+    const prev = parsed.searchParams.get("options");
+    parsed.searchParams.set("options", `${prev ? `${prev} ` : ""}-c statement_timeout=${Math.trunc(statementTimeoutMs)}`);
+  }
   return parsed.toString();
 }
 
@@ -117,6 +124,12 @@ export function laneDatabaseUrl(
  * Cỡ làn kết nối của một SẢN PHẨM theo biến môi trường của nó (lát S2 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md),
  * ví dụ PACKING_DB_POOL. 0 = không tách làn (sản phẩm dùng bể chính như trước; đường lui = xóa biến).
  */
+/** Giới hạn thời gian câu lệnh của làn một sản phẩm theo biến môi trường của nó: 100–600.000 ms; ngoài khoảng / trống = 0 (không đặt). */
+export function productStatementTimeoutMs(envName: string, env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env[envName]);
+  return Number.isInteger(n) && n >= 100 && n <= 600_000 ? n : 0;
+}
+
 export function productPoolSize(envName: string, env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env[envName]);
   return Number.isInteger(n) && n >= 1 && n <= MAX_LANE_POOL ? n : 0;

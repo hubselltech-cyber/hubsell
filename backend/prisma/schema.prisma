@@ -5884,7 +5884,22 @@ model RequestHourlyStat {
   gateQueued      Int      @default(0)
   gateWaitMs      Int      @default(0)
   gateRejected    Int      @default(0)
+  /// Lỗi bất đồng bộ không ai bắt, giữ lại bởi lưới cấp tiến trình (lát S4, lib/process-net.ts). Đích là 0.
+  unhandledRejections Int  @default(0)
   @@map("request_hourly_stats")
+}
+
+/// CÔNG TẮC ĐỔI ĐƯỢC LÚC ĐANG CHẠY (27/12/2026, lát S5 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): giá trị ĐÈ cho các
+/// công tắc trong danh sách cho phép (lib/runtime-switches.ts). Không có dòng = dùng biến môi trường. Mỗi tiến trình
+/// đọc lại 30 giây một lần → đổi công tắc không phải khởi động lại. Cách đổi: xem migration 20261227163000.
+model PlatformSwitch {
+  key       String   @id
+  value     String
+  note      String?
+  updatedBy String?
+  updatedAt DateTime @default(now())
+
+  @@map("platform_switches")
 }
 
 /// BẢNG ĐIỂM THEO NHÓM LƯU LƯỢNG (27/12/2026, lát S1 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): cùng nhịp với

@@ -17,7 +17,20 @@ import { userFeatures } from "../../pack-video/subject";
 import { assertChannelSlot, assertStaffSlot, getOwnerPlanState, PlanLimitError } from "../../plan-enforcement";
 import { ensurePosChannel } from "../../pos-channel";
 import { isPackingProduct, PACKING_PLAN_CODE, PACKING_PLAN_DEFAULTS } from "../../../config/packing";
-import { attachPackingSignup, ensurePackingPlan, NOT_PACKING_OWNER } from "../account";
+import {
+  PACKING_SIGNUPS_PER_IP_HOUR,
+  PackingSignupClosedError,
+  assertPackingSignupOpen,
+  attachPackingSignup,
+  ensurePackingPlan,
+  forgetPackingSignupCount,
+  forgetPackingSignupIps,
+  NOT_PACKING_OWNER,
+  notePackingSignup,
+  packingSignupCap,
+  packingSignupsToday,
+  takePackingSignupSlot,
+} from "../account";
 
 const PACKING_MAX_STAFF = PACKING_PLAN_DEFAULTS.maxStaff;
 
@@ -166,3 +179,71 @@ describe.skipIf(!dbReady)("Hubsell Packing — tài khoản trên sổ thật", 
     expect(seen.has(legacy)).toBe(true);
   });
 });
+
+// ───────── Mở bán theo nấc (lát S5, docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md mục 9) ─────────
+
+describe("Hubsell Packing — trần đăng ký mỗi ngày", () => {
+  it("trần đọc từ công tắc: trống = không trần, 0 = đóng, số lạ = không trần", () => {
+    expect(packingSignupCap({})).toBeNull();
+    expect(packingSignupCap({ PACKING_SIGNUP_PER_DAY: "" })).toBeNull();
+    expect(packingSignupCap({ PACKING_SIGNUP_PER_DAY: "0" })).toBe(0);
+    expect(packingSignupCap({ PACKING_SIGNUP_PER_DAY: " 20 " })).toBe(20);
+    for (const bad of ["-1", "2.5", "abc"]) expect(packingSignupCap({ PACKING_SIGNUP_PER_DAY: bad })).toBeNull();
+  });
+
+  it.skipIf(!dbReady)("không trần thì không đọc database; 0 thì đóng; đủ số trong ngày thì từ chối, còn chỗ thì cho", async () => {
+    forgetPackingSignupCount();
+    await expect(assertPackingSignupOpen({ env: {} })).resolves.toBeUndefined();
+    await expect(assertPackingSignupOpen({ env: { PACKING_SIGNUP_PER_DAY: "0" } })).rejects.toMatchObject({ code: "SIGNUP_CAP", reason: "closed" });
+
+    const today = await packingSignupsToday();
+    await expect(assertPackingSignupOpen({ env: { PACKING_SIGNUP_PER_DAY: String(today + 1) } })).resolves.toBeUndefined();
+    // Vừa tạo xong một tài khoản: số đang nhớ tăng ngay, lượt kế chạm trần mà không cần đọc lại database.
+    notePackingSignup();
+    expect(await packingSignupsToday()).toBe(today + 1);
+    const full = assertPackingSignupOpen({ env: { PACKING_SIGNUP_PER_DAY: String(today + 1) } });
+    await expect(full).rejects.toBeInstanceOf(PackingSignupClosedError);
+    await expect(full).rejects.toMatchObject({ reason: "full" });
+    forgetPackingSignupCount();
+  });
+
+  it.skipIf(!dbReady)("số đếm trong ngày chỉ tính CHỦ shop ở gói PACKING tạo từ 00:00 giờ Việt Nam", async () => {
+    forgetPackingSignupCount();
+    const before = await packingSignupsToday();
+    const planId = await ensurePackingPlan();
+    const mk = (suffix: string, createdAt: Date) =>
+      prisma.user.create({
+        data: { email: `${TAG}-cap-${suffix}@test.local`, username: `${TAG}-cap-${suffix}`, passwordHash: "x", fullName: "Cap", role: "ADMIN", createdAt },
+        select: { id: true },
+      });
+    const todayOwner = await mk("today", new Date());
+    const oldOwner = await mk("old", new Date(Date.now() - 3 * 86_400_000));
+    const hubsellOwner = await mk("hubsell", new Date());
+    await prisma.subscription.createMany({
+      data: [
+        { userId: todayOwner.id, planId, isTrial: false, currentPeriodEnd: null },
+        { userId: oldOwner.id, planId, isTrial: false, currentPeriodEnd: null },
+      ],
+    });
+    try {
+      forgetPackingSignupCount();
+      expect(await packingSignupsToday()).toBe(before + 1);
+    } finally {
+      await prisma.subscription.deleteMany({ where: { userId: { in: [todayOwner.id, oldOwner.id] } } });
+      await prisma.user.deleteMany({ where: { id: { in: [todayOwner.id, oldOwner.id, hubsellOwner.id] } } });
+      forgetPackingSignupCount();
+    }
+  });
+
+  it("hạn tốc theo địa chỉ mạng: quá hạn mức trong giờ thì từ chối, sang giờ sau lại cho; không biết địa chỉ thì cho qua", () => {
+    forgetPackingSignupIps();
+    const t0 = 1_000_000;
+    for (let i = 0; i < PACKING_SIGNUPS_PER_IP_HOUR; i++) expect(takePackingSignupSlot("203.0.113.7", t0 + i)).toBe(true);
+    expect(takePackingSignupSlot("203.0.113.7", t0 + 100)).toBe(false);
+    expect(takePackingSignupSlot("203.0.113.8", t0 + 100)).toBe(true);
+    expect(takePackingSignupSlot("203.0.113.7", t0 + 3_600_001)).toBe(true);
+    for (let i = 0; i < 20; i++) expect(takePackingSignupSlot(null, t0)).toBe(true);
+    forgetPackingSignupIps();
+  });
+});
+

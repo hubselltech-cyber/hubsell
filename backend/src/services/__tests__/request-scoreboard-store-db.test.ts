@@ -65,8 +65,8 @@ describe("ghi và đọc", () => {
     expect(report.today).toBe("2001-01-10");
     expect(report.targets).toEqual(SCOREBOARD_TARGETS);
     expect(report.days).toEqual([
-      { day: "2001-01-10", requests: 1000, slowRequests: 52, poolTimeouts: 7, webhookRejected: 5, peakHourSlow: 42, hours: 2 },
-      { day: "2001-01-09", requests: 0, slowRequests: 0, poolTimeouts: 3, webhookRejected: 0, peakHourSlow: 0, hours: 1 },
+      { day: "2001-01-10", requests: 1000, slowRequests: 52, poolTimeouts: 7, webhookRejected: 5, unhandledRejections: 0, peakHourSlow: 42, hours: 2 },
+      { day: "2001-01-09", requests: 0, slowRequests: 0, poolTimeouts: 3, webhookRejected: 0, unhandledRejections: 0, peakHourSlow: 0, hours: 1 },
     ]);
     // Đọc lúc 12:00 thì chưa thấy giờ 13 (không cộng số của tương lai).
     expect((await readScoreboard({ days: 1, now: NOON })).days[0]).toMatchObject({ slowRequests: 42, hours: 1 });

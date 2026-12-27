@@ -33,6 +33,8 @@ export interface ScoreCounts {
   poolTimeouts: number;
   /** Webhook của sàn bị trả 500 vì không ghi được vào hàng đợi bền (sàn sẽ gửi lại). */
   webhookRejected: number;
+  /** Lỗi bất đồng bộ không ai bắt, giữ lại bởi lưới cấp tiến trình (lib/process-net.ts, lát S4). Đích là 0. */
+  unhandledRejections: number;
 
   // ---- Cổng công bằng theo shop (lát 2, lib/request-gate.ts). Chỉ có số khi REQUEST_GATE_MODE khác trống. ----
   /** Lượt nặng tới cổng. */
@@ -60,6 +62,7 @@ export const SCORE_FIELDS = [
   "slowRequests",
   "poolTimeouts",
   "webhookRejected",
+  "unhandledRejections",
   "gateHeavy",
   "gateOver1",
   "gateOver2",

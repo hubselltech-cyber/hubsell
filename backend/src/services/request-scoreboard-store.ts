@@ -153,7 +153,8 @@ export function startScoreboard(): void {
   timer.unref();
 }
 
-export interface ScoreboardDay extends Pick<ScoreCounts, "requests" | "slowRequests" | "poolTimeouts" | "webhookRejected"> {
+export interface ScoreboardDay
+  extends Pick<ScoreCounts, "requests" | "slowRequests" | "poolTimeouts" | "webhookRejected" | "unhandledRejections"> {
   /** Ngày giờ Việt Nam, dạng YYYY-MM-DD. */
   day: string;
   /** Số request chậm của giờ đông nhất trong ngày. */
@@ -190,14 +191,14 @@ export async function readScoreboard(
     WITH h AS (
       SELECT "bucketStart" AS b,
              sum("requests")::int AS r, sum("slowRequests")::int AS s,
-             sum("poolTimeouts")::int AS p, sum("webhookRejected")::int AS w
+             sum("poolTimeouts")::int AS p, sum("webhookRejected")::int AS w, sum("unhandledRejections")::int AS u
       FROM "request_hourly_stats"
       WHERE "bucketStart" >= ${from}::timestamp AND "bucketStart" <= ${utcStamp(now)}::timestamp
       GROUP BY "bucketStart"
     )
     SELECT to_char((b + interval '7 hours')::date, 'YYYY-MM-DD') AS "day",
            sum(r)::int AS "requests", sum(s)::int AS "slowRequests",
-           sum(p)::int AS "poolTimeouts", sum(w)::int AS "webhookRejected",
+           sum(p)::int AS "poolTimeouts", sum(w)::int AS "webhookRejected", sum(u)::int AS "unhandledRejections",
            max(s)::int AS "peakHourSlow", count(*)::int AS "hours"
     FROM h
     GROUP BY 1

@@ -12,6 +12,8 @@
 // Retry-After), "off". Chạy bóng trước vì hai con số hạn mức là số tự chọn, chưa có số đo của khách thật.
 // ============================================================
 
+import { readSwitch } from "./runtime-switches";
+
 export interface RateRule {
   /** Lượt / giây đều đặn. */
   perSec: number;
@@ -39,7 +41,8 @@ export function gcraAllow(tatMs: number | undefined, nowMs: number, rule: RateRu
 export type PackRateMode = "shadow" | "on" | "off";
 
 export function packRateLimitMode(env: NodeJS.ProcessEnv = process.env): PackRateMode {
-  const v = env.PACK_RATE_LIMIT?.trim().toLowerCase();
+  // Đọc qua lớp công tắc đổi được lúc đang chạy (lib/runtime-switches.ts, lát S5).
+  const v = readSwitch("PACK_RATE_LIMIT", env).trim().toLowerCase();
   return v === "on" || v === "off" ? v : "shadow";
 }
 

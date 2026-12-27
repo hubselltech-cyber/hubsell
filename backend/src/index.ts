@@ -7,8 +7,10 @@ import { backfillInvoiceSecrets } from "./integrations/invoice/config-secrets";
 import { stopProductCatalogSync } from "./workers/product-catalog-sync";
 import { startMemoryWatch } from "./lib/memory-watch";
 import { startScoreboard } from "./services/request-scoreboard-store";
+import { startRuntimeSwitches } from "./services/runtime-switch-store";
 import { ingestPoolSize } from "./lib/db-url";
 import { ingestLaneEnabled, packingLaneEnabled, packingLanePool } from "./lib/prisma";
+import { installProcessNet } from "./lib/process-net";
 import { startQueue, stopQueue } from "./lib/queue";
 import { checkSecretBoxAtBoot, secretBoxEnabled } from "./lib/secret-box";
 import { startNotificationSseBridge } from "./services/notifications";
@@ -17,6 +19,13 @@ import { registerEventQueueWorkers } from "./workers/event-queue";
 import { registerStockQueueWorkers, stopStockRunners } from "./workers/stock-queue";
 import { registerInvoiceQueueWorkers, stopInvoiceLanes } from "./workers/invoice-lanes";
 import { registerListingCopyQueueWorkers } from "./workers/listing-copy-queue";
+
+// Lưới cấp tiến trình (lát S4 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): một lỗi bất đồng bộ không ai bắt được ghi log
+// + đếm thay vì làm cả tiến trình thoát. Gắn sớm nhất có thể, cho mọi vai (web, worker).
+installProcessNet();
+
+// Công tắc đổi được lúc đang chạy (lát S5): nạp bảng platform_switches ngay và 30 giây một lần, cho mọi vai.
+startRuntimeSwitches();
 
 const PORT = Number(process.env.PORT) || 4000;
 

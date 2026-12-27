@@ -1,6 +1,6 @@
 # Nhiều sản phẩm trên một nền — chặn lây giữa các sản phẩm (bản thiết kế)
 
-> 27/12/2026 ~15:00 viết thiết kế. Anh duyệt thứ tự cùng ngày ("Duyệt, làm S0"). **S0 đã chạy 15:10 27/12 (mục 16): bài kiểm ĐỎ đúng như dự đoán.** Anh 15:30 27/12: "Em tự làm tới thẳng S8 nhé. anh sẽ quay lại kiểm tra sau" → các lát sau làm ở máy, KHÔNG đẩy, không đặt biến Render; nhật ký từng lát từ mục 17. **Mọi công tắc mới mặc định TẮT.** Anh Trung: "Trước khi làm lát 2 mình cần tối ưu ngay từ đầu để tránh làm sập app
+> 27/12/2026 ~15:00 viết thiết kế. Anh duyệt thứ tự cùng ngày ("Duyệt, làm S0"). **S0 đã chạy 15:10 27/12 (mục 16): bài kiểm ĐỎ đúng như dự đoán.** Anh 15:30 27/12: "Em tự làm tới thẳng S8 nhé. anh sẽ quay lại kiểm tra sau" → các lát sau làm ở máy, KHÔNG đẩy, không đặt biến Render; nhật ký từng lát từ mục 17. **Công tắc của làn, cổng, van, trần đăng ký, luật hết hạn mặc định TẮT. Hai lưới chống sập (mục 20) mặc định BẬT, có biến tắt.** Anh Trung: "Trước khi làm lát 2 mình cần tối ưu ngay từ đầu để tránh làm sập app
 > Hubsell sau này, sau này mình còn ra nhiều sản phẩm khác dạng như này nối vào Hubsell nữa nên cần em phải đưa ra một phương án tổng quát và chi
 > tiết, phòng tránh từ xa."
 >
@@ -499,4 +499,65 @@ sửa hàm này là đụng đường kiểm gói của mọi tài khoản Hubse
 
 **Chưa:** chuông bản nhẹ làm thông báo "mua giờ xong" tới chậm tối đa 5 phút (trang mua giờ tự hỏi trạng thái nên khách vẫn thấy ngay ở đó); chưa thử
 trên điện thoại thật; request của tài khoản Packing vào đường lõi vẫn đếm là `core` trên bảng điểm.
+
+## 20. Đã làm: S4 — lưới chống sập tiến trình (27/12/2026 ~15:58–16:05; CHƯA đẩy)
+
+- **Lưới của Express** (`lib/express-async-net.ts`, gắn ở đầu `createApp`): vá đúng một chỗ, nơi Express gọi từng lớp xử lý. Handler hay middleware
+  `async` nào ném lỗi mà không tự bắt thì lỗi đi về trình xử lý lỗi chung và khách nhận 500, thay vì thành lỗi không ai bắt làm cả web thoát.
+  Hai ca được kiểm riêng: handler đã gọi `next()` rồi mới lỗi thì lớp sau không chạy lần hai; handler đã trả lời rồi mới lỗi thì không trả lời lần
+  hai. **Bật mặc định**; tắt gấp bằng `ASYNC_ERROR_NET=off` (đọc lúc khởi động).
+- **Lưới cấp tiến trình** (`lib/process-net.ts`, gắn ở đầu `index.ts` cho cả web lẫn worker): một lỗi bất đồng bộ lọt qua mọi thứ được ghi log
+  ("[Lưới] Lỗi không ai bắt") và ĐẾM, tiến trình không thoát. **Bật mặc định**; về lại cách cũ bằng `UNHANDLED_REJECTION_EXIT=1`. Lỗi ném đồng bộ
+  ngoài mọi `try` vẫn làm tiến trình thoát như cũ.
+- Bảng điểm thêm cột `unhandledRejections` (migration `20261227160000`, thêm một cột có mặc định vào bảng nhỏ). Thẻ HQ hiện một dòng đỏ khi khác 0.
+  Đích là 0: mỗi lượt là một lỗi lập trình phải sửa.
+- **Giới hạn thời gian câu lệnh trên làn Packing**: biến `PACKING_STATEMENT_TIMEOUT_MS` (đề nghị 5000), đi qua tham số `options` của chuỗi kết nối.
+  Test trên Postgres ở máy đạt: câu 3 giây trên làn bị hủy ở 0,8 giây, câu dài trên bể chính không bị đụng. **⚠️ Chưa kiểm tham số này có qua được
+  bộ gộp của Supabase không; phải thử trên production trước khi dựa vào.**
+- Rà middleware `async` trên đường của Packing: `requirePackVideo` đã tự bắt lỗi, `packVideoGateway` chuyển lỗi về `next`. Không phải sửa.
+- Đã kiểm: lưới Express qua HTTP thật 9 / 9 (không có `unhandledRejection` nào suốt các ca), lưới tiến trình 3 / 3.
+- **Chạy toàn bộ test máy chủ sau khi gắn lưới** (16:04–16:15): 4.727 qua, 13 đỏ ở 7 tệp. Năm tệp là nhóm đỏ sẵn trên database ở máy
+  (`ads-rows-ledger-db`, `channel-delete-db`, `order-ledger-db`, `realized-pnl-ledger-db`, `label-template-http-db`). Tệp `account-db` đỏ 4 ca vì
+  em đang sửa nó giữa lượt chạy, chạy lại riêng thì đạt. Tệp `plan-overage` đỏ 1 ca mới từ hôm nay: em đọc mã thấy test dùng ngày cố định (kỳ gói
+  kết thúc 20/12, cộng 7 ngày ân hạn là đúng 27/12 nên tài khoản thử chuyển sang "hết hạn"), không dính thay đổi của em; em không sửa.
+
+## 21. Đã làm: S5 — công tắc đổi lúc đang chạy, van tổng, mở bán theo nấc (27/12/2026 ~16:05–16:15; CHƯA đẩy)
+
+- **Bảng `platform_switches`** (migration `20261227163000`, bật RLS, bảng rỗng): giá trị ĐÈ cho các công tắc trong danh sách cho phép
+  (`lib/runtime-switches.ts`). Mỗi tiến trình nạp lúc khởi động rồi 30 giây một lần (`services/runtime-switch-store.ts`); không đọc được thì giữ bản
+  đè gần nhất; chưa từng đọc được thì theo biến môi trường. Mỗi lần giá trị đổi ghi một dòng log "[Công tắc]".
+- **Danh sách cho phép** (khóa lạ trong bảng bị bỏ qua): `PACKING_VALVE`, `PACKING_GATE_MODE`, `PACK_RATE_LIMIT`, `PACK_VIDEO_GATE`,
+  `PACKING_SIGNUP_PER_DAY`, `HUBSELL_EXPIRED_KEEPS_PACKING`. Cỡ bể kết nối cố ý không nằm trong danh sách (chỉ đọc lúc khởi động).
+- **Cách đổi** (SQL Editor, có hiệu lực trong tối đa 30 giây, không khởi động lại gì):
+
+  ```sql
+  INSERT INTO "platform_switches" ("key", "value", "note", "updatedBy") VALUES ('PACKING_VALVE', 'readonly', 'lý do', 'tên người đổi')
+  ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "note" = EXCLUDED."note",
+    "updatedBy" = EXCLUDED."updatedBy", "updatedAt" = CURRENT_TIMESTAMP;
+  -- về lại biến môi trường:
+  DELETE FROM "platform_switches" WHERE "key" = 'PACKING_VALVE';
+  ```
+
+- **Van tổng** `PACKING_VALVE`, kiểm TRƯỚC bước xác thực nên lượt bị chặn không tốn câu database nào: trống = mở · `readonly` = không nhận video
+  mới (hai đường mở video), báo "tải xong", xem, tải về vẫn chạy · `busy` = mọi request của Packing nhận 503. Trả `Retry-After` 60–90 giây, mã
+  `PRODUCT_PAUSED`. Máy quay giữ video ở máy và tự gửi lại.
+- **Trần đăng ký mỗi ngày** `PACKING_SIGNUP_PER_DAY` (trống = không trần, 0 = đóng): kiểm trước khi tạo tài khoản, ở cả form và lối Google. Đủ số
+  thì trả 429 kèm câu "đang mở theo đợt, mời quay lại ngày mai". Số trong ngày đếm theo giờ Việt Nam, nhớ 30 giây.
+- **Hạn tốc đăng ký theo địa chỉ mạng**: 5 tài khoản Packing mỗi giờ từ một địa chỉ (số tự chọn).
+- Đã kiểm: lớp công tắc 7 / 7, van qua HTTP 4 / 4, nạp từ database 3 / 3 (test chỉ ghi khóa ngoài danh sách vào bảng thật), trần đăng ký 4 ca.
+- **Khác bản thiết kế:** vượt trần thì từ chối, chưa có ô "để lại email, hẹn ngày" trên trang đăng ký. Chưa có nút đổi công tắc trên HQ. Chưa làm
+  "giờ tặng chỉ cấp sau khi xác nhận email", "trần phiên quay cùng lúc", "trần dung lượng cho tài khoản chưa trả tiền".
+
+## 22. Đã làm: S6 — quyền dùng sản phẩm (27/12/2026 ~16:10–16:16; CHƯA đẩy)
+
+- `services/entitlements.ts`: `productsOf(chủ shop)` trả trạng thái từng sản phẩm (`active` · `expired` · `none`) và cờ `packingOnly`, suy từ trạng
+  thái gói đang có. Không thêm bảng. Nơi nhận diện tài khoản Packing cho mọi request (`services/pack-video/subject.ts`) đổi sang hỏi hàm này thay
+  vì tự so mã gói.
+- `/api/auth/*` trả thêm `features.products` (web và app đã có kiểu, chưa màn nào đọc). `packingOnly` giữ nguyên nghĩa.
+- **Luật "Hubsell hết hạn thì tài khoản về chỉ Packing" đã viết nhưng CHƯA bật**: công tắc `HUBSELL_EXPIRED_KEEPS_PACKING=1` (đổi được lúc đang
+  chạy). Mặc định giữ đúng như trước: gói hết hạn quá ân hạn thì quay video cũng khóa. Bật là đổi điều khách Hubsell hết hạn đang gặp nên em không
+  tự bật; đây là điều 5 ở mục 15.
+- Giữ nguyên, có chủ ý: các chỗ so mã gói vì TRẦN của gói (`assertChannelSlot`, `assertNotPackingOnly` trong `plan-enforcement.ts`), mảnh điều kiện
+  `NOT_PACKING_OWNER` cho thư tự động, và câu đếm ở HQ.
+- Đã kiểm: 7 ca thuần; toàn bộ test của Packing, middleware và các lát S2–S6: 223 / 223; `tsc` sạch ở máy chủ, web, app.
 

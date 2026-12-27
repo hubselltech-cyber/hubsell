@@ -21,13 +21,64 @@ import type { NextFunction, Request, Response } from "express";
 
 import { productBudget, type ProductKey } from "../config/products";
 import { GateBusyError, createGate, type Gate, type GateLimits, type GateMode } from "../lib/request-gate";
+import { isRuntimeSwitchKey, readSwitch } from "../lib/runtime-switches";
 import { SERVER_BUSY_CODE } from "../lib/request-ledger";
 
 const LOG_WINDOW_MS = 10 * 60_000;
 
+/**
+ * Giá trị một công tắc của sản phẩm. Tên công tắc khai trong ngân sách (config/products.ts); nếu tên đó nằm trong danh
+ * sách đổi được lúc đang chạy (lib/runtime-switches.ts, lát S5) thì bảng platform_switches đè biến môi trường.
+ */
+function switchOf(name: string, env: NodeJS.ProcessEnv): string {
+  return isRuntimeSwitchKey(name) ? readSwitch(name, env) : (env[name] ?? "");
+}
+
+// ───────── Van tổng (lát S5) ─────────
+
+export type ValveState = "open" | "readonly" | "busy";
+
+export function productValve(product: ProductKey, env: NodeJS.ProcessEnv = process.env): ValveState {
+  const v = switchOf(productBudget(product).valveEnv, env).trim().toLowerCase();
+  return v === "readonly" || v === "busy" ? v : "open";
+}
+
+/** Khách nên chờ bao lâu khi van đóng: lâu hơn cổng (van là quyết định của người vận hành, không tự hết sau vài giây). */
+const VALVE_RETRY_AFTER_SEC = 60;
+
+/**
+ * Van tổng của một sản phẩm. Gắn TRƯỚC bước xác thực: lượt bị chặn không tốn một câu database nào.
+ * `path` là phần sau tiền tố của sản phẩm (req.path khi gắn bằng app.use(prefix, …)).
+ */
+export function createProductValve(product: ProductKey, opts: { env?: NodeJS.ProcessEnv; random?: () => number } = {}) {
+  const env = opts.env ?? process.env;
+  const random = opts.random ?? Math.random;
+  const newWork = productBudget(product).newWork;
+  const isNewWork = (method: string, path: string) => {
+    const p = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path || "/";
+    return newWork.some(([m, w]) => m === method && w === p);
+  };
+  return function productValveGate(req: Request, res: Response, next: NextFunction): void {
+    const state = productValve(product, env);
+    if (state === "open" || (state === "readonly" && !isNewWork(req.method, req.path))) {
+      next();
+      return;
+    }
+    // Cộng thêm tối đa 30 giây ngẫu nhiên để các máy quay không quay lại cùng một giây khi van mở.
+    res.setHeader("Retry-After", String(VALVE_RETRY_AFTER_SEC + Math.floor(random() * 30)));
+    res.status(503).json({
+      error:
+        state === "busy"
+          ? "Tính năng đang tạm dừng ít phút để bảo trì. Video đã quay vẫn nằm trong máy và sẽ tự gửi lại."
+          : "Tạm thời chưa nhận video mới. Video đã quay vẫn nằm trong máy và sẽ tự gửi lại.",
+      code: "PRODUCT_PAUSED",
+    });
+  };
+}
+
 /** Chế độ của cổng một sản phẩm, đọc từ biến môi trường khai trong ngân sách của nó. */
 export function productGateMode(product: ProductKey, env: NodeJS.ProcessEnv = process.env): GateMode {
-  const v = (env[productBudget(product).gateModeEnv] ?? "").trim().toLowerCase();
+  const v = switchOf(productBudget(product).gateModeEnv, env).trim().toLowerCase();
   return v === "shadow" || v === "on" ? v : "off";
 }
 

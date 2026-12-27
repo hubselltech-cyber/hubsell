@@ -8,10 +8,9 @@
 // ============================================================
 
 import { prisma } from "../../lib/prisma";
-import { getOwnerPlanState } from "../plan-enforcement";
+import { productsOf, type Entitlements } from "../entitlements";
 import { capsAccess, featuresOf, packVideoCaps, type PackVideoCaps, type UserFeatures } from "./access";
 import { ownerPackVideoConsented } from "./consent";
-import { isPackingPlanCode } from "../../config/packing";
 
 const OWNER_EMAIL_TTL_MS = 60_000;
 const OWNER_EMAIL_CACHE_MAX = 20_000;
@@ -57,17 +56,17 @@ export async function gateForUser(user: LoggedInUser): Promise<PackVideoGateResu
   const staffOwner = staffOwnerOf(user);
   const ownerId = staffOwner ?? user.id;
   const ownerEmail = staffOwner ? await ownerEmailOf(staffOwner) : user.email;
-  // Một lượt đọc trạng thái gói (plan-enforcement.ts, đệm 60 giây) cho cả hai câu hỏi:
-  //  · gói còn dùng được không — cùng nguồn với việc khóa các tính năng nâng cao: chỉ đóng khi gói HẾT HẠN quá ân hạn; dùng
-  //    thử, đang ân hạn, tài khoản cũ chưa có thuê bao đều tính là còn;
-  //  · có phải gói Hubsell Packing không.
-  const plan = await getOwnerPlanState(ownerId);
-  const packingOnly = isPackingPlanCode(plan.plan?.code);
+  // Quyền dùng sản phẩm của chủ shop (services/entitlements.ts, lát S6 — một lượt đọc trạng thái gói, đệm 60 giây) trả lời
+  // cả hai câu hỏi: còn được dùng quay video không (cùng nguồn với việc khóa các tính năng nâng cao: chỉ đóng khi gói HẾT
+  // HẠN quá ân hạn; dùng thử, đang ân hạn, tài khoản cũ chưa có thuê bao đều tính là còn), và có phải tài khoản chỉ dùng
+  // Hubsell Packing không.
+  const ent = await productsOf(ownerId);
+  const packingOnly = ent.packingOnly;
   const caps = packVideoCaps({
     ownerEmail,
     isStaff: staffOwner !== null,
     permissions: user.permissions,
-    ownerPlanActive: !plan.expiry.locked,
+    ownerPlanActive: ent.products.packing === "active",
   });
   if (capsAccess(caps) !== "open") return { caps, needsConsent: false, packingOnly };
   return { caps, needsConsent: !(await ownerPackVideoConsented(ownerId, ownerEmail)), packingOnly };
@@ -88,12 +87,14 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
   let planActive = false;
   let consented = false;
   let packingOnly = false;
+  let products: Entitlements["products"] | undefined;
   try {
     if (staffOwner) ownerEmail = await ownerEmailOf(staffOwner);
-    // Một lượt đọc trạng thái gói (đệm 60 giây) cho cả hai câu hỏi: gói còn dùng được không, và có phải gói PACKING không.
-    const plan = await getOwnerPlanState(ownerId);
-    planActive = !plan.expiry.locked;
-    packingOnly = isPackingPlanCode(plan.plan?.code);
+    // Quyền dùng sản phẩm (services/entitlements.ts, lát S6): còn dùng được quay video không, và có phải chỉ dùng Packing không.
+    const ent = await productsOf(ownerId);
+    planActive = ent.products.packing === "active";
+    packingOnly = ent.packingOnly;
+    products = ent.products;
     consented = await ownerPackVideoConsented(ownerId, ownerEmail);
   } catch (err) {
     // Hỏng thì đóng: không làm hỏng đăng nhập, tính năng coi như khóa cho tới lượt /me sau.
@@ -107,5 +108,6 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
       { consented }
     ),
     packingOnly,
+    ...(products ? { products } : {}),
   };
 }

@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { productBudget } from "../config/products";
-import { ingestPoolSize, laneDatabaseUrl, productPoolSize, resolveDatabaseUrl } from "./db-url";
+import { ingestPoolSize, laneDatabaseUrl, productPoolSize, productStatementTimeoutMs, resolveDatabaseUrl } from "./db-url";
 
 // Một instance PrismaClient dùng chung cho toàn app.
 // Tránh tạo nhiều kết nối database khi code tự reload lúc dev.
@@ -44,7 +44,15 @@ export const ingestLaneEnabled = prismaIngest !== prisma;
 // Mọi tệp trong services/pack-video/ nhập `prismaPacking` — có test rào (services/pack-video/__tests__/lane-fence.test.ts).
 const packingBudget = productBudget("packing");
 const packingPool = productPoolSize(packingBudget.dbPoolEnv);
-const packingUrl = packingPool > 0 ? laneDatabaseUrl(packingPool, process.env, packingBudget.dbPoolTimeoutSec) : undefined;
+const packingUrl =
+  packingPool > 0
+    ? laneDatabaseUrl(
+        packingPool,
+        process.env,
+        packingBudget.dbPoolTimeoutSec,
+        productStatementTimeoutMs(packingBudget.statementTimeoutEnv)
+      )
+    : undefined;
 
 export const prismaPacking: PrismaClient = packingUrl
   ? (globalForPrisma.prismaPacking ?? new PrismaClient({ log: ["warn", "error"], datasourceUrl: packingUrl }))

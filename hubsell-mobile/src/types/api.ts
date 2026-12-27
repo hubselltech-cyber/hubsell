@@ -65,6 +65,11 @@ export interface AuthUser {
     packVideoCaps?: { pack?: boolean; unbox?: boolean; manage?: boolean };
     /** Tài khoản Hubsell Packing (chỉ quay video, không nối gian) — app chuyển sang chế độ gọn (lib/packing.ts). */
     packingOnly?: boolean;
+    /**
+     * Quyền dùng từng sản phẩm của chủ shop (máy chủ services/entitlements.ts, 27/12/2026): active · expired · none.
+     * Máy chủ bản cũ không trả. Dùng khi cần phân biệt "chưa có Hubsell" với "Hubsell hết hạn".
+     */
+    products?: { hubsell: "active" | "expired" | "none"; packing: "active" | "expired" | "none" };
   };
 }
 

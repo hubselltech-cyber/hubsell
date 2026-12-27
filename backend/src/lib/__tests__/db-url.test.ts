@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { MAX_LANE_POOL, ingestPoolSize, laneDatabaseUrl, productPoolSize, resolveDatabaseUrl, withPoolParams } from "../db-url";
+import {
+  MAX_LANE_POOL,
+  ingestPoolSize,
+  laneDatabaseUrl,
+  productPoolSize,
+  productStatementTimeoutMs,
+  resolveDatabaseUrl,
+  withPoolParams,
+} from "../db-url";
 
 const BASE =
   "postgresql://postgres.abc:p%2Fw%2Ass@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require";
@@ -110,6 +118,27 @@ describe("làn kết nối của sản phẩm", () => {
     expect(out.searchParams.getAll("pool_timeout")).toEqual(["3"]);
     // Không truyền hạn chờ thì giữ như bể chính (làn webhook).
     expect(new URL(laneDatabaseUrl(3, { DATABASE_URL: BASE })!).searchParams.get("pool_timeout")).toBe("30");
+  });
+});
+
+describe("giới hạn thời gian câu lệnh trên làn sản phẩm (lát S4)", () => {
+  it("đọc từ biến của sản phẩm: 100–600.000 ms; trống / ngoài khoảng / không nguyên = không đặt", () => {
+    for (const off of [undefined, "", "0", "99", "600001", "5.5", "abc"]) {
+      expect(productStatementTimeoutMs("PACKING_STATEMENT_TIMEOUT_MS", { PACKING_STATEMENT_TIMEOUT_MS: off })).toBe(0);
+    }
+    expect(productStatementTimeoutMs("PACKING_STATEMENT_TIMEOUT_MS", { PACKING_STATEMENT_TIMEOUT_MS: "5000" })).toBe(5000);
+  });
+
+  it("đi qua tham số options của chuỗi kết nối; không đặt thì chuỗi không có options", () => {
+    const out = new URL(laneDatabaseUrl(2, { DATABASE_URL: BASE }, 3, 5000)!);
+    expect(out.searchParams.get("options")).toBe("-c statement_timeout=5000");
+    expect(new URL(laneDatabaseUrl(2, { DATABASE_URL: BASE }, 3)!).searchParams.has("options")).toBe(false);
+    expect(new URL(laneDatabaseUrl(2, { DATABASE_URL: BASE }, 3, 0)!).searchParams.has("options")).toBe(false);
+  });
+
+  it("giữ options có sẵn trong chuỗi, nối thêm của làn", () => {
+    const out = new URL(laneDatabaseUrl(2, { DATABASE_URL: `${BASE}&options=-c%20search_path%3Dpublic` }, 3, 5000)!);
+    expect(out.searchParams.get("options")).toBe("-c search_path=public -c statement_timeout=5000");
   });
 });
 

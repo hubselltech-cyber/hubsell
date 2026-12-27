@@ -109,6 +109,12 @@ export interface UserFeatures extends PackVideoFeatures {
    * subject.ts (userFeatures) đọc gói của chủ shop rồi gắn vào.
    */
   packingOnly: boolean;
+  /**
+   * Quyền dùng từng sản phẩm của chủ shop (services/entitlements.ts, lát S6): active · expired · none. Vắng khi tra hỏng.
+   * `packingOnly` ở trên vẫn là cờ web / app đang đọc; trường này là nguồn cho các màn cần phân biệt "chưa có Hubsell"
+   * với "Hubsell hết hạn" (nút Mở Hubsell ở lát 2 của Packing).
+   */
+  products?: { hubsell: "active" | "expired" | "none"; packing: "active" | "expired" | "none" };
 }
 
 /** Khối `features` gắn vào đối tượng user mà /api/auth trả về (tính sẵn từ chủ thể). */
