@@ -11,10 +11,14 @@
  * nào, lúc nào, từ đâu. Đó là lý do có bảng log thay vì một cờ boolean.
  */
 // 12/12/2026: mục 7 "Hết hạn gói" — ân hạn 7 → 2 ngày cho kỳ hạn kết thúc từ 01/01/2027; quá ân hạn thì đồng bộ tạm ngừng.
-export const TERMS_VERSION = "2026-12-12";
+// 27/12/2026: Hubsell Packing — định nghĩa tài khoản chỉ quay video, mô tả Quay video đóng hàng, giờ quay, mở Hubsell /
+// chuyển về chỉ quay video, hết hạn gói thì quay video vẫn dùng được.
+export const TERMS_VERSION = "2026-12-27";
 // 22/11/2026: thêm video đóng hàng (dữ liệu, quyền Camera, kho lưu video ngoài VN, thời hạn lưu).
 // 26/11/2026: video đóng hàng — ghi rõ lưu tối đa 60 ngày từ ngày quay + chủ tài khoản tự xóa được từng video.
-export const PRIVACY_VERSION = "2026-11-26";
+// 27/12/2026: Hubsell Packing — tài khoản chỉ quay video không có dữ liệu sàn; video không gắn đơn tự xóa sau 40 ngày;
+// video quay lúc còn là tài khoản chỉ quay video không xóa sớm hơn 40 ngày.
+export const PRIVACY_VERSION = "2026-12-27";
 
 /** Nguồn đồng ý — phân biệt tick tay với đồng ý ngầm qua nút Google. */
 export type TermsAcceptanceSource =
