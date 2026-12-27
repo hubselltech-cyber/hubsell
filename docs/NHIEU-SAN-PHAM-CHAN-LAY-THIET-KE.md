@@ -720,3 +720,39 @@ hết hạn vẫn TẮT. Trang `/hub-packing` và `/san-pham` trên landing vẫ
 **Đường lui nếu có sự cố:** hai lưới chống sập tắt bằng biến `ASYNC_ERROR_NET=off` và `UNHANDLED_REJECTION_EXIT=1`; còn lại thì Render "Rollback" về bản
 `e6136e5e` (bốn migration chỉ thêm bảng / cột / chỉ mục, bản cũ chạy được với chúng).
 
+### 26.1. Soi bản thật bằng Chrome sau khi đẩy (17:08 → 17:20 27/12; ghi 17:18 27/12/2026)
+
+Anh đăng nhập sẵn tài khoản chủ shop trên `app.hubsell.vn`, Render và Supabase; em chỉ đọc, không bấm nút nào đổi dữ liệu.
+
+- **Màn của khách (19 màn):** Tổng quan · Đơn hàng · Video đóng hàng · Quay video · Đóng gói & bàn giao · Nhân viên · Phân tích tài chính · Lãi lỗ thực hiện ·
+  Quảng cáo Shopee / TikTok · Sản phẩm · Sản phẩm trên sàn · Đơn hoàn · Flash Sale · Kênh bán · Gói dịch vụ. Tất cả tải được, **không API nào trả lỗi**, không
+  lỗi trong console. Chậm nhất: `/api/finance/realized-pnl/insights` 2,8 giây (lượt đầu), `/api/quang-cao/shopee` 2,8 giây, `/api/quang-cao/tiktok` 2,6 giây
+  (ba đường này vốn nặng, mục 10.15 của bản khách kêu chậm).
+- **Thẻ HQ "Theo sản phẩm": CHƯA xem bằng mắt** — tài khoản anh đăng nhập là chủ shop, không vào được `/admin/health`. Số của thẻ em đọc thẳng từ bảng (dưới).
+- **Log Render một giờ gần nhất:** web khởi động lại 16:57 (máy `zvbx8` → `m4vdh`), worker 16:57:22 (`86dq6` → `wnsbj`). Tìm `[Lưới]` (hai lưới chống sập),
+  `[Công tắc]`, `P2028`: web không có dòng nào. Các dòng "lỗi" còn lại là lỗi phía sàn (Lazada hết giờ, TikTok gian chưa kích hoạt, Shopee hạn tốc quảng cáo),
+  có cả trước lẫn sau khi đẩy.
+- **Bảng điểm giờ 17 (tới 17:18):** 3.950 request, 20 chậm (0,5 %; nền trước đẩy 0,4–0,9 %), 0 lỗi hết kết nối, 0 webhook trả lại, 0 lỗi 5xx, 0 lỗi không
+  bắt. Theo nhóm: webhook 2.995 (25 ms) · lõi 736 (217 ms) · Hubsell 697 (590 ms) · Packing 43 (87 ms) · HQ 13. Kết nối qua bộ gộp: 17.
+
+**⚠️ Điều em bỏ sót trước khi đẩy — lượt dọn video sau deploy đã XÓA THẬT 4 video (17:07).** Log worker: "Bảng luật xóa đổi sang bản 2026-12-26: gỡ xong hạn cũ
+(lượt này 1251 video), tính lại" rồi "XÓA THẬT — tới hạn 4: đã xóa 4" (lượt 16:41 trước deploy: tới hạn 0). Em đã tra từng cái:
+
+| Quay | Hạn mới tính | Luật | Đơn | Hạn khiếu nại của người bán |
+|---|---|---|---|---|
+| 07/12 | 23/12 | L7 | đơn hoàn, đang chờ kiện | 20/12 09:49 |
+| 16/12 | 24/12 | L7 | đơn hoàn, kho đã nhận 19/12 | 21/12 17:28 |
+| 13/12 | 25/12 | L7 | đơn hoàn, kho đã nhận 26/12 | 22/12 17:16 |
+| 14/12 | 27/12 | L7 | đơn hoàn, kho đã nhận 26/12 | 24/12 17:35 |
+
+Cả bốn là video đóng hàng của đơn hoàn đã QUA hạn khiếu nại của người bán 3 ngày (luật L7, có từ trước, lát 1A không đổi), thuộc 2 chủ shop (3 + 1). Vậy
+việc xóa ĐÚNG luật đang chạy và không liên quan luật 40 ngày. Lý do nó xảy ra đúng lúc deploy: đổi bản luật thì mọi hạn đã lưu (1.251 video) được gỡ và tính
+lại theo tình trạng đơn HÔM NAY; bốn video này mang hạn cũ gán từ lúc đơn chưa hoàn nên muộn hơn, tính lại thì đã quá hạn. Không có bản luật mới thì chúng vẫn
+bị xóa, chỉ muộn hơn vài ngày. Video đã xóa trên R2 là mất hẳn. **Sai của em:** trước khi đẩy em chỉ đếm video không gắn đơn quá 40 ngày và báo anh "không xóa
+thêm gì lúc lên"; câu đó sai, em không tính tới việc đổi bản luật làm tính lại mọi hạn. Bài học đã ghi nhớ: đổi `RETENTION_RULE_VERSION` thì trước khi đẩy phải
+đếm trên production số video sẽ tới hạn ngay sau khi tính lại, và báo anh con số đó.
+
+**⚠️ Một câu SQL nặng em chạy nhầm lúc 17:14 (giờ bán).** Để nối video với đơn em viết `o.id like v."orderId"`; phép `like` với vế phải không cố định không
+dùng được khóa chính nên database quét cả bảng `Order`, chạy khoảng 25–30 giây rồi tự dứt (em mở trang Kết nối để hủy thì nó đã hết). Trong lúc đó: 0 câu bị
+chặn, bảng điểm không ghi lỗi hết kết nối. Em chạy lại bằng danh sách 4 mã đơn, xem `EXPLAIN` trước (tra khóa chính, chi phí 8).
+
