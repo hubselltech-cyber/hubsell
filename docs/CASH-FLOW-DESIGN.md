@@ -52,7 +52,7 @@ trong app đã xong trên sàn. Sổ cái KHỚP bảng Order (không phải l�
 | Sàn | Nguồn | Ghi chú |
 |---|---|---|
 | Shopee | `GET /api/v2/payment/get_income_overview` → `response.total_income.pending_amount` (API mới 14/10/2025; shop VN = Local chỉ có Pending/Released, gửi `income_status=0` bị error_param). `released_amount` = ô "Đã thanh toán · Tổng cộng". | Prod 09/10: `total_income` nằm TRONG `response` (ví dụ docs đặt ngang hàng `error` — đọc cả hai, `lib/pending-income.ts`). Gian ít đơn: Σ `get_income_detail` (income_status=2, danh sách ở `response.list`, mỗi dòng `estimated_escrow_amount`) = đúng pending_amount. Phân trang detail >50 đơn chưa kiểm. |
-| TikTok | `GET /finance/202507/orders/unsettled` → `sum_est_settlement_amount` (chuỗi), chỉ gửi `search_time_ge` = 01/01/2025, page_size 20. | Docs: "estimated amount, subject to change before settlement". Tổng có đúng cho CẢ tập hay chỉ trang đầu khi >20 giao dịch — CHƯA kiểm với gian thật, đối chiếu Seller Center khi lên prod. |
+| TikTok | `GET /finance/202507/orders/unsettled` → `sum_est_settlement_amount` (chuỗi), chỉ gửi `search_time_ge` = 01/01/2025, page_size 20. | Docs: "estimated amount, subject to change before settlement". Tổng đúng cho CẢ tập: đã kiểm gian thật 27/12/2026 (132 dòng / 2 trang, Σ dòng = tổng sàn báo). |
 | Lazada | KHÔNG có API (Finance API chỉ 4 endpoint: GetPayoutStatus, QueryAccountTransactions, QueryLogisticsFeeDetail, QueryTransactionDetails — toàn số đã chốt/đã chi). | Lùi về Σ đang giao + chờ đối soát từ đơn, `pendingIncomeSource = ORDERS`, tooltip nói rõ. |
 | Offline | null → "—". | |
 
@@ -61,6 +61,98 @@ sync ví; cron giờ `order-auto-sync.ts` gọi sau sync rút ví (Shopee) / pay
 (TikTok). Sàn không trả số → giữ số cũ. Shopee/TikTok chưa sync lần nào → null
 ("—"), KHÔNG lùi về số đơn (đang phồng). Payload GET vẫn trả `inTransit` /
 `pendingSettle` để đối chiếu, bảng không hiển thị.
+
+## Số Shopee THIẾU đơn trả tiền khi nhận hàng đang trên đường (27/12/2026, khách báo — đã đo, CHƯA sửa)
+
+**Khách nói đúng.** `pending_amount` của Shopee chỉ gồm đơn mà sàn ĐÃ CẦM TIỀN người mua (`pay_time` có giá trị):
+đơn trả trước tính ngay từ lúc trả tiền (kể cả chưa gửi hàng); đơn trả tiền khi nhận hàng (COD) chỉ tính khi đã giao xong.
+Câu "gồm mọi đơn đã bàn giao vận chuyển" ghi ở 09/10 là SAI với Shopee.
+
+Đo thật lúc ~10:00 27/12 (chỉ đọc: `get_income_overview` + `get_income_detail` + `get_order_detail`), gian Đồ Thờ Vạn Phúc,
+74 đơn chưa quyết toán. Sàn báo 10.948.360, Σ 43 dòng khớp từng đồng:
+
+| Trạng thái Shopee | Trả trước | COD |
+|---|---|---|
+| Chưa gửi (READY_TO_SHIP, PROCESSED) | 6 đơn · 746.809 — CÓ trong số sàn | 13 đơn · 3.795.037 — không |
+| Đang vận chuyển (SHIPPED) | 12 đơn · 2.491.978 — CÓ | **17 đơn · 8.999.928 — KHÔNG** |
+| Đã giao, chờ khách xác nhận (TO_CONFIRM_RECEIVE) | 7 đơn · 3.508.274 — CÓ | 16 đơn · 2.641.086 — CÓ |
+| Đang hoàn (TO_RETURN) | 1 đơn · 905.230 — CÓ | 1 đơn · 654.983 — CÓ |
+
+Thêm 1 đơn UNPAID 136.970, không có trong số sàn. `Order.expectedPayout` trong app bằng `estimated_escrow_amount` của sàn
+ở mọi nhóm có mặt trong danh sách, từng đồng → số ước tính của app dùng được cho phần thiếu.
+
+**TikTok không bị:** gian and.not.or cùng lúc, `/orders/unsettled` có đủ 37 đơn COD đang giao chưa thu tiền (6.545.690).
+**Lazada** cộng từ đơn trong app nên không theo luật này (chưa đo riêng).
+
+### Khảo sát lại trước khi làm (27/12 ~10:10, anh: "tránh ảnh hưởng mô hình lớn và gây lag") — CHƯA code, chờ anh chốt
+
+Chỉ đọc mã + danh mục database + `pg_stat_statements`; không quét bảng đơn (giờ bán).
+
+**1. Lượt gọi sàn: không thêm.**
+- Dấu "đơn COD" (`cod`, trường mặc định) và "sàn đã thu tiền" (`pay_time`, đã nằm trong `ORDER_DETAIL_FIELDS`) về sẵn trong
+  `get_order_detail` mà luồng ghi đơn gọi mỗi khi đơn về / đổi trạng thái. Mã CHƯA LƯU hai trường này: `Order.paymentStatus`
+  chỉ chia UNPAID / PAID theo `order_status`, nên đơn COD đang đi luôn mang "PAID".
+- Tiền dự kiến từng đơn có sẵn: `Order.expectedPayout` (từ `get_escrow_detail`, đã gọi sẵn) → sổ cái `platformRevenue` = số ở
+  bảng Lãi/Lỗ thực hiện. Gian khách: sổ cái nhóm đang giao 17.641.266 = Σ `expectedPayout` bốn nhóm đang giao ở bảng trên.
+- Vậy bảng Lãi/Lỗ thực hiện có TIỀN, không có DẤU "sàn chưa thu tiền". Thiếu đúng một dấu.
+
+**2. Tải của đường đang chạy (12/10 → 27/12, 76 ngày):** GET `/cash-flow` ~2.150 lượt / ngày. Mỗi lượt: câu đếm sổ bẩn của cả shop
+TB 128 ms, đọc đĩa ~3,6 MB, lâu nhất 62 giây; câu cộng tiền treo TB 41 ms, ~0,7 MB, lâu nhất 24 giây. Kết quả hai câu này chỉ
+hiện cho gian Lazada (9 gian đang nối). Chỉ mục tiền treo `order_ledger_open_cash_idx` 19,7 MB / ~350 nghìn dòng; 231 gian Shopee
+đang nối; bảng Order 2,06 triệu dòng / 1,18 GB. → ⛔ không thêm câu nào vào GET.
+
+**3. Phương án đề xuất (A):**
+- Order thêm 2 cột NULL (`isCod`, `paidAt`): không chỉ mục mới, không đụng trigger sổ cái, không tăng phiên bản sổ.
+- Ghi ngay trong chỗ ghi đơn Shopee đang có (so trước khi ghi như các cột khác).
+- Tính ở `syncShopeePendingIncome` (nhịp giờ của worker + lượt làm mới, cùng lúc lấy số sàn): một câu cho một gian, đi qua chỉ mục
+  tiền treo có sẵn rồi tra Order theo khóa chính; kết quả lưu 2 cột trên Channel. GET chỉ đọc cột đã lưu.
+- Không điền bù: đơn đang đi từ trước ngày lên bản chưa có dấu, phần cộng thêm đầy dần theo thời gian đi đường (chưa đo, ước vài
+  ngày). Muốn đủ ngay thì điền bù một lần = (số đơn Shopee đang giao) / 50 lượt gọi; gian khách này 2 lượt.
+- Hai lát: (1) lưu dấu + tính bóng, chưa hiện, so với `get_income_detail` trên vài gian; (2) hiện số + sửa chú thích (web), app
+  nhận số từ máy chủ.
+
+**4. Không chọn:** (B) cờ trên dòng sổ cái — không thêm lượt đọc nào nhưng phải thay trigger trên Order + mã tính sổ; (C) chỉ mục
+cục bộ mới trên Order — phải dựng chỉ mục trên bảng 1,18 GB; (D) đọc `get_income_detail` mỗi lượt — 1 lượt gọi / 50 đơn chờ trả;
+⛔ quay lại cộng cả cột từ đơn trong app (phồng, lý do ở mục trên).
+
+**5. Chưa đo:** câu của mục 3 trên gian có tập tiền treo lớn nhất (đo đêm, trước khi bật); đơn COD giao thất bại quay đầu rơi vào
+trạng thái nào; `pay_time` của đơn COD có luôn về cùng lúc sàn báo đã giao không (mới thấy ở một gian, 33 đơn COD).
+
+### Lát 1 đã làm ở máy (27/12 10:17, anh: "Làm lát 1") — CHƯA commit, CHƯA đẩy; giao diện chưa đổi
+
+**Làm gì:** lưu dấu COD + giờ sàn thu tiền trên đơn Shopee, tính bóng "tiền đơn COD đang trên đường" lúc đồng bộ, lưu trên gian.
+Không thêm lượt gọi sàn, không thêm câu nào vào GET `/cash-flow`, không chỉ mục mới, không đụng trigger / phiên bản sổ cái.
+
+- Migration `20261227110000_order_cod_paid_at`: `Order.isCod`, `Order.paidAt`, `Channel.codInTransit`, `Channel.codInTransitCount`
+  (đều NULL, chỉ sửa metadata; khóa `Order` + `Channel` chớp mắt, có `lock_timeout` + thử lại như các lần trước).
+- `lib/cod-payment.ts` (thuần): đọc `cod` + `pay_time` của `get_order_detail`, chỉ ghi khi khác; ngưỡng 60 ngày (tự chọn);
+  công tắc tắt gấp `SHOPEE_COD_TRANSIT=0` (đặt ở cả web lẫn worker).
+- `shopee/service.ts`: hai cột vào `SHOPEE_EXISTING_SELECT`, `planShopeeOrderUpdate`, và lúc tạo đơn.
+- `services/order-ledger.ts` `ledgerCodInTransit(ownerId, channelId)`: một câu cho một gian, đi qua `order_ledger_open_cash_idx`
+  (chỉ 3 mảnh tháng gần nhất) rồi tra `Order` theo khóa chính; tiền = `expectedPayout`, đơn chưa có ước tính cộng 0.
+- `shopee/wallet.ts` `syncShopeePendingIncome`: tính phần COD cùng lúc lấy số sàn, ghi chung MỘT lần ghi gian; câu tính lỗi thì
+  số sàn vẫn ghi.
+- Script chỉ đọc `backend/scripts/shopee-cod-transit-probe.ts <mã shop | mã gian>`: so dấu của app với danh sách chờ trả của sàn.
+
+**Đã kiểm ở máy:** `tsc` sạch, `npm run build` qua; test mới `lib/__tests__/cod-payment.test.ts` + `integrations/__tests__/cod-in-transit-db.test.ts`
+(DB dev, gian tự dựng) + 3 ca thêm trong `order-sync-write.test.ts`; 96 tệp / 1.107 ca liên quan xanh. Kế hoạch câu tính trên DB dev:
+chỉ mục tiền treo → vòng lặp → `Order_pkey`, cắt mảnh theo ngày đúng.
+
+**Sẽ xảy ra sau khi lên bản (biết trước):**
+- Đơn Shopee nào được đọc lại lần đầu sẽ có MỘT lần ghi thêm (điền dấu). Phần lớn rơi vào đơn vừa đổi trạng thái (vốn đã ghi);
+  phần thuần thêm là đơn nằm trong 30 phút chồng lấn của lượt quét. Lượt quét đó được đếm là "có thay đổi" nên nhịp quét của gian
+  về mức nhanh một lần rồi tự giãn lại.
+- Đơn đang đi từ trước ngày lên bản chưa có dấu → số tính bóng thấp hơn thật trong vài ngày đầu, đầy dần.
+
+**CHƯA kiểm (làm sau khi lên bản, trước lát 2):**
+1. Chạy script đối chiếu trên vài gian (gian khách báo + một gian nhiều đơn): hai dòng "phải = 0" phải bằng 0.
+2. Đo câu tính trên gian có tập tiền treo lớn nhất, ban đêm.
+3. Đơn COD giao thất bại quay đầu rơi vào trạng thái nào; `pay_time` có luôn về cùng lúc sàn báo đã giao.
+4. Câu chỉ đọc xem số bóng: `SELECT "shopName","pendingIncome","codInTransit","codInTransitCount","pendingIncomeSyncedAt" FROM "Channel" WHERE "channelName"='SHOPEE' AND status='ACTIVE' ORDER BY "codInTransit" DESC NULLS LAST LIMIT 20;`
+
+**Đẩy:** bản có đổi máy chủ + migration khóa bảng `Order` → đẩy sau 23:00, ⛔ không đẩy giữa giờ bán. Đường lui: `SHOPEE_COD_TRANSIT=0`
+(ngừng câu tính); hai cột trên đơn vô hại, không cần gỡ.
+**Lát 2 (chờ anh gọi):** GET trả thêm phần COD, ô Shopee = số sàn + phần COD, sửa chú thích web, app nhận số từ máy chủ.
 
 ## Làm mới: bỏ qua gian vừa đồng bộ (04/12/2026, anh Trung: "Vậy sửa trang HQ và mức 1 dòng tiền")
 
