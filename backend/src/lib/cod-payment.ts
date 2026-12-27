@@ -55,7 +55,7 @@ export const COD_IN_TRANSIT_MAX_AGE_DAYS = 60;
  *              Hai cột trên gian giữ số cũ, bảng không hiện.
  *   · trống  → shadow: tính + lưu trên gian, bảng CHƯA cộng (mặc định — chạy bóng để đối chiếu với sàn).
  *   · "show" → tính + bảng Phân bổ dòng tiền cộng phần COD vào ô "Tiền đang giao" của gian Shopee. Chỉ dịch
- *              vụ web đọc mức này (GET /cash-flow); đổi biến là đổi ngay, không cần deploy.
+ *              vụ web đọc mức này (GET /cash-flow). Đổi biến trên Render = dịch vụ đó khởi động lại, không cần đẩy mã.
  */
 export type CodInTransitMode = "off" | "shadow" | "show";
 

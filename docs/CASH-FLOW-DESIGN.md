@@ -160,7 +160,7 @@ chỉ mục tiền treo → vòng lặp → `Order_pkey`, cắt mảnh theo ngà
 phần. Có công tắc: lên bản xong vẫn chạy bóng, đối chiếu xong mới bật — một lần deploy cho cả hai lát.
 
 - Biến `SHOPEE_COD_TRANSIT` nay có ba mức (`lib/cod-payment.ts` `codInTransitMode`): trống = chạy bóng (mặc định) ·
-  `show` = cộng + hiện (chỉ web đọc, đổi là ăn ngay) · `0` = tắt câu tính (web + worker). Giá trị lạ = chạy bóng.
+  `show` = cộng + hiện (chỉ web đọc; lưu biến trên Render thì web khởi động lại, không cần đẩy mã) · `0` = tắt câu tính (web + worker). Giá trị lạ = chạy bóng.
 - GET `/cash-flow` (`routes/finance.ts`): đọc thêm 2 cột đã lưu trên gian — không thêm câu truy vấn. Dòng trả thêm
   `pendingIncomePlatform` (số sàn nguyên bản), `codInTransit`, `codInTransitCount`; khi `show`, `pendingIncome` của gian
   Shopee = số sàn + phần COD, `totalExpected` theo đó. Phép ghép là hàm thuần `pendingWithCod` (sàn chưa báo số → "—",
@@ -204,6 +204,19 @@ thích ở 375 nằm trọn màn (16 → 359 px). Ảnh đã gửi anh.
 - **Còn lại (chờ anh):** (a) số đủ ngay thì phải điền bù dấu cho đơn đang giao — viết script hỏi lại sàn 50 đơn / lượt, chạy
   từng gian (gian khách báo: 2 lượt); không điền bù thì đầy dần trong vài ngày; (b) bật `SHOPEE_COD_TRANSIT=show` trên web
   Render khi anh nói — ⛔ em không tự bật; (c) đo câu tính trên gian nhiều đơn treo nhất, ban đêm; (d) mở app sau khi bật.
+
+### Điền bù dấu cho RIÊNG gian khách báo (27/12 ~10:56, anh: "đẩy cho riêng khách này, khách khác chờ đầy dần")
+
+- Script `backend/scripts/shopee-cod-mark-backfill.ts <mã shop | mã gian> [--apply]`: hỏi lại sàn các đơn đang giao chưa có
+  dấu (50 đơn / lượt), chỉ ghi `isCod` + `paidAt` (không chạy luồng ghi đơn: không kho, không chuông, không sổ cái), chỉ ghi
+  đơn vẫn chưa có dấu; mặc định diễn tập; ghi xong gọi `syncShopeePendingIncome` để số trên gian tính lại ngay.
+- Chạy trên Shell worker KHÔNG deploy: chuyển tệp bằng bản nén base64, so mã băm khớp rồi mới chạy; xong đã xóa tệp + tệp
+  `/tmp`, `git status` của máy worker = 0 dòng.
+- Diễn tập: 49 đơn chưa có dấu, 1 lượt gọi → 15 đơn COD sàn chưa thu (7.561.508), 18 COD đã thu, 16 trả trước.
+- Chạy thật: ghi 49 đơn. Trên gian: số sàn 12.663.539, COD đang đi 15 đơn / 7.561.508.
+- Đối chiếu lại ngay sau: 15 đơn "COD sàn chưa thu" — 0 đơn có trong danh sách chờ trả của sàn; 37 đơn "sàn đã thu"
+  (10.286.355) — 0 đơn thiếu trong danh sách; 0 đơn chưa có dấu. KHỚP luật.
+- Gian khác: KHÔNG điền bù, đầy dần (anh chốt). Ô của gian này vẫn hiện số sàn cho tới khi bật `show`.
 
 ## Làm mới: bỏ qua gian vừa đồng bộ (04/12/2026, anh Trung: "Vậy sửa trang HQ và mức 1 dòng tiền")
 
