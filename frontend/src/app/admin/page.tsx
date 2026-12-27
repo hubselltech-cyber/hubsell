@@ -80,6 +80,11 @@ function CareDistribution({ data }: { data: PlatformOverviewResponse }) {
   );
 }
 
+/** Tỷ lệ trên số tài khoản Packing; chưa có tài khoản nào thì gạch ngang thay cho "0%" (không có gì để chia). */
+function packingPct(part: number, whole: number): string {
+  return whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—";
+}
+
 export default function PlatformOverviewPage() {
   const fetcher = useCallback(async (): Promise<DashboardData> => {
     const [overview, stats] = await Promise.all([
@@ -130,7 +135,7 @@ export default function PlatformOverviewPage() {
               <StatCard
                 label="Chủ shop đã đăng ký"
                 value={formatCount(ov.totals.owners)}
-                hint={`+${formatCount(ov.totals.newOwners30d)} trong 30 ngày qua`}
+                hint={`+${formatCount(ov.totals.newOwners30d)} trong 30 ngày qua · không gồm tài khoản Hubsell Packing`}
               />
               <StatCard
                 label="Đang hoạt động (30 ngày)"
@@ -233,6 +238,36 @@ export default function PlatformOverviewPage() {
                 hint={`${formatCount(stats.users.newOwners30d)} trong 30 ngày`}
               />
             </div>
+
+            {/* ===== Hubsell Packing (27/12/2026): tài khoản chỉ quay video, đếm RIÊNG — các số chủ shop ở trên không gồm
+                nhóm này. Máy chủ bản cũ không trả `packing` thì ẩn cả hàng. ===== */}
+            {stats.packing && (
+              <div>
+                <p className="mb-2 text-sm font-semibold">Hubsell Packing</p>
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <StatCard
+                    label="Tài khoản chỉ quay video"
+                    value={formatCount(stats.packing.owners)}
+                    hint={`+${formatCount(stats.packing.new7d)} trong 7 ngày · +${formatCount(stats.packing.new30d)} trong 30 ngày`}
+                  />
+                  <StatCard
+                    label="Đã quay ít nhất một video"
+                    value={`${formatCount(stats.packing.recorded)} · ${packingPct(stats.packing.recorded, stats.packing.owners)}`}
+                    hint="Tính cả video đã tự xóa theo hạn"
+                  />
+                  <StatCard
+                    label="Đã mua giờ quay"
+                    value={`${formatCount(stats.packing.purchased)} · ${packingPct(stats.packing.purchased, stats.packing.owners)}`}
+                    hint="Ít nhất một lần mua, không tính giờ được tặng"
+                  />
+                  <StatCard
+                    label="Chưa mua giờ lần nào"
+                    value={formatCount(Math.max(0, stats.packing.owners - stats.packing.purchased))}
+                    hint="Đang dùng số giờ được tặng lúc tạo tài khoản"
+                  />
+                </div>
+              </div>
+            )}
 
             {/* ===== Báo cáo nhà đầu tư (GĐ6, chỉ chủ nền tảng) ===== */}
             {showInvestorReport && <InvestorReport />}

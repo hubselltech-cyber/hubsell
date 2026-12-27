@@ -80,6 +80,9 @@ import {
 } from "../integrations/invoice/hq-auto-invoice";
 import adminPlansRouter from "./admin-plans";
 import adminHealthRouter from "./admin-health";
+import adminSwitchesRouter from "./admin-switches";
+import { NOT_PACKING_OWNER } from "../services/packing/account";
+import { IS_PACKING_OWNER, notPackingOwnerSql, packingHqStats } from "../services/packing/hq-stats";
 import adminInputInvoicesRouter from "./admin-input-invoices";
 import adminLedgerRouter from "./admin-ledger";
 import { getValidAccessToken as getTiktokAccessToken } from "../integrations/tiktok/service";
@@ -121,10 +124,12 @@ async function computePlatformStats() {
     // LẦN LƯỢT, không Promise.all (04/12/2026, lib/in-sequence.ts): 11 câu cùng lúc chiếm
     // hết bể 5 kết nối của web, request của khách treo theo.
     // Chủ shop = tài khoản gốc (ownerId null); nhân viên tính riêng.
-    () => prisma.user.count({ where: { ownerId: null } }),
+    // 27/12/2026: KHÔNG gồm tài khoản Hubsell Packing (gói PACKING, không gian, không đơn) — chúng có khối số riêng
+    // (services/packing/hq-stats.ts), trộn vào thì tổng khách phình mà tỷ lệ nối gian tụt.
+    () => prisma.user.count({ where: { ownerId: null, ...NOT_PACKING_OWNER } }),
     () => prisma.user.count({ where: { ownerId: { not: null } } }),
-    () => prisma.user.count({ where: { ownerId: null, createdAt: { gte: d7 } } }),
-    () => prisma.user.count({ where: { ownerId: null, createdAt: { gte: d30 } } }),
+    () => prisma.user.count({ where: { ownerId: null, createdAt: { gte: d7 }, ...NOT_PACKING_OWNER } }),
+    () => prisma.user.count({ where: { ownerId: null, createdAt: { gte: d30 }, ...NOT_PACKING_OWNER } }),
     // 09/10/2026: chỉ đếm gian ĐANG HOẠT ĐỘNG — trước đây gộp cả gian đã
     // ngắt nên thẻ "Gian hàng đã kết nối" phình số. Gian đã ngắt đếm riêng.
     () =>
@@ -159,6 +164,12 @@ async function computePlatformStats() {
     return [...counts].map(([status, count]) => ({ status, count }));
   };
 
+  // Khối số riêng của Hubsell Packing. Hỏng thì trả null — không được làm hỏng cả trang Tổng quan.
+  const packing = await packingHqStats(now).catch((err) => {
+    console.error("[HQ] Số Hubsell Packing lỗi:", err instanceof Error ? err.message : err);
+    return null;
+  });
+
   return {
     users: {
       totalOwners,
@@ -166,6 +177,7 @@ async function computePlatformStats() {
       newOwners7d,
       newOwners30d,
     },
+    packing,
     channelsByPlatform: channelsByPlatform.map((c) => ({
       platform: c.channelName,
       count: c._count._all,
@@ -213,14 +225,21 @@ router.get("/overview", requirePlatformPermission("hq.overview"), async (_req, r
     const [totalOwners, newOwners30d, recentSignups, careGroups, activeChannels, renewAllAgg, renew30dAgg] =
       // Lần lượt như /stats (lib/in-sequence.ts) — trang Tổng quan gọi cả hai route cùng lúc.
       await inSequence([
-        () => prisma.user.count({ where: { ownerId: null } }),
-        () => prisma.user.count({ where: { ownerId: null, createdAt: { gte: d30 } } }),
+        // Chủ shop của Hubsell: không gồm tài khoản Hubsell Packing (27/12/2026, như /stats).
+        () => prisma.user.count({ where: { ownerId: null, ...NOT_PACKING_OWNER } }),
+        () => prisma.user.count({ where: { ownerId: null, createdAt: { gte: d30 }, ...NOT_PACKING_OWNER } }),
         () =>
           prisma.user.findMany({
-            where: { ownerId: null, createdAt: { gte: chartStart } },
+            where: { ownerId: null, createdAt: { gte: chartStart }, ...NOT_PACKING_OWNER },
             select: { createdAt: true },
           }),
-        () => prisma.platformCustomerCare.groupBy({ by: ["status"], _count: { _all: true } }),
+        // Hồ sơ chăm sóc cũng chỉ tính của khách Hubsell, để "MỚI ngầm định" = tổng chủ shop − đã có hồ sơ còn đúng.
+        () =>
+          prisma.platformCustomerCare.groupBy({
+            by: ["status"],
+            where: { user: { ownerId: null, ...NOT_PACKING_OWNER } },
+            _count: { _all: true },
+          }),
         // Shop "đang hoạt động" = có đơn phát sinh trong 30 ngày (distinct chủ shop).
         () =>
           prisma.channel.findMany({
@@ -320,8 +339,13 @@ router.get("/users", requirePlatformPermission("hq.customers"), async (req, res,
     // sale lọc riêng nhóm này để chăm qua email/chat thay vì gọi. Ghép được
     // với lọc chăm sóc + tìm nhanh.
     const noPhone = req.query.noPhone === "1";
+    // Lọc theo sản phẩm (27/12/2026): "hubsell" = khách Hubsell, "packing" = tài khoản chỉ quay video; không truyền = tất cả.
+    const productRaw = String(req.query.product ?? "");
+    const productWhere: Prisma.UserWhereInput =
+      productRaw === "packing" ? IS_PACKING_OWNER : productRaw === "hubsell" ? NOT_PACKING_OWNER : {};
     const where: Prisma.UserWhereInput = {
       ownerId: null,
+      ...productWhere,
       ...(noPhone ? { OR: [{ phone: null }, { phone: "" }] } : {}),
       // NEW dùng OR riêng, gói trong AND để không đè OR của noPhone.
       ...(careStatus
@@ -3176,7 +3200,7 @@ async function computeInvestorReport() {
     // quét bảng đơn 12 tháng (prod trung bình 2,7 giây, đĩa bận tới 27 giây).
     () => prisma.$queryRaw<{ m: Date; count: bigint }[]>`
       SELECT date_trunc('month', "createdAt") AS m, COUNT(*)::bigint AS count
-      FROM "User" WHERE "ownerId" IS NULL AND "createdAt" >= ${start12}
+      FROM "User" WHERE "ownerId" IS NULL AND "createdAt" >= ${start12} AND ${notPackingOwnerSql("User")}
       GROUP BY 1`,
     () => prisma.$queryRaw<{ m: Date; gmv: Prisma.Decimal | null }[]>`
       SELECT date_trunc('month', o."createdAt") AS m, SUM(o."totalAmount") AS gmv
@@ -3187,7 +3211,8 @@ async function computeInvestorReport() {
       SELECT COUNT(DISTINCT "userId")::bigint AS count FROM "Channel"`,
     // Funnel bậc 3: chủ shop đã có đơn chạy qua hệ thống.
     countOwnersWithOrders,
-    () => prisma.user.count({ where: { ownerId: null } }),
+    // Phễu và các tỷ lệ là của Hubsell: tài khoản Hubsell Packing không nối gian nên không đứng trong mẫu số (27/12/2026).
+    () => prisma.user.count({ where: { ownerId: null, ...NOT_PACKING_OWNER } }),
     () => prisma.user.count({ where: { referredById: { not: null } } }),
     () => prisma.$queryRaw<{ m: Date; direction: string; total: Prisma.Decimal | null }[]>`
       SELECT date_trunc('month', l."occurredAt") AS m, l."direction"::text AS direction,
@@ -3199,11 +3224,11 @@ async function computeInvestorReport() {
     () => ownersActiveByMonth(months6, monthStart(-1)),
     () =>
       prisma.user.findMany({
-        where: { ownerId: null, createdAt: { gte: start6 } },
+        where: { ownerId: null, createdAt: { gte: start6 }, ...NOT_PACKING_OWNER },
         select: { id: true, createdAt: true },
       }),
     // MAU đúng nghĩa (đăng nhập/hoạt động) — dữ liệu tích lũy từ 13/08/2026.
-    () => prisma.user.count({ where: { ownerId: null, lastActiveAt: { gte: d30 } } }),
+    () => prisma.user.count({ where: { ownerId: null, lastActiveAt: { gte: d30 }, ...NOT_PACKING_OWNER } }),
   ]);
 
   // ----- Chuỗi 12 tháng: đăng ký + GMV, kèm tăng trưởng MoM % -----
@@ -3339,6 +3364,7 @@ router.get("/audit-logs", requirePlatformAdmin, async (req, res, next) => {
 router.use(adminPlansRouter);
 // Sức khỏe nền tảng (radar sức chứa + timeline nâng cấp) — cùng cửa /api/admin.
 router.use(adminHealthRouter);
+router.use(adminSwitchesRouter);
 // Hóa đơn đầu vào của công ty (nạp tệp → máy đọc → sổ quỹ → xuất khai thuế).
 router.use(adminInputInvoicesRouter);
 // Sổ cái đơn (giai đoạn 1 kiến trúc quy mô): trạng thái + đối soát sổ ↔ đơn gốc.

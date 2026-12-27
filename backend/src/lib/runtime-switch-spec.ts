@@ -1,0 +1,145 @@
+// ============================================================
+// CÔNG TẮC ĐỔI ĐƯỢC LÚC ĐANG CHẠY — bảng mô tả cho trang HQ (27/12/2026).
+//
+// lib/runtime-switches.ts nói khóa nào được đè; tệp này nói mỗi khóa NHẬN GIÁ TRỊ NÀO, để thẻ "Công tắc vận hành" ở HQ
+// hiện đúng lựa chọn và máy chủ từ chối giá trị gõ sai trước khi ghi vào bảng platform_switches. Một giá trị sai ở đây
+// không làm hỏng gì (mã đọc công tắc đều coi giá trị lạ là mặc định), nhưng người bấm sẽ tưởng đã bật mà thật ra chưa.
+//
+// Tệp thuần, không chạm database. Thêm công tắc mới: thêm ở RUNTIME_SWITCH_KEYS rồi thêm một mục ở đây (TypeScript bắt
+// thiếu).
+// ============================================================
+
+import { cleanPublicApiBase } from "../config/products";
+import type { RuntimeSwitchKey } from "./runtime-switches";
+
+export interface SwitchChoice {
+  /** Giá trị ghi vào bảng. Chuỗi rỗng = ép về trống. */
+  value: string;
+  label: string;
+}
+
+export type SwitchSpec = {
+  label: string;
+  /** Một câu: bật lên thì khách gặp gì. */
+  help: string;
+} & (
+  // `emptyMeans`: biến môi trường để TRỐNG thì mã coi là lựa chọn nào (công tắc có mặc định khác "trống").
+  | { kind: "choice"; choices: readonly SwitchChoice[]; emptyMeans?: string }
+  | { kind: "int"; emptyLabel: string; zeroLabel: string }
+  | { kind: "url"; emptyLabel: string }
+);
+
+export const SWITCH_SPECS: Record<RuntimeSwitchKey, SwitchSpec> = {
+  PACKING_VALVE: {
+    label: "Van tổng Hubsell Packing",
+    help: "Bóp hoặc tắt cả phần quay video khi nó làm chậm Hubsell. Ảnh hưởng mọi tài khoản đang quay, kể cả khách Hubsell.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Mở (bình thường)" },
+      { value: "readonly", label: "Chỉ xem: không nhận video mới" },
+      { value: "busy", label: "Tắt: mọi request nhận báo bận" },
+    ],
+  },
+  PACKING_GATE_MODE: {
+    label: "Cổng xếp hàng của Hubsell Packing",
+    help: "Giới hạn số request quay video chạy cùng lúc. Chạy bóng chỉ đếm, không chặn ai.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Tắt" },
+      { value: "shadow", label: "Chạy bóng (chỉ đếm)" },
+      { value: "on", label: "Bật thật (quá trần thì báo bận)" },
+    ],
+  },
+  PACK_RATE_LIMIT: {
+    label: "Hạn tốc màn quay",
+    help: "Chặn một máy gọi dồn dập vào đường nóng của màn quay.",
+    kind: "choice",
+    emptyMeans: "shadow",
+    choices: [
+      { value: "shadow", label: "Chạy bóng (mặc định, chỉ đếm)" },
+      { value: "on", label: "Bật thật" },
+      { value: "off", label: "Tắt" },
+    ],
+  },
+  PACK_VIDEO_GATE: {
+    label: "Ai được dùng Video đóng hàng",
+    help: "Tắt gấp tính năng Video đóng hàng. Chọn Tắt thì MỌI khách không quay, không xem được video.",
+    kind: "choice",
+    emptyMeans: "all",
+    choices: [
+      { value: "all", label: "Mọi khách (mặc định)" },
+      { value: "pilot", label: "Chỉ nhóm thử" },
+      { value: "off", label: "Tắt với mọi khách" },
+    ],
+  },
+  PACKING_SIGNUP_PER_DAY: {
+    label: "Trần tài khoản Hubsell Packing mới mỗi ngày",
+    help: "Mở bán theo nấc. Chạm trần thì khách thấy \"hôm nay đã đủ số tài khoản mới\". Không ảnh hưởng đăng ký Hubsell.",
+    kind: "int",
+    emptyLabel: "Không trần",
+    zeroLabel: "Đóng đăng ký",
+  },
+  PACKING_PUBLIC_API_URL: {
+    label: "Địa chỉ API riêng của Hubsell Packing",
+    help: "Chỉ đặt khi đã dựng dịch vụ riêng cho Packing. Web và app sẽ gọi phần quay video qua địa chỉ này.",
+    kind: "url",
+    emptyLabel: "Dùng chung địa chỉ với Hubsell",
+  },
+  HUBSELL_EXPIRED_KEEPS_PACKING: {
+    label: "Hubsell hết hạn thì còn dùng Packing",
+    help: "Bật thì tài khoản Hubsell hết hạn vẫn quay video và xem video bằng số giờ còn lại.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Tắt (khóa như cũ)" },
+      { value: "1", label: "Bật" },
+    ],
+  },
+};
+
+/** Trần tự chọn cho ô số: đủ rộng cho mọi nấc mở bán, đủ hẹp để gõ thừa vài số 0 bị bắt. */
+export const SWITCH_INT_MAX = 100_000;
+
+/**
+ * Kiểm một giá trị sắp ghi cho một công tắc. Trả giá trị đã chuẩn hóa (cắt khoảng trắng, địa chỉ về dạng gốc) hoặc lý do
+ * từ chối bằng lời cho người bấm.
+ */
+export function validateSwitchValue(key: RuntimeSwitchKey, raw: unknown): { ok: true; value: string } | { ok: false; error: string } {
+  if (typeof raw !== "string") return { ok: false, error: "Giá trị phải là chữ." };
+  const v = raw.trim();
+  const spec = SWITCH_SPECS[key];
+  if (spec.kind === "choice") {
+    return spec.choices.some((c) => c.value === v)
+      ? { ok: true, value: v }
+      : { ok: false, error: `Giá trị không hợp lệ. Chọn một trong: ${spec.choices.map((c) => c.label).join(" · ")}.` };
+  }
+  if (spec.kind === "int") {
+    if (v === "") return { ok: true, value: "" };
+    if (!/^\d{1,6}$/.test(v) || Number(v) > SWITCH_INT_MAX) return { ok: false, error: `Nhập số nguyên từ 0 tới ${SWITCH_INT_MAX.toLocaleString("vi-VN")}, hoặc để trống.` };
+    return { ok: true, value: String(Number(v)) };
+  }
+  if (v === "") return { ok: true, value: "" };
+  const clean = cleanPublicApiBase(v);
+  return clean ? { ok: true, value: clean } : { ok: false, error: "Địa chỉ phải là https, thuộc tên miền hubsell.vn, không kèm đường dẫn." };
+}
+
+/**
+ * Đưa một giá trị ĐỌC ĐƯỢC (biến môi trường, dòng đè) về lựa chọn mà mã thật sự chạy theo: cắt khoảng trắng, hạ chữ thường
+ * với công tắc dạng chọn, và "trống" → lựa chọn mặc định của công tắc có mặc định khác trống. Giá trị lạ giữ nguyên để lộ ra.
+ */
+export function normalizeSwitchValue(key: RuntimeSwitchKey, raw: string): string {
+  const spec = SWITCH_SPECS[key];
+  const v = raw.trim();
+  if (spec.kind !== "choice") return v;
+  const lower = v.toLowerCase();
+  if (spec.choices.some((c) => c.value === lower)) return lower;
+  return lower === "" && spec.emptyMeans !== undefined ? spec.emptyMeans : v;
+}
+
+/** Nhãn dễ đọc của một giá trị (để ghi nhật ký và hiện "đang là …"). */
+export function switchValueLabel(key: RuntimeSwitchKey, raw: string): string {
+  const spec = SWITCH_SPECS[key];
+  const value = normalizeSwitchValue(key, raw);
+  if (spec.kind === "choice") return spec.choices.find((c) => c.value === value)?.label ?? `(giá trị lạ: ${value || "trống"})`;
+  if (spec.kind === "int") return value === "" ? spec.emptyLabel : value === "0" ? spec.zeroLabel : `${Number(value).toLocaleString("vi-VN")} mỗi ngày`;
+  return value === "" ? spec.emptyLabel : value;
+}

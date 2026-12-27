@@ -6792,6 +6792,17 @@ export function adjustInvoice(
 // Đây là góc nhìn CHỦ NỀN TẢNG trên toàn hệ thống, không bó theo shop.
 // ============================================================
 
+/** Số của Hubsell Packing trên trang Tổng quan HQ — backend/src/services/packing/hq-stats.ts. */
+export interface PackingHqStats {
+  owners: number;
+  new7d: number;
+  new30d: number;
+  /** Đã quay ít nhất một video. */
+  recorded: number;
+  /** Đã mua giờ quay ít nhất một lần. */
+  purchased: number;
+}
+
 export interface PlatformStats {
   users: {
     totalOwners: number;
@@ -6799,6 +6810,11 @@ export interface PlatformStats {
     newOwners7d: number;
     newOwners30d: number;
   };
+  /**
+   * Khối số riêng của Hubsell Packing (27/12/2026). Các số `users` ở trên KHÔNG gồm tài khoản Packing. null = máy chủ
+   * tính lỗi; không có trường = máy chủ bản cũ.
+   */
+  packing?: PackingHqStats | null;
   /** Chỉ gian ĐANG HOẠT ĐỘNG theo sàn (09/10/2026); gian đã ngắt ở dưới. */
   channelsByPlatform: { platform: ChannelName; count: number }[];
   /** Tổng gian đã ngắt (mọi sàn) — backend cũ không có trường này. */
@@ -6913,6 +6929,8 @@ export function fetchPlatformUsers(params?: {
   q?: string;
   /** Chỉ khách CHƯA có SĐT (vào bằng Google chưa bổ sung). */
   noPhone?: boolean;
+  /** Lọc theo sản phẩm: khách Hubsell hay tài khoản chỉ quay video (Hubsell Packing). Không truyền = tất cả. */
+  product?: "hubsell" | "packing";
 }) {
   const qs = new URLSearchParams();
   if (params?.page) qs.set("page", String(params.page));
@@ -6920,8 +6938,46 @@ export function fetchPlatformUsers(params?: {
   if (params?.careStatus) qs.set("careStatus", params.careStatus);
   if (params?.q) qs.set("q", params.q);
   if (params?.noPhone) qs.set("noPhone", "1");
+  if (params?.product) qs.set("product", params.product);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiFetch<PlatformUsersResponse>(`/api/admin/users${suffix}`);
+}
+
+// ---------- HQ: công tắc vận hành (27/12/2026) — backend/src/routes/admin-switches.ts ----------
+
+export interface RuntimeSwitchChoice {
+  value: string;
+  label: string;
+}
+
+export type RuntimeSwitchItem = {
+  key: string;
+  label: string;
+  help: string;
+  /** Giá trị của biến môi trường trên máy chủ (mặc định khi không có dòng đè). */
+  envValue: string;
+  envLabel: string;
+  /** Dòng đè trong bảng; null = đang theo biến môi trường. */
+  override: { value: string; note: string | null; updatedBy: string | null; updatedAt: string } | null;
+  /** Giá trị máy chủ đang dùng thật. */
+  effective: string;
+  effectiveLabel: string;
+} & (
+  | { kind: "choice"; choices: RuntimeSwitchChoice[] }
+  | { kind: "int"; emptyLabel: string; zeroLabel: string }
+  | { kind: "url"; emptyLabel: string }
+);
+
+export function fetchRuntimeSwitches() {
+  return apiFetch<{ refreshSeconds: number; switches: RuntimeSwitchItem[] }>("/api/admin/switches");
+}
+
+/** value null = bỏ dòng đè (về biến môi trường); chuỗi rỗng = ép về trống. */
+export function saveRuntimeSwitch(key: string, value: string | null, note: string) {
+  return apiFetch<{ ok: true; switch: RuntimeSwitchItem }>(`/api/admin/switches/${encodeURIComponent(key)}`, {
+    method: "PUT",
+    body: JSON.stringify({ value, note }),
+  });
 }
 
 /** Thành viên khu điều hành (chủ nền tảng + nhân viên) — cho ô "người phụ trách". */

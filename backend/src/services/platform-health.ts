@@ -11,6 +11,7 @@
 // ============================================================
 
 import v8 from "v8";
+import { NOT_PACKING_OWNER } from "./packing/account";
 import { imageStoreStats } from "./listing-copy/images";
 import { ChannelAppKind, ChannelName, Prisma, WebhookJobStatus } from "@prisma/client";
 import { describeDisconnects, summarizeDisconnects, type DisconnectSummary } from "../integrations/channel-disconnect";
@@ -353,8 +354,9 @@ export async function collectGrowth(
   const [ownersTotal, ownersNew7d, channelsRows, disconnected, disconnected24h, ordersTotal, adsChannels, hubsellAdsShops] =
     // LẦN LƯỢT (04/12/2026, lib/in-sequence.ts): mỗi lúc chỉ giữ một kết nối của bể 5.
     await inSequence([
-      () => safe("user.count", prisma.user.count({ where: { ownerId: null, isPlatformAdmin: false } }), 0),
-      () => safe("user.count", prisma.user.count({ where: { ownerId: null, isPlatformAdmin: false, createdAt: { gte: d7 } } }), 0),
+      // Chủ shop của Hubsell (không gồm tài khoản Hubsell Packing, 27/12/2026): các mốc sức chứa tính theo khách nối gian.
+      () => safe("user.count", prisma.user.count({ where: { ownerId: null, isPlatformAdmin: false, ...NOT_PACKING_OWNER } }), 0),
+      () => safe("user.count", prisma.user.count({ where: { ownerId: null, isPlatformAdmin: false, createdAt: { gte: d7 }, ...NOT_PACKING_OWNER } }), 0),
       () => safe("channel.groupBy", prisma.channel.groupBy({
         by: ["channelName"],
         where: { status: "ACTIVE", channelName: { not: ChannelName.OFFLINE } },

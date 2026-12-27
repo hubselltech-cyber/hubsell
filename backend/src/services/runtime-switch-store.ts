@@ -39,6 +39,45 @@ export async function refreshRuntimeSwitches(opts: { db?: Db; log?: (line: strin
   return changes.length;
 }
 
+export interface SwitchRow {
+  key: string;
+  value: string;
+  note: string | null;
+  updatedBy: string | null;
+  updatedAt: Date;
+}
+
+type WriteDb = Pick<typeof prisma, "$queryRaw" | "$executeRaw">;
+
+/** Mọi dòng đè đang có trong bảng (trang HQ). Ném nếu không đọc được: trang HQ phải báo lỗi chứ không hiện "chưa đè gì". */
+export async function listSwitchRows(db: Db = prisma): Promise<SwitchRow[]> {
+  return db.$queryRaw<SwitchRow[]>`SELECT "key", "value", "note", "updatedBy", "updatedAt" FROM "platform_switches" ORDER BY "key"`;
+}
+
+/**
+ * Ghi một dòng đè (value là chuỗi, kể cả chuỗi rỗng = ép về trống) hoặc XÓA dòng đè (value null = quay về biến môi
+ * trường), rồi nạp lại ngay ở tiến trình này. Tiến trình khác (worker, máy web khác) nhận trong tối đa một nhịp nạp.
+ * Người gọi đã kiểm khóa và giá trị (lib/runtime-switch-spec.ts).
+ */
+export async function writeSwitch(
+  input: { key: string; value: string | null; note: string | null; updatedBy: string },
+  db: WriteDb = prisma
+): Promise<void> {
+  if (input.value === null) {
+    await db.$executeRaw`DELETE FROM "platform_switches" WHERE "key" = ${input.key}`;
+  } else {
+    // Cột "updatedAt" là timestamp KHÔNG múi giờ và Prisma đọc nó như giờ UTC. now() (hay một tham số Date) ghi thẳng vào
+    // sẽ bị Postgres đổi sang giờ của PHIÊN: phiên đặt múi giờ Việt Nam thì HQ hiện lệch 7 tiếng (thấy ở máy 27/12; có
+    // test rào). Ép về giờ UTC ngay trong câu lệnh, không phụ thuộc múi giờ của phiên.
+    await db.$executeRaw`
+      INSERT INTO "platform_switches" ("key", "value", "note", "updatedBy", "updatedAt")
+      VALUES (${input.key}, ${input.value}, ${input.note}, ${input.updatedBy}, (now() AT TIME ZONE 'UTC'))
+      ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "note" = EXCLUDED."note",
+        "updatedBy" = EXCLUDED."updatedBy", "updatedAt" = EXCLUDED."updatedAt"`;
+  }
+  await refreshRuntimeSwitches({ db });
+}
+
 let timer: NodeJS.Timeout | null = null;
 
 /** Nạp ngay rồi nạp lại theo nhịp. Gọi lại là vô hại. Không chặn khởi động: lượt đầu chạy ngầm. */

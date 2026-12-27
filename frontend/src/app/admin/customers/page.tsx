@@ -111,12 +111,19 @@ function initialTab(): ViewTab {
   return t === "support" || t === "leads" || t === "upgrade" ? t : "customers";
 }
 
+const PRODUCT_FILTERS = [
+  { value: "hubsell", label: "Khách Hubsell" },
+  { value: "packing", label: "Chỉ quay video" },
+] as const;
+
 export default function PlatformCustomersPage() {
   const [tab, setTab] = useState<ViewTab>(initialTab);
   const [page, setPage] = useState(1);
   const [careFilter, setCareFilter] = useState<"" | PlatformCareStatus>("");
   // Chip "Chưa có SĐT" — bật/tắt độc lập, ghép với lọc chăm sóc + tìm nhanh.
   const [noPhone, setNoPhone] = useState(false);
+  // Lọc theo sản phẩm (27/12/2026): "" = tất cả · khách Hubsell · tài khoản chỉ quay video (Hubsell Packing).
+  const [product, setProduct] = useState<"" | "hubsell" | "packing">("");
   const [careFor, setCareFor] = useState<PlatformUserRow | null>(null);
   // Ô tìm nhanh: gõ xong 400ms mới gọi API (debounce), đổi từ khóa về trang 1.
   const [qInput, setQInput] = useState("");
@@ -148,6 +155,7 @@ export default function PlatformCustomersPage() {
         careStatus: careFilter || undefined,
         q: q || undefined,
         noPhone: noPhone || undefined,
+        product: product || undefined,
       }),
       fetchConsultLeads({
         page: leadPage,
@@ -163,7 +171,7 @@ export default function PlatformCustomersPage() {
       fetchPlatformUpgradeRequests(),
     ]);
     return { users, leads, support, upgrade, members: staff.members };
-  }, [page, careFilter, noPhone, q, leadPage, leadFilter, supportPage, supportFilter]);
+  }, [page, careFilter, noPhone, product, q, leadPage, leadFilter, supportPage, supportFilter]);
   const { data, loading, denied, error, reload } = useAdminPage(fetcher);
 
   if (denied) {
@@ -305,6 +313,28 @@ export default function PlatformCustomersPage() {
                   <PhoneOff className="size-3.5" />
                   Chưa có SĐT
                 </button>
+                <span className="mx-1 h-4 w-px bg-slate-200" aria-hidden />
+                {/* Lọc theo sản phẩm (27/12/2026): tài khoản Hubsell Packing chỉ quay video, không nối gian — chăm sóc khác
+                    hẳn khách Hubsell nên sale cần tách được hai nhóm. Bấm lại chip đang chọn là bỏ lọc. */}
+                {PRODUCT_FILTERS.map((f) => (
+                  <button
+                    key={f.value}
+                    type="button"
+                    aria-pressed={product === f.value}
+                    onClick={() => {
+                      setProduct((v) => (v === f.value ? "" : f.value));
+                      setPage(1);
+                    }}
+                    className={cn(
+                      "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                      product === f.value
+                        ? "bg-emerald-100 text-emerald-900 shadow-sm"
+                        : "text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
               </div>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
