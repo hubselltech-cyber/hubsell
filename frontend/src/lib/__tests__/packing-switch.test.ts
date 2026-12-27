@@ -1,42 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PACKING_VIDEO_CONSENT, PLAN_PATH, hubsellStateOf, isPackingAllowedPath, isPackingOnly } from "../packing";
+import { PACKING_VIDEO_CONSENT, isPackingAllowedPath, isPackingOnly } from "../packing";
 
 // Hubsell Packing lát 2 — phần thuần của web. Chạy: từ backend/, `npx tsx --test <tệp này>`.
-type U = Parameters<typeof hubsellStateOf>[0];
+type U = Parameters<typeof isPackingOnly>[0];
 const u = (features: Record<string, unknown> | undefined): U => ({ features }) as U;
 
-test("trạng thái Hubsell của tài khoản: đọc theo máy chủ; máy chủ bản cũ thì suy từ cờ giao diện gọn", () => {
-  assert.equal(hubsellStateOf(u({ packingOnly: true, products: { hubsell: "none", packing: "active" } })), "none");
-  assert.equal(hubsellStateOf(u({ packingOnly: true, products: { hubsell: "expired", packing: "active" } })), "expired");
-  assert.equal(hubsellStateOf(u({ packingOnly: false, products: { hubsell: "active", packing: "active" } })), "active");
-  // Máy chủ bản cũ không trả `products`.
-  assert.equal(hubsellStateOf(u({ packingOnly: true })), "none");
-  assert.equal(hubsellStateOf(u({})), "active");
-  assert.equal(hubsellStateOf(null), "active");
-});
-
-test("tài khoản Hubsell hết hạn ở giao diện gọn PHẢI vào được trang Gói dịch vụ; tài khoản chỉ quay video thì không", () => {
-  assert.equal(isPackingAllowedPath(PLAN_PATH, true), true);
-  assert.equal(isPackingAllowedPath(`${PLAN_PATH}/checkout`, true), true);
-  assert.equal(isPackingAllowedPath(PLAN_PATH, false), false);
-  assert.equal(isPackingAllowedPath(PLAN_PATH), false);
-  // Các trang của giao diện gọn không đổi theo cờ.
-  for (const p of ["/orders/videos", "/orders/videos/record", "/staff", "/settings/general", "/guide"]) {
-    assert.equal(isPackingAllowedPath(p, true), true, p);
-    assert.equal(isPackingAllowedPath(p, false), true, p);
-  }
-  // Trang Hubsell vẫn bị đưa về trang video ở cả hai trạng thái.
-  for (const p of ["/", "/orders", "/finance/analytics", "/channels", "/settings/planx"]) {
-    assert.equal(isPackingAllowedPath(p, true), false, p);
-    assert.equal(isPackingAllowedPath(p, false), false, p);
-  }
-});
-
-test("cờ giao diện gọn không đổi nghĩa", () => {
-  assert.equal(isPackingOnly(u({ packingOnly: true })), true);
+test("giao diện gọn chỉ theo cờ packingOnly của máy chủ; tài khoản Hubsell hết hạn KHÔNG ở giao diện gọn", () => {
+  assert.equal(isPackingOnly(u({ packingOnly: true, products: { hubsell: "none", packing: "active" } })), true);
+  // Máy chủ trả packingOnly = false cho tài khoản Hubsell hết hạn (anh Trung 27/12/2026): giữ nguyên giao diện Hubsell.
+  assert.equal(isPackingOnly(u({ packingOnly: false, products: { hubsell: "expired", packing: "active" } })), false);
   assert.equal(isPackingOnly(u({ packingOnly: false })), false);
   assert.equal(isPackingOnly(u(undefined)), false);
+});
+
+test("đường được phép của giao diện gọn: không có trang Gói dịch vụ hay trang Hubsell nào", () => {
+  for (const p of ["/orders/videos", "/orders/videos/record", "/staff", "/settings/general", "/guide"]) assert.equal(isPackingAllowedPath(p), true, p);
+  for (const p of ["/", "/orders", "/finance/analytics", "/channels", "/settings/plan"]) assert.equal(isPackingAllowedPath(p), false, p);
 });
 
 test("câu đồng ý về video: đủ ba ý máy chủ ghi nhận", () => {

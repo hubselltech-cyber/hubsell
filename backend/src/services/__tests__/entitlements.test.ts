@@ -25,18 +25,26 @@ describe("entitlementsFromPlan", () => {
     expect(entitlementsFromPlan(plan(null, false))).toEqual({ products: { hubsell: "active", packing: "active" }, packingOnly: false });
   });
 
-  it("Hubsell hết hạn quá ân hạn, luật CHƯA bật (mặc định): quay video cũng khóa, đúng như trước lát này", () => {
+  it("Hubsell hết hạn quá ân hạn, luật TẮT (đường lui): quay video cũng khóa, đúng như trước lát 2", () => {
     expect(entitlementsFromPlan(plan("STARTER", true), { expiredKeepsPacking: false })).toEqual({
       products: { hubsell: "expired", packing: "expired" },
       packingOnly: false,
     });
   });
 
-  it("Hubsell hết hạn, luật BẬT: tài khoản về chỉ Packing, video và giờ quay vẫn dùng", () => {
+  it("Hubsell hết hạn, luật BẬT (mặc định): quay video vẫn dùng, nhưng tài khoản KHÔNG thành giao diện gọn", () => {
+    // Anh Trung 27/12/2026: hết hạn thì giữ nguyên giao diện Hubsell + màn khóa tính năng nâng cao như cũ, chỉ mở quay video.
     expect(entitlementsFromPlan(plan("STARTER", true), { expiredKeepsPacking: true })).toEqual({
       products: { hubsell: "expired", packing: "active" },
-      packingOnly: true,
+      packingOnly: false,
     });
+  });
+
+  it("giao diện gọn CHỈ dành cho gói PACKING, không trạng thái hết hạn nào tạo ra nó", () => {
+    for (const keep of [true, false]) {
+      expect(entitlementsFromPlan(plan("STARTER", true), { expiredKeepsPacking: keep }).packingOnly).toBe(false);
+      expect(entitlementsFromPlan(plan("PACKING", false), { expiredKeepsPacking: keep }).packingOnly).toBe(true);
+    }
   });
 });
 

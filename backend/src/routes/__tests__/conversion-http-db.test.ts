@@ -234,9 +234,11 @@ describe.skipIf(!dbReady)("Hubsell Packing lát 2 — đổi sản phẩm của 
       canSwitchToPacking: false,
       switchBlockedBy: "not-hubsell",
     });
-    // Và máy khách thấy đúng điều đó: giao diện gọn + Hubsell "expired" (nút Gia hạn), quay video vẫn dùng được.
+    // Máy khách: VẪN là tài khoản Hubsell (không giao diện gọn — màn khóa tính năng nâng cao sẵn có lo phần còn lại), và
+    // quay video vẫn dùng được.
     const me = await call(id, "GET", "/api/auth/me");
-    expect(me.body!.user.features).toMatchObject({ packingOnly: true, products: { hubsell: "expired", packing: "active" } });
+    expect(me.body!.user.features).toMatchObject({ packingOnly: false, products: { hubsell: "expired", packing: "active" } });
+    expect(["open", "consent"]).toContain(me.body!.user.features.packVideo);
   });
 
   it("tầng HTTP: chưa đăng nhập 401 · nhân viên không bấm được · thiếu đồng ý video 400", async () => {

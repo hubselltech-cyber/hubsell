@@ -32,25 +32,8 @@ export const PACKING_HOME_PATH = "/orders/videos";
  */
 const PACKING_ALLOWED_PREFIXES = ["/orders/videos", "/staff", "/settings/general", "/guide"];
 
-/** Trang Gói dịch vụ — nơi tài khoản Hubsell hết hạn gia hạn. */
-export const PLAN_PATH = "/settings/plan";
-
-/**
- * Hubsell của chủ shop này đang ở trạng thái nào (lát 2): "none" = tài khoản chỉ quay video, chưa từng có Hubsell → nút
- * "Mở Hubsell"; "expired" = gói Hubsell hết hạn quá ân hạn, tài khoản tạm về giao diện gọn → nút "Gia hạn Hubsell".
- * Máy chủ bản cũ không trả `products` → coi như "none" nếu là tài khoản Packing, "active" nếu không.
- */
-export function hubsellStateOf(user: Pick<AuthUser, "features"> | null | undefined): "active" | "expired" | "none" {
-  return user?.features?.products?.hubsell ?? (isPackingOnly(user) ? "none" : "active");
-}
-
-/**
- * `hubsellExpired` = tài khoản Hubsell hết hạn đang ở giao diện gọn: PHẢI vào được trang Gói dịch vụ để gia hạn, nếu
- * không thì họ bị nhốt ở trang video không có đường trả tiền.
- */
-export function isPackingAllowedPath(pathname: string, hubsellExpired = false): boolean {
-  const allowed = hubsellExpired ? [...PACKING_ALLOWED_PREFIXES, PLAN_PATH] : PACKING_ALLOWED_PREFIXES;
-  return allowed.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+export function isPackingAllowedPath(pathname: string): boolean {
+  return PACKING_ALLOWED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 
 /**

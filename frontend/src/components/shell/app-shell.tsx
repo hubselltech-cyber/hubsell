@@ -53,8 +53,8 @@ import {
   isPlatformWorkspace,
 } from "@/lib/permissions";
 import { featureState, type FeatureKey } from "@/lib/features";
-import { HUBSELL_LOGO, hubsellStateOf, isPackingAllowedPath, isPackingOnly, PACKING_HOME_PATH, PACKING_LOGO } from "@/lib/packing";
-import { HubsellExpiredBanner, PackingSidebarCta } from "@/components/packing/product-switch";
+import { HUBSELL_LOGO, isPackingAllowedPath, isPackingOnly, PACKING_HOME_PATH, PACKING_LOGO } from "@/lib/packing";
+import { PackingSidebarCta } from "@/components/packing/product-switch";
 import { prefetchRoute } from "@/lib/prefetch";
 import { themeBaseIsSystem } from "@/lib/theme";
 import { TEXT_PAGE_TITLE } from "@/lib/typography";
@@ -732,9 +732,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Tài khoản Hubsell Packing (máy chủ quyết theo gói, lib/packing.ts) → menu gọn, không màn mời nối gian.
   const packingOnly = !hqWorkspace && isPackingOnly(user);
   // Đang đứng ở trang Hubsell (đường dẫn cũ, gõ tay) → đưa về trang video; trong lúc chờ chuyển không dựng trang đó.
-  // Tài khoản Hubsell hết hạn đang ở giao diện gọn (lát 2): vẫn phải vào được trang Gói dịch vụ để gia hạn.
-  const hubsellExpired = packingOnly && hubsellStateOf(user) === "expired";
-  const packingMisplaced = packingOnly && !isPackingAllowedPath(pathname, hubsellExpired);
+  const packingMisplaced = packingOnly && !isPackingAllowedPath(pathname);
   const brandLogo = packingOnly ? PACKING_LOGO : HUBSELL_LOGO;
   useEffect(() => {
     if (packingMisplaced) router.replace(PACKING_HOME_PATH);
@@ -978,10 +976,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* Tài khoản ở giao diện gọn: lối sang Hubsell đầy đủ (lát 2, components/packing/product-switch.tsx) — "Mở Hubsell"
-            cho tài khoản chỉ quay video, "Gia hạn Hubsell" cho tài khoản Hubsell hết hạn. Chỉ chủ shop: nhân viên không
-            quyết việc này. */}
-        {packingOnly && user && isAdmin(user) && !user.staffUsername && <PackingSidebarCta user={user} />}
+        {/* Tài khoản chỉ quay video: nút "Mở Hubsell" ngay trên tài khoản này (lát 2, components/packing/product-switch.tsx).
+            Chỉ chủ shop: nhân viên không quyết việc này. Tài khoản Hubsell hết hạn KHÔNG ở giao diện gọn — họ giữ nguyên
+            giao diện Hubsell và màn khóa tính năng nâng cao sẵn có. */}
+        {packingOnly && user && isAdmin(user) && !user.staffUsername && <PackingSidebarCta />}
 
         <div className="border-t p-4">
           <p className="text-center text-xs text-muted-foreground">
@@ -1102,14 +1100,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             có gian sàn. Không sticky: đầu trang nào cũng thấy nhưng cuộn
             xuống làm việc thì không án ngữ. */}
         {user && isAdmin(user) && !hqWorkspace && !posFocus && !packingOnly && <ChannelDisconnectedBanner />}
-        {/* Gói Hubsell hết hạn → giao diện gọn: nói rõ vì sao và đường gia hạn, ở mọi trang (lát 2). */}
-        {hubsellExpired && user && <HubsellExpiredBanner staff={!isAdmin(user) || !!user.staffUsername} />}
 
         {/* Dải cảnh báo trần gói (GĐ2) — cùng triết lý bám trạng thái; chỉ
             chủ shop vì nhân viên không nâng gói được. */}
-        {/* Tài khoản Hubsell hết hạn đang ở giao diện gọn (lát 2) có dải báo riêng ngay dưới — nói rõ video vẫn dùng được
-            và đường gia hạn; không hiện thêm dải "gói đã hết hạn" chung để khỏi hai dải cùng một ý. */}
-        {user && isAdmin(user) && !hqWorkspace && !posFocus && !hubsellExpired && <PlanQuotaBanner />}
+        {user && isAdmin(user) && !hqWorkspace && !posFocus && <PlanQuotaBanner />}
 
         {/* Shop CHỈ bán tại quầy (đã bật quầy, chưa nối sàn nào): dải mời nối sàn thay cho màn chặn toàn trang —
             03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 22. Gạt đi là thôi hẳn. */}

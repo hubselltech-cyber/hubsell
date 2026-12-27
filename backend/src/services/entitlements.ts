@@ -14,10 +14,12 @@
 // Thêm bảng `account_products` khi có sản phẩm thứ ba, hoặc một tài khoản cần hai sản phẩm với hai cách tính tiền mà
 // gói không diễn đạt được. Khi đó chỉ đổi nguồn đọc trong tệp này; chữ ký các hàm giữ nguyên.
 //
-// LUẬT "HẾT HẠN HUBSELL THÌ CÒN PACKING" — BẬT MẶC ĐỊNH từ lát 2 (anh Trung chốt 20:18 27/12/2026: "Về chỉ Packing"):
-//   tài khoản Hubsell hết hạn quá ân hạn trở thành tài khoản chỉ dùng Packing — video và giờ quay còn lại vẫn dùng được,
-//   giao diện gọn như tài khoản Packing, phần Hubsell khóa tới khi gia hạn (máy khách thấy products.hubsell = "expired"
-//   nên hiện nút "Gia hạn Hubsell" chứ không phải "Mở Hubsell").
+// LUẬT "HẾT HẠN HUBSELL THÌ VẪN QUAY VIDEO" — BẬT MẶC ĐỊNH từ lát 2 (anh Trung chốt 27/12/2026):
+//   gói Hubsell hết hạn quá ân hạn thì phần quay video VẪN dùng được bằng số giờ còn lại (products.packing = "active").
+//   GIAO DIỆN KHÔNG ĐỔI: tài khoản vẫn là tài khoản Hubsell, đủ menu, các tính năng nâng cao bị khóa và hiện hộp nâng gói
+//   như từ trước tới nay (packingOnly = false). Anh Trung 27/12/2026: "Với tính năng quay video thì để họ dùng, còn các
+//   tính năng khác thì làm mờ và hiện popup, chúng ta vẫn làm thế mà" — bản đầu của lát 2 đưa tài khoản hết hạn về giao
+//   diện gọn là SAI ý và đã gỡ. Giao diện gọn CHỈ dành cho tài khoản ở gói PACKING.
 //   ĐƯỜNG LUI: công tắc HUBSELL_EXPIRED_KEEPS_PACKING = 0 (đổi được lúc đang chạy, HQ › Sức khỏe) → về luật cũ: gói hết
 //   hạn quá ân hạn thì quay video cũng khóa.
 //
@@ -34,7 +36,7 @@ export type ProductState = "active" | "expired" | "none";
 
 export interface Entitlements {
   products: Record<ProductKey, ProductState>;
-  /** Tài khoản chỉ dùng được Hubsell Packing: web / app vẽ giao diện gọn, không màn nối gian. */
+  /** Tài khoản ở gói PACKING (chỉ quay video): web / app vẽ giao diện gọn, không màn nối gian. Hết hạn Hubsell KHÔNG tính. */
   packingOnly: boolean;
 }
 
@@ -55,7 +57,8 @@ export function entitlementsFromPlan(
     return { products: { hubsell: "active", packing: "active" }, packingOnly: false };
   }
   const keep = opts.expiredKeepsPacking ?? expiredKeepsPacking();
-  return { products: { hubsell: "expired", packing: keep ? "active" : "expired" }, packingOnly: keep };
+  // Hết hạn KHÔNG làm tài khoản thành "chỉ Packing": giao diện Hubsell và màn khóa sẵn có giữ nguyên, chỉ quay video là còn.
+  return { products: { hubsell: "expired", packing: keep ? "active" : "expired" }, packingOnly: false };
 }
 
 /** Quyền dùng của một chủ shop. Một lượt đọc trạng thái gói (đệm 60 giây trong tiến trình). */

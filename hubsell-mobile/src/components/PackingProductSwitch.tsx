@@ -1,12 +1,12 @@
 import React, { useState } from "react";
-import { ActivityIndicator, Linking, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { ApiError } from "@/api/client";
 import { openHubsell, switchToPackingOnly } from "@/api/subscription";
 import { useAuth } from "@/auth/AuthContext";
 import { hapticTap } from "@/lib/haptics";
-import { PACKING_HOME_PATH, PACKING_SIGNUP_CONSENT, hubsellStateOf } from "@/lib/packing";
+import { PACKING_HOME_PATH, PACKING_SIGNUP_CONSENT } from "@/lib/packing";
 
 /**
  * ĐỔI SẢN PHẨM CỦA TÀI KHOẢN trong app (Hubsell Packing lát 2, 27/12/2026; kho hubsell-packing docs/LAT-2-THIET-KE.md).
@@ -17,16 +17,16 @@ import { PACKING_HOME_PATH, PACKING_SIGNUP_CONSENT, hubsellStateOf } from "@/lib
  * ký — Apple 3.1.1). Việc mua / gia hạn Hubsell trên iOS đi qua màn Gói dịch vụ (App Store) sẵn có.
  */
 
-const WEB_APP_URL = "https://app.hubsell.vn";
-
-/** Thẻ ở cuối màn Quay video của tài khoản giao diện gọn. Chỉ chủ shop thấy (người gọi lọc). */
+/**
+ * Thẻ ở cuối màn Quay video của tài khoản chỉ quay video. Chỉ chủ shop thấy (người gọi lọc). Tài khoản Hubsell hết hạn
+ * không tới màn này: họ giữ nguyên giao diện Hubsell và màn khóa sẵn có, máy chủ chỉ mở thêm phần quay video.
+ */
 export function OpenHubsellCard() {
-  const { user, refreshUser } = useAuth();
+  const { refreshUser } = useAuth();
   const router = useRouter();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const expired = hubsellStateOf(user) === "expired";
 
   const confirm = async () => {
     if (busy) return;
@@ -42,29 +42,6 @@ export function OpenHubsellCard() {
       setBusy(false);
     }
   };
-
-  if (expired) {
-    // Gói Hubsell hết hạn: phần bán hàng tạm khóa, quay video vẫn chạy. iOS gia hạn ở màn sẵn có; Android làm trên web.
-    return (
-      <View className="mt-3 rounded-2xl bg-amber-50 p-4 dark:bg-amber-950">
-        <Text className="text-sm font-semibold text-amber-900 dark:text-amber-100">Phần bán hàng đa sàn đang tạm khóa</Text>
-        <Text className="mt-1 text-xs leading-5 text-amber-900 dark:text-amber-200">
-          Đơn hàng, kho, quảng cáo mở lại sau khi gia hạn Hubsell. Bạn vẫn quay video đóng hàng bằng số giờ còn lại.
-        </Text>
-        <Pressable
-          className="mt-3 items-center rounded-xl bg-slate-900 py-3 active:opacity-80 dark:bg-slate-700"
-          onPress={() => {
-            hapticTap();
-            if (Platform.OS === "ios") router.push("/plan" as Href);
-            else void Linking.openURL(`${WEB_APP_URL}/settings/plan`);
-          }}
-          accessibilityRole="button"
-        >
-          <Text className="text-sm font-semibold text-white">Gia hạn Hubsell</Text>
-        </Pressable>
-      </View>
-    );
-  }
 
   return (
     <View className="mt-3 rounded-2xl bg-white p-4 dark:bg-slate-900" style={{ elevation: 2 }}>

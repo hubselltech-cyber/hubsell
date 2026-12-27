@@ -14,15 +14,6 @@ export function isPackingOnly(user: Pick<AuthUser, "features"> | null | undefine
   return user?.features?.packingOnly === true;
 }
 
-/**
- * Hubsell của chủ shop này đang ở trạng thái nào (lát 2, 27/12/2026): "none" = tài khoản chỉ quay video, chưa có Hubsell →
- * nút "Mở Hubsell"; "expired" = gói Hubsell hết hạn quá ân hạn, tài khoản tạm về giao diện gọn → lối gia hạn. Máy chủ bản
- * cũ không trả `products` → "none" nếu là tài khoản Packing, "active" nếu không.
- */
-export function hubsellStateOf(user: Pick<AuthUser, "features"> | null | undefined): "active" | "expired" | "none" {
-  return user?.features?.products?.hubsell ?? (isPackingOnly(user) ? "none" : "active");
-}
-
 /** Tab mở đầu (và duy nhất ngoài Cấu hình) của tài khoản Hubsell Packing. */
 export const PACKING_HOME_PATH = "/(admin)/packing";
 

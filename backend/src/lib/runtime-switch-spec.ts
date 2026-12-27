@@ -87,7 +87,7 @@ export const SWITCH_SPECS: Record<RuntimeSwitchKey, SwitchSpec> = {
   },
   HUBSELL_EXPIRED_KEEPS_PACKING: {
     label: "Hubsell hết hạn thì còn dùng Packing",
-    help: "Mặc định bật: tài khoản Hubsell hết hạn vẫn quay và xem video bằng số giờ còn lại, phần Hubsell khóa tới khi gia hạn. Tắt là về luật cũ: hết hạn thì khóa cả quay video.",
+    help: "Mặc định bật: tài khoản Hubsell hết hạn vẫn quay và xem video bằng số giờ còn lại; giao diện và màn khóa tính năng nâng cao không đổi. Tắt là về luật cũ: hết hạn thì khóa cả quay video.",
     kind: "choice",
     emptyMeans: "1",
     choices: [

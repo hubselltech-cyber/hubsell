@@ -2,20 +2,19 @@
 
 // ĐỔI SẢN PHẨM CỦA TÀI KHOẢN — Hubsell Packing lát 2 (27/12/2026; kho hubsell-packing docs/LAT-2-THIET-KE.md).
 //
-// Năm mảnh giao diện, cùng một nguồn (GET / POST /api/subscription/*, máy chủ quyết hết):
-//   · PackingSidebarCta      — chân thanh bên của giao diện gọn: "Mở Hubsell" (tài khoản chỉ quay video) hoặc
-//                              "Gia hạn Hubsell" (gói Hubsell hết hạn, tài khoản tạm về giao diện gọn).
+// Bốn mảnh giao diện, cùng một nguồn (GET / POST /api/subscription/*, máy chủ quyết hết):
+//   · PackingSidebarCta      — chân thanh bên của giao diện gọn (tài khoản chỉ quay video): nút "Mở Hubsell".
 //   · OpenHubsellDialog      — hộp xác nhận Mở Hubsell: nói rõ sẽ có thêm gì, cái gì giữ nguyên, hết dùng thử thì sao.
-//   · HubsellExpiredBanner   — dải báo ở đầu trang cho tài khoản Hubsell hết hạn: vì sao giao diện gọn, bấm đâu để gia hạn.
 //   · SwitchToPackingLink    — "Tôi chỉ cần quay video" ở màn chào mừng của tài khoản Hubsell chưa nối gian.
 //   · VideoRematchLine       — dòng tiến độ gắn video cũ vào đơn trên trang Video đóng hàng.
+// Tài khoản Hubsell HẾT HẠN không có mảnh riêng ở đây: họ giữ nguyên giao diện Hubsell, các tính năng nâng cao bị khóa và
+// hiện hộp nâng gói như từ trước (components/shell/plan-quota-guard.tsx); máy chủ chỉ mở thêm cho họ phần quay video.
 // Đổi xong thì nạp lại thông tin tài khoản rồi tải lại trang: khung giao diện dựng theo loại tài khoản ngay từ đầu.
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { Loader2, Video } from "lucide-react";
 
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   fetchConversion,
@@ -23,10 +22,9 @@ import {
   openHubsell,
   setStoredUser,
   switchToPackingOnly,
-  type AuthUser,
   type ConversionState,
 } from "@/lib/api";
-import { PACKING_HOME_PATH, PACKING_VIDEO_CONSENT, PLAN_PATH, hubsellStateOf } from "@/lib/packing";
+import { PACKING_HOME_PATH, PACKING_VIDEO_CONSENT } from "@/lib/packing";
 import { cn } from "@/lib/utils";
 
 /** Nạp lại tài khoản (cờ giao diện đổi theo gói mới) rồi tải lại trang ở `path`. */
@@ -46,27 +44,15 @@ function vnDate(iso: string): string {
 
 // ---------- Chân thanh bên của giao diện gọn ----------
 
-export function PackingSidebarCta({ user }: { user: AuthUser }) {
+export function PackingSidebarCta() {
   const [open, setOpen] = useState(false);
-  const expired = hubsellStateOf(user) === "expired";
   return (
     <div className="border-t px-4 py-3">
-      {expired ? (
-        <>
-          <p className="text-xs leading-relaxed text-muted-foreground">Gói Hubsell đã hết hạn. Đơn hàng, kho, quảng cáo đang tạm khóa.</p>
-          <Link href={PLAN_PATH} className={cn(buttonVariants({ size: "sm" }), "mt-2 w-full")}>
-            Gia hạn Hubsell
-          </Link>
-        </>
-      ) : (
-        <>
-          <p className="text-xs leading-relaxed text-muted-foreground">Cần quản lý đơn hàng, tồn kho, quảng cáo?</p>
-          <Button size="sm" variant="outline" className="mt-2 w-full" onClick={() => setOpen(true)}>
-            Mở Hubsell
-          </Button>
-          {open && <OpenHubsellDialog onClose={() => setOpen(false)} />}
-        </>
-      )}
+      <p className="text-xs leading-relaxed text-muted-foreground">Cần quản lý đơn hàng, tồn kho, quảng cáo?</p>
+      <Button size="sm" variant="outline" className="mt-2 w-full" onClick={() => setOpen(true)}>
+        Mở Hubsell
+      </Button>
+      {open && <OpenHubsellDialog onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -129,7 +115,7 @@ export function OpenHubsellDialog({ onClose }: { onClose: () => void }) {
                 : state.openMode === "restore"
                   ? "Tài khoản trở lại gói Hubsell và thời hạn như trước khi bạn chuyển sang chỉ quay video."
                   : state.trialDays
-                    ? `Dùng thử Hubsell ${state.trialDays} ngày, đầy đủ tính năng. Hết dùng thử mà chưa chọn gói thì tài khoản trở về chỉ quay video, không mất video.`
+                    ? `Dùng thử Hubsell ${state.trialDays} ngày, đầy đủ tính năng. Hết dùng thử mà chưa chọn gói thì các tính năng nâng cao tạm khóa; quay video vẫn dùng được, không mất video.`
                     : "Tài khoản chuyển sang gói Hubsell mặc định."}
             </span>
           </li>
@@ -151,25 +137,6 @@ export function OpenHubsellDialog({ onClose }: { onClose: () => void }) {
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-// ---------- Dải báo cho tài khoản Hubsell hết hạn ----------
-
-/** Vì sao giao diện chỉ còn phần video, và đường gia hạn. `staff` = người xem là nhân viên (không tự gia hạn được). */
-export function HubsellExpiredBanner({ staff }: { staff: boolean }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
-      <span className="min-w-0 flex-1 basis-64">
-        Gói Hubsell đã hết hạn nên đơn hàng, kho, quảng cáo đang tạm khóa. Bạn vẫn quay và xem video đóng hàng bằng số giờ còn lại.
-        {staff ? " Nhắn chủ shop gia hạn để dùng lại đầy đủ." : ""}
-      </span>
-      {!staff && (
-        <Link href={PLAN_PATH} className={cn(buttonVariants({ size: "sm" }), "shrink-0")}>
-          Gia hạn Hubsell
-        </Link>
-      )}
-    </div>
   );
 }
 

@@ -174,7 +174,7 @@ export function PackingHomeScreen() {
           </Text>
         </View>
 
-        {/* Lát 2: chủ shop mở thêm Hubsell ngay trên tài khoản này, hoặc gia hạn khi gói Hubsell đã hết hạn. */}
+        {/* Lát 2: chủ shop mở thêm Hubsell ngay trên tài khoản này. */}
         {isOwner && !user?.staffUsername ? <OpenHubsellCard /> : null}
       </ScrollView>
     </View>
