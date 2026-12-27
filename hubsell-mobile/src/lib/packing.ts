@@ -59,18 +59,20 @@ export interface SignupProductCopy {
   formSubtitle: string;
 }
 
-/** Hai lựa chọn, theo thứ tự hiện: Hubsell trước (sản phẩm chính). */
+/** Hai lựa chọn, theo thứ tự hiện: Hubsell trước (sản phẩm chính). Chữ mô tả do anh Trung đưa 27/12/2026.
+ *  ⚠️ "có thể nối gian hàng sau" là lời hứa của lát 2 (nút Mở Hubsell): ngày viết câu này máy chủ CHƯA cho tài khoản Packing nối
+ *  gian. Chỉ OTA câu này cùng lúc hoặc sau khi lát 2 lên. */
 export const SIGNUP_PRODUCTS: readonly SignupProductCopy[] = [
   {
     key: "hubsell",
     title: "Quản lý bán hàng đa sàn",
-    description: "Đơn hàng, kho, quảng cáo, lãi lỗ trên Shopee, TikTok Shop, Lazada. Có cả quay video đóng hàng.",
+    description: "Quản lý đơn hàng, kho, tài chính, quảng cáo, thuế… trên sàn. Có cả quay video đóng hàng. Cần kết nối gian hàng trên sàn.",
     formSubtitle: "Tài khoản chủ shop trên Hubsell",
   },
   {
     key: "packing",
     title: "Chỉ quay video đóng hàng",
-    description: "Quay lúc đóng hàng, tìm lại bằng mã vận đơn khi có khiếu nại. Không cần nối gian hàng.",
+    description: "Không cần kết nối gian hàng và có thể nối gian hàng sau.",
     formSubtitle: "Tài khoản Hubsell Packing: chỉ quay video đóng hàng",
   },
 ];
