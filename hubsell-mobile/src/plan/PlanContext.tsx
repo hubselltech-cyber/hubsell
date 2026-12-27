@@ -13,6 +13,7 @@ import { fetchMyPlan } from "@/api/subscription";
 import { useAuth } from "@/auth/AuthContext";
 import type { MyPlanResponse } from "@/types/api";
 import { createInFlightGate } from "@/lib/auto-refresh";
+import { isPackingOnly } from "@/lib/packing";
 
 /**
  * TRẠNG THÁI GÓI dùng chung toàn app (08/10) — một nguồn cho dải nhắc gia hạn
@@ -34,7 +35,10 @@ interface PlanContextValue {
 const PlanContext = createContext<PlanContextValue | null>(null);
 
 export function PlanProvider({ children }: { children: React.ReactNode }) {
-  const { status } = useAuth();
+  const { status, user } = useAuth();
+  // Tài khoản Hubsell Packing (27/12/2026, lát S3 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): gói không có kỳ hạn,
+  // không có trần đơn, app cũng giấu mục Gói dịch vụ → không có gì để nhắc hay khóa. KHÔNG hỏi gói, kể cả lần đầu.
+  const packingOnly = isPackingOnly(user);
   const [plan, setPlan] = useState<MyPlanResponse | null>(null);
   const seq = useRef(0);
 
@@ -49,7 +53,7 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (status !== "signedIn") {
+    if (status !== "signedIn" || packingOnly) {
       seq.current++; // lượt tải đang bay của phiên cũ không được ghi vào phiên mới
       return;
     }
@@ -75,10 +79,11 @@ export function PlanProvider({ children }: { children: React.ReactNode }) {
       clearInterval(timer);
       setOnPlanLocked(null);
     };
-  }, [status, refresh]);
+  }, [status, packingOnly, refresh]);
 
   // Đăng xuất → coi như chưa có gói (không setState trong effect — react-compiler).
-  const visible = status === "signedIn" ? plan : null;
+  // Tài khoản Hubsell Packing không hỏi gói: bản còn sót của phiên trước (nếu có) cũng không được lộ ra.
+  const visible = status === "signedIn" && !packingOnly ? plan : null;
   const value = useMemo(() => ({ plan: visible, refresh }), [visible, refresh]);
   return <PlanContext.Provider value={value}>{children}</PlanContext.Provider>;
 }

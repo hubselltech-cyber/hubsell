@@ -468,3 +468,35 @@ và Packing báo hết kết nối sau ~3 giây; Hubsell kín bể chính thì P
 nối sau khi bật: 19, lúc deploy 38 trên trần bộ gộp 40 (mục 7). Lượt dọn ở worker vẫn dùng bể của worker. Máy quay (web, app) xử lý 503 thế nào em
 chưa rà — việc của S3. `returnCodeLookupIds` (chỉ chạy khi quay khui mà ba bước khớp đầu trượt, tài khoản CÓ gian) vẫn ở bể chính.
 
+## 19. Đã làm: S3 — lối hẹp sang lõi (27/12/2026 ~15:50–15:59; CHƯA đẩy, app CHƯA OTA)
+
+**Vì sao đáng làm trước:** một tab Packing của bàn đóng hàng mở cả ngày. Bản trước, không quay gì nó vẫn gọi phần lõi của Hubsell: chuông thông báo
+mỗi phút kèm một luồng mở thường trực, gói 5 phút một lần, danh sách gian 5 phút một lần, tin hỗ trợ 5 phút một lần, và `/auth/me` mỗi lần chuyển
+trang. Ước từ số lượt database đo ở mục 16: khoảng 260 lượt mỗi giờ cho một tab; mười nghìn tab là khoảng 720 lượt mỗi giây trên bể chính, tức
+70 % trần của bể, dù không ai quay video nào. (Con số nhân lên là phép tính, chưa đo.)
+
+**Máy chủ** (đã nằm trong commit S2): tài khoản không có gian không còn hỏi bảng Order và bảng Channel khi khớp tem, mở video.
+
+**Web:**
+
+- Chuông thông báo có bản nhẹ cho tài khoản Packing: không mở luồng thường trực, hỏi 5 phút một lần (`notification-bell.tsx`, tham số `light`).
+- Không hỏi gói định kỳ (`useMyPlan` tắt với tài khoản Packing; gói PACKING không có kỳ hạn hay trần đơn nên không có gì để nhắc).
+- Không vẽ dải "gian mất kết nối", trang Nhân viên không tải danh sách gian.
+- `/auth/me`: khung giao diện dựng lại mỗi khi sang một nhóm trang khác và mỗi lần lại hỏi `/auth/me`. Với tài khoản Packing, trong 5 phút sau một
+  lượt hỏi thì dùng bản đã lưu. Tài khoản Hubsell không đổi.
+
+**App:** tài khoản Packing không hỏi gói nữa (`PlanContext.tsx`), kể cả lần đầu và lúc mở lại app. Thông báo đã tắt từ lát 1E.
+
+**Đo ở máy** (trình duyệt thật, tài khoản thử Packing): lúc mở 7 request, mỗi đường một lượt (`/auth/me`, thông báo, tin hỗ trợ, gói, số giờ, danh
+sách video, số tóm tắt). Bốn lần chuyển trang Video ↔ Nhân viên: chỉ còn `/api/staff`; trước đó mỗi lần chuyển là một `/auth/me` và một danh sách
+gian. Để rỗi 70 giây và 125 giây: **0 request**. Chuông vẫn hiện.
+
+**Máy quay khi bị báo bận** (đã rà mã, không phải sửa): web (`pack-video-recorder/upload-transport.ts`) coi 408 / 429 / 5xx là "thử lại" và chờ ít
+nhất `Retry-After`; app (`pack-video-upload.ts`) cũng vậy. Video đã quay nằm ở máy tới khi gửi được, nên 503 của cổng và của làn không làm mất video.
+
+**Không làm, có chủ ý:** `computeOwnerPlanState` (năm câu song song, có câu đếm đơn) giữ nguyên. Với tài khoản không có gian câu đếm đơn trả ngay, và
+sửa hàm này là đụng đường kiểm gói của mọi tài khoản Hubsell. `/hours` tốn 8 lượt nhưng chỉ gọi lúc mở màn, không gọi định kỳ.
+
+**Chưa:** chuông bản nhẹ làm thông báo "mua giờ xong" tới chậm tối đa 5 phút (trang mua giờ tự hỏi trạng thái nên khách vẫn thấy ngay ở đó); chưa thử
+trên điện thoại thật; request của tài khoản Packing vào đường lõi vẫn đếm là `core` trên bảng điểm.
+

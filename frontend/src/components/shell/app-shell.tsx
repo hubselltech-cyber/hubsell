@@ -533,11 +533,23 @@ export const CHANNELS_CHANGED_EVENT = "hubsell:channels-changed";
 
 // Bố cục chuẩn SaaS: Sidebar dọc + Header mỏng + nội dung chính.
 // Kèm Onboarding guard: chưa kết nối gian hàng nào → hiện màn hình chặn.
+/**
+ * Lần gần nhất khung này hỏi /api/auth/me (biến của cả tab, sống qua các lần khung dựng lại).
+ * 27/12/2026, lát S3 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md: tài khoản Hubsell Packing không có gian, không có gói
+ * hết hạn, quyền ít đổi — trong 5 phút sau một lượt /me thì dùng bản đã lưu, không hỏi lại. Tài khoản Hubsell KHÔNG đổi.
+ */
+let lastMeAt = 0;
+const PACKING_ME_FRESH_MS = 5 * 60_000;
+function packingMeIsFresh(user: AuthUser | null): boolean {
+  return isPackingOnly(user) && lastMeAt > 0 && Date.now() - lastMeAt < PACKING_ME_FRESH_MS;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(() => getStoredUser());
-  const [hasChannels, setHasChannels] = useState<boolean | null>(null);
+  // Tài khoản Hubsell Packing vừa hỏi /me xong (xem packingMeIsFresh): biết sẵn là không có gian, khỏi màn chờ.
+  const [hasChannels, setHasChannels] = useState<boolean | null>(() => (packingMeIsFresh(getStoredUser()) ? false : null));
   // Shop có gian SÀN chưa (gian "Cửa hàng" của quầy không tính) — nuôi dải mời nối sàn cho shop chỉ bán tại quầy.
   const [hasMarketplaceChannel, setHasMarketplaceChannel] = useState(true);
   // Shop đăng ký từ mốc "khách mới" (04/12/2026, máy chủ quyết) mới thấy màn chào hai lựa chọn; shop cũ giữ màn cũ.
@@ -606,6 +618,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const checkStatus = useCallback(async () => {
     try {
       const res = await fetchMe();
+      lastMeAt = Date.now();
       setStoredUser(res.user);
       setUser(res.user);
       setHasChannels(res.hasChannels);
@@ -624,6 +637,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
+    // Khung này dựng lại mỗi khi sang một nhóm trang khác (mỗi nhóm một layout). Tài khoản Hubsell Packing đi lại giữa
+    // Video / Nhân viên / Tài khoản thì mỗi lần là một lượt /me vào phần lõi — bỏ qua nếu vừa hỏi (lát S3).
+    if (packingMeIsFresh(getStoredUser())) return;
     checkStatus();
   }, [checkStatus]);
 
@@ -634,8 +650,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     hasChannelsRef.current = hasChannels;
   }, [hasChannels]);
+  // Tài khoản Hubsell Packing không bao giờ có gian nên điều kiện trên luôn đúng với họ: mỗi lần chuyển trang là một
+  // lượt /me vô ích vào phần lõi (lát S3 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md). Họ chỉ cần /me lúc mở.
+  const packingOnlyRef = useRef(false);
   useEffect(() => {
-    if (hasChannelsRef.current === false) checkStatus();
+    packingOnlyRef.current = isPackingOnly(user);
+  }, [user]);
+  useEffect(() => {
+    if (hasChannelsRef.current === false && !packingOnlyRef.current) checkStatus();
   }, [pathname, checkStatus]);
 
   // Chủ shop rút quyền giữa phiên → apiFetch phát sự kiện này khi gặp 403
@@ -720,7 +742,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Trạng thái trần gói (GĐ2): nuôi banner cảnh báo + màn khóa tầng giá trị
   // gia tăng. Nhân viên cũng cần (màn khóa phải giải thích được vì sao),
   // khu HQ thì không — văn phòng công ty không có thuê bao.
-  const { data: planState } = useMyPlan(user !== null && !hqWorkspace);
+  // Tài khoản Hubsell Packing: gói PACKING không có kỳ hạn, không có trần đơn → không có gì để nhắc hay khóa, không
+  // hỏi gói định kỳ (lát S3). Trang Tài khoản tự hỏi khi khách mở.
+  const { data: planState } = useMyPlan(user !== null && !hqWorkspace && !packingOnly);
   const planLocked = planState !== undefined && !planState.exempt && planState.locked;
   const items = (hqWorkspace ? NAV_ITEMS_HQ : packingOnly ? NAV_ITEMS_PACKING : NAV_ITEMS)
     .filter(visible)
@@ -1052,7 +1076,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Button>
             {/* Chuông thông báo (Tầng 3) — GĐ1 chỉ chủ shop; khu điều hành HQ
                 không có (sự kiện toàn là nghiệp vụ shop) */}
-            {user && isAdmin(user) && !hqWorkspace && <NotificationBell />}
+            {user && isAdmin(user) && !hqWorkspace && <NotificationBell light={packingOnly} />}
             {/* Chuyển nhanh sáng ↔ tối; chỉnh chi tiết (kèm "Theo hệ thống")
                 nằm ở Cấu hình chung → Giao diện */}
             <Button
@@ -1082,7 +1106,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             chuông; chỉ chủ shop (nhân viên không nối lại được), khu HQ không
             có gian sàn. Không sticky: đầu trang nào cũng thấy nhưng cuộn
             xuống làm việc thì không án ngữ. */}
-        {user && isAdmin(user) && !hqWorkspace && !posFocus && <ChannelDisconnectedBanner />}
+        {user && isAdmin(user) && !hqWorkspace && !posFocus && !packingOnly && <ChannelDisconnectedBanner />}
 
         {/* Dải cảnh báo trần gói (GĐ2) — cùng triết lý bám trạng thái; chỉ
             chủ shop vì nhân viên không nâng gói được. */}

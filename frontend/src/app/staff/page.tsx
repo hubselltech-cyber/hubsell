@@ -683,7 +683,9 @@ export default function StaffPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [s, c] = await Promise.all([fetchStaff(), fetchChannels()]);
+      // Tài khoản Hubsell Packing không có gian nào để giao cho nhân viên → không hỏi danh sách gian (lát S3 của
+      // docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md: tài khoản sản phẩm con không gọi API của Hubsell).
+      const [s, c] = await Promise.all([fetchStaff(), packingMode ? Promise.resolve<Channel[]>([]) : fetchChannels()]);
       setStaff(s.staff);
       setOwnerUsername(s.ownerUsername);
       setChannels(c);
@@ -700,7 +702,7 @@ export default function StaffPage() {
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, packingMode]);
 
   useEffect(() => {
     if (!getToken()) {

@@ -49,7 +49,13 @@ function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString("vi-VN");
 }
 
-export function NotificationBell() {
+/**
+ * `light` (27/12/2026, lát S3 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): chuông cho tài khoản chỉ dùng một sản phẩm con
+ * (Hubsell Packing). Một tab của bàn đóng hàng mở cả ngày; bản thường giữ MỘT luồng mở thường trực tới máy chủ web
+ * và hỏi lại mỗi phút — nhân với vài nghìn bàn là tải thường trực lên phần lõi của Hubsell dù không ai quay gì.
+ * Bản nhẹ: KHÔNG mở luồng, hỏi 5 phút một lần (tài khoản Packing chỉ có vài loại thông báo: mua giờ xong, sắp hết giờ).
+ */
+export function NotificationBell({ light = false }: { light?: boolean }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [open, setOpen] = React.useState(false);
@@ -59,8 +65,8 @@ export function NotificationBell() {
     queryFn: fetchNotifications,
     staleTime: 30_000,
     // Poll dự phòng khi SSE rớt dài (đổi mạng, backend restart) — thưa thôi,
-    // đường chính là stream bên dưới.
-    refetchInterval: 60_000,
+    // đường chính là stream bên dưới. Bản nhẹ không có stream nên đây là đường duy nhất, 5 phút một lần.
+    refetchInterval: light ? 5 * 60_000 : 60_000,
   });
   const items = data?.items ?? [];
   const unread = data?.unread ?? 0;
@@ -68,6 +74,7 @@ export function NotificationBell() {
   // SSE: sự kiện mới → toast + làm tươi danh sách. Chỉ mở MỘT kết nối cho cả
   // vòng đời chuông; EventSource tự reconnect nên effect không cần retry.
   React.useEffect(() => {
+    if (light) return;
     const es = new EventSource(notificationStreamUrl());
     es.onmessage = (e) => {
       try {
@@ -84,7 +91,7 @@ export function NotificationBell() {
       queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     };
     return () => es.close();
-  }, [queryClient, router]);
+  }, [light, queryClient, router]);
 
   // Mở chuông = đã liếc qua → đánh dấu đọc toàn bộ, badge về 0 ngay (optimistic;
   // giữ nguyên readAt của items để chấm "mới" trong danh sách không mất).
