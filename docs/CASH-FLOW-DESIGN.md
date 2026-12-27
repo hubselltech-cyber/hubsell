@@ -118,7 +118,7 @@ cục bộ mới trên Order — phải dựng chỉ mục trên bảng 1,18 GB;
 **5. Chưa đo:** câu của mục 3 trên gian có tập tiền treo lớn nhất (đo đêm, trước khi bật); đơn COD giao thất bại quay đầu rơi vào
 trạng thái nào; `pay_time` của đơn COD có luôn về cùng lúc sàn báo đã giao không (mới thấy ở một gian, 33 đơn COD).
 
-### Lát 1 đã làm ở máy (27/12 10:17, anh: "Làm lát 1") — commit `f7a9009f` ở máy, CHƯA đẩy; giao diện chưa đổi
+### Lát 1 đã làm ở máy (27/12 10:17, anh: "Làm lát 1") — LIVE `e6136e5e` 10:42 27/12 (xem tiểu mục "Đã đẩy"); giao diện chưa đổi
 
 **Làm gì:** lưu dấu COD + giờ sàn thu tiền trên đơn Shopee, tính bóng "tiền đơn COD đang trên đường" lúc đồng bộ, lưu trên gian.
 Không thêm lượt gọi sàn, không thêm câu nào vào GET `/cash-flow`, không chỉ mục mới, không đụng trigger / phiên bản sổ cái.
@@ -154,7 +154,7 @@ chỉ mục tiền treo → vòng lặp → `Order_pkey`, cắt mảnh theo ngà
 (ngừng câu tính); hai cột trên đơn vô hại, không cần gỡ.
 **Lát 2:** xem tiểu mục kế.
 
-### Lát 2 đã làm ở máy (27/12 10:33, anh: "Commit và làm lát tiếp theo") — CHƯA commit, CHƯA đẩy; mặc định CHƯA hiện
+### Lát 2 đã làm ở máy (27/12 10:33, anh: "Commit và làm lát tiếp theo") — LIVE `e6136e5e` 10:42 27/12 (xem tiểu mục "Đã đẩy"); mặc định CHƯA hiện
 
 **Làm gì:** bảng Phân bổ dòng tiền cộng phần COD đang trên đường vào ô "Tiền đang giao" của gian Shopee, chú thích tách hai
 phần. Có công tắc: lên bản xong vẫn chạy bóng, đối chiếu xong mới bật — một lần deploy cho cả hai lát.
@@ -182,6 +182,28 @@ thích ở 375 nằm trọn màn (16 → 359 px). Ảnh đã gửi anh.
 **Trình tự lên bản:** đẩy cả hai lát sau 23:00 (riêng, không kèm Hubsell Packing) → vài ngày chạy bóng → chạy
 `shopee-cod-transit-probe.ts` trên gian khách báo + một gian nhiều đơn, đo câu tính gian lớn nhất ban đêm → anh cho bật thì đặt
 `SHOPEE_COD_TRANSIT=show` trên web Render. ⛔ Em không tự bật. Đường lui: xóa biến (về chạy bóng) hoặc `0`.
+
+### Đã đẩy cả hai lát (27/12 10:40, anh: "phần này không lớn, em cứ push cả 2 lên đi") — LIVE, đang CHẠY BÓNG
+
+- Đẩy RIÊNG: hai commit `a869844d` (lát 1) + `e6136e5e` (lát 2) đặt thẳng lên bản đang chạy `eda62657`, không kèm 22 commit
+  ở máy (Hubsell Packing chưa được đẩy). Ở máy gộp lại bằng `git merge -s ours` (`cecb2c76`, không đổi tệp nào).
+- Mốc (giờ VN): đẩy 10:40:12 · migration `20261227110000_order_cod_paid_at` xong 10:41:49 · web máy chủ `/health` =
+  `e6136e5e` lúc 10:42:14 · worker ở `e6136e5` (soi trong Shell 10:48) · web Vercel có mã mới lúc 10:48 (dò `codInTransit`
+  trong tệp JS của `app.hubsell.vn/finance/analytics`).
+- Database: trước khi đẩy (10:39) 0 câu đang chạy, 0 chờ khóa; sau khi lên bản (10:42, 10:49) 0–1 câu đang chạy, 0 chờ khóa;
+  `/health` 0,2 giây. Lần này không nghẽn.
+- 10:49: 45 đơn Shopee về trong 20 phút đã có dấu (29 COD, 16 trả trước); 10 gian đã có số bóng.
+- Trước khi đẩy: kiểm kiểu + test máy chủ và web trên ĐÚNG cây đẩy (cây tạm từ `origin/master`); build web chạy trên cây ở máy
+  vì Turbopack từ chối `node_modules` là liên kết thư mục.
+- **Đối chiếu gian khách báo (10:49, `shopee-cod-transit-probe.ts`, chỉ đọc):** sàn báo 12.675.478 / 47 đơn chờ trả. App có 53
+  đơn đang giao chưa quyết toán: 2 đơn đã có dấu "sàn đã thu" (661.680) — cả 2 có trong danh sách sàn; 51 đơn chưa có dấu
+  (đi từ trước khi lên bản) — 36 có trong danh sách, **15 không có (7.561.508) = đúng phần COD đang đi**. Kết luận: KHỚP luật.
+  Số bóng của gian này hiện = 0 và chỉ đầy dần khi đơn mới được gắn dấu.
+- **OTA: không đẩy.** Hai commit không đổi tệp nào của `hubsell-mobile`; app đọc `pendingIncome` từ máy chủ nên bật `show` là
+  thấy tổng mới. ⛔ Không OTA từ master ở máy cho việc này (đang kèm phần app của Hubsell Packing + thay đổi IAP chưa commit).
+- **Còn lại (chờ anh):** (a) số đủ ngay thì phải điền bù dấu cho đơn đang giao — viết script hỏi lại sàn 50 đơn / lượt, chạy
+  từng gian (gian khách báo: 2 lượt); không điền bù thì đầy dần trong vài ngày; (b) bật `SHOPEE_COD_TRANSIT=show` trên web
+  Render khi anh nói — ⛔ em không tự bật; (c) đo câu tính trên gian nhiều đơn treo nhất, ban đêm; (d) mở app sau khi bật.
 
 ## Làm mới: bỏ qua gian vừa đồng bộ (04/12/2026, anh Trung: "Vậy sửa trang HQ và mức 1 dòng tiền")
 
