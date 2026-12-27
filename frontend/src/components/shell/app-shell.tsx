@@ -53,7 +53,8 @@ import {
   isPlatformWorkspace,
 } from "@/lib/permissions";
 import { featureState, type FeatureKey } from "@/lib/features";
-import { HUBSELL_LOGO, isPackingAllowedPath, isPackingOnly, PACKING_HOME_PATH, PACKING_LOGO } from "@/lib/packing";
+import { HUBSELL_LOGO, hubsellStateOf, isPackingAllowedPath, isPackingOnly, PACKING_HOME_PATH, PACKING_LOGO } from "@/lib/packing";
+import { HubsellExpiredBanner, PackingSidebarCta } from "@/components/packing/product-switch";
 import { prefetchRoute } from "@/lib/prefetch";
 import { themeBaseIsSystem } from "@/lib/theme";
 import { TEXT_PAGE_TITLE } from "@/lib/typography";
@@ -344,8 +345,6 @@ const NAV_ITEMS_PACKING_BOTTOM: NavItem[] = [
   { href: "/settings/general", label: "Tài khoản", icon: "settings", adminOnly: true },
 ];
 /** Trang giới thiệu Hubsell cho thẻ "Cần quản lý đơn, tồn kho, quảng cáo?" ở chân menu Hubsell Packing. */
-const HUBSELL_FEATURES_URL = "https://hubsell.vn/tinh-nang";
-
 // Khu CHÂN SIDEBAR — tách hẳn khỏi khu làm việc bên trên, ghim sát đáy với
 // đường kẻ phân cách (anh Trung chốt 08/08): đây là chỗ "cài một lần rồi
 // quên", không chen giữa các nghiệp vụ chạy hằng ngày.
@@ -733,7 +732,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Tài khoản Hubsell Packing (máy chủ quyết theo gói, lib/packing.ts) → menu gọn, không màn mời nối gian.
   const packingOnly = !hqWorkspace && isPackingOnly(user);
   // Đang đứng ở trang Hubsell (đường dẫn cũ, gõ tay) → đưa về trang video; trong lúc chờ chuyển không dựng trang đó.
-  const packingMisplaced = packingOnly && !isPackingAllowedPath(pathname);
+  // Tài khoản Hubsell hết hạn đang ở giao diện gọn (lát 2): vẫn phải vào được trang Gói dịch vụ để gia hạn.
+  const hubsellExpired = packingOnly && hubsellStateOf(user) === "expired";
+  const packingMisplaced = packingOnly && !isPackingAllowedPath(pathname, hubsellExpired);
   const brandLogo = packingOnly ? PACKING_LOGO : HUBSELL_LOGO;
   useEffect(() => {
     if (packingMisplaced) router.replace(PACKING_HOME_PATH);
@@ -784,11 +785,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const canPos = user !== null && can(user, "warehouse.pos");
   const onPosPage = canPos && (pathname === "/pos" || pathname.startsWith("/pos/"));
   //  - tài khoản Hubsell Packing (26/12/2026): chỉ quay video, không bao giờ nối gian — màn này không dành cho họ.
-  if (!hasChannels && !hqWorkspace && !packingOnly && !onConnectPage && !onPosPage) {
+  //  - tài khoản vừa mở Hubsell từ Hubsell Packing (lát 2) đang đứng ở trang video: họ quay video TRƯỚC khi có gian, mở
+  //    Hubsell không được làm họ mất lối vào chỗ đang làm việc. Chỉ nhóm này (cờ videoRematch của máy chủ) được vào.
+  const openedFromPacking = user?.features?.videoRematch === true;
+  const onVideoPage = openedFromPacking && (pathname === PACKING_HOME_PATH || pathname.startsWith(`${PACKING_HOME_PATH}/`));
+  if (!hasChannels && !hqWorkspace && !packingOnly && !onConnectPage && !onPosPage && !onVideoPage) {
     return (
       <OnboardingOverlay
         isAdmin={user?.role === "ADMIN"}
         choice={onboardingChoice}
+        videosHref={openedFromPacking ? PACKING_HOME_PATH : undefined}
         onGoConnect={() => router.replace("/channels")}
         onChooseStore={async () => {
           // Gian "Cửa hàng" là thứ mở khóa các đường Tổng kho (máy chủ gác "phải có gian"); gọi lại nhiều lần vẫn
@@ -972,21 +978,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* Tài khoản Hubsell Packing: lối sang Hubsell đầy đủ. Lát 2 mới có nút "Mở Hubsell" ngay trong app; trước đó dẫn
-            sang trang giới thiệu (mở tab mới). Chỉ chủ shop — nhân viên không quyết việc này. */}
-        {packingOnly && user && isAdmin(user) && (
-          <div className="border-t px-4 py-3">
-            <p className="text-xs leading-relaxed text-muted-foreground">Cần quản lý đơn hàng, tồn kho, quảng cáo?</p>
-            <a
-              href={HUBSELL_FEATURES_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-1 inline-block text-sm font-medium text-primary underline-offset-2 hover:underline"
-            >
-              Tìm hiểu Hubsell
-            </a>
-          </div>
-        )}
+        {/* Tài khoản ở giao diện gọn: lối sang Hubsell đầy đủ (lát 2, components/packing/product-switch.tsx) — "Mở Hubsell"
+            cho tài khoản chỉ quay video, "Gia hạn Hubsell" cho tài khoản Hubsell hết hạn. Chỉ chủ shop: nhân viên không
+            quyết việc này. */}
+        {packingOnly && user && isAdmin(user) && !user.staffUsername && <PackingSidebarCta user={user} />}
 
         <div className="border-t p-4">
           <p className="text-center text-xs text-muted-foreground">
@@ -1107,10 +1102,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             có gian sàn. Không sticky: đầu trang nào cũng thấy nhưng cuộn
             xuống làm việc thì không án ngữ. */}
         {user && isAdmin(user) && !hqWorkspace && !posFocus && !packingOnly && <ChannelDisconnectedBanner />}
+        {/* Gói Hubsell hết hạn → giao diện gọn: nói rõ vì sao và đường gia hạn, ở mọi trang (lát 2). */}
+        {hubsellExpired && user && <HubsellExpiredBanner staff={!isAdmin(user) || !!user.staffUsername} />}
 
         {/* Dải cảnh báo trần gói (GĐ2) — cùng triết lý bám trạng thái; chỉ
             chủ shop vì nhân viên không nâng gói được. */}
-        {user && isAdmin(user) && !hqWorkspace && !posFocus && <PlanQuotaBanner />}
+        {/* Tài khoản Hubsell hết hạn đang ở giao diện gọn (lát 2) có dải báo riêng ngay dưới — nói rõ video vẫn dùng được
+            và đường gia hạn; không hiện thêm dải "gói đã hết hạn" chung để khỏi hai dải cùng một ý. */}
+        {user && isAdmin(user) && !hqWorkspace && !posFocus && !hubsellExpired && <PlanQuotaBanner />}
 
         {/* Shop CHỈ bán tại quầy (đã bật quầy, chưa nối sàn nào): dải mời nối sàn thay cho màn chặn toàn trang —
             03/12/2026, docs/BAN-TAI-QUAY-CONG-NO-KHAO-SAT.md mục 22. Gạt đi là thôi hẳn. */}

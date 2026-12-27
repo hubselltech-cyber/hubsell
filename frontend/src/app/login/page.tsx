@@ -48,7 +48,7 @@ import {
   type AuthUser,
 } from "@/lib/api";
 import { homePathFor } from "@/lib/permissions";
-import { HUBSELL_LOGO, PACKING_LOGO, PACKING_PRODUCT, PACKING_PRODUCT_PARAM } from "@/lib/packing";
+import { HUBSELL_LOGO, PACKING_LOGO, PACKING_PRODUCT, PACKING_PRODUCT_PARAM, PACKING_VIDEO_CONSENT } from "@/lib/packing";
 
 // ----- Validation bằng zod -----
 
@@ -379,8 +379,7 @@ function RegisterForm({
                   {packing && (
                     <>
                       {" "}
-                      Tôi hiểu video quay cả tem vận đơn (tên, số điện thoại, địa chỉ người mua), được lưu ở kho Cloudflare R2 đặt
-                      ngoài Việt Nam và tự xóa sau 40 ngày kể từ ngày quay.
+                      {PACKING_VIDEO_CONSENT}
                     </>
                   )}
                 </span>

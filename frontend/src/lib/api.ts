@@ -318,6 +318,11 @@ export interface AuthUser {
     products?: { hubsell: "active" | "expired" | "none"; packing: "active" | "expired" | "none" };
     /** Địa chỉ API riêng của từng sản phẩm con, nếu máy chủ có (lát S8, lib/api-base.ts). Vắng = gọi chung địa chỉ. */
     apiBase?: { packing?: string };
+    /**
+     * Tài khoản vừa mở Hubsell từ Hubsell Packing (lát 2): máy chủ đang gắn video cũ vào đơn → trang video hiện dòng tiến độ
+     * (chi tiết lấy ở GET /api/subscription/conversion). Vắng = không có gì để hiện.
+     */
+    videoRematch?: boolean;
   };
 }
 
@@ -6941,6 +6946,40 @@ export function fetchPlatformUsers(params?: {
   if (params?.product) qs.set("product", params.product);
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return apiFetch<PlatformUsersResponse>(`/api/admin/users${suffix}`);
+}
+
+// ---------- Đổi sản phẩm của tài khoản — Hubsell Packing lát 2 (backend/src/services/packing/convert.ts) ----------
+
+export interface ConversionState {
+  /** packing = chỉ quay video · hubsell = Hubsell còn dùng được · hubsell-expired = Hubsell hết hạn quá ân hạn. */
+  account: "packing" | "hubsell" | "hubsell-expired";
+  canOpenHubsell: boolean;
+  /** trial = vào gói mặc định với kỳ dùng thử · restore = về gói + hạn cũ trước khi chuyển sang chỉ quay video. */
+  openMode: "trial" | "restore" | null;
+  trialDays: number | null;
+  canSwitchToPacking: boolean;
+  switchBlockedBy: "not-hubsell" | "channels" | "paid" | "staff" | "admin" | null;
+  /** Tiến độ gắn video cũ vào đơn; null = không trong cửa sổ gắn. */
+  rematch: { matched: number; left: number | null; lastRunAt: string | null; until: string } | null;
+}
+
+export function fetchConversion() {
+  return apiFetch<ConversionState>("/api/subscription/conversion");
+}
+
+export function openHubsell() {
+  return apiFetch<{ ok: true; changed: boolean; mode: "trial" | "restore" | null; state: ConversionState }>(
+    "/api/subscription/open-hubsell",
+    { method: "POST", body: JSON.stringify({}) }
+  );
+}
+
+/** Khách đã tick câu đồng ý về video trong hộp xác nhận → máy chủ ghi đồng ý. */
+export function switchToPackingOnly() {
+  return apiFetch<{ ok: true; changed: boolean; state: ConversionState }>("/api/subscription/to-packing", {
+    method: "POST",
+    body: JSON.stringify({ acceptVideoTerms: true }),
+  });
 }
 
 // ---------- HQ: công tắc vận hành (27/12/2026) — backend/src/routes/admin-switches.ts ----------

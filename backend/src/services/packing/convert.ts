@@ -78,6 +78,7 @@ async function lockSubscription(tx: Tx, ownerId: string): Promise<LockedSub | nu
 function forgetOwnerCaches(ownerId: string): void {
   invalidatePlanState(ownerId);
   forgetOwnerChannels(ownerId);
+  forgetRematchOpen();
 }
 
 export interface OpenHubsellResult {
@@ -342,6 +343,43 @@ export async function conversionState(ownerId: string, now: Date = new Date()): 
       ? { matched: conv!.rematchMatched, left: conv!.rematchLeft, lastRunAt: conv!.rematchLastRunAt, until: conv!.rematchUntil! }
       : null,
   };
+}
+
+// ---- Ai đang trong cửa sổ gắn video cũ (cho cờ features.videoRematch của /api/auth/*) ----
+// /api/auth/me chạy ở MỌI lượt mở trang của MỌI tài khoản, nên không được tốn thêm câu nào theo từng tài khoản. Bảng
+// packing_conversions chỉ có dòng cho tài khoản từng đổi sản phẩm → nạp CẢ danh sách đang mở một lần, nhớ 60 giây trong
+// tiến trình. Không đọc được (database bận, bảng chưa có) thì coi như không ai đang mở: chỉ mất dòng tiến độ, không hỏng gì.
+const REMATCH_OPEN_TTL_MS = 60_000;
+const rematchOpen: { at: number; owners: Set<string>; loading: Promise<void> | null } = { at: 0, owners: new Set(), loading: null };
+
+async function loadRematchOpen(now: number): Promise<void> {
+  try {
+    const rows = await prisma.packingConversion.findMany({
+      where: { rematchUntil: { gt: new Date(now) } },
+      select: { ownerId: true },
+      take: 5000,
+    });
+    rematchOpen.owners = new Set(rows.map((r) => r.ownerId));
+  } catch {
+    rematchOpen.owners = new Set();
+  }
+  rematchOpen.at = now;
+}
+
+/** Chủ shop này có đang trong cửa sổ gắn video cũ vào đơn không. Không ném. */
+export async function rematchWindowOpen(ownerId: string, now: number = Date.now()): Promise<boolean> {
+  if (now - rematchOpen.at > REMATCH_OPEN_TTL_MS) {
+    rematchOpen.loading ??= loadRematchOpen(now).finally(() => {
+      rematchOpen.loading = null;
+    });
+    await rematchOpen.loading;
+  }
+  return rematchOpen.owners.has(ownerId);
+}
+
+/** Quên danh sách đã nhớ (test; và ngay sau khi một tài khoản đổi sản phẩm trong tiến trình này). */
+export function forgetRematchOpen(): void {
+  rematchOpen.at = 0;
 }
 
 /** Mốc mở Hubsell của các chủ shop trong một lô (luật "không xóa sớm" ở pha gán hạn). Một câu cho cả lô. */

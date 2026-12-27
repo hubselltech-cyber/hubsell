@@ -2,8 +2,10 @@
 
 import * as React from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { Loader2, LogOut, PackagePlus, PlugZap, ShieldCheck, Sparkles, Store, Zap } from "lucide-react";
 
+import { SwitchToPackingLink } from "@/components/packing/product-switch";
 import { Button } from "@/components/ui/button";
 import { apiErrorMessage, clearToken } from "@/lib/api";
 
@@ -32,7 +34,13 @@ export function OnboardingOverlay({
   onChooseStore,
   onGoPos,
   onLogout,
+  videosHref,
 }: {
+  /**
+   * Tài khoản vừa mở Hubsell từ Hubsell Packing: lối quay về trang Video đóng hàng (họ vẫn quay video được khi chưa nối
+   * gian). Không truyền = không hiện lối này.
+   */
+  videosHref?: string;
   isAdmin: boolean;
   /** true = chủ shop đăng ký từ mốc "khách mới": màn hai lựa chọn. false = chủ shop cũ: thẻ liên kết gian như trước. */
   choice: boolean;
@@ -170,6 +178,16 @@ export function OnboardingOverlay({
             <p className="mt-4 text-center text-sm text-muted-foreground">
               Bán cả hai nơi? Chọn một nơi để bắt đầu, nơi còn lại thêm sau lúc nào cũng được.
             </p>
+            {/* Đăng ký nhầm cửa (Hubsell Packing lát 2): khách chỉ cần quay video đóng hàng chuyển tài khoản ngay tại đây,
+                không phải nối gian hay mở cửa hàng. Máy chủ chỉ cho chuyển khi chưa có gian và chưa trả tiền gói. */}
+            <div className="mt-3 flex flex-col items-center gap-2">
+              {videosHref && (
+                <Link href={videosHref} className="text-sm font-medium text-primary underline-offset-2 hover:underline">
+                  Về trang Video đóng hàng, nối gian sau
+                </Link>
+              )}
+              <SwitchToPackingLink />
+            </div>
           </>
         ) : (
           // Nhân viên không thể tự kết nối gian hàng

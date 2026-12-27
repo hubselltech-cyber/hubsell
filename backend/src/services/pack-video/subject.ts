@@ -11,6 +11,7 @@ import { prisma } from "../../lib/prisma";
 import { cleanPublicApiBase } from "../../config/products";
 import { readSwitch } from "../../lib/runtime-switches";
 import { productsOf, type Entitlements } from "../entitlements";
+import { rematchWindowOpen } from "../packing/convert";
 import { capsAccess, featuresOf, packVideoCaps, type PackVideoCaps, type UserFeatures } from "./access";
 import { ownerPackVideoConsented } from "./consent";
 
@@ -90,6 +91,7 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
   let consented = false;
   let packingOnly = false;
   let products: Entitlements["products"] | undefined;
+  let videoRematch = false;
   // Địa chỉ API riêng của Packing (lát S8): công tắc đổi được lúc đang chạy; trống / không hợp lệ thì không báo gì.
   const packingApi = cleanPublicApiBase(readSwitch("PACKING_PUBLIC_API_URL"));
   try {
@@ -100,6 +102,9 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
     packingOnly = ent.packingOnly;
     products = ent.products;
     consented = await ownerPackVideoConsented(ownerId, ownerEmail);
+    // Tài khoản vừa mở Hubsell từ Packing (lát 2): đang gắn video cũ vào đơn → máy khách hiện dòng tiến độ. Đọc từ danh
+    // sách nhớ sẵn trong tiến trình (services/packing/convert.ts), không tốn câu nào theo từng tài khoản.
+    videoRematch = !packingOnly && (await rematchWindowOpen(ownerId));
   } catch (err) {
     // Hỏng thì đóng: không làm hỏng đăng nhập, tính năng coi như khóa cho tới lượt /me sau.
     console.error("[pack-video] tra cổng tính năng hỏng:", err instanceof Error ? err.message : err);
@@ -113,6 +118,7 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
     ),
     packingOnly,
     ...(products ? { products } : {}),
+    ...(videoRematch ? { videoRematch: true } : {}),
     ...(packingApi ? { apiBase: { packing: packingApi } } : {}),
   };
 }

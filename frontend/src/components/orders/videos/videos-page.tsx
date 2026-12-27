@@ -12,7 +12,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { PageHeaderBand, PageTabs, type PageTabItem } from "@/components/ui/page-tabs";
 import { getToken } from "@/lib/api";
 import { PACK_VIDEO_UNBOX_RECORD_PATH, PACK_VIDEOS_PATH } from "@/lib/pack-video";
-import { useFeature, usePackingOnly, usePackVideoCaps } from "@/lib/use-feature";
+import { useFeature, usePackingOnly, usePackVideoCaps, useVideoRematch } from "@/lib/use-feature";
+import { VideoRematchLine } from "@/components/packing/product-switch";
 import { cn } from "@/lib/utils";
 
 import { HoursBalanceBar } from "./hours-balance";
@@ -94,6 +95,7 @@ export function PackVideosPage() {
   // Nhân viên (24/11/2026, docs mục 28): chỉ tab Video đóng hàng (xem, không tải về); Đơn hoàn + Thống kê + Lịch sử xóa là của chủ.
   const caps = usePackVideoCaps();
   const packingOnly = usePackingOnly();
+  const videoRematch = useVideoRematch();
   const tabs = !caps.manage ? STAFF_TABS : packingOnly ? PACKING_TABS : TABS;
   const shown: TabKey = !caps.manage || (packingOnly && tab === "returns") ? "videos" : tab;
   // Chỉ có quyền khui → nút quay mở thẳng chế độ khui.
@@ -126,6 +128,9 @@ export function PackVideosPage() {
             }
           />
         </PageHeaderBand>
+
+        {/* Vừa mở Hubsell từ Hubsell Packing: video cũ đang được gắn vào đơn (lát 2). Chỉ chủ shop / người quản lý thấy. */}
+        {videoRematch && caps.manage && shown === "videos" && <VideoRematchLine />}
 
         {shown === "videos" && <VideosTab />}
         {shown === "returns" && <ReturnsTab />}

@@ -53,7 +53,8 @@ test("câu đồng ý về video khi tạo tài khoản Packing: đủ ba ý má
 test("câu đồng ý ở app trùng nguyên văn với form web", async () => {
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
-  const web = readFileSync(fileURLToPath(new URL("../../../../frontend/src/app/login/page.tsx", import.meta.url)), "utf8");
+  // Web giữ câu này ở MỘT chỗ (frontend/src/lib/packing.ts → PACKING_VIDEO_CONSENT), form đăng ký và hộp chuyển tài khoản cùng dùng.
+  const web = readFileSync(fileURLToPath(new URL("../../../../frontend/src/lib/packing.ts", import.meta.url)), "utf8");
   const gọn = (s: string) => s.replace(/\s+/g, " ").trim();
   assert.ok(gọn(web).includes(gọn(PACKING_SIGNUP_CONSENT)), "chữ ở app và ở web đã lệch nhau");
 });

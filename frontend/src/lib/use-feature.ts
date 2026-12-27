@@ -58,3 +58,16 @@ export function usePackingOnly(): boolean {
     () => false
   );
 }
+
+/**
+ * Tài khoản vừa mở Hubsell từ Hubsell Packing (lát 2): máy chủ đang gắn video cũ vào đơn → trang Video đóng hàng hiện dòng
+ * tiến độ. Cùng nguồn, cùng cách tự cập nhật như useFeature; lượt vẽ đầu / phía máy chủ: false.
+ */
+export function useVideoRematch(): boolean {
+  return useSyncExternalStore<boolean>(
+    subscribe,
+    () => getStoredUser()?.features?.videoRematch === true,
+    () => false
+  );
+}
+

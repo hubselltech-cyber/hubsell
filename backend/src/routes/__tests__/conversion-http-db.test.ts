@@ -263,7 +263,12 @@ describe.skipIf(!dbReady)("Hubsell Packing lát 2 — đổi sản phẩm của 
     const open = await call(owner, "POST", "/api/subscription/open-hubsell", {});
     expect(open.status).toBe(200);
     expect(open.body).toMatchObject({ ok: true, changed: true, mode: "trial", state: { account: "hubsell" } });
-    expect((await call(owner, "GET", "/api/auth/me")).body!.user.features).toMatchObject({ packingOnly: false, products: { hubsell: "active", packing: "active" } });
+    // Kèm cờ "đang gắn video cũ vào đơn" để máy khách biết hiện dòng tiến độ (tài khoản khác không có cờ này).
+    expect((await call(owner, "GET", "/api/auth/me")).body!.user.features).toMatchObject({
+      packingOnly: false,
+      products: { hubsell: "active", packing: "active" },
+      videoRematch: true,
+    });
     // Bấm lại: 200, không đổi gì.
     expect((await call(owner, "POST", "/api/subscription/open-hubsell", {})).body).toMatchObject({ ok: true, changed: false });
 
@@ -272,5 +277,6 @@ describe.skipIf(!dbReady)("Hubsell Packing lát 2 — đổi sản phẩm của 
     expect(sw.status).toBe(200);
     expect(sw.body).toMatchObject({ ok: true, changed: true, state: { account: "packing", openMode: "restore" } });
     expect((await call(hub, "GET", "/api/auth/me")).body!.user.features).toMatchObject({ packingOnly: true, products: { hubsell: "none", packing: "active" } });
+    expect((await call(hub, "GET", "/api/auth/me")).body!.user.features.videoRematch).toBeUndefined();
   });
 });
