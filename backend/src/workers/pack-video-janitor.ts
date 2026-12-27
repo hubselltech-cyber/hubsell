@@ -18,7 +18,12 @@ import { isR2Configured, getR2Storage } from "../integrations/r2/client";
 import { assignRetention, processDueVideos, rematchEarly, sweepStalePending } from "../services/pack-video/retention";
 import { recordPackStorage } from "../services/pack-video/storage-health";
 import { rollUpUsageDaily } from "../services/pack-video/usage-daily";
-import { packVideoDeleteEnabled } from "../config/pack-video";
+import {
+  PACK_VIDEO_JANITOR_BATCH,
+  PACK_VIDEO_JANITOR_MAX_BATCHES,
+  PACK_VIDEO_JANITOR_SOON_MS,
+  packVideoDeleteEnabled,
+} from "../config/pack-video";
 
 const FIRST_RUN_DELAY_MS = 10 * 60 * 1000;
 const INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -28,9 +33,17 @@ let running = false;
 
 const janitorOff = () => process.env.PACK_VIDEO_JANITOR_OFF === "1";
 
-export async function runPackVideoJanitor(now: Date = new Date()): Promise<void> {
-  if (running) return;
+/** Một pha đọc đủ trần lô của lượt = còn việc chưa đọc tới. */
+const HIT_CAP = PACK_VIDEO_JANITOR_BATCH * PACK_VIDEO_JANITOR_MAX_BATCHES;
+
+/**
+ * Một lượt dọn. Trả true khi CÒN VIỆC (một pha chạm trần lô, hoặc đang gỡ hạn dở vì đổi luật) — worker chạy lại sau
+ * PACK_VIDEO_JANITOR_SOON_MS thay vì chờ đủ nhịp 6 giờ (lát S7 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md).
+ */
+export async function runPackVideoJanitor(now: Date = new Date()): Promise<boolean> {
+  if (running) return false;
   running = true;
+  let more = false;
   try {
     const usage = await rollUpUsageDaily(now);
     console.log(`[pack-video-janitor] Gộp giờ theo ngày tới ${usage.watermark}: ghi ${usage.rows} dòng`);
@@ -47,6 +60,13 @@ export async function runPackVideoJanitor(now: Date = new Date()): Promise<void>
     console.log(
       `[pack-video-janitor] Gán hạn: đọc ${assigned.scanned} · có hạn ${JSON.stringify(assigned.assigned)} · giữ ${JSON.stringify(assigned.held)} · chờ ${assigned.waiting}`
     );
+
+    more = more || assigned.more === true || assigned.scanned >= HIT_CAP;
+    // Đang gỡ hạn dở vì đổi bản luật giữ (làm theo lô): video còn mang hạn tính theo luật CŨ → lượt này KHÔNG xóa gì.
+    if (assigned.ruleResetPending) {
+      console.log("[pack-video-janitor] Đổi bản luật giữ chưa gỡ xong hạn cũ — bỏ pha xóa và pha dọn tải dở ở lượt này");
+      return true;
+    }
 
     // Xóa thật cần CẢ công tắc lẫn khóa R2 trên chính tiến trình này. 26/11/2026: worker prod không có 4 biến R2_*
     // (chỉ web có) — bật công tắc mà thiếu khóa thì chạy bóng và nói rõ, không ném lỗi từng video.
@@ -68,6 +88,8 @@ export async function runPackVideoJanitor(now: Date = new Date()): Promise<void>
         ? `[pack-video-janitor] CHẠY BÓNG — tới hạn ${due.scanned}: SẼ xóa ${due.wouldDelete} · ${moved} (không xóa tệp nào)`
         : `[pack-video-janitor] XÓA THẬT — tới hạn ${due.scanned}: đã xóa ${due.deleted} · ${moved} · lỗi ${due.errors}`
     );
+
+    more = more || due.scanned >= HIT_CAP;
 
     const stale = await sweepStalePending({
       now: () => now,
@@ -94,11 +116,26 @@ export async function runPackVideoJanitor(now: Date = new Date()): Promise<void>
     console.log(
       `[pack-video-janitor] Kho: đang lưu ${storage.stored.count} video · ${storage.stored.mb} MB · ${storage.stored.owners} chủ shop · quá hạn chưa xóa ${storage.overdue.count} (đếm ${storage.ms} ms)`
     );
+    more = more || stale.found >= PACK_VIDEO_JANITOR_BATCH;
   } catch (err) {
     console.error("[pack-video-janitor] Lỗi lượt dọn:", (err as Error).message);
   } finally {
     running = false;
   }
+  return more;
+}
+
+/** Chạy một lượt; còn việc thì hẹn lượt kế sớm. Mỗi lúc chỉ MỘT hẹn sớm đang chờ. */
+let soonTimer: NodeJS.Timeout | null = null;
+async function runAndReschedule(): Promise<void> {
+  const more = await runPackVideoJanitor();
+  if (!more || soonTimer) return;
+  console.log(`[pack-video-janitor] Còn việc — lượt kế sau ${PACK_VIDEO_JANITOR_SOON_MS / 60_000} phút`);
+  soonTimer = setTimeout(() => {
+    soonTimer = null;
+    void runAndReschedule();
+  }, PACK_VIDEO_JANITOR_SOON_MS);
+  soonTimer.unref();
 }
 
 export function startPackVideoJanitorWorker(): void {
@@ -108,8 +145,8 @@ export function startPackVideoJanitorWorker(): void {
     console.log("[pack-video-janitor] TẮT (PACK_VIDEO_JANITOR_OFF=1)");
     return;
   }
-  setTimeout(() => void runPackVideoJanitor(), FIRST_RUN_DELAY_MS).unref();
-  setInterval(() => void runPackVideoJanitor(), INTERVAL_MS).unref();
+  setTimeout(() => void runAndReschedule(), FIRST_RUN_DELAY_MS).unref();
+  setInterval(() => void runAndReschedule(), INTERVAL_MS).unref();
   console.log(
     `[pack-video-janitor] BẬT — mỗi ${INTERVAL_MS / 3_600_000}h: gộp giờ theo ngày + gán hạn giữ + ${packVideoDeleteEnabled() && isR2Configured() ? "XÓA THẬT video tới hạn" : "CHẠY BÓNG (không xóa tệp)"}`
   );

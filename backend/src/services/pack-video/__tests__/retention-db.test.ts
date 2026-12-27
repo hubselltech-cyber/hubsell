@@ -508,14 +508,58 @@ describe.skipIf(!dbReady)("Video đóng hàng — luật giữ / tự xóa trên
       });
       expect(RETENTION_RULE_VERSION).not.toBe("2026-11-25");
 
-      const cleared = await resetOnRuleChange();
-      expect(cleared).toBeGreaterThanOrEqual(1);
+      const reset = await resetOnRuleChange();
+      expect(reset.done).toBe(true);
+      expect(reset.cleared).toBeGreaterThanOrEqual(1);
       expect(await row("giao-that-bai")).toMatchObject({ deleteAfter: null, deleteRule: null });
       // Chạy lại không gỡ gì nữa.
-      expect(await resetOnRuleChange()).toBe(0);
+      expect(await resetOnRuleChange()).toEqual({ cleared: 0, done: true });
 
       await assignRetention({ now: () => NOW, onlyOwnerId: owner });
       expect(await row("giao-that-bai")).toMatchObject({ deleteAfter: null, deleteRule: null, holdReason: "PARCEL_RETURNING" });
+    } finally {
+      if (saved) await prisma.maintenanceJob.update({ where: { key: RULE_VERSION_JOB_KEY }, data: saved });
+      else await prisma.maintenanceJob.deleteMany({ where: { key: RULE_VERSION_JOB_KEY } });
+    }
+  });
+
+  // Lát S7 (27/12/2026, docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): gỡ hạn cũ THEO LÔ, không còn một giao dịch trên mọi video.
+  it("đổi BẢN LUẬT theo lô: chưa gỡ xong thì bản mới CHƯA được ghi nhận và lượt gán không chạy; gỡ xong mới ghi", async () => {
+    const saved = await prisma.maintenanceJob.findUnique({
+      where: { key: RULE_VERSION_JOB_KEY },
+      select: { cursor: true, processed: true },
+    });
+    const versionNow = async () =>
+      (await prisma.maintenanceJob.findUnique({ where: { key: RULE_VERSION_JOB_KEY }, select: { cursor: true } }))?.cursor ?? null;
+    const withDeadline = () => prisma.packVideo.count({ where: { ownerId: owner, status: "STORED", deleteAfter: { not: null } } });
+    try {
+      // Ba video của chủ shop test mang hạn tính theo bản luật cũ.
+      for (const key of ["lo-1", "lo-2", "lo-3"]) {
+        await addVideo(key, {});
+        await prisma.packVideo.updateMany({
+          where: { ownerId: owner, id: videoIds[key] },
+          data: { deleteAfter: new Date("2026-11-19T00:00:00.000Z"), deleteRule: "L1", holdReason: null },
+        });
+      }
+      await prisma.maintenanceJob.upsert({
+        where: { key: RULE_VERSION_JOB_KEY },
+        create: { key: RULE_VERSION_JOB_KEY, cursor: "2026-11-25" },
+        update: { cursor: "2026-11-25" },
+      });
+      const before = await withDeadline();
+      expect(before).toBeGreaterThanOrEqual(3);
+
+      // Một lô một dòng, chỉ một lô: gỡ đúng 1, CHƯA xong.
+      expect(await resetOnRuleChange({ batchSize: 1, maxBatches: 1 })).toEqual({ cleared: 1, done: false });
+      expect(await versionNow(), "bản luật mới chỉ được ghi khi đã gỡ hết hạn cũ").toBe("2026-11-25");
+
+      // Gỡ tiếp tới hết: lô cuối không đầy → xong, bản mới được ghi nhận.
+      const rest = await resetOnRuleChange({ batchSize: 1_000, maxBatches: 50 });
+      expect(rest.done).toBe(true);
+      expect(await versionNow()).toBe(RETENTION_RULE_VERSION);
+      expect(await withDeadline()).toBe(0);
+      // Chạy lại: không câu ghi nào.
+      expect(await resetOnRuleChange()).toEqual({ cleared: 0, done: true });
     } finally {
       if (saved) await prisma.maintenanceJob.update({ where: { key: RULE_VERSION_JOB_KEY }, data: saved });
       else await prisma.maintenanceJob.deleteMany({ where: { key: RULE_VERSION_JOB_KEY } });

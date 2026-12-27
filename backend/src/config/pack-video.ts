@@ -211,6 +211,21 @@ export const PACK_VIDEO_JANITOR_BATCH = 500;
 /** Một lượt dọn đi tối đa ngần này lô rồi nghỉ tới nhịp sau — không chiếm database cả giờ. SỐ TỰ CHỌN. */
 export const PACK_VIDEO_JANITOR_MAX_BATCHES = 20;
 
+/**
+ * Lượt dọn chạm trần lô (còn việc) thì lượt kế chạy sau ngần này thay vì chờ đủ 6 giờ (lát S7 của
+ * docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md). Trần lô giữ cho mỗi lượt ngắn; nhịp ngắn này giữ cho sổ không tồn đọng khi
+ * video nhiều lên: 500 × 20 video mỗi 10 phút ≈ 1,4 triệu video một ngày cho mỗi pha. SỐ TỰ CHỌN.
+ */
+export const PACK_VIDEO_JANITOR_SOON_MS = 10 * 60 * 1000;
+
+/**
+ * Đổi bản luật giữ: gỡ hạn cũ THEO LÔ, mỗi lô một câu lệnh riêng (lát S7). Trước đây là MỘT giao dịch trên mọi video
+ * đang lưu — với vài triệu video đó là một giao dịch giữ khóa hàng phút trên database dùng chung với Hubsell.
+ * 2.000 dòng một lô, tối đa 100 lô một lượt (200 nghìn video); chưa xong thì lượt kế làm tiếp. SỐ TỰ CHỌN.
+ */
+export const PACK_VIDEO_RULE_RESET_BATCH = 2_000;
+export const PACK_VIDEO_RULE_RESET_MAX_BATCHES = 100;
+
 // ---------- M2: ĐƯỜNG NÓNG NHẸ DATABASE (26/11/2026, docs/VIDEO-DONG-HANG-THIET-KE.md mục 29 + 38) ----------
 
 /**

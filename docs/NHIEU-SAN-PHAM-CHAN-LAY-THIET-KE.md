@@ -561,3 +561,27 @@ trên điện thoại thật; request của tài khoản Packing vào đường 
   `NOT_PACKING_OWNER` cho thư tự động, và câu đếm ở HQ.
 - Đã kiểm: 7 ca thuần; toàn bộ test của Packing, middleware và các lát S2–S6: 223 / 223; `tsc` sạch ở máy chủ, web, app.
 
+## 23. Đã làm: S7 — việc nền của Packing (27/12/2026 ~16:16–16:20; CHƯA đẩy)
+
+- **Đổi bản luật giữ không còn là một giao dịch trên mọi video.** `resetOnRuleChange` gỡ hạn cũ theo lô 2.000 dòng, mỗi lô một câu lệnh đi theo
+  chỉ mục, tối đa 100 lô một lượt. Bản luật mới chỉ được ghi nhận khi đã gỡ hết; chưa xong thì lượt dọn đó KHÔNG gán hạn mới và KHÔNG chạy pha xóa
+  (video còn mang hạn tính theo luật cũ), lượt sau làm tiếp. Liên quan trực tiếp tới lần đẩy lát 1A: bản luật vừa đổi sang "2026-12-26".
+- **Lượt dọn chạy lại sớm khi còn việc.** Mỗi pha vẫn giữ trần 500 × 20 video một lượt để lượt ngắn; pha nào chạm trần thì lượt kế chạy sau 10 phút
+  thay vì 6 giờ. Trước đây trần đó cũng là trần thông lượng: 10 nghìn video mỗi 6 giờ, tức 40 nghìn một ngày, sổ sẽ tồn đọng ngay khi Packing có
+  khách. Nay khoảng 1,4 triệu video một ngày cho mỗi pha.
+- **Chỉ mục cho pha quét lượt tải dở** (migration `20261227170000_pack_videos_pending_idx`): chỉ mục một phần trên `createdAt` của các dòng
+  `PENDING`. Trước đó pha này đọc mọi dòng của mọi mảnh tháng. Bảng còn nhỏ nên lệnh tạo chạy tức thì; đã xem kế hoạch truy vấn ở máy, câu lệnh
+  dùng chỉ mục mới.
+- **Trần thư chào Packing: 200 thư mỗi ngày** cho mỗi tiến trình (`services/customer-mails.ts`, số tự chọn). Quá trần thì tài khoản vẫn tạo, chỉ
+  không gửi thư chào. Lý do: hộp gửi thư dùng chung với thư đặt lại mật khẩu và hóa đơn của Hubsell, nhà cung cấp đã chặn gửi hai lần.
+- Đã kiểm: test lượt dọn 15 / 15 (thêm ca gỡ hạn theo lô), trần thư chào 2 / 2, `tsc` sạch.
+
+**Không làm ở lát này, kèm lý do:**
+
+- **Chuyển việc xóa dữ liệu tài khoản sang worker.** Worker trên production không có bốn biến `R2_*` (chỉ web có), chuyển sang là việc xóa ngừng
+  chạy. Việc này hiện chạy trên làn riêng của Packing, từng video một, nên đã bị làn chặn; muốn chuyển thì anh phải thêm khóa R2 cho worker trước.
+- **Thống kê kho** (`measurePackStorage`) vẫn gom mọi video của 100 ngày gần nhất mỗi lượt dọn. Với vài triệu video đây là câu nặng nhất còn lại của
+  Packing. Cần đổi sang cộng dồn từ `pack_usage_daily`; chưa thiết kế.
+- **Lượt tải nhiều phần bỏ dở của bản tải lên 2** không để lại dòng nào trong database nên lượt dọn không thấy. Cách dứt điểm là một luật vòng đời
+  trên thùng R2 (tự hủy lượt tải nhiều phần quá 7 ngày) — cài đặt trên Cloudflare, việc của anh; bản tải lên 2 đang tắt nên chưa phát sinh.
+

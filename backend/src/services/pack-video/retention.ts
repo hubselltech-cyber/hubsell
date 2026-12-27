@@ -28,6 +28,8 @@ import { Prisma } from "@prisma/client";
 import {
   PACK_VIDEO_JANITOR_BATCH,
   PACK_VIDEO_JANITOR_MAX_BATCHES,
+  PACK_VIDEO_RULE_RESET_BATCH,
+  PACK_VIDEO_RULE_RESET_MAX_BATCHES,
   PACK_VIDEO_PENDING_STALE_DAYS,
   packVideoDeleteEnabled,
 } from "../../config/pack-video";
@@ -78,6 +80,13 @@ export interface AssignReport {
   assigned: Record<string, number>;
   held: Record<string, number>;
   waiting: number;
+  /**
+   * Bản luật giữ vừa đổi và việc gỡ hạn cũ CHƯA xong (làm theo lô, lát S7): lượt này không gán hạn, và người gọi
+   * KHÔNG được chạy pha xóa — video còn mang hạn tính theo luật cũ.
+   */
+  ruleResetPending?: boolean;
+  /** Lượt này chạm trần lô: còn video chưa đọc tới, nên chạy lại sớm. */
+  more?: boolean;
 }
 
 export interface DueReport {
@@ -335,7 +344,14 @@ export async function assignRetention(deps: RetentionDeps = {}): Promise<AssignR
 
   const owner = ownerCond(deps);
   const persist = !deps.onlyOwnerId;
-  if (persist) await resetOnRuleChange();
+  if (persist) {
+    const reset = await resetOnRuleChange();
+    if (!reset.done) {
+      report.ruleResetPending = true;
+      report.more = true;
+      return report;
+    }
+  }
   const job = persist
     ? await prisma.maintenanceJob.upsert({ where: { key: ASSIGN_JOB_KEY }, create: { key: ASSIGN_JOB_KEY }, update: {} })
     : null;
@@ -409,27 +425,65 @@ export async function assignRetention(deps: RetentionDeps = {}): Promise<AssignR
   return report;
 }
 
+export interface RuleResetReport {
+  /** Số video được gỡ hạn trong lượt gọi này. */
+  cleared: number;
+  /** true = không còn video nào mang hạn của bản luật cũ; bản mới đã được ghi nhận. */
+  done: boolean;
+}
+
 /**
- * Bảng luật đổi bản → gỡ hạn đã ghi theo bản cũ trên video CÒN LƯU (video đã xóa không đụng) + đưa con trỏ lượt
- * gán về đầu. Một giao dịch; chạy lại không sao. Trả số video được gỡ hạn (0 khi bản không đổi).
+ * Bảng luật đổi bản → gỡ hạn đã ghi theo bản cũ trên video CÒN LƯU (video đã xóa không đụng) + đưa con trỏ lượt gán về đầu.
+ *
+ * THEO LÔ (27/12/2026, lát S7 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): mỗi lô một câu lệnh riêng đi theo chỉ mục
+ * `pack_videos_delete_after_idx`, không còn một giao dịch trên mọi video đang lưu. Bản luật mới chỉ được GHI NHẬN khi
+ * không còn video nào mang hạn cũ; chưa xong thì trả `done: false`, lượt dọn sau làm tiếp từ chỗ dở (video đã gỡ hạn
+ * không còn khớp điều kiện nên không bị đọc lại).
+ * ⚠️ Khi `done` còn false, người gọi KHÔNG được gán hạn mới lẫn chạy pha xóa: phần chưa gỡ còn mang hạn của luật cũ,
+ * và hạn vừa gán theo luật mới sẽ bị lô kế gỡ mất.
+ * Chạy lại không sao. Bản không đổi → `{ cleared: 0, done: true }`, không câu ghi nào.
  */
-export async function resetOnRuleChange(): Promise<number> {
+export async function resetOnRuleChange(
+  opts: { batchSize?: number; maxBatches?: number } = {}
+): Promise<RuleResetReport> {
   const job = await prisma.maintenanceJob.findUnique({ where: { key: RULE_VERSION_JOB_KEY }, select: { cursor: true } });
-  if (job?.cursor === RETENTION_RULE_VERSION) return 0;
-  const cleared = await prisma.$transaction(async (tx) => {
-    const n = await tx.$executeRaw(Prisma.sql`
-      UPDATE "pack_videos" SET "deleteAfter" = NULL, "deleteRule" = NULL
-      WHERE "status" = 'STORED' AND "deleteAfter" IS NOT NULL`);
+  if (job?.cursor === RETENTION_RULE_VERSION) return { cleared: 0, done: true };
+  const size = opts.batchSize ?? PACK_VIDEO_RULE_RESET_BATCH;
+  const maxBatches = opts.maxBatches ?? PACK_VIDEO_RULE_RESET_MAX_BATCHES;
+  let cleared = 0;
+  let done = false;
+  for (let batch = 0; batch < maxBatches; batch++) {
+    const n = await prisma.$executeRaw(Prisma.sql`
+      UPDATE "pack_videos" v SET "deleteAfter" = NULL, "deleteRule" = NULL
+      FROM (
+        SELECT "recordedDate", "id" FROM "pack_videos"
+        WHERE "status" = 'STORED' AND "deleteAfter" IS NOT NULL
+        LIMIT ${size}::int
+      ) pick
+      WHERE v."recordedDate" = pick."recordedDate" AND v."id" = pick."id"
+        AND v."status" = 'STORED' AND v."deleteAfter" IS NOT NULL`);
+    cleared += n;
+    if (n < size) {
+      done = true;
+      break;
+    }
+  }
+  if (!done) {
+    console.log(
+      `[pack-video-janitor] Bảng luật xóa đang đổi sang bản ${RETENTION_RULE_VERSION}: lượt này gỡ hạn cũ của ${cleared} video, CHƯA xong — lượt sau làm tiếp; chưa gán hạn mới, chưa xóa gì`
+    );
+    return { cleared, done: false };
+  }
+  await prisma.$transaction(async (tx) => {
     await tx.maintenanceJob.upsert({
       where: { key: RULE_VERSION_JOB_KEY },
-      create: { key: RULE_VERSION_JOB_KEY, cursor: RETENTION_RULE_VERSION, processed: n },
-      update: { cursor: RETENTION_RULE_VERSION, processed: n, updatedAt: new Date() },
+      create: { key: RULE_VERSION_JOB_KEY, cursor: RETENTION_RULE_VERSION, processed: cleared },
+      update: { cursor: RETENTION_RULE_VERSION, processed: cleared, updatedAt: new Date() },
     });
     await tx.maintenanceJob.updateMany({ where: { key: ASSIGN_JOB_KEY }, data: { cursor: null } });
-    return n;
   });
-  console.log(`[pack-video-janitor] Bảng luật xóa đổi sang bản ${RETENTION_RULE_VERSION}: gỡ hạn cũ của ${cleared} video, tính lại`);
-  return cleared;
+  console.log(`[pack-video-janitor] Bảng luật xóa đổi sang bản ${RETENTION_RULE_VERSION}: gỡ xong hạn cũ (lượt này ${cleared} video), tính lại`);
+  return { cleared, done: true };
 }
 
 function ownerCond(deps: RetentionDeps): Prisma.Sql {

@@ -186,6 +186,29 @@ export function packingWelcomeEmailHtml(input: { fullName: string; source?: "for
   });
 }
 
+/**
+ * Trần thư chào Hubsell Packing mỗi ngày, theo từng tiến trình (27/12/2026, lát S7 của
+ * docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md). Tạo tài khoản Packing không cần nối gian nên một đợt đăng ký dồn dập gửi thư
+ * chào dồn dập; hộp gửi thư dùng chung với thư đặt lại mật khẩu và hóa đơn của Hubsell, và nhà cung cấp từng chặn gửi
+ * hai lần (30/10 và 06–08/11/2026). Quá trần: tài khoản vẫn tạo bình thường, chỉ không gửi thư chào và ghi một dòng log.
+ * 200 là SỐ TỰ CHỌN (chưa có hạn mức chính thức của nhà cung cấp để căn); trần đăng ký mỗi ngày ở lát S5 thường chặn trước.
+ */
+export const PACKING_WELCOME_MAILS_PER_DAY = 200;
+const VN_DAY_OFFSET_MS = 7 * 3_600_000;
+let packingWelcome = { day: "", sent: 0, skipped: 0 };
+
+/** true = còn trong trần hôm nay (và tính lượt này). Xuất ra để test. */
+export function takePackingWelcomeSlot(now: number = Date.now(), cap: number = PACKING_WELCOME_MAILS_PER_DAY): boolean {
+  const day = new Date(now + VN_DAY_OFFSET_MS).toISOString().slice(0, 10);
+  if (packingWelcome.day !== day) packingWelcome = { day, sent: 0, skipped: 0 };
+  if (packingWelcome.sent >= cap) {
+    packingWelcome.skipped += 1;
+    return false;
+  }
+  packingWelcome.sent += 1;
+  return true;
+}
+
 export function sendPackingWelcomeMail(user: {
   id: string;
   email: string | null;
@@ -193,6 +216,13 @@ export function sendPackingWelcomeMail(user: {
   source: "form" | "google";
   phone?: string | null;
 }): void {
+  if (!takePackingWelcomeSlot()) {
+    // Ghi dòng đầu tiên và mỗi 50 lượt, không ghi từng lượt.
+    if (packingWelcome.skipped === 1 || packingWelcome.skipped % 50 === 0) {
+      console.warn(`[Thư] Thư chào Hubsell Packing: đã đủ ${PACKING_WELCOME_MAILS_PER_DAY} thư hôm nay — bỏ qua ${packingWelcome.skipped} thư (tài khoản vẫn tạo bình thường)`);
+    }
+    return;
+  }
   void safeSend("welcome-packing", user.email, {
     role: "noreply",
     subject: "Chào mừng bạn đến với Hubsell Packing",
