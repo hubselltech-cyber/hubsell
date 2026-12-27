@@ -24,7 +24,8 @@ import { complaintDueSoonSql, complaintDueSql, utcTs } from "../../lib/return-co
 import { loadVariantNames } from "../../lib/order-line-names";
 import { keyBelongsToOwner, packVideoDownloadName } from "../../lib/pack-video-key";
 import { escapeLikePrefix, type PackVideoKind, type PackVideoStatus } from "../../lib/pack-video-rules";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 import { TEM_ITEM_SELECT, matchOrderForTem, type PackMatchedBy } from "./order-match";
 import { PackVideoError, type PackVideoDeps } from "./upload";
 

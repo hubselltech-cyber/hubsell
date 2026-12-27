@@ -13,6 +13,7 @@ import {
   requireRole,
 } from "./middleware/auth";
 import { packVideoGateway } from "./middleware/pack-session";
+import { createProductGate } from "./middleware/product-gate";
 import adminRouter from "./routes/admin";
 import authRouter from "./routes/auth";
 import analyticsRouter from "./routes/analytics";
@@ -248,7 +249,9 @@ export function createApp() {
   // bản thí điểm chỉ một tài khoản mở, mọi tài khoản khác nhận 403 FEATURE_LOCKED.
   // 26/11/2026 (M2.1): cửa hai lối — đường nóng của màn quay có vé phiên quay thì không đọc database để xác thực;
   // còn lại vẫn requireAuth → requirePackVideo (middleware/pack-session.ts).
-  app.use("/api/pack-videos", packVideoGateway, packVideosRouter);
+  // Cổng sản phẩm (lát S2 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): đứng SAU bước xác thực (đã biết chủ shop),
+  // TRƯỚC router — Packing vượt ngân sách thì chính nó chờ / nhận "bận". Tắt mặc định (PACKING_GATE_MODE).
+  app.use("/api/pack-videos", packVideoGateway, createProductGate("packing"), packVideosRouter);
   // 03/12/2026: màn Công nợ (lá finance.debts) đọc + trả nợ NHÀ CUNG CẤP bằng chính các đường sẵn có của kho —
   // supplierDebtGate chỉ mở thêm đúng các đường đó cho người có lá finance.debts, mọi đường kho khác giữ nguyên cổng.
   app.use(

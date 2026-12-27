@@ -35,7 +35,8 @@ import {
 } from "../../config/pack-video";
 import { isPayosConfigured } from "../../integrations/payos/client";
 import { amountMatchesHours, SECONDS_PER_HOUR } from "../../lib/pack-video-hour-pricing";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 import { usedSecondsOf } from "./usage-daily";
 
 export const HOUR_GRANT_KINDS = ["PURCHASE", "GRANT", "ADJUST"] as const;

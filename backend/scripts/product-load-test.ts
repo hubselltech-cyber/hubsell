@@ -26,7 +26,8 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 
-const arg = (name: string, def: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1] ?? def;
+/** Giá trị của `--tên=…`: lấy MỌI THỨ sau dấu "=" đầu tiên (giá trị của --env tự nó có dấu "="). */
+const arg = (name: string, def: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? def;
 const DELAY_MS = Number(arg("delay", "2"));
 const RATES = arg("rates", "0,1,10,50,100").split(",").map(Number);
 const SECS = Number(arg("secs", "20"));
@@ -38,7 +39,7 @@ const EXTRA_ENV = Object.fromEntries(
   arg("env", "")
     .split(",")
     .filter(Boolean)
-    .map((kv) => kv.split("=") as [string, string])
+    .map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)] as [string, string])
 );
 
 /** Log của máy chủ thử nằm ở thư mục tạm của hệ điều hành, không rơi vào cây mã. */
@@ -347,6 +348,10 @@ async function main() {
     const old = await wipeShops();
     if (old) console.log(`(dọn ${old} tài khoản thử còn sót từ lượt trước)`);
     await startBackend();
+    // In lại biến đã truyền + dòng máy chủ tự báo, để một công tắc không tới nơi thì thấy ngay (27/12: --env từng bị cắt nhầm).
+    if (Object.keys(EXTRA_ENV).length) console.log("Biến thêm cho máy chủ thử:", JSON.stringify(EXTRA_ENV));
+    const boot = fs.readFileSync(SERVER_LOG, "utf8").split(/\r?\n/).filter((l) => l.startsWith("[DB] Làn"));
+    for (const l of boot) console.log("  máy chủ thử:", l);
     const hub = await hubsellToken();
     console.log(`Tài khoản Hubsell làm thước: gian nhiều đơn nhất ở máy (${hub.orders} đơn)`);
     // Bỏ màn nào không trả 200 ở máy này, để thước không lẫn lỗi có sẵn.

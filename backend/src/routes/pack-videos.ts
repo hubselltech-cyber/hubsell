@@ -45,13 +45,18 @@ import { Router, type NextFunction, type Response } from "express";
 import { requireAdmin, type AuthRequest } from "../middleware/auth";
 import type { PackVideoRequest } from "../middleware/require-pack-video";
 import { PACK_HOT_RATE, packSessionEnabled, packUploadV2Enabled } from "../config/pack-video";
+import { productBudget } from "../config/products";
 import { createPackRateLimiter, packRateLimitMode } from "../lib/pack-rate-limit";
+import { SERVER_BUSY_CODE } from "../lib/request-ledger";
+import { notePoolTimeout } from "../lib/request-scoreboard";
+import { retryAfterSec } from "../middleware/product-gate";
 import { isPackHotPath } from "../middleware/pack-session";
 import { PACK_SESSION_MAX_CHANNELS, signPackSessionTicket } from "../lib/pack-session-ticket";
 import { NO_PACK_VIDEO_CAPS, isPackVideoPilot, type PackVideoCaps } from "../services/pack-video/access";
 import { ownerEmailOf } from "../services/pack-video/subject";
 import { R2Error } from "../integrations/r2/client";
-import { prisma } from "../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../lib/prisma";
 import { CheckoutError, createPackHoursCheckout } from "../services/gateway-checkout";
 import { parseDateRange } from "../lib/date-range";
 import { PACK_VIDEO_KINDS, parseBeginInput, type PackVideoKind } from "../lib/pack-video-rules";
@@ -93,13 +98,20 @@ const router = Router();
 // ký "ai vượt hạn mức", không chặn. PACK_RATE_LIMIT=on → trả 429 + Retry-After; màn quay coi 429 là "thử lại sau" và
 // chờ đúng số giây máy chủ bảo, video không mất. Đặt TRƯỚC mọi đường để lượt bị chặn không chạm database / R2.
 const hotLimiter = createPackRateLimiter(PACK_HOT_RATE);
+// Hạn tốc thứ hai theo CHỦ SHOP (lát S2, 27/12/2026 — ngân sách ở config/products.ts): mười nhân viên của một shop,
+// mỗi người một sổ đếm riêng, cộng lại không được thành mười lần hạn mức. Cùng chế độ PACK_RATE_LIMIT với sổ trên.
+const ownerLimiter = createPackRateLimiter(productBudget("packing").ownerRate, (line) =>
+  console.warn(line.replace("[PackVideo] gọi dồn:", "[PackVideo] gọi dồn theo chủ shop:"))
+);
 router.use((req: AuthRequest, res: Response, next: NextFunction) => {
   const mode = packRateLimitMode();
   if (mode === "off" || !req.userId || !isPackHotPath(req.method, req.path)) {
     next();
     return;
   }
-  const verdict = hotLimiter.take(req.userId);
+  const byUser = hotLimiter.take(req.userId);
+  const byOwner = req.ownerId ? ownerLimiter.take(req.ownerId) : byUser;
+  const verdict = !byUser.ok ? byUser : byOwner;
   if (verdict.ok || mode === "shadow") {
     next();
     return;
@@ -176,6 +188,14 @@ function handle(fn: (req: AuthRequest, res: Response) => Promise<void>) {
         return;
       }
       // Kho R2 lỗi / quá hạn chờ: báo rõ để web hiện nút thử lại, app giữ tệp và tự thử sau.
+      // Làn kết nối của Packing hết chỗ (P2024 / P2028 — lát S2): Packing đang vượt ngân sách của chính nó. Trả 503 kèm
+      // Retry-After như cổng, để máy quay lùi lại và tự gửi sau; không để thành 500 "lỗi máy chủ".
+      if (notePoolTimeout(err, Date.now(), req.originalUrl || req.url)) {
+        if (res.headersSent) return;
+        res.setHeader("Retry-After", String(retryAfterSec()));
+        res.status(503).json({ error: "Máy chủ đang bận. Tự thử lại sau ít giây.", code: SERVER_BUSY_CODE });
+        return;
+      }
       if (isStorageFailure(err)) {
         console.error("[PackVideo] Kho R2 không phản hồi:", (err as Error).message);
         res.status(503).json({

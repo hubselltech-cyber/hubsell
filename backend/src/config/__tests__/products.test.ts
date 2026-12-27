@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
 
-import { PRODUCTS, TRAFFIC_GROUPS, TRAFFIC_GROUP_NAMES, TRAFFIC_RULES, productOfPath, trafficGroupOf } from "../products";
+import { PRODUCTS, TRAFFIC_GROUPS, TRAFFIC_GROUP_NAMES, TRAFFIC_RULES, productBudget, productOfPath, trafficGroupOf } from "../products";
 
 describe("trafficGroupOf", () => {
   it.each([
@@ -87,3 +87,23 @@ describe("không có mục chết", () => {
     expect(mounts.includes("/api/khong-co-that")).toBe(false);
   });
 });
+
+describe("ngân sách của sản phẩm con (lát S2)", () => {
+  it("Hubsell không khai ngân sách (dùng bể chính + cổng theo shop); mọi sản phẩm con phải khai", () => {
+    expect(PRODUCTS.find((p) => p.key === "hubsell")!.budget).toBeUndefined();
+    expect(() => productBudget("hubsell")).toThrow(/chưa khai ngân sách/);
+    for (const p of PRODUCTS.filter((x) => x.key !== "hubsell")) expect(p.budget, p.key).toBeDefined();
+  });
+
+  it("ngân sách của Packing hợp lý: làn chờ ngắn hơn bể chính, trần chung lớn hơn trần một shop, hạn tốc chủ shop rộng hơn hạn tốc người dùng", () => {
+    const b = productBudget("packing");
+    expect(b.dbPoolEnv).toBe("PACKING_DB_POOL");
+    expect(b.dbPoolTimeoutSec).toBeGreaterThanOrEqual(1);
+    expect(b.dbPoolTimeoutSec).toBeLessThan(30);
+    expect(b.gate.global).toBeGreaterThan(b.gate.perOwner);
+    expect(b.gate.waitMs).toBeLessThanOrEqual(5_000);
+    expect(b.ownerRate.perSec).toBeGreaterThan(5);
+    expect(b.ownerRate.burst).toBeGreaterThan(50);
+  });
+});
+

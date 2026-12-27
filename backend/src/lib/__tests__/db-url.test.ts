@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_LANE_POOL, ingestPoolSize, laneDatabaseUrl, resolveDatabaseUrl, withPoolParams } from "../db-url";
+import { MAX_LANE_POOL, ingestPoolSize, laneDatabaseUrl, productPoolSize, resolveDatabaseUrl, withPoolParams } from "../db-url";
 
 const BASE =
   "postgresql://postgres.abc:p%2Fw%2Ass@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require";
@@ -91,3 +91,25 @@ describe("làn kết nối riêng (lát 1, docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.
     expect(laneDatabaseUrl(3, { DATABASE_URL: "file:./dev.db" })).toBe("file:./dev.db");
   });
 });
+
+// ───────── Làn của sản phẩm (lát S2, docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md) ─────────
+
+describe("làn kết nối của sản phẩm", () => {
+  it("cỡ làn đọc từ biến của sản phẩm; trống / 0 / ngoài khoảng / không nguyên = không tách làn", () => {
+    for (const off of [undefined, "", "0", "-1", "2.5", "abc", String(MAX_LANE_POOL + 1)]) {
+      expect(productPoolSize("PACKING_DB_POOL", { PACKING_DB_POOL: off })).toBe(0);
+    }
+    expect(productPoolSize("PACKING_DB_POOL", { PACKING_DB_POOL: "2" })).toBe(2);
+    // Biến của làn khác không bật làn này.
+    expect(productPoolSize("PACKING_DB_POOL", { INGEST_DB_POOL: "3" })).toBe(0);
+  });
+
+  it("làn sản phẩm đè cả hạn chờ của bể: hết chỗ thì báo sớm", () => {
+    const out = new URL(laneDatabaseUrl(2, { DATABASE_URL: `${BASE}&pool_timeout=30` }, 3)!);
+    expect(out.searchParams.getAll("connection_limit")).toEqual(["2"]);
+    expect(out.searchParams.getAll("pool_timeout")).toEqual(["3"]);
+    // Không truyền hạn chờ thì giữ như bể chính (làn webhook).
+    expect(new URL(laneDatabaseUrl(3, { DATABASE_URL: BASE })!).searchParams.get("pool_timeout")).toBe("30");
+  });
+});
+

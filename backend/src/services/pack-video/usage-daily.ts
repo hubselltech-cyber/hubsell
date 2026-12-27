@@ -17,7 +17,8 @@
 // ============================================================
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 import { addDays, vnDateKey } from "../../lib/pack-video-retention";
 
 export const USAGE_JOB_KEY = "pack-usage-daily";

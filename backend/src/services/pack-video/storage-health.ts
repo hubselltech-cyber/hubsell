@@ -32,7 +32,8 @@ import {
   type PackVideoGate,
 } from "../../config/pack-video";
 import { RETENTION_DAYS, addDays, vnDateKey } from "../../lib/pack-video-retention";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 
 export const STORAGE_JOB_KEY = "pack-storage-health";
 

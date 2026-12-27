@@ -34,7 +34,8 @@ import {
   verifyPackUploadTicket,
   type PackUploadClaims,
 } from "../../lib/pack-upload-ticket";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 import { getHoursBalanceCached, noteUsedSeconds, type HoursBalance } from "./hours";
 import { matchOrderByTrackingCode } from "./order-match";
 import {

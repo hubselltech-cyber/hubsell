@@ -11,7 +11,8 @@
 // ============================================================
 
 import { PRIVACY_VERSION, TERMS_VERSION } from "../../lib/legal";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 import { isPackVideoPilot } from "./access";
 
 export const PACK_VIDEO_CONSENT_SOURCE = "pack_video";

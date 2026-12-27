@@ -19,20 +19,69 @@
 export type ProductKey = "hubsell" | "packing";
 export type TrafficGroup = ProductKey | "core" | "webhook" | "hq";
 
+/**
+ * NGÂN SÁCH của một sản phẩm con (lát S2). Sản phẩm con KHÔNG dùng bể kết nối chính và không được chạy quá các trần này;
+ * vượt thì chính nó chờ hoặc nhận "bận", Hubsell không chờ thay. Mọi con số là MẶC ĐỊNH TỰ CHỌN (bản thiết kế mục 12),
+ * chốt lại bằng bài thử tải (scripts/product-load-test.ts) và chế độ chạy bóng.
+ */
+export interface ProductBudget {
+  /** Biến môi trường đặt cỡ làn kết nối riêng (1–10). Không đặt = sản phẩm dùng chung bể chính như trước. */
+  dbPoolEnv: string;
+  /** Làn riêng hết chỗ thì báo lỗi sau bấy nhiêu giây (bể chính chờ 30 giây — quá lâu cho một sản phẩm đang quá tải). */
+  dbPoolTimeoutSec: number;
+  /** Biến môi trường của cổng sản phẩm: trống = tắt · shadow = chỉ đếm · on = xếp hàng thật. */
+  gateModeEnv: string;
+  gate: {
+    /** Số request của MỘT chủ shop chạy cùng lúc. */
+    perOwner: number;
+    /** Số request của CẢ sản phẩm chạy cùng lúc trong một tiến trình web. */
+    global: number;
+    /** Chờ tối đa bấy lâu rồi trả 503. Ngắn: máy quay giữ video ở máy và tự gửi lại. */
+    waitMs: number;
+    /** Hàng chờ tối đa của một chủ shop. */
+    maxQueue: number;
+  };
+  /** Hạn tốc theo CHỦ SHOP (cộng mọi nhân viên, mọi máy quay): lượt / giây đều đặn và số lượt được dồn. */
+  ownerRate: { perSec: number; burst: number };
+}
+
 export interface ProductDef {
   key: ProductKey;
   /** Tên hiện cho người (thẻ HQ). */
   name: string;
   /** Tiền tố đường dẫn của sản phẩm. Hubsell để trống: mọi đường dẫn không thuộc nhóm nào khác là của Hubsell. */
   prefixes: readonly string[];
+  /** Chỉ sản phẩm con mới có. Hubsell là sản phẩm chính: dùng bể chính và cổng theo shop (config/request-lanes.ts). */
+  budget?: ProductBudget;
 }
 
 /** Sản phẩm đang chạy trên máy chủ này. Hubsell (sản phẩm chính) đứng trước. */
 export const PRODUCTS: readonly ProductDef[] = [
   { key: "hubsell", name: "Hubsell", prefixes: [] },
   // /api/orders/packing là màn quét đóng gói CỦA HUBSELL (cần nối gian), không phải sản phẩm Packing.
-  { key: "packing", name: "Hubsell Packing", prefixes: ["/api/pack-videos"] },
+  {
+    key: "packing",
+    name: "Hubsell Packing",
+    prefixes: ["/api/pack-videos"],
+    budget: {
+      dbPoolEnv: "PACKING_DB_POOL",
+      dbPoolTimeoutSec: 3,
+      gateModeEnv: "PACKING_GATE_MODE",
+      // Đo 27/12/2026 (bản thiết kế mục 16): một request của màn quay tốn 3–4 lượt database; làn 2 kết nối chạy được
+      // khoảng 100 request / giây. 8 lượt cùng lúc = hàng chờ ở bể luôn ngắn (dưới ~100 ms).
+      gate: { perOwner: 4, global: 8, waitMs: 2_000, maxQueue: 20 },
+      // Bốn lần hạn tốc theo người dùng (5 / 50, config/pack-video.ts): một shop có thể có vài bàn đóng cùng quay.
+      ownerRate: { perSec: 20, burst: 200 },
+    },
+  },
 ];
+
+/** Ngân sách của một sản phẩm con; ném nếu sản phẩm không khai (lỗi lập trình, phải lộ ngay lúc khởi động). */
+export function productBudget(key: ProductKey): ProductBudget {
+  const b = PRODUCTS.find((p) => p.key === key)?.budget;
+  if (!b) throw new Error(`Sản phẩm "${key}" chưa khai ngân sách trong config/products.ts`);
+  return b;
+}
 
 /** Thứ tự hiện trên thẻ HQ: sản phẩm chính, sản phẩm con, rồi ba nhóm chung. */
 export const TRAFFIC_GROUPS: readonly TrafficGroup[] = ["hubsell", "packing", "core", "webhook", "hq"];

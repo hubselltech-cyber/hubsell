@@ -40,7 +40,8 @@ import {
   type BeginInput,
   type PackVideoStatus,
 } from "../../lib/pack-video-rules";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 import { canOpenNewVideo, getHoursBalanceCached, noteUsedSeconds, type HoursBalance } from "./hours";
 import { matchOrderByTrackingCode } from "./order-match";
 

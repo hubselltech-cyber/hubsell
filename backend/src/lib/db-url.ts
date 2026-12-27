@@ -93,7 +93,12 @@ export function ingestPoolSize(env: NodeJS.ProcessEnv = process.env): number {
  * ĐÈ con số có sẵn trong chuỗi — DATABASE_URL trên máy chủ có thể đã mang connection_limit của bể chính,
  * giữ nguyên thì làn sẽ to bằng bể chính.
  */
-export function laneDatabaseUrl(limit: number, env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function laneDatabaseUrl(
+  limit: number,
+  env: NodeJS.ProcessEnv = process.env,
+  /** Đè hạn chờ của bể (giây). Bỏ trống = giữ như bể chính. */
+  poolTimeoutSec?: number
+): string | undefined {
   const base = resolveDatabaseUrl(env);
   if (!base) return base;
   let parsed: URL;
@@ -104,5 +109,15 @@ export function laneDatabaseUrl(limit: number, env: NodeJS.ProcessEnv = process.
   }
   if (!/^postgres(ql)?:$/.test(parsed.protocol)) return base;
   parsed.searchParams.set("connection_limit", String(limit));
+  if (poolTimeoutSec !== undefined) parsed.searchParams.set("pool_timeout", String(poolTimeoutSec));
   return parsed.toString();
+}
+
+/**
+ * Cỡ làn kết nối của một SẢN PHẨM theo biến môi trường của nó (lát S2 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md),
+ * ví dụ PACKING_DB_POOL. 0 = không tách làn (sản phẩm dùng bể chính như trước; đường lui = xóa biến).
+ */
+export function productPoolSize(envName: string, env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env[envName]);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_LANE_POOL ? n : 0;
 }

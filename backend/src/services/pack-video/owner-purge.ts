@@ -14,7 +14,8 @@ import type { Prisma } from "@prisma/client";
 import { PACK_VIDEO_JANITOR_BATCH, packVideoAccountPurgeEnabled } from "../../config/pack-video";
 import { getR2Storage, type R2Storage } from "../../integrations/r2/client";
 import { keyBelongsToOwner } from "../../lib/pack-video-key";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 
 export interface OwnerPurgeDeps {
   enabled?: boolean;

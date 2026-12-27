@@ -19,9 +19,10 @@
 // ============================================================
 
 import type { Prisma } from "@prisma/client";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 import type { PackVideoKind } from "../../lib/pack-video-rules";
-import { lookupChannelIds, returnCodeLookupIds } from "../order-lookup";
+import { returnCodeLookupIds } from "../order-lookup";
 
 /** Mã giả của clip QUAY TAY trên web (QUAYTAY… / KHUITAY… + giờ phút giây) — không bao giờ là mã của đơn, khỏi hỏi database. */
 const MANUAL_CLIP_CODE = /^(QUAYTAY|KHUITAY)\d{6}$/;
@@ -47,6 +48,36 @@ const MATCH_SELECT = { id: true, orderCode: true, channelId: true } satisfies Pr
  * Bước 3–4 chỉ chạy khi hai bước đầu không ra dòng nào — tem quét được vẫn tốn đúng số câu như trước.
  * `find` quyết định đọc những cột nào (bước tải lên chỉ cần 3 cột, màn quay cần thêm gian + tình trạng hoàn + món hàng).
  */
+/**
+ * Danh sách gian của một chủ shop, đọc trên LÀN CỦA PACKING và nhớ 60 giây trong tiến trình (lát S2 + S3 của
+ * docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md).
+ *
+ * Vì sao: tài khoản Hubsell Packing không có gian nào nên không thể có đơn để khớp. Trước đây mỗi lần khớp tem và mỗi
+ * lần mở video vẫn hỏi bảng Order rồi bảng Channel (qua services/order-lookup.ts, trên bể chính của Hubsell) — đo
+ * 27/12/2026: 2 trong 7 lượt database của một video rơi vào bể chính. Giờ: không có gian thì trả ngay, không câu nào.
+ * Nhớ 60 giây: tài khoản vừa nối gian đầu tiên thì tối đa một phút sau video mới bắt đầu được khớp ngay lúc quay; lượt
+ * dọn vẫn khớp lại sau (rematchEarly), không video nào bị bỏ sót.
+ */
+const OWNER_CHANNELS_TTL_MS = 60_000;
+const OWNER_CHANNELS_MAX = 50_000;
+const ownerChannels = new Map<string, { ids: string[]; at: number }>();
+
+export async function ownerChannelIds(ownerId: string, now: number = Date.now()): Promise<string[]> {
+  const hit = ownerChannels.get(ownerId);
+  if (hit && now - hit.at < OWNER_CHANNELS_TTL_MS) return hit.ids;
+  const rows = await prisma.channel.findMany({ where: { userId: ownerId }, select: { id: true } });
+  const ids = rows.map((r) => r.id);
+  if (ownerChannels.size >= OWNER_CHANNELS_MAX && !ownerChannels.has(ownerId)) ownerChannels.clear();
+  ownerChannels.set(ownerId, { ids, at: now });
+  return ids;
+}
+
+/** Quên danh sách gian đã nhớ (test, hoặc ngay sau khi một tài khoản nối / gỡ gian). */
+export function forgetOwnerChannels(ownerId?: string): void {
+  if (ownerId) ownerChannels.delete(ownerId);
+  else ownerChannels.clear();
+}
+
 async function exactOne<T>(
   find: (where: Prisma.OrderWhereInput) => Promise<T[]>,
   ownerId: string,
@@ -54,6 +85,10 @@ async function exactOne<T>(
   kind: PackVideoKind
 ): Promise<{ row: T; by: PackMatchedBy } | null> {
   if (MANUAL_CLIP_CODE.test(code)) return null;
+
+  // Không có gian = không có đơn: dừng trước khi chạm bảng Order (tài khoản Hubsell Packing luôn rơi vào đây).
+  const channelIds = await ownerChannelIds(ownerId);
+  if (channelIds.length === 0) return null;
 
   const outbound = await find({ channel: { userId: ownerId }, trackingCode: code });
   if (outbound.length > 1) return null;
@@ -65,8 +100,6 @@ async function exactOne<T>(
     if (inbound.length === 1) return { row: inbound[0], by: "RETURN_TRACKING" };
   }
 
-  const channelIds = await lookupChannelIds(ownerId, null);
-  if (channelIds.length === 0) return null;
   const byOrderCode = await find({ channelId: { in: channelIds }, orderCode: code });
   if (byOrderCode.length > 1) return null;
   if (byOrderCode.length === 1) return { row: byOrderCode[0], by: "ORDER_CODE" };

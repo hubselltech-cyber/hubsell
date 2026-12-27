@@ -42,7 +42,8 @@ import {
   type RetentionOrder,
   type RetentionVideo,
 } from "../../lib/pack-video-retention";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 import { complaintDueOf } from "../../lib/return-complaint-due";
 import { matchOrderByTrackingCode, matchOrdersByTrackingCodes } from "./order-match";
 

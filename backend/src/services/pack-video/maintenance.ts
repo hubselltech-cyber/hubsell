@@ -6,7 +6,8 @@
 // ============================================================
 
 import { Prisma } from "@prisma/client";
-import { prisma } from "../../lib/prisma";
+// Làn kết nối riêng của Packing (lib/prisma.ts, lát S2) — KHÔNG nhập bể chính ở tệp này.
+import { prismaPacking as prisma } from "../../lib/prisma";
 
 /** Tạo sẵn mảnh tới `monthsAhead` tháng sau (gọi lại nhiều lần không sao). Trả số mảnh mới. */
 export async function ensurePackVideoPartitions(monthsAhead = 3): Promise<number> {

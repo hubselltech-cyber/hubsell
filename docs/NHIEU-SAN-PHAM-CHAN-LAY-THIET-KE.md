@@ -1,6 +1,6 @@
 # Nhiều sản phẩm trên một nền — chặn lây giữa các sản phẩm (bản thiết kế)
 
-> 27/12/2026 ~15:00 viết thiết kế. Anh duyệt thứ tự cùng ngày ("Duyệt, làm S0"). **S0 đã chạy 15:10 27/12 (mục 16): bài kiểm ĐỎ đúng như dự đoán. S1–S8 chưa làm.** Anh Trung: "Trước khi làm lát 2 mình cần tối ưu ngay từ đầu để tránh làm sập app
+> 27/12/2026 ~15:00 viết thiết kế. Anh duyệt thứ tự cùng ngày ("Duyệt, làm S0"). **S0 đã chạy 15:10 27/12 (mục 16): bài kiểm ĐỎ đúng như dự đoán.** Anh 15:30 27/12: "Em tự làm tới thẳng S8 nhé. anh sẽ quay lại kiểm tra sau" → các lát sau làm ở máy, KHÔNG đẩy, không đặt biến Render; nhật ký từng lát từ mục 17. **Mọi công tắc mới mặc định TẮT.** Anh Trung: "Trước khi làm lát 2 mình cần tối ưu ngay từ đầu để tránh làm sập app
 > Hubsell sau này, sau này mình còn ra nhiều sản phẩm khác dạng như này nối vào Hubsell nữa nên cần em phải đưa ra một phương án tổng quát và chi
 > tiết, phòng tránh từ xa."
 >
@@ -406,3 +406,65 @@ trường hợp nhiều request Hubsell nặng chạy cùng lúc; bộ nhớ má
 
 **Nghiệm thu S2 bằng đúng bài này:** bật làn riêng cho Packing rồi chạy lại. Đạt khi ở mọi mức dội, Hubsell p95 không quá ba lần lúc rảnh và không
 có lỗi; Packing vượt ngân sách thì nhận "bận" nhanh thay vì chờ hàng chục giây.
+
+## 17. Đã làm: S1 — nhãn nhóm lưu lượng + bảng điểm theo sản phẩm (27/12/2026 ~15:20–15:32; commit ở máy `e5163c18`, CHƯA đẩy)
+
+- `backend/src/config/products.ts`: danh mục sản phẩm và năm nhóm lưu lượng — `hubsell`, `packing`, `core` (đăng nhập, gói, thông báo, nhân viên,
+  hỗ trợ, trang công khai, `/health`), `webhook`, `hq`. Nhãn suy từ đường dẫn, khớp tiền tố dài nhất. `/api/orders/packing` (màn quét đóng gói của
+  Hubsell) là `hubsell`, không phải sản phẩm Packing.
+- Bộ đếm thứ hai trong `lib/request-scoreboard.ts`, theo (giờ, nhóm): yêu cầu, chậm từ 5 giây, lỗi 5xx, bị báo bận (503 + 429), lỗi hết kết nối,
+  tổng thời gian chạy. Bộ đếm tổng và đích nghiệm thu cũ giữ nguyên.
+- Bảng mới `request_group_hourly_stats` (migration `20261227153000_request_group_hourly_stats`, bật RLS, bảng rỗng, không đụng bảng nào đang có).
+  Web ghi mỗi phút, nối sau lượt ghi của bảng tổng nên vẫn chỉ giữ một kết nối. **Render tự chạy migration khi deploy.**
+- `GET /api/admin/health/scoreboard` trả thêm `byGroup`; thẻ "Bảng điểm tốc độ" ở HQ Sức khỏe có thêm bảng "Theo sản phẩm" (Hôm nay / 7 ngày):
+  phần yêu cầu, phần thời gian chạy, chậm, bị báo bận, lỗi máy chủ, lỗi hết kết nối.
+- Đã kiểm: 87 / 87 test ở bốn tệp liên quan; gọi thật trên máy chủ ở máy, sau một phút bảng có đúng năm nhóm; thẻ soi ở 1366 / 390 / 320 + nền tối,
+  không ô nào bị cắt (màn hẹp bảng cuộn trong khung, cột Nhóm ghim).
+- **Khác bản thiết kế:** chưa có "số giây database theo sản phẩm". Cột hiện có là thời gian CHẠY của request (gồm cả chờ). Đo thời gian database
+  riêng cần bọc mọi câu lệnh, để sau; với Packing, làn riêng ở S2 đã cho một trần cứng thay cho thước này.
+- **Chưa:** request của tài khoản Packing vào đường lõi (`/auth/me`…) vẫn đếm là `core`, không tách theo sản phẩm của tài khoản.
+
+## 18. Đã làm: S2 — làn kết nối + cổng của Packing (27/12/2026 ~15:32–15:50; CHƯA đẩy, hai công tắc mặc định TẮT)
+
+**Mã:**
+
+- Ngân sách của Packing khai trong `config/products.ts` (`budget`): làn `PACKING_DB_POOL` chờ 3 giây; cổng `PACKING_GATE_MODE` với 4 lượt cùng lúc
+  mỗi chủ shop, 8 lượt cả sản phẩm, chờ tối đa 2 giây, hàng chờ 20; hạn tốc theo chủ shop 20 lượt / giây, dồn 200.
+- `lib/prisma.ts`: `prismaPacking`, một `PrismaClient` riêng khi đặt `PACKING_DB_POOL` (1–10); không đặt thì chính là bể chính như trước.
+  12 tệp trong `services/pack-video/` và `routes/pack-videos.ts` nhập `prismaPacking`. Hai tệp cố ý ở lại bể chính vì phần lõi gọi vào:
+  `subject.ts` (`userFeatures` chạy trong `/api/auth/*`) và `hours-payment.ts` (giao dịch thanh toán). Có test rào
+  (`services/pack-video/__tests__/lane-fence.test.ts`): tệp mới của Packing mà nhập bể chính là đỏ.
+- `middleware/product-gate.ts`: cổng sản phẩm, dùng lại máy của cổng theo shop, mỗi sản phẩm một cổng riêng. Đứng sau bước xác thực của Packing,
+  trước router. Từ chối = 503 `SERVER_BUSY` kèm `Retry-After` 2–5 giây ngẫu nhiên. Chế độ: trống / `shadow` / `on`.
+- `routes/pack-videos.ts`: thêm sổ hạn tốc theo CHỦ SHOP cạnh sổ theo người dùng (cùng công tắc `PACK_RATE_LIMIT`, mặc định chạy bóng); làn Packing
+  hết chỗ (`P2024` / `P2028`) trả 503 kèm `Retry-After` thay vì 500.
+- **Vá chỗ rò tìm ra khi đo:** bước khớp đơn gọi `lookupChannelIds` của Hubsell trên bể chính, và tài khoản không có gian vẫn hỏi bảng Order.
+  Nay `ownerChannelIds` đọc trên làn Packing, nhớ 60 giây; không có gian thì trả ngay, không câu nào. Đây là một phần của S3 làm sớm.
+
+**Số lượt database của một video** (đo lại sau khi vá): khớp tem 3 → **1**; khớp tem + mở video có vé phiên 7 → **3,2**; không vé 9 → **5**.
+
+**Bài thử tải, bật `PACKING_DB_POOL=2` + `PACKING_GATE_MODE=on`** (cùng điều kiện với mục 16):
+
+| Packing, video / giây | Database, lượt / giây | Hubsell p95 | Hubsell tệ nhất | Packing mở video p95 | Packing bị báo bận |
+|---|---|---|---|---|---|
+| 0 | 19 | 137 ms | 146 ms | — | — |
+| 50 | 182 | 57 ms | 78 ms | 31 ms | 0 / 999 |
+| 100 | 326 | 53 ms | 75 ms | 33 ms | 0 / 1.999 |
+| 150 | 430 | 55 ms | 59 ms | 1.382 ms | 0 / 2.999 |
+| 200 | 429 | 60 ms | 62 ms | 1.609 ms | 1.013 / 3.999 |
+| 300 | 428 | 53 ms | 56 ms | 1.486 ms | 3.168 / 6.000 |
+
+Trước S2, ở 300 video mỗi giây Hubsell p95 là 18,6 giây. **Bài kiểm XANH.** Làn 2 kết nối chạy được khoảng 410 lượt mỗi giây, tức khoảng 130 video
+mỗi giây ở độ trễ giả lập này; quá mức đó Packing nhận "bận" sau 1,4–1,6 giây, Hubsell không biết gì.
+
+**Công tắc TẮT hết** (đúng trạng thái sẽ lên production cho tới khi anh đặt biến): 150 video / giây → Hubsell p95 58 ms; 300 → 142 ms, tệ nhất
+254 ms, database 927 lượt / giây trên trần ~1.030. Tức riêng việc vá chỗ rò đã đẩy điểm gãy từ ~130 lên ~330 video mỗi giây, nhưng điểm gãy vẫn
+còn: phải có làn.
+
+**Đã kiểm:** cổng sản phẩm qua HTTP thật 12 / 12; rào làn 3 / 3; làn trên database ở máy 3 / 3 (Packing kín làn thì câu của Hubsell dưới 0,5 giây
+và Packing báo hết kết nối sau ~3 giây; Hubsell kín bể chính thì Packing vẫn chạy); toàn bộ test của Packing 159 / 159; `tsc` sạch.
+
+**Chưa:** chưa chạy trên production; trên Render phải đặt `PACKING_DB_POOL=2` rồi mới tới `PACKING_GATE_MODE=shadow` (em không tự đặt). Ngân sách kết
+nối sau khi bật: 19, lúc deploy 38 trên trần bộ gộp 40 (mục 7). Lượt dọn ở worker vẫn dùng bể của worker. Máy quay (web, app) xử lý 503 thế nào em
+chưa rà — việc của S3. `returnCodeLookupIds` (chỉ chạy khi quay khui mà ba bước khớp đầu trượt, tài khoản CÓ gian) vẫn ở bể chính.
+
