@@ -489,7 +489,7 @@ model Channel {
   pendingIncomeSyncedAt DateTime?
   /// Shopee (27/12/2026): Σ tiền dự kiến của đơn COD đang trên đường mà sàn CHƯA thu — phần pendingIncome của
   /// Shopee không gồm. Tính lúc đồng bộ pendingIncome (services/order-ledger.ts ledgerCodInTransit), cùng mốc
-  /// pendingIncomeSyncedAt. Lát 1: chỉ lưu (tính bóng), giao diện chưa đọc. null = chưa tính.
+  /// pendingIncomeSyncedAt. GET /cash-flow chỉ cộng vào ô khi SHOPEE_COD_TRANSIT=show (mặc định chạy bóng). null = chưa tính.
   codInTransit          Decimal?  @db.Decimal(14, 2)
   codInTransitCount     Int?
   /// Ví TikTok (23/10/2026): "số đầu sổ" = số Seller Center chủ shop nhập khi

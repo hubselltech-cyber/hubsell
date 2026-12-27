@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Money } from "@/components/ui/money";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { HintIcon } from "@/components/finance/hint-icon";
 import {
   ApiError,
@@ -34,6 +35,7 @@ import {
   type CashFlowRow,
   type ChannelName,
 } from "@/lib/api";
+import { hasCodAmount, hasCodPart, pendingCellTitle, pendingColumnTip } from "@/lib/cash-flow-pending";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import { cn } from "@/lib/utils";
 
@@ -247,7 +249,8 @@ export function CashFlowTable() {
   const COLS: { label: string; tip: string }[] = [
     {
       label: "Tiền đang giao",
-      tip: "Tiền sàn sẽ trả nhưng chưa trả: đơn đang giao + đơn đã giao chờ sàn cộng tiền + đơn đang xử lý hoàn, đã trừ phí sàn. Shopee và TikTok đọc thẳng từ sàn; Lazada không có số này nên cộng từ đơn trong app.",
+      // Bảng có gian Shopee được cộng đơn trả tiền khi nhận hàng đang giao (27/12/2026) → thêm một câu nói rõ.
+      tip: pendingColumnTip(rows.some(hasCodPart)),
     },
     {
       label: "Số dư Ví sàn",
@@ -259,7 +262,7 @@ export function CashFlowTable() {
     },
     {
       label: "Tổng doanh thu dự kiến",
-      tip: "Chưa thanh toán + Ví sàn = tổng số tiền sắp về tay anh/chị. Tiền đã về ngân hàng không tính nữa vì đã cầm chắc rồi.",
+      tip: "Tiền đang giao + Ví sàn = tổng số tiền sắp về tay anh/chị. Tiền đã về ngân hàng không tính nữa vì đã cầm chắc rồi.",
     },
   ];
 
@@ -392,14 +395,27 @@ export function CashFlowTable() {
                           >
                             —
                           </span>
+                        ) : hasCodAmount(r) ? (
+                          // Gian Shopee có đơn trả tiền khi nhận hàng đang giao (27/12/2026): ô hiện TỔNG, số có
+                          // gạch chấm; trỏ / bấm vào hiện hộp tách số Shopee báo + phần cộng thêm, để chủ shop
+                          // vẫn so được với Seller Center (lib/cash-flow-pending.ts).
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  className="cursor-help underline decoration-amber-500/60 decoration-dotted underline-offset-4"
+                                />
+                              }
+                            >
+                              <Cash value={r.pendingIncome} />
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-[min(26rem,calc(100vw-2rem))] whitespace-pre-line text-left text-xs leading-relaxed">
+                              {pendingCellTitle(r, syncedLabel(r.pendingIncomeSyncedAt))}
+                            </TooltipContent>
+                          </Tooltip>
                         ) : (
-                          <span
-                            title={
-                              r.pendingIncomeSource === "ORDERS"
-                                ? "Lazada không có số này từ sàn — cộng từ đơn đã giao vận chuyển trong app"
-                                : syncedLabel(r.pendingIncomeSyncedAt) || undefined
-                            }
-                          >
+                          <span title={pendingCellTitle(r, syncedLabel(r.pendingIncomeSyncedAt))}>
                             <Cash value={r.pendingIncome} />
                           </span>
                         )}
