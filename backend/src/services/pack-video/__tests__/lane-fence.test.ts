@@ -15,6 +15,7 @@ const SRC = path.resolve(__dirname, "../../..");
 /** Tệp của Packing được dùng bể chính, kèm lý do. */
 const ON_MAIN_POOL: Record<string, string> = {
   "services/pack-video/subject.ts": "userFeatures chạy trong /api/auth/* của mọi tài khoản (lõi)",
+  "services/pack-video/consent.ts": "ownerPackVideoConsented được userFeatures gọi trong /api/auth/* của mọi tài khoản (lõi)",
   "services/pack-video/hours-payment.ts": "ghi tiền trong giao dịch thanh toán của lõi (webhook payOS, services/gateway-checkout.ts)",
 };
 
@@ -50,5 +51,18 @@ describe("rào làn kết nối của Packing", () => {
 
   it("có đủ tệp để rào có nghĩa", () => {
     expect(productFiles().filter((f) => importLine(f)).length).toBeGreaterThanOrEqual(10);
+  });
+
+  // Lây NGƯỢC chiều: phần lõi (/api/auth/*) gọi vào mã của Packing. Mọi tệp của Packing mà subject.ts nhập để chạm
+  // database phải nằm trên bể chính, nếu không Packing quá tải sẽ làm chậm đăng nhập của mọi tài khoản Hubsell.
+  it("mã của Packing mà phần lõi gọi vào (qua subject.ts) không được chạy trên làn của Packing", () => {
+    const subject = fs.readFileSync(path.join(SRC, "services/pack-video/subject.ts"), "utf8");
+    const imported = [...subject.matchAll(/from "\.\/([a-z0-9-]+)"/g)].map((m) => `services/pack-video/${m[1]}.ts`);
+    expect(imported.length).toBeGreaterThan(0);
+    const onLane = imported.filter((rel) => {
+      const line = importLine(rel);
+      return line !== null && /\bprismaPacking\b/.test(line);
+    });
+    expect(onLane, "các tệp này chạm database trên làn Packing nhưng lại được /api/auth/* gọi").toEqual([]);
   });
 });

@@ -36,6 +36,7 @@ const ALLOWED_LET: Record<string, string> = {
   sweepRunning: "cờ chống chạy chồng một lượt quét dòng mồ côi trong tiến trình",
   workerId: "định danh tiến trình để thuê làn (hostname:pid:random)",
   sweepTimer: "tay cầm timer",
+  soonTimer: "tay cầm timer của lượt dọn video chạy lại sớm khi còn việc (pack-video-janitor, lát S7) — mất khi khởi động lại thì lượt 6 giờ / lượt đầu sau 10 phút vẫn chạy",
   requestSweepTimer: "tay cầm timer",
   cadence: "cấu hình nhịp đọc từ env lúc bật",
   adsIntervalHours: "cấu hình nhịp đọc từ env lúc bật",

@@ -108,6 +108,8 @@ async function startBackend(): Promise<void> {
       DIRECT_URL: proxied.toString(),
       // Bài này đo bể kết nối: tắt mọi van khác để không lẫn. Lát S2 bật lại từng cái qua --env.
       PACK_RATE_LIMIT: "off",
+      // Bài này tạo vài chục tài khoản Packing giả từ 127.0.0.1: tắt hạn tốc đăng ký theo địa chỉ mạng (lát S5).
+      PACKING_SIGNUPS_PER_IP_HOUR: "0",
       REQUEST_GATE_MODE: "",
       INGEST_DB_POOL: "",
       ...EXTRA_ENV,

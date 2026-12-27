@@ -28,6 +28,7 @@ import {
   NOT_PACKING_OWNER,
   notePackingSignup,
   packingSignupCap,
+  packingSignupsPerIpHour,
   packingSignupsToday,
   takePackingSignupSlot,
 } from "../account";
@@ -243,6 +244,12 @@ describe("Hubsell Packing — trần đăng ký mỗi ngày", () => {
     expect(takePackingSignupSlot("203.0.113.8", t0 + 100)).toBe(true);
     expect(takePackingSignupSlot("203.0.113.7", t0 + 3_600_001)).toBe(true);
     for (let i = 0; i < 20; i++) expect(takePackingSignupSlot(null, t0)).toBe(true);
+    forgetPackingSignupIps();
+    // Hạn mức chỉnh được bằng biến môi trường; 0 = tắt hẳn (bài thử tải ở máy, buổi hướng dẫn đông người chung mạng).
+    expect(packingSignupsPerIpHour({})).toBe(PACKING_SIGNUPS_PER_IP_HOUR);
+    expect(packingSignupsPerIpHour({ PACKING_SIGNUPS_PER_IP_HOUR: "50" })).toBe(50);
+    expect(packingSignupsPerIpHour({ PACKING_SIGNUPS_PER_IP_HOUR: "abc" })).toBe(PACKING_SIGNUPS_PER_IP_HOUR);
+    for (let i = 0; i < 30; i++) expect(takePackingSignupSlot("203.0.113.9", t0, 0)).toBe(true);
     forgetPackingSignupIps();
   });
 });

@@ -618,3 +618,76 @@ phát hành lại app, và không phụ thuộc việc tạo tên miền trướ
 `features.apiBase` — phải OTA bản này trước ngày tách thì công tắc mới có tác dụng với app; đường tải tệp nhị phân của app (`binaryFetch`) không đổi
 vì không phục vụ Packing.
 
+## 25. Kiểm cuối S1 → S8 và việc chờ anh (16:46 27/12/2026; mọi thứ ở máy, CHƯA đẩy, app CHƯA OTA)
+
+**Commit trên `master` ở máy:** S0 `c8eed0a4` · S1 `e5163c18` · S2 `34084fe7` · S3 `d47751b7` · S4 + S5 + S6 `4ec0780c` · S7 `26ff3b11` · S8 `589eca47`,
+và một commit sửa sau lượt kiểm cuối (dưới đây).
+
+**Hai lỗi của chính các lát này, tìm ra ở lượt rà cuối và đã sửa:**
+
+1. **Lây ngược chiều (S2).** Hàm kiểm "chủ shop đã đồng ý quay video chưa" (`consent.ts`) bị em đưa sang làn của Packing, trong khi `/api/auth/me`
+   của MỌI tài khoản Hubsell cũng gọi nó. Bật làn mà chưa bật cổng thì Packing quá tải sẽ làm đăng nhập của Hubsell chờ tới 3 giây. Đã đưa về bể
+   chính, và thêm một ca vào test rào: mã của Packing mà phần lõi gọi vào (qua `subject.ts`) không được nằm trên làn Packing.
+2. **Hạn tốc đăng ký chặn chính bài thử tải (S5).** 5 tài khoản mỗi giờ từ một địa chỉ mạng làm bộ thử tải (tạo 20 tài khoản giả từ máy này) dừng
+   im lặng. Hạn mức nay chỉnh được bằng biến `PACKING_SIGNUPS_PER_IP_HOUR` (0 = tắt), bộ thử tải tự đặt 0 cho máy chủ thử.
+
+**Bài thử tải cuối** (cùng điều kiện mục 16; ba lượt, mỗi mức 20 giây):
+
+| Cấu hình | Packing, video / giây | Hubsell p95 | Hubsell tệ nhất | Packing mở video p95 | Packing bị báo bận |
+|---|---|---|---|---|---|
+| Tắt hết công tắc | 150 | 58 ms | 130 ms | 15 ms | 0 / 2.248 |
+| Tắt hết công tắc | 300 | 142 ms | 254 ms | 77 ms | 0 / 4.497 |
+| Bật làn 2, CHƯA bật cổng | 150 | 54 ms | 61 ms | 3.967 ms | 75 / 2.998 |
+| Bật làn 2, CHƯA bật cổng | 300 | 79 ms | 1.623 ms | 5.385 ms | 5.105 / 5.999 |
+| Bật làn 2 + cổng | 100 | 54 ms | 61 ms | 119 ms | 0 / 1.999 |
+| Bật làn 2 + cổng | 200 | 57 ms | 63 ms | 1.664 ms | 968 / 3.998 |
+| Bật làn 2 + cổng | 300 | 57 ms | 95 ms | 1.777 ms | 3.278 / 5.998 |
+
+Cả ba cấu hình đều XANH (trước các lát này: Hubsell p95 18,6 giây ở 300 video mỗi giây). Đọc: làn giữ cho Hubsell không chờ kết nối; cổng thêm hai
+thứ — Packing nhận "bận" sau dưới 2 giây thay vì 4–5 giây, và tiến trình không phải ôm vài nghìn request đang chờ (lượt không cổng có một mẫu Hubsell
+1,6 giây). Tắt hết công tắc mà vẫn xanh là nhờ một video nay chỉ tốn 3,2 lượt database; điểm gãy vẫn còn, chỉ xa hơn (ước ~330 video mỗi giây).
+
+**Toàn bộ test:**
+
+- Máy chủ (vitest, 16:26–16:37): 4.757 qua, 13 đỏ ở 8 tệp. Hai tệp đỏ do các lát này và đã sửa, chạy lại đạt: `pack-videos-http-db` (3 ca, so khớp
+  tuyệt đối khối `features` nay có thêm `products`) và `no-module-state` (1 ca, tay cầm hẹn giờ mới của lượt dọn). Sáu tệp còn lại không thuộc phần
+  các lát này đụng tới: năm tệp đỏ sẵn trên database ở máy (`ads-rows-ledger-db`, `channel-delete-db`, `order-ledger-db`, `realized-pnl-ledger-db`,
+  `label-template-http-db`) và `plan-overage` (đỏ từ hôm nay do ngày cố định trong test, mục 20).
+- Sau các sửa cuối, chạy lại riêng các nhóm liên quan (Packing, middleware, công tắc, quyền dùng, worker): đạt hết. **Chưa chạy lại toàn bộ lần nữa
+  sau hai sửa cuối.**
+- App 404 / 404 · bộ quay phía web + hàm chọn địa chỉ 71 / 71 · `npm run build` của web: qua · `tsc` sạch ở máy chủ, web, app.
+
+**Bốn migration mới** (Render tự chạy khi deploy; đều là bảng mới rỗng, một cột có mặc định trên bảng nhỏ, một chỉ mục một phần trên bảng còn nhỏ):
+`20261227153000_request_group_hourly_stats` · `20261227160000_request_hourly_unhandled_rejections` · `20261227163000_platform_switches` ·
+`20261227170000_pack_videos_pending_idx`.
+
+**Đổi hành vi NGAY khi lên production, không cần bật gì** (anh cần biết trước khi đẩy):
+
+- Hai lưới chống sập bật mặc định: handler `async` ném lỗi thì khách nhận 500 thay vì web thoát; lỗi không ai bắt thì ghi log + đếm thay vì web và
+  worker thoát. Tắt: `ASYNC_ERROR_NET=off`, `UNHANDLED_REJECTION_EXIT=1`.
+- Tài khoản không có gian không còn hỏi bảng đơn khi khớp tem (nhớ danh sách gian 60 giây: tài khoản vừa nối gian đầu tiên thì tối đa một phút sau
+  video mới bắt đầu khớp ngay lúc quay).
+- Đăng ký Packing: tối đa 5 tài khoản mỗi giờ từ một địa chỉ mạng; tối đa 200 thư chào Packing mỗi ngày.
+- Lượt dọn video: đổi bản luật giữ gỡ hạn theo lô; còn việc thì chạy lại sau 10 phút.
+- `/api/auth/*` trả thêm `features.products`; thẻ HQ Sức khỏe có bảng "Theo sản phẩm".
+- Web và app của tài khoản Packing bớt gọi định kỳ (app cần OTA mới có).
+
+**Chờ anh, theo thứ tự em đề nghị:**
+
+1. Kiểm rồi gọi đẩy (sau 23:00). `master` ở máy mang cả lát 1 của Packing và các lát S này; trước khi đẩy vẫn phải đếm video khui không khớp đơn đã
+   quá 40 ngày (lát 1A).
+2. Sau khi lên: xem thẻ "Theo sản phẩm" một ngày để có số nền.
+3. Đặt `PACKING_DB_POOL=2` trên web Render (một lần khởi động lại; lúc deploy cần 38 trên trần bộ gộp 40). Em không tự đặt.
+4. Bật cổng chạy bóng bằng bảng công tắc, không khởi động lại: `PACKING_GATE_MODE` = `shadow`, đọc dòng "[Cổng packing bóng]" vài ngày rồi mới `on`.
+5. Thử `PACKING_STATEMENT_TIMEOUT_MS=5000` trên production xem có qua bộ gộp Supabase không (chưa kiểm).
+6. Chốt luật "Hubsell hết hạn thì tài khoản về chỉ Packing" (`HUBSELL_EXPIRED_KEEPS_PACKING`, đang tắt).
+7. Chốt nấc mở bán: đặt `PACKING_SIGNUP_PER_DAY` = 20 trước khi bật trang landing.
+8. OTA app (lát 1E, logo, S3, S8) — trước ngày tách tiến trình thì app mới biết đọc địa chỉ API do máy chủ báo.
+9. Hạ tầng ngoài mã: khóa R2 cho worker (nếu muốn chuyển việc xóa dữ liệu tài khoản sang worker); luật vòng đời trên thùng R2 cho lượt tải nhiều
+   phần bỏ dở.
+10. Sau đó: lát 2 của Packing.
+
+**Chưa làm so với bản thiết kế** (gom lại): số giây database theo sản phẩm; ô "để lại email" khi hết chỗ đăng ký; nút đổi công tắc trên HQ; giờ tặng
+chỉ cấp sau khi xác nhận email, trần phiên quay cùng lúc, trần dung lượng cho tài khoản chưa trả tiền; thống kê kho cộng dồn; dựng thử một dịch vụ
+`APP_SURFACE=packing` thật; mọi thứ trên production.
+

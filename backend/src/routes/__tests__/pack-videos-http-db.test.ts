@@ -17,6 +17,9 @@ import { prisma } from "../../lib/prisma";
 import { signToken } from "../../middleware/auth";
 import { attachPackingSignup } from "../../services/packing/account";
 
+/** Tài khoản Hubsell còn hạn dùng được cả hai sản phẩm (services/entitlements.ts, lát S6). */
+const BOTH_PRODUCTS = { hubsell: "active", packing: "active" };
+
 const dbReady: boolean = await (async () => {
   try {
     await prisma.$queryRaw`SELECT 1 FROM "pack_videos" LIMIT 1`;
@@ -141,21 +144,23 @@ describe.skipIf(!dbReady)("Video đóng hàng — cổng ở tầng HTTP", () =>
       packVideo: isR2Configured() ? "consent" : "locked",
       packVideoCaps: NONE,
       packingOnly: false,
+      // Quyền dùng từng sản phẩm (services/entitlements.ts, lát S6 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md).
+      products: { hubsell: "active", packing: "active" },
     });
     if (!pilotId) return ctx.skip();
     const open = isR2Configured();
     const feat = async (id: string) =>
       ((await call(id, "GET", "/api/auth/me")).body?.user as { features?: unknown }).features;
-    expect(await feat(staffNoVideoId)).toEqual({ packVideo: "locked", packVideoCaps: NONE, packingOnly: false });
+    expect(await feat(staffNoVideoId)).toEqual({ packVideo: "locked", packVideoCaps: NONE, packingOnly: false, products: BOTH_PRODUCTS });
     expect(await feat(staffId)).toEqual(
       open
-        ? { packVideo: "open", packVideoCaps: { pack: true, unbox: true, manage: false }, packingOnly: false }
-        : { packVideo: "locked", packVideoCaps: NONE, packingOnly: false }
+        ? { packVideo: "open", packVideoCaps: { pack: true, unbox: true, manage: false }, packingOnly: false, products: BOTH_PRODUCTS }
+        : { packVideo: "locked", packVideoCaps: NONE, packingOnly: false, products: BOTH_PRODUCTS }
     );
     expect(await feat(staffReturnsId)).toEqual(
       open
-        ? { packVideo: "open", packVideoCaps: { pack: false, unbox: true, manage: false }, packingOnly: false }
-        : { packVideo: "locked", packVideoCaps: NONE, packingOnly: false }
+        ? { packVideo: "open", packVideoCaps: { pack: false, unbox: true, manage: false }, packingOnly: false, products: BOTH_PRODUCTS }
+        : { packVideo: "locked", packVideoCaps: NONE, packingOnly: false, products: BOTH_PRODUCTS }
     );
   });
 
@@ -177,6 +182,7 @@ describe.skipIf(!dbReady)("Video đóng hàng — cổng ở tầng HTTP", () =>
       packVideo: "open",
       packVideoCaps: { pack: true, unbox: true, manage: true },
       packingOnly: false, // tài khoản Hubsell thường — cờ Hubsell Packing (26/12/2026) tắt
+      products: BOTH_PRODUCTS,
     });
     const hours = await call(normalId, "GET", "/api/pack-videos/hours");
     expect(hours.status).toBe(200);
@@ -312,6 +318,8 @@ describe.skipIf(!dbReady)("Video đóng hàng — cổng ở tầng HTTP", () =>
         packVideo: "open",
         packVideoCaps: { pack: true, unbox: false, manage: false },
         packingOnly: true,
+        // Quyền dùng từng sản phẩm (services/entitlements.ts, lát S6 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md).
+        products: { hubsell: "none", packing: "active" },
       });
       const list = await call(packerId, "GET", "/api/pack-videos");
       expect(list.status).toBe(200);

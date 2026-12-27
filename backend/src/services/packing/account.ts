@@ -168,19 +168,30 @@ export async function assertPackingSignupOpen(opts: { env?: NodeJS.ProcessEnv; n
 
 /** MẶC ĐỊNH TỰ CHỌN: một cửa hàng thật tạo một, hai tài khoản; năm lượt mỗi giờ từ một địa chỉ là dư cho người thật. */
 export const PACKING_SIGNUPS_PER_IP_HOUR = 5;
+
+/**
+ * Hạn mức đang áp: biến môi trường PACKING_SIGNUPS_PER_IP_HOUR đè mặc định (0 = tắt hạn tốc theo địa chỉ). Cần khi nhiều
+ * người thật dùng chung một địa chỉ mạng (hội chợ, buổi hướng dẫn) và cho bài thử tải ở máy (scripts/product-load-test.ts
+ * tạo vài chục tài khoản giả từ 127.0.0.1).
+ */
+export function packingSignupsPerIpHour(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.PACKING_SIGNUPS_PER_IP_HOUR ?? "").trim();
+  const n = Number(raw);
+  return raw !== "" && Number.isInteger(n) && n >= 0 ? n : PACKING_SIGNUPS_PER_IP_HOUR;
+}
 const IP_WINDOW_MS = 3_600_000;
 const ipSignups = new Map<string, { count: number; resetAt: number }>();
 
 /** Một lượt tạo tài khoản Packing từ địa chỉ này. false = đã quá hạn mức trong giờ. Không biết địa chỉ thì cho qua. */
-export function takePackingSignupSlot(ip: string | null, now: number = Date.now()): boolean {
-  if (!ip) return true;
+export function takePackingSignupSlot(ip: string | null, now: number = Date.now(), limit: number = packingSignupsPerIpHour()): boolean {
+  if (!ip || limit === 0) return true;
   const hit = ipSignups.get(ip);
   if (!hit || now > hit.resetAt) {
     if (ipSignups.size > 50_000) ipSignups.clear();
     ipSignups.set(ip, { count: 1, resetAt: now + IP_WINDOW_MS });
     return true;
   }
-  if (hit.count >= PACKING_SIGNUPS_PER_IP_HOUR) return false;
+  if (hit.count >= limit) return false;
   hit.count += 1;
   return true;
 }
