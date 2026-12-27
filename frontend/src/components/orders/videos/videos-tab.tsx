@@ -94,15 +94,18 @@ export function VideosTab() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  // Tài khoản Hubsell Packing TÌM THEO MÃ → tìm cả video đóng lẫn video khui: không có đơn hàng thì mã vận đơn là chỗ duy
+  // nhất hai video của cùng một kiện gặp nhau (anh Trung 27/12/2026). Không tìm thì vẫn xem từng loại theo công tắc.
+  const acrossKinds = packingOnly && Boolean(q) && kinds.length > 1;
   const channelIds = useChannelIds(channelFilter);
   const baseParams: PackVideoListParams = {
-    kind,
+    kind: acrossKinds ? undefined : kind,
     range,
     channelIds,
     q: q || undefined,
   };
   const baseKey = {
-    kind,
+    kind: acrossKinds ? "ALL" : kind,
     range: rangeToQuery(range ?? undefined),
     channelIds,
     q,
@@ -158,7 +161,11 @@ export function VideosTab() {
         <VideoChips value={chip} onChange={setChip} counts={summaryQ.data ?? {}} />
         <div className="ml-auto">
           {packingOnly ? (
-            <VideoKindSwitch value={kind} onChange={setPickedKind} kinds={kinds} />
+            acrossKinds ? (
+              <p className="text-sm text-muted-foreground">Đang tìm trong cả video đóng hàng và video khui hàng hoàn</p>
+            ) : (
+              <VideoKindSwitch value={kind} onChange={setPickedKind} kinds={kinds} />
+            )
           ) : (
             <ChannelFilter value={channelFilter} onChange={setChannelFilter} />
           )}
@@ -182,7 +189,7 @@ export function VideosTab() {
             )
           ) : (
             <Refreshing active={listQ.placeholder}>
-              <VideoTable rows={rows} onPlay={setViewing} />
+              <VideoTable rows={rows} onPlay={setViewing} showKind={acrossKinds} />
             </Refreshing>
           )}
         </CardContent>
