@@ -48,7 +48,7 @@ import {
   type AuthUser,
 } from "@/lib/api";
 import { homePathFor } from "@/lib/permissions";
-import { PACKING_PRODUCT, PACKING_PRODUCT_PARAM } from "@/lib/packing";
+import { HUBSELL_LOGO, PACKING_LOGO, PACKING_PRODUCT, PACKING_PRODUCT_PARAM } from "@/lib/packing";
 
 // ----- Validation bằng zod -----
 
@@ -520,6 +520,7 @@ export default function LoginPage() {
   // Tới từ trang Hubsell Packing (?product=packing): mở thẳng form tạo tài khoản ở chế độ Packing. Chỉ đọc từ đường dẫn —
   // sau chuyến khứ hồi Google máy chủ đã biết (dấu nằm trong state đã ký), trang không cần nhớ.
   const [packing, setPacking] = useState(false);
+  const brandLogo = packing ? PACKING_LOGO : HUBSELL_LOGO;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -585,10 +586,11 @@ export default function LoginPage() {
           {/* unoptimized: để trình duyệt tự thu từ bản gốc 417px — optimizer
               của Next resize + nén WebP làm nét mảnh của logo bị nhòe */}
           <Image
-            src="/logo-hubsell.png"
-            alt="Hubsell"
-            width={417}
-            height={417}
+            key={brandLogo.src}
+            src={brandLogo.src}
+            alt={brandLogo.alt}
+            width={brandLogo.size}
+            height={brandLogo.size}
             priority
             unoptimized
             className="size-16 rounded-2xl shadow-sm"

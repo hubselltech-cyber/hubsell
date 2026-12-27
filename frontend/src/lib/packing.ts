@@ -16,6 +16,13 @@ export function isPackingOnly(user: Pick<AuthUser, "features"> | null | undefine
 export const PACKING_PRODUCT_PARAM = "product";
 export const PACKING_PRODUCT = "packing" as const;
 
+/**
+ * Logo vuông của sản phẩm (27/12/2026): tệp gốc + cách xuất ở kho hubsell-packing, thư mục logo/. Bản ở public/ là
+ * `xuat/icon-512.png` chép sang; đổi logo thì xuất lại ở đó rồi chép đè, đừng sửa tệp ở public/.
+ */
+export const HUBSELL_LOGO = { src: "/logo-hubsell.png", size: 417, alt: "Hubsell" } as const;
+export const PACKING_LOGO = { src: "/logo-hubsell-packing.png", size: 512, alt: "Hubsell Packing" } as const;
+
 /** Trang đầu tiên của tài khoản Hubsell Packing sau khi đăng nhập. */
 export const PACKING_HOME_PATH = "/orders/videos";
 

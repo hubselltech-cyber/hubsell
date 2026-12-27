@@ -53,7 +53,7 @@ import {
   isPlatformWorkspace,
 } from "@/lib/permissions";
 import { featureState, type FeatureKey } from "@/lib/features";
-import { isPackingAllowedPath, isPackingOnly, PACKING_HOME_PATH } from "@/lib/packing";
+import { HUBSELL_LOGO, isPackingAllowedPath, isPackingOnly, PACKING_HOME_PATH, PACKING_LOGO } from "@/lib/packing";
 import { prefetchRoute } from "@/lib/prefetch";
 import { themeBaseIsSystem } from "@/lib/theme";
 import { TEXT_PAGE_TITLE } from "@/lib/typography";
@@ -712,6 +712,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const packingOnly = !hqWorkspace && isPackingOnly(user);
   // Đang đứng ở trang Hubsell (đường dẫn cũ, gõ tay) → đưa về trang video; trong lúc chờ chuyển không dựng trang đó.
   const packingMisplaced = packingOnly && !isPackingAllowedPath(pathname);
+  const brandLogo = packingOnly ? PACKING_LOGO : HUBSELL_LOGO;
   useEffect(() => {
     if (packingMisplaced) router.replace(PACKING_HOME_PATH);
   }, [packingMisplaced, router]);
@@ -917,10 +918,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           {/* unoptimized: giữ độ nét từ bản gốc 417px (xem chú thích ở /login) */}
           <Image
-            src="/logo-hubsell.png"
-            alt="Hubsell"
-            width={417}
-            height={417}
+            src={brandLogo.src}
+            alt={brandLogo.alt}
+            width={brandLogo.size}
+            height={brandLogo.size}
             unoptimized
             className="size-10 shrink-0 rounded-xl"
           />

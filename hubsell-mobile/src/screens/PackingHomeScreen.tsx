@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
+import { Image, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -77,8 +77,16 @@ export function PackingHomeScreen() {
           />
         }
       >
-        <Text className="text-2xl font-bold text-slate-900 dark:text-slate-100">Hubsell Packing</Text>
-        <Text className="mb-4 mt-1 text-sm text-slate-500 dark:text-slate-400">
+        <View className="flex-row items-center gap-3">
+          {/* Logo sản phẩm: tệp gốc ở kho hubsell-packing, thư mục logo/ (xuat/icon-512.png chép sang). */}
+          <Image
+            source={require("@/assets/images/logo-hubsell-packing.png")}
+            style={{ width: 44, height: 44, borderRadius: 11 }}
+            accessibilityIgnoresInvertColors
+          />
+          <Text className="flex-1 text-2xl font-bold text-slate-900 dark:text-slate-100">Hubsell Packing</Text>
+        </View>
+        <Text className="mb-4 mt-2 text-sm text-slate-500 dark:text-slate-400">
           Quay video đóng hàng theo mã vận đơn, giữ làm bằng chứng khi có khiếu nại.
         </Text>
 
