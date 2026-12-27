@@ -12,6 +12,13 @@
 //
 // Chỗ được trả khi phản hồi đóng (xong, hoặc khách ngắt kết nối). Khách ngắt giữa chừng thì handler có thể
 // còn chạy thêm ít giây sau khi chỗ đã trả — chấp nhận: cổng là van an toàn, không cần chính xác tuyệt đối.
+//
+// PHẢN HỒI ĐÃ ĐÓNG TRƯỚC KHI TỚI CỔNG (27/12/2026): khách ngắt kết nối lúc `requireAuth` còn chờ database thì
+// sự kiện "close" đã xảy ra rồi, gắn `res.once("close", …)` sau đó sẽ KHÔNG BAO GIỜ được gọi. Bản chạy bóng đầu
+// tiên vì vậy giữ chỗ của các lượt đó tới khi web khởi động lại (12:53 27/12 một shop mở app lúc máy nghẽn, app
+// ngắt 6 request ở giây 5,3; từ 13h mọi lượt nặng bị đếm là "cả máy đã ≥ 8"). Luật: lượt như vậy KHÔNG qua cổng,
+// không đếm. Chạy bóng vẫn gọi next() (không đổi hành vi so với khi tắt); bật thật thì dừng, vì không còn ai
+// để trả lời. Mọi chỗ gắn "close" để trả chỗ phải nằm SAU lần kiểm này, cùng một nhịp đồng bộ.
 // ============================================================
 
 import type { NextFunction, Request, Response } from "express";
@@ -38,6 +45,9 @@ const TOTAL_STEPS: readonly [number, ScoreField][] = [
   [6, "gateBusy6"],
   [8, "gateBusy8"],
 ];
+
+/** Phản hồi đã xong hoặc khách đã ngắt kết nối: sự kiện "close" đã (hoặc sắp) qua, không dùng nó để trả chỗ được. */
+const isGone = (res: Response): boolean => res.destroyed || res.writableEnded;
 
 interface WindowStats {
   start: number;
@@ -143,6 +153,10 @@ export function createGateMiddleware(opts: GateMiddlewareOptions = {}) {
       return;
     }
     tagged.__gated = true;
+    if (isGone(res)) {
+      if (mode === "shadow") next();
+      return;
+    }
     roll(mode);
     noteArrival(gate.arrival(key), key, klass === "hq");
 

@@ -22,6 +22,8 @@ interface Rig {
   /** Số lượt handler chậm đang chạy cùng lúc, cao nhất từng thấy, theo chủ shop. */
   peak: Record<string, number>;
   gate: ReturnType<typeof createGate>;
+  /** Số lượt handler chậm đã bắt đầu chạy. */
+  handled: () => number;
   logs: string[];
   close: () => Promise<void>;
 }
@@ -34,13 +36,18 @@ async function start(mode: string, limits: GateLimits = LIMITS): Promise<Rig> {
   const app = express();
   const running: Record<string, number> = {};
   const peak: Record<string, number> = {};
-  app.use((req, _res, next) => {
+  let handled = 0;
+  // `?authMs=` giả lập requireAuth đang chờ database (bể kết nối kín chỗ) trước khi tới cổng.
+  app.use(async (req, _res, next) => {
+    const authMs = Number(req.query.authMs ?? 0);
+    if (authMs > 0) await sleep(authMs);
     (req as express.Request & { ownerId?: string }).ownerId = req.header("x-owner") ?? undefined;
     next();
   });
   app.use(createGateMiddleware({ gate, env: { REQUEST_GATE_MODE: mode }, log: (l) => logs.push(l) }));
   const slow: express.RequestHandler = async (req, res) => {
     const owner = req.header("x-owner") ?? "?";
+    handled++;
     running[owner] = (running[owner] ?? 0) + 1;
     peak[owner] = Math.max(peak[owner] ?? 0, running[owner]);
     await sleep(Number(req.query.ms ?? 150));
@@ -58,6 +65,7 @@ async function start(mode: string, limits: GateLimits = LIMITS): Promise<Rig> {
     url: `http://127.0.0.1:${port}`,
     peak,
     gate,
+    handled: () => handled,
     logs,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
@@ -191,5 +199,51 @@ describe("chạy bóng", () => {
     expect(counts.gateRejected).toBe(0);
     await sleep(30);
     expect(r.gate.snapshot().total).toBe(0);
+  });
+});
+
+// 27/12/2026, production: một shop mở app lúc máy đang nghẽn, app tự ngắt 6 request ở giây 5,3 khi requireAuth
+// còn chờ database. Phản hồi đã đóng TRƯỚC khi request tới cổng, nên sự kiện "close" không bao giờ tới nữa.
+// Bản chạy bóng cũ vẫn tính các lượt đó là "đang chạy" cho tới khi web khởi động lại: 13h có 761 / 761 lượt
+// nặng bị đếm là chạm trần cả máy (docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md mục 13.4).
+describe("khách ngắt kết nối khi requireAuth còn chờ database (tới cổng thì phản hồi đã đóng)", () => {
+  async function abortDuringAuth(r: Rig, owner: string, count: number): Promise<void> {
+    const abort = new AbortController();
+    const gone = Array.from({ length: count }, () =>
+      call(r, owner, "/api/finance/analytics?authMs=150", { signal: abort.signal }).catch((e: Error) => e.name)
+    );
+    await sleep(50);
+    abort.abort();
+    expect(await Promise.all(gone)).toEqual(Array.from({ length: count }, () => "AbortError"));
+    await sleep(350); // bước đăng nhập giả xong, request đã tới cổng, handler (nếu chạy) đã xong
+  }
+
+  it("chạy bóng: không tính là đang chạy, không đếm; handler vẫn chạy như khi chưa có cổng", async () => {
+    const r = await start("shadow");
+    scoreboard.drain();
+    await abortDuringAuth(r, "A", 5);
+    expect(r.gate.snapshot()).toEqual({ total: 0, running: {}, queued: {} });
+    expect(scoreboard.drain().size).toBe(0);
+    expect(r.handled()).toBe(5); // chạy bóng không được đổi hành vi
+
+    // Lượt kế của cùng shop phải thấy cổng trống.
+    expect((await timed(r, "A")).status).toBe(200);
+    const counts = [...scoreboard.drain().values()][0];
+    expect(counts.gateHeavy).toBe(1);
+    expect(counts.gateOver1 ?? 0).toBe(0);
+  });
+
+  it("bật thật: không chiếm chỗ, không xếp hàng, không đếm là từ chối, không chạy handler", async () => {
+    const r = await start("on", { ...LIMITS, perOwner: 1, waitMs: 200 });
+    const long = timed(r, "A", "/api/finance/analytics?ms=600"); // giữ chỗ duy nhất của A
+    await sleep(40);
+    scoreboard.drain();
+    await abortDuringAuth(r, "A", 3);
+    expect(r.gate.snapshot()).toEqual({ total: 1, running: { A: 1 }, queued: {} });
+    expect(scoreboard.drain().size).toBe(0);
+    expect(r.handled()).toBe(1); // chỉ lượt dài
+    expect((await long).status).toBe(200);
+    await sleep(30);
+    expect(r.gate.snapshot()).toEqual({ total: 0, running: {}, queued: {} });
   });
 });
