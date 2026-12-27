@@ -691,3 +691,32 @@ thứ — Packing nhận "bận" sau dưới 2 giây thay vì 4–5 giây, và t
 chỉ cấp sau khi xác nhận email, trần phiên quay cùng lúc, trần dung lượng cho tài khoản chưa trả tiền; thống kê kho cộng dồn; dựng thử một dịch vụ
 `APP_SURFACE=packing` thật; mọi thứ trên production.
 
+## 26. ĐÃ ĐẨY lên production 16:55 27/12/2026 (ghi 17:04 27/12/2026)
+
+Anh: "không cần phải chờ test đâu vì cũng chưa có người dùng thật ngay… cứ đẩy lên trước". Em hỏi lại giờ đẩy (đẩy là khởi động lại máy chủ Hubsell đang có
+khách thật, Chủ nhật 17:00), anh chọn "Đẩy ngay bây giờ".
+
+- **Đẩy:** `git push origin master` lúc 16:55:31, `e6136e5e` → `92e66116`, 41 commit: lát 1 của Hubsell Packing (1A → 1F phần trong repo này), logo, bản sửa
+  cổng chạy bóng đếm dư (`322378c7`), và S0 → S8 + lượt rà cuối. Trước khi đẩy: `tsc` máy chủ sạch trên một bản sao sạch của `92e66116` (không lẫn tệp
+  dở của việc khác); schema của bản đã commit hợp lệ.
+- **Đếm trước khi đẩy (lát 1A, đã hẹn):** production có 1.807 video đang lưu, 75 không gắn đơn (38 đóng hàng, 37 khui hàng). Video không gắn đơn cũ nhất
+  quay 03/12 (khui) và 21/12 (đóng): **0 video quá 40 ngày, 0 video chạm 40 ngày trong 14 ngày tới** → luật 40 ngày không xóa thêm video nào lúc lên.
+- **Lên bản mới:** `/health` báo `92e66116` lúc 16:57:44 (khoảng 2 phút sau khi đẩy). Từ lúc đẩy tới 17:03: 43 lượt gọi `/health`, tất cả 200, chậm
+  nhất 0,33 giây; không thấy quãng mất kết nối nào ở nhịp 20 giây.
+- **Bốn migration** đều áp lúc 16:57:20, không cái nào lùi; chỉ mục `pack_videos_pending_created_idx` hợp lệ.
+- **Bảng điểm sau deploy (17:04, khoảng 6 phút đầu):** 0 lỗi hết kết nối, 0 webhook trả lại, 0 lỗi 5xx, 0 lỗi không bắt, 0 lượt báo bận. Bảng "Theo sản
+  phẩm" đã đếm: webhook 809 request (trung bình 19 ms) · lõi 192 (103 ms) · Hubsell 140 (519 ms, 3 lượt chậm ngay sau khởi động) · Packing 11 (30 ms) ·
+  HQ 3. Kết nối qua bộ gộp: 32 (trước đẩy 26; trần 40).
+- **Web:** `app.hubsell.vn/logo-hubsell-packing.png` trả 200 → bản web mới đã lên.
+- **Số nền trước khi đẩy (để so mấy ngày tới):** giờ 13 → 16 hôm nay mỗi giờ 12–14,5 nghìn request, 59–119 lượt chậm, 0 lỗi hết kết nối.
+- **Việc đi kèm:** lịch `hubsell-day-sua-cong-dem-du-27-12-23h05` đã TẮT và nhánh `day/chan-lay-sua-dem-du` đã xóa (bản sửa cổng đã lên cùng lượt này;
+  số của cổng tính sạch từ lần khởi động lại 16:57 27/12).
+
+**Chưa làm / chưa kiểm sau khi đẩy:** chưa đăng nhập thử trên production (em không nhập mật khẩu thật); chưa mở thẻ HQ Sức khỏe xem bảng "Theo sản phẩm"
+bằng mắt; chưa soi log Render của web và worker (trang đó công cụ hay chặn) nên chưa biết worker khởi động lại có sạch không ngoài việc `/health` của web
+ổn; chưa chạy lại toàn bộ test sau hai sửa cuối. App CHƯA OTA. Không biến môi trường nào được đặt: làn Packing, cổng, van, trần đăng ký mỗi ngày, luật
+hết hạn vẫn TẮT. Trang `/hub-packing` và `/san-pham` trên landing vẫn giấu (landing chưa đẩy).
+
+**Đường lui nếu có sự cố:** hai lưới chống sập tắt bằng biến `ASYNC_ERROR_NET=off` và `UNHANDLED_REJECTION_EXIT=1`; còn lại thì Render "Rollback" về bản
+`e6136e5e` (bốn migration chỉ thêm bảng / cột / chỉ mục, bản cũ chạy được với chúng).
+
