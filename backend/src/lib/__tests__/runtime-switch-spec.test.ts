@@ -45,8 +45,10 @@ describe("Công tắc vận hành — bảng mô tả", () => {
     // Ai được dùng Video đóng hàng
     for (const v of ["all", "pilot", "off"]) expect(packVideoGate(env("PACK_VIDEO_GATE", v))).toBe(v);
     // Luật hết hạn
-    expect(expiredKeepsPacking(env("HUBSELL_EXPIRED_KEEPS_PACKING", ""))).toBe(false);
+    expect(expiredKeepsPacking(env("HUBSELL_EXPIRED_KEEPS_PACKING", ""))).toBe(true);
     expect(expiredKeepsPacking(env("HUBSELL_EXPIRED_KEEPS_PACKING", "1"))).toBe(true);
+    expect(expiredKeepsPacking(env("HUBSELL_EXPIRED_KEEPS_PACKING", "0"))).toBe(false);
+    expect(normalizeSwitchValue("HUBSELL_EXPIRED_KEEPS_PACKING", "")).toBe("1");
     // Mọi lựa chọn của bốn công tắc trên đều đã được thử ở đây:
     expect(SWITCH_SPECS.PACKING_VALVE.kind === "choice" && SWITCH_SPECS.PACKING_VALVE.choices.map((c) => c.value)).toEqual(["", "readonly", "busy"]);
     expect(SWITCH_SPECS.PACKING_GATE_MODE.kind === "choice" && SWITCH_SPECS.PACKING_GATE_MODE.choices.map((c) => c.value)).toEqual(["", "shadow", "on"]);

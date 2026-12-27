@@ -5889,6 +5889,33 @@ model RequestHourlyStat {
   @@map("request_hourly_stats")
 }
 
+/// Hubsell Packing — đổi sản phẩm của một tài khoản (lát 2, 27/12/2026; kho hubsell-packing docs/LAT-2-THIET-KE.md).
+/// Mỗi chủ shop tối đa một dòng, chỉ có khi tài khoản từng "Mở Hubsell" hoặc tự chuyển sang chỉ quay video. Loại tài khoản
+/// vẫn suy ra từ GÓI (services/entitlements.ts); bảng này giữ mốc mở Hubsell, gói Hubsell trước khi chuyển sang Packing, và
+/// tiến độ gắn video cũ vào đơn. Không khóa ngoại (như pack_hour_grants). services/packing/convert.ts là nơi duy nhất ghi.
+model PackingConversion {
+  ownerId          String    @id
+  /// Lúc mở Hubsell từ một tài khoản Packing: video quay TRƯỚC mốc này không bao giờ bị xóa sớm hơn ngày quay + 40.
+  hubsellOpenedAt  DateTime? @db.Timestamptz(3)
+  toPackingAt      DateTime? @db.Timestamptz(3)
+  /// Gói Hubsell trước khi tự chuyển sang Packing — mở Hubsell lại thì trả về đúng gói + hạn này, không cấp dùng thử mới.
+  prevPlanId       String?
+  prevIsTrial      Boolean?
+  prevPeriodEnd    DateTime? @db.Timestamptz(3)
+  /// Cửa sổ gắn video cũ vào đơn: worker còn quét tới mốc này.
+  rematchUntil     DateTime? @db.Timestamptz(3)
+  rematchLastRunAt DateTime? @db.Timestamptz(3)
+  rematchScanned   Int       @default(0)
+  rematchMatched   Int       @default(0)
+  /// Số video đang lưu chưa có đơn sau lượt quét gần nhất.
+  rematchLeft      Int?
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([rematchUntil], map: "packing_conversions_rematch_idx")
+  @@map("packing_conversions")
+}
+
 /// CÔNG TẮC ĐỔI ĐƯỢC LÚC ĐANG CHẠY (27/12/2026, lát S5 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): giá trị ĐÈ cho các
 /// công tắc trong danh sách cho phép (lib/runtime-switches.ts). Không có dòng = dùng biến môi trường. Mỗi tiến trình
 /// đọc lại 30 giây một lần → đổi công tắc không phải khởi động lại. Cách đổi: xem migration 20261227163000.

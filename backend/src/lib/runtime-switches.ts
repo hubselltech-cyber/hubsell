@@ -23,7 +23,7 @@ export const RUNTIME_SWITCH_KEYS = {
   PACK_VIDEO_GATE: "Ai được dùng Video đóng hàng: all (mặc định) · pilot · off",
   PACKING_SIGNUP_PER_DAY: "Trần số tài khoản Hubsell Packing tạo mới mỗi ngày: (trống) không trần · 0 = đóng đăng ký",
   PACKING_PUBLIC_API_URL: "Địa chỉ API riêng của Hubsell Packing báo cho máy khách (https, tên miền hubsell.vn): (trống) dùng chung địa chỉ với Hubsell",
-  HUBSELL_EXPIRED_KEEPS_PACKING: "1 = gói Hubsell hết hạn thì tài khoản về chỉ Packing, video và giờ quay vẫn dùng · (trống) khóa như cũ",
+  HUBSELL_EXPIRED_KEEPS_PACKING: "Gói Hubsell hết hạn thì tài khoản về chỉ Packing, video và giờ quay vẫn dùng: (trống) bật, mặc định từ lát 2 · 0 = khóa cả quay video như cũ",
 } as const;
 
 export type RuntimeSwitchKey = keyof typeof RUNTIME_SWITCH_KEYS;

@@ -14,12 +14,12 @@
 // Thêm bảng `account_products` khi có sản phẩm thứ ba, hoặc một tài khoản cần hai sản phẩm với hai cách tính tiền mà
 // gói không diễn đạt được. Khi đó chỉ đổi nguồn đọc trong tệp này; chữ ký các hàm giữ nguyên.
 //
-// LUẬT "HẾT HẠN HUBSELL THÌ CÒN PACKING" — CHƯA BẬT, chờ anh Trung chốt (mục 15 điều 5 của bản thiết kế):
-//   công tắc HUBSELL_EXPIRED_KEEPS_PACKING=1 (đổi được lúc đang chạy) → tài khoản Hubsell hết hạn trở thành tài khoản
-//   chỉ dùng Packing: video và giờ quay đã mua vẫn dùng được, giao diện gọn như tài khoản Packing.
-//   Không bật (mặc định) → giữ đúng như trước lát này: gói hết hạn quá ân hạn thì quay video cũng khóa.
-//   Sản phẩm này hết hạn không được khóa sản phẩm kia là luật 6 của bản thiết kế; nhưng bật nó là đổi điều khách Hubsell
-//   đang gặp, nên không tự bật.
+// LUẬT "HẾT HẠN HUBSELL THÌ CÒN PACKING" — BẬT MẶC ĐỊNH từ lát 2 (anh Trung chốt 20:18 27/12/2026: "Về chỉ Packing"):
+//   tài khoản Hubsell hết hạn quá ân hạn trở thành tài khoản chỉ dùng Packing — video và giờ quay còn lại vẫn dùng được,
+//   giao diện gọn như tài khoản Packing, phần Hubsell khóa tới khi gia hạn (máy khách thấy products.hubsell = "expired"
+//   nên hiện nút "Gia hạn Hubsell" chứ không phải "Mở Hubsell").
+//   ĐƯỜNG LUI: công tắc HUBSELL_EXPIRED_KEEPS_PACKING = 0 (đổi được lúc đang chạy, HQ › Sức khỏe) → về luật cũ: gói hết
+//   hạn quá ân hạn thì quay video cũng khóa.
 //
 // Tệp này thuộc LÕI: không nhập gì của một sản phẩm cụ thể ngoài hằng mã gói.
 // ============================================================
@@ -39,7 +39,8 @@ export interface Entitlements {
 }
 
 export function expiredKeepsPacking(env: NodeJS.ProcessEnv = process.env): boolean {
-  return readSwitch("HUBSELL_EXPIRED_KEEPS_PACKING", env).trim() === "1";
+  // Chỉ đúng chữ "0" mới tắt: giá trị lạ / để trống đều là mặc định (bật).
+  return readSwitch("HUBSELL_EXPIRED_KEEPS_PACKING", env).trim() !== "0";
 }
 
 /** Quyền dùng suy từ trạng thái gói. Thuần, để test. */

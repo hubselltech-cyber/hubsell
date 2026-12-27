@@ -34,6 +34,7 @@ import {
 import { localPhone } from "../integrations/invoice/hq-auto-invoice";
 import { AppleIapError, appleCatalogFor, redeemAppleJws } from "../services/apple-iap";
 import { AppleVerifyError } from "../integrations/apple-iap/verifier";
+import { ConversionError, conversionState, openHubsell, switchToPacking } from "../services/packing/convert";
 
 const router = Router();
 
@@ -361,6 +362,63 @@ router.get("/me", async (req: AuthRequest, res, next) => {
     });
   } catch (err) {
     next(err);
+  }
+});
+
+// ============================================================
+// ĐỔI SẢN PHẨM CỦA TÀI KHOẢN — Hubsell Packing lát 2 (27/12/2026; kho hubsell-packing docs/LAT-2-THIET-KE.md).
+// Nghiệp vụ ở services/packing/convert.ts. Ba đường, đều theo CHỦ SHOP:
+//   GET  /api/subscription/conversion    — tài khoản này được bấm nút nào + tiến độ gắn video cũ vào đơn (nhân viên gọi
+//                                          cũng được: màn video của họ hiện cùng dòng tiến độ)
+//   POST /api/subscription/open-hubsell  — tài khoản chỉ quay video mở Hubsell (chỉ chủ shop)
+//   POST /api/subscription/to-packing    — tài khoản Hubsell chưa nối gian chuyển sang chỉ quay video (chỉ chủ shop)
+// ============================================================
+
+router.get("/conversion", async (req: AuthRequest, res, next) => {
+  try {
+    res.json(await conversionState(req.ownerId!));
+  } catch (err) {
+    next(err);
+  }
+});
+
+function respondConversionError(res: import("express").Response, err: unknown): boolean {
+  if (!(err instanceof ConversionError)) return false;
+  res.status(409).json({ error: err.message, code: err.code });
+  return true;
+}
+
+router.post("/open-hubsell", requireAdmin, async (req: AuthRequest, res, next) => {
+  try {
+    // Chỉ chính chủ shop (không phải nhân viên có vai quản trị): đây là quyết định đổi gói của tài khoản.
+    if (req.userId !== req.ownerId) {
+      res.status(403).json({ error: "Chỉ chủ shop mới mở Hubsell được." });
+      return;
+    }
+    const result = await openHubsell(req.ownerId!);
+    res.json({ ok: true, ...result, state: await conversionState(req.ownerId!) });
+  } catch (err) {
+    if (!respondConversionError(res, err)) next(err);
+  }
+});
+
+router.post("/to-packing", requireAdmin, async (req: AuthRequest, res, next) => {
+  try {
+    if (req.userId !== req.ownerId) {
+      res.status(403).json({ error: "Chỉ chủ shop mới chuyển tài khoản được." });
+      return;
+    }
+    // Khách phải tick câu đồng ý về video trong hộp xác nhận — máy chủ ghi đồng ý nên không nhận lượt gọi thiếu nó.
+    if ((req.body as { acceptVideoTerms?: unknown } | undefined)?.acceptVideoTerms !== true) {
+      res.status(400).json({ error: "Bạn cần đồng ý điều kiện lưu video trước khi chuyển." });
+      return;
+    }
+    const fwd = req.headers["x-forwarded-for"];
+    const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || req.ip || null;
+    const changed = await switchToPacking(req.ownerId!, { ip, userAgent: req.headers["user-agent"] ?? null });
+    res.json({ ok: true, changed, state: await conversionState(req.ownerId!) });
+  } catch (err) {
+    if (!respondConversionError(res, err)) next(err);
   }
 });
 

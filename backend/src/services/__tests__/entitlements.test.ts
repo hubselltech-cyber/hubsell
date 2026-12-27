@@ -41,9 +41,11 @@ describe("entitlementsFromPlan", () => {
 });
 
 describe("công tắc luật hết hạn", () => {
-  it("mặc định tắt; chỉ đúng giá trị 1 mới bật", () => {
-    expect(expiredKeepsPacking({})).toBe(false);
-    expect(expiredKeepsPacking({ HUBSELL_EXPIRED_KEEPS_PACKING: "true" })).toBe(false);
+  it("mặc định bật (lát 2); chỉ đúng giá trị 0 mới tắt", () => {
+    // Từ lát 2 (anh Trung chốt 27/12/2026) luật BẬT mặc định; chỉ đúng chữ "0" mới tắt (đường lui).
+    expect(expiredKeepsPacking({})).toBe(true);
+    expect(expiredKeepsPacking({ HUBSELL_EXPIRED_KEEPS_PACKING: "true" })).toBe(true);
     expect(expiredKeepsPacking({ HUBSELL_EXPIRED_KEEPS_PACKING: " 1 " })).toBe(true);
+    expect(expiredKeepsPacking({ HUBSELL_EXPIRED_KEEPS_PACKING: " 0 " })).toBe(false);
   });
 });
