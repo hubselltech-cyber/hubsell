@@ -17,6 +17,18 @@ export function isPackingOnly(user: Pick<AuthUser, "features"> | null | undefine
 /** Tab mở đầu (và duy nhất ngoài Cấu hình) của tài khoản Hubsell Packing. */
 export const PACKING_HOME_PATH = "/(admin)/packing";
 
+/**
+ * "Lần trước máy này dùng sản phẩm nào" — người dùng Hubsell Packing đăng xuất thì màn Đăng nhập giữ mặt Hubsell Packing và
+ * nút Đăng ký mở thẳng form Packing (anh Trung 27/12/2026). Ghi mỗi khi có hồ sơ người đăng nhập (auth/AuthContext),
+ * KHÔNG xóa lúc đăng xuất. Khóa lưu ở auth/storage.
+ */
+export const LAST_PRODUCT_KEY = "hubsell_last_product";
+
+/** Thuần, để test: hồ sơ này làm máy nhớ sản phẩm nào (null = quên). */
+export function lastProductOf(user: Pick<AuthUser, "features"> | null | undefined): "packing" | null {
+  return isPackingOnly(user) ? "packing" : null;
+}
+
 // ============================================================
 // CHỌN SẢN PHẨM LÚC TẠO TÀI KHOẢN TRONG APP (27/12/2026).
 //

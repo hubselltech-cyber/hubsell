@@ -15,6 +15,8 @@ import { useIsFocused, useRouter, type Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useAuth } from "@/auth/AuthContext";
+import * as storage from "@/auth/storage";
+import { LAST_PRODUCT_KEY, PACKING_PRODUCT } from "@/lib/packing";
 import { homePathFor } from "@/lib/permissions";
 import { ApiError } from "@/api/client";
 import { SocialCancelledError, appleSignInAvailable, googleSignInAvailable } from "@/auth/social";
@@ -52,6 +54,21 @@ export default function LoginScreen() {
   const [error, setError] = useState("");
   // Nút nào đang chạy — khóa cả 3 nút, chỉ nút đó quay.
   const [socialBusy, setSocialBusy] = useState<"google" | "apple" | null>(null);
+  // Máy này lần trước dùng tài khoản chỉ quay video (lib/packing.ts) → giữ mặt Hubsell Packing, nút Đăng ký mở form Packing.
+  // Tài khoản dùng chung: đăng nhập ở mặt nào cũng vào được.
+  const [packingFace, setPackingFace] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    storage
+      .getItem(LAST_PRODUCT_KEY)
+      .then((v) => {
+        if (alive && v === PACKING_PRODUCT) setPackingFace(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [appleReady, setAppleReady] = useState(false);
   const googleReady = googleSignInAvailable();
   const focused = useIsFocused();
@@ -129,20 +146,23 @@ export default function LoginScreen() {
               trắng vuông nên phải bo góc + viền mảnh cho khỏi thô trên nền
               slate-50, kèm bóng nhẹ kiểu app icon. */}
           <Image
-            source={require("@/assets/images/logo-hubsell.png")}
+            source={packingFace ? require("@/assets/images/logo-hubsell-packing.png") : require("@/assets/images/logo-hubsell.png")}
             style={{
               width: 72,
               height: 72,
               marginBottom: 12,
               borderRadius: 18,
-              borderWidth: 1,
+              // Logo Hubsell Packing có nền màu kín, không cần viền.
+              borderWidth: packingFace ? 0 : 1,
               borderColor: "#e2e8f0",
             }}
             contentFit="contain"
           />
-          <Text className="text-2xl font-bold text-slate-900 dark:text-slate-100">Hubsell</Text>
+          <Text testID="login-brand" className="text-2xl font-bold text-slate-900 dark:text-slate-100">
+            {packingFace ? "Hubsell Packing" : "Hubsell"}
+          </Text>
           <Text className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Trợ lý quảng cáo đa sàn
+            {packingFace ? "Quay video đóng hàng" : "Trợ lý quảng cáo đa sàn"}
           </Text>
         </View>
 
@@ -309,7 +329,7 @@ export default function LoginScreen() {
           <Text className="text-sm text-slate-300 dark:text-slate-600">·</Text>
           <Pressable
             className="active:opacity-70"
-            onPress={() => router.push("/register" as Href)}
+            onPress={() => router.push((packingFace ? `/register?product=${PACKING_PRODUCT}` : "/register") as Href)}
             hitSlop={8}
             accessibilityRole="link"
           >

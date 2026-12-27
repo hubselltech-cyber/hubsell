@@ -48,7 +48,15 @@ import {
   type AuthUser,
 } from "@/lib/api";
 import { homePathFor } from "@/lib/permissions";
-import { HUBSELL_LOGO, PACKING_LOGO, PACKING_PRODUCT, PACKING_PRODUCT_PARAM, PACKING_VIDEO_CONSENT } from "@/lib/packing";
+import {
+  HUBSELL_LOGO,
+  PACKING_LOGO,
+  PACKING_PRODUCT,
+  PACKING_PRODUCT_PARAM,
+  PACKING_VIDEO_CONSENT,
+  forgetLastProduct,
+  lastProductIsPacking,
+} from "@/lib/packing";
 
 // ----- Validation bằng zod -----
 
@@ -526,6 +534,10 @@ export default function LoginPage() {
     if (params.get(PACKING_PRODUCT_PARAM) === PACKING_PRODUCT) {
       setPacking(true);
       setMode("register");
+    } else if (!params.get("ref") && params.get("from") !== "tiktok-store" && lastProductIsPacking()) {
+      // Máy này lần trước dùng tài khoản chỉ quay video (đăng xuất / hết phiên / mở lại trang): giữ mặt Hubsell Packing,
+      // ở form ĐĂNG NHẬP. Link giới thiệu và luồng cài app từ TikTok Shop là việc của Hubsell → mặt Hubsell.
+      setPacking(true);
     }
     const fromUrl = params.get("ref")?.trim().toUpperCase() || null;
     if (fromUrl) {
@@ -672,6 +684,23 @@ export default function LoginPage() {
         <p className="text-center text-xs text-muted-foreground">
           {packing ? "Hubsell Packing · Quay video đóng hàng" : "Hubsell · Trợ lý quảng cáo đa sàn"}
         </p>
+        {/* Mặt Hubsell Packing là do máy nhớ / do đường dẫn — người cần Hubsell (quản lý bán hàng) đổi về bằng một chạm,
+            và máy thôi nhớ. Tài khoản thì dùng chung: đăng nhập ở mặt nào cũng vào được. */}
+        {packing && mode !== "forgot" && (
+          <p className="text-center text-xs text-muted-foreground">
+            Cần quản lý đơn hàng, kho, quảng cáo?{" "}
+            <button
+              type="button"
+              className="font-medium text-primary hover:underline"
+              onClick={() => {
+                forgetLastProduct();
+                setPacking(false);
+              }}
+            >
+              Sang trang Hubsell
+            </button>
+          </p>
+        )}
         {/* 09/10/2026: NĐ 248/2026 bắt công khai chính sách ngay trên nền tảng
             nơi khách đăng ký/thanh toán, không chỉ trên landing (Sở Công Thương
             từ chối hồ sơ thông báo vì "nội dung công khai chưa đầy đủ"). */}

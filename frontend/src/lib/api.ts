@@ -2,6 +2,8 @@
 
 import { apiBaseForPath, trustedApiBase } from "./api-base";
 import { rangeToQuery, type DateRange } from "./date-range";
+// packing.ts chỉ nhập KIỂU từ tệp này nên không thành vòng nhập lúc chạy.
+import { rememberLastProduct } from "./packing";
 import type {
   ShipDiffParts,
   ShipGuaranteeGap,
@@ -59,6 +61,8 @@ export const STORED_USER_EVENT = "hubsell:stored-user";
 
 export function setStoredUser(user: AuthUser) {
   localStorage.setItem(USER_KEY, JSON.stringify(user));
+  // Trang đăng nhập dùng dấu này để hiện đúng mặt Hubsell / Hubsell Packing sau khi đăng xuất (lib/packing.ts).
+  rememberLastProduct(user);
   if (typeof window !== "undefined") window.dispatchEvent(new Event(STORED_USER_EVENT));
 }
 

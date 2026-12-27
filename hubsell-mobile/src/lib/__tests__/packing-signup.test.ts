@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  lastProductOf,
   PACKING_PRODUCT,
   PACKING_SIGNUP_CONSENT,
   SIGNUP_PRODUCTS,
@@ -57,4 +58,11 @@ test("câu đồng ý ở app trùng nguyên văn với form web", async () => {
   const web = readFileSync(fileURLToPath(new URL("../../../../frontend/src/lib/packing.ts", import.meta.url)), "utf8");
   const gọn = (s: string) => s.replace(/\s+/g, " ").trim();
   assert.ok(gọn(web).includes(gọn(PACKING_SIGNUP_CONSENT)), "chữ ở app và ở web đã lệch nhau");
+});
+
+test("máy nhớ sản phẩm lần trước: chỉ tài khoản chỉ quay video mới nhớ 'packing'", () => {
+  assert.equal(lastProductOf({ features: { packingOnly: true } } as never), "packing");
+  assert.equal(lastProductOf({ features: { packingOnly: false } } as never), null);
+  assert.equal(lastProductOf({ features: undefined } as never), null);
+  assert.equal(lastProductOf(null), null);
 });

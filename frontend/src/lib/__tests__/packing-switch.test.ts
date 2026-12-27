@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PACKING_VIDEO_CONSENT, isPackingAllowedPath, isPackingOnly } from "../packing";
+import { PACKING_VIDEO_CONSENT, isPackingAllowedPath, isPackingOnly, lastProductOf } from "../packing";
 
 // Hubsell Packing lát 2 — phần thuần của web. Chạy: từ backend/, `npx tsx --test <tệp này>`.
 type U = Parameters<typeof isPackingOnly>[0];
@@ -23,4 +23,12 @@ test("câu đồng ý về video: đủ ba ý máy chủ ghi nhận", () => {
   assert.match(PACKING_VIDEO_CONSENT, /tem vận đơn/);
   assert.match(PACKING_VIDEO_CONSENT, /ngoài Việt Nam/);
   assert.match(PACKING_VIDEO_CONSENT, /40 ngày/);
+});
+
+test("máy nhớ sản phẩm lần trước: chỉ tài khoản chỉ quay video mới nhớ 'packing'; Hubsell (kể cả hết hạn, vừa mở Hubsell) thì quên", () => {
+  assert.equal(lastProductOf(u({ packingOnly: true })), "packing");
+  assert.equal(lastProductOf(u({ packingOnly: false, products: { hubsell: "expired", packing: "active" } })), null);
+  assert.equal(lastProductOf(u({ packingOnly: false, videoRematch: true })), null);
+  assert.equal(lastProductOf(u(undefined)), null);
+  assert.equal(lastProductOf(null), null);
 });

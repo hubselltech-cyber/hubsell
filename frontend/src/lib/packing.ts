@@ -27,6 +27,45 @@ export const PACKING_LOGO = { src: "/logo-hubsell-packing.png", size: 512, alt: 
 export const PACKING_HOME_PATH = "/orders/videos";
 
 /**
+ * "Lần trước máy này dùng sản phẩm nào" — để người dùng Hubsell Packing đăng xuất (hoặc hết phiên) quay về ĐÚNG mặt
+ * Hubsell Packing của trang đăng nhập thay vì mặt Hubsell (anh Trung 27/12/2026). Chỉ là tùy chọn giao diện, nằm ở
+ * localStorage của trình duyệt, KHÔNG bị xóa lúc đăng xuất. Ghi mỗi lần hồ sơ người đăng nhập được lưu (lib/api.ts →
+ * setStoredUser): tài khoản chỉ quay video thì nhớ "packing", tài khoản Hubsell (kể cả vừa bấm Mở Hubsell) thì quên.
+ */
+const LAST_PRODUCT_KEY = "hubsell_last_product";
+
+/** Thuần, để test: hồ sơ này làm máy nhớ sản phẩm nào (null = quên). */
+export function lastProductOf(user: Pick<AuthUser, "features"> | null | undefined): typeof PACKING_PRODUCT | null {
+  return isPackingOnly(user) ? PACKING_PRODUCT : null;
+}
+
+export function rememberLastProduct(user: Pick<AuthUser, "features"> | null | undefined): void {
+  try {
+    const product = lastProductOf(user);
+    if (product) localStorage.setItem(LAST_PRODUCT_KEY, product);
+    else localStorage.removeItem(LAST_PRODUCT_KEY);
+  } catch {
+    // Trình duyệt chặn localStorage (chế độ riêng tư): không nhớ được thì trang đăng nhập hiện mặt Hubsell như cũ.
+  }
+}
+
+export function lastProductIsPacking(): boolean {
+  try {
+    return localStorage.getItem(LAST_PRODUCT_KEY) === PACKING_PRODUCT;
+  } catch {
+    return false;
+  }
+}
+
+export function forgetLastProduct(): void {
+  try {
+    localStorage.removeItem(LAST_PRODUCT_KEY);
+  } catch {
+    // bỏ qua
+  }
+}
+
+/**
  * Những đường dẫn tài khoản Hubsell Packing được ở lại; còn lại khung giao diện đưa về PACKING_HOME_PATH.
  * (Gõ tay đường dẫn trang Hubsell thì máy chủ vẫn trả "chưa có gian hàng" — đây chỉ là để khách không lạc.)
  */

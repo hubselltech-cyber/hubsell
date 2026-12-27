@@ -18,7 +18,7 @@ import {
 } from "../api/auth";
 import { getAppleCredential, getGoogleIdToken } from "./social";
 import type { AuthUser, LoginResponse } from "../types/api";
-import type { SignupProduct } from "../lib/packing";
+import { LAST_PRODUCT_KEY, lastProductOf, type SignupProduct } from "../lib/packing";
 import * as storage from "./storage";
 import { applyUpdateAfterSignIn, useTrackPendingUpdate } from "../lib/first-launch-update";
 
@@ -76,6 +76,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setProductApiBases(user?.features?.apiBase);
   }, [user]);
+  // Nhớ sản phẩm của người vừa đăng nhập để màn Đăng nhập lần sau hiện đúng mặt (lib/packing.ts). Đăng xuất (user = null)
+  // thì giữ nguyên dấu cũ.
+  const lastProduct = user ? (lastProductOf(user) ?? "") : null;
+  useEffect(() => {
+    if (lastProduct === null) return;
+    void (lastProduct ? storage.setItem(LAST_PRODUCT_KEY, lastProduct) : storage.deleteItem(LAST_PRODUCT_KEY)).catch(() => undefined);
+  }, [lastProduct]);
 
   const signOut = useCallback(async () => {
     if (signingOut) return;
