@@ -1,5 +1,6 @@
 import { api } from "./client";
 import type { LoginResponse, MeResponse } from "../types/api";
+import { signupProductBody, type SignupProduct } from "../lib/packing";
 
 /** identifier nhận cả 3 dạng: email, username chủ shop, "chủ/nhânviên". */
 export function login(identifier: string, password: string) {
@@ -38,11 +39,15 @@ export function loginWithApple(input: {
  * từ 10/10 iOS mua gói qua IAP nên tài khoản mới có đường mua hợp lệ. Màn chỉ
  * Họ tên / Email / Mật khẩu + tick điều khoản; `client: "app"` để backend ghi
  * bằng chứng đồng ý nguồn register_app. Trả {token, user} như đăng nhập.
+ *
+ * 27/12/2026: `product` = sản phẩm khách chọn ở bước đầu màn Đăng ký. "packing" → máy chủ tạo tài khoản chỉ quay video
+ * (gói Packing + ghi đồng ý về video trong cùng giao dịch); không truyền / "hubsell" → thân request y như trước.
  */
 export function register(input: {
   fullName: string;
   email: string;
   password: string;
+  product?: SignupProduct;
 }) {
   return api<LoginResponse>("/api/auth/register", {
     method: "POST",
@@ -52,6 +57,7 @@ export function register(input: {
       password: input.password,
       acceptTerms: true,
       client: "app",
+      ...signupProductBody(input.product ?? "hubsell"),
     },
     anonymous: true,
   });

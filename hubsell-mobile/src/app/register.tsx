@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Pressable,
@@ -10,12 +11,19 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter, type Href } from "expo-router";
+import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/auth/AuthContext";
 import { homePathFor } from "@/lib/permissions";
 import { ApiError } from "@/api/client";
 import { useKeyboardScroll } from "@/lib/useKeyboardScroll";
+import {
+  PACKING_SIGNUP_CONSENT,
+  SIGNUP_PRODUCTS,
+  signupProductCopy,
+  signupProductFromParam,
+  type SignupProduct,
+} from "@/lib/packing";
 
 const TERMS_URL = "https://hubsell.vn/terms";
 const PRIVACY_URL = "https://hubsell.vn/privacy";
@@ -39,10 +47,38 @@ const LABEL_CLS = "mb-1.5 text-xs font-medium text-slate-600 dark:text-slate-300
  * (client="app" → bằng chứng đồng ý nguồn register_app), nhận token → vào app
  * như đăng nhập. Chủ shop mới chưa có gian → thẻ "Chưa có gian hàng nào" ở
  * Trang chủ dẫn sang app.hubsell.vn/channels.
+ *
+ * 27/12/2026 — BƯỚC CHỌN SẢN PHẨM trước form (lib/packing.ts): "Quản lý bán hàng đa sàn" (tài khoản Hubsell như cũ) hoặc
+ * "Chỉ quay video đóng hàng" (tài khoản Hubsell Packing: gửi product="packing", vào thẳng giao diện gọn). Mở bằng
+ * /register?product=packing thì bỏ qua bước chọn. Chữ của bước chọn cũng giữ điều kiện trên (không gói / giá / tặng).
+ * Các ô đã gõ được giữ khi khách bấm "Đổi" để chọn lại.
  */
+const PRODUCT_LOGO: Record<SignupProduct, number> = {
+  hubsell: require("@/assets/images/logo-hubsell.png"),
+  packing: require("@/assets/images/logo-hubsell-packing.png"),
+};
+
+/** Khuôn chung cho logo sản phẩm: vuông, bo góc, viền mảnh, không co khi chữ bên cạnh dài. */
+const LOGO_BOX = (size: number, radius: number) =>
+  ({
+    width: size,
+    height: size,
+    borderRadius: radius,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    backgroundColor: "#ffffff",
+    flexShrink: 0,
+  }) as const;
+
 export default function RegisterScreen() {
   const { signUp } = useAuth();
   const router = useRouter();
+  const params = useLocalSearchParams<{ product?: string | string[] }>();
+  // null = chưa chọn → hiện bước chọn. Tham số đường dẫn chỉ đặt giá trị BAN ĐẦU.
+  const [product, setProduct] = useState<SignupProduct | null>(() => signupProductFromParam(params.product));
+  // Khách đã đi qua bước chọn chưa. Tới bằng đường dẫn chọn sẵn sản phẩm thì chưa: nút lùi đưa về Đăng nhập; đã bấm
+  // "Đổi" một lần thì bước chọn là bước trước đó, nút lùi đưa về nó.
+  const [sawChoice, setSawChoice] = useState(() => signupProductFromParam(params.product) === null);
   const insets = useSafeAreaInsets();
   const { scrollRef, onInputFocus } = useKeyboardScroll();
   const [fullName, setFullName] = useState("");
@@ -80,7 +116,7 @@ export default function RegisterScreen() {
     }
     setBusy(true);
     try {
-      const user = await signUp({ fullName, email, password });
+      const user = await signUp({ fullName, email, password, product: product ?? "hubsell" });
       router.replace(homePathFor(user) as Href);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Có lỗi xảy ra, thử lại sau");
@@ -90,6 +126,27 @@ export default function RegisterScreen() {
   };
 
   const goLogin = () => (router.canGoBack() ? router.back() : router.replace("/login"));
+  // Ô đồng ý của hai sản phẩm KHÁC CHỮ (Packing thêm câu về video): quay về bước chọn là bỏ tick, để khách không bao giờ
+  // mang một dấu tick của câu ngắn sang câu dài. Họ tên / email / mật khẩu thì giữ.
+  const backToChoice = () => {
+    setError("");
+    setAgreed(false);
+    setSawChoice(true);
+    setProduct(null);
+  };
+  const chooseProduct = (next: SignupProduct) => {
+    setError("");
+    setAgreed(false);
+    setProduct(next);
+  };
+
+  /** Nút lùi ở đầu màn: đang ở form (sau bước chọn) → về bước chọn; còn lại → về Đăng nhập. */
+  const atForm = product !== null && sawChoice;
+  const goBack = () => {
+    if (busy) return;
+    if (atForm) backToChoice();
+    else goLogin();
+  };
 
   return (
     <KeyboardAvoidingView className="flex-1 bg-slate-50 dark:bg-slate-950" behavior="padding">
@@ -107,23 +164,54 @@ export default function RegisterScreen() {
         <View className="mb-6 flex-row items-center gap-2">
           <Pressable
             className="h-10 w-10 items-center justify-center rounded-full active:opacity-70"
-            onPress={goLogin}
+            onPress={goBack}
             accessibilityRole="button"
-            accessibilityLabel="Quay lại đăng nhập"
+            accessibilityLabel={atForm ? "Quay lại bước chọn" : "Quay lại đăng nhập"}
             hitSlop={8}
           >
             <Ionicons name="chevron-back" size={24} color="#64748b" />
           </Pressable>
-          <View>
+          {/* flex-1: dòng phụ của Packing dài, phải xuống dòng trong khung chứ không đẩy tràn mép phải. */}
+          <View className="flex-1">
             <Text className="text-2xl font-bold text-slate-900 dark:text-slate-100">
               Tạo tài khoản
             </Text>
             <Text className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-              Tài khoản chủ shop trên Hubsell
+              {product ? signupProductCopy(product).formSubtitle : "Bạn cần Hubsell để làm gì?"}
             </Text>
           </View>
         </View>
 
+        {product === null ? (
+          <View className="gap-3">
+            {SIGNUP_PRODUCTS.map((item) => (
+              <Pressable
+                key={item.key}
+                className="flex-row items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 active:opacity-80 dark:border-slate-700 dark:bg-slate-900"
+                onPress={() => chooseProduct(item.key)}
+                accessibilityRole="button"
+                accessibilityLabel={`${item.title}. ${item.description}`}
+                testID={`signup-product-${item.key}`}
+              >
+                {/* Logo Hubsell là PNG nền trắng: viền mảnh + bo góc cho hai logo cùng một khuôn (như màn Đăng nhập). */}
+                <Image
+                  source={PRODUCT_LOGO[item.key]}
+                  style={LOGO_BOX(48, 12)}
+                  accessibilityIgnoresInvertColors
+                />
+                <View className="flex-1">
+                  <Text className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {item.title}
+                  </Text>
+                  <Text className="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">
+                    {item.description}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color="#94a3b8" />
+              </Pressable>
+            ))}
+          </View>
+        ) : (
         <View
           className="rounded-2xl bg-white p-5 dark:bg-slate-900"
           style={{
@@ -134,6 +222,30 @@ export default function RegisterScreen() {
             elevation: 3,
           }}
         >
+          {/* Sản phẩm đã chọn + lối chọn lại. Các ô đã gõ giữ nguyên khi đổi. */}
+          <View className="mb-4 flex-row items-center gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-950">
+            <Image
+              source={PRODUCT_LOGO[product]}
+              style={LOGO_BOX(32, 8)}
+              accessibilityIgnoresInvertColors
+            />
+            <Text className="flex-1 text-sm font-medium text-slate-900 dark:text-slate-100">
+              {signupProductCopy(product).title}
+            </Text>
+            <Pressable
+              className="active:opacity-70"
+              onPress={() => {
+                if (!busy) backToChoice();
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Chọn lại sản phẩm"
+              testID="signup-product-change"
+            >
+              <Text className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">Đổi</Text>
+            </Pressable>
+          </View>
+
           <Text className={LABEL_CLS}>Họ tên</Text>
           <TextInput
             className={`mb-3 ${INPUT_CLS}`}
@@ -201,7 +313,11 @@ export default function RegisterScreen() {
           {/* Tick tay (hợp đồng click-wrap) — backend chặn khi acceptTerms !== true. */}
           <Pressable
             className="mb-4 flex-row items-start gap-2.5 active:opacity-80"
-            onPress={() => setAgreed((a) => !a)}
+            onPress={() => {
+              // Vừa bị nhắc "cần đồng ý" mà tick rồi thì dòng nhắc phải mất, không để khách tưởng tick chưa ăn.
+              setAgreed((a) => !a);
+              setError("");
+            }}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: agreed }}
             hitSlop={6}
@@ -228,6 +344,7 @@ export default function RegisterScreen() {
                 Chính sách bảo mật
               </Text>{" "}
               của Hubsell.
+              {product === "packing" ? ` ${PACKING_SIGNUP_CONSENT}` : ""}
             </Text>
           </Pressable>
 
@@ -248,6 +365,7 @@ export default function RegisterScreen() {
             )}
           </Pressable>
         </View>
+        )}
 
         <Pressable className="mt-6 self-center active:opacity-70" onPress={goLogin} hitSlop={8}>
           <Text className="text-sm text-slate-500 dark:text-slate-400">

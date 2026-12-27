@@ -18,6 +18,7 @@ import {
 } from "../api/auth";
 import { getAppleCredential, getGoogleIdToken } from "./social";
 import type { AuthUser, LoginResponse } from "../types/api";
+import type { SignupProduct } from "../lib/packing";
 import * as storage from "./storage";
 import { applyUpdateAfterSignIn, useTrackPendingUpdate } from "../lib/first-launch-update";
 
@@ -41,7 +42,7 @@ interface AuthContextValue {
   user: AuthUser | null;
   signIn: (identifier: string, password: string) => Promise<AuthUser>;
   /** Màn Đăng ký trong app (1.3.1) — tạo chủ shop mới rồi vào thẳng như đăng nhập. */
-  signUp: (input: { fullName: string; email: string; password: string }) => Promise<AuthUser>;
+  signUp: (input: { fullName: string; email: string; password: string; product?: SignupProduct }) => Promise<AuthUser>;
   /** Nút "Tiếp tục với Google" (1.3.0) — ném SocialCancelledError khi người dùng đóng bộ chọn. */
   signInWithGoogle: () => Promise<AuthUser>;
   /** Nút "Đăng nhập bằng Apple" (iOS, 1.3.0). */
@@ -193,7 +194,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signUp = useCallback(
-    (input: { fullName: string; email: string; password: string }) =>
+    (input: { fullName: string; email: string; password: string; product?: SignupProduct }) =>
       apiRegister(input).then(persistSession),
     [persistSession]
   );
