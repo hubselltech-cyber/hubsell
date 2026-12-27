@@ -1,6 +1,6 @@
 # Nhiều sản phẩm trên một nền — chặn lây giữa các sản phẩm (bản thiết kế)
 
-> 27/12/2026 ~15:00 viết thiết kế. **Chưa code gì, chờ anh duyệt.** Anh Trung: "Trước khi làm lát 2 mình cần tối ưu ngay từ đầu để tránh làm sập app
+> 27/12/2026 ~15:00 viết thiết kế. Anh duyệt thứ tự cùng ngày ("Duyệt, làm S0"). **S0 đã chạy 15:10 27/12 (mục 16): bài kiểm ĐỎ đúng như dự đoán. S1–S8 chưa làm.** Anh Trung: "Trước khi làm lát 2 mình cần tối ưu ngay từ đầu để tránh làm sập app
 > Hubsell sau này, sau này mình còn ra nhiều sản phẩm khác dạng như này nối vào Hubsell nữa nên cần em phải đưa ra một phương án tổng quát và chi
 > tiết, phòng tránh từ xa."
 >
@@ -210,8 +210,9 @@ Trần bộ gộp đang 40: tầng 3 vừa. Thêm làn nhẹ, hoặc sản phẩ
 Postgres cho 90). Mỗi sản phẩm mới tốn 2 kết nối, tức 4 lúc deploy: với Postgres 90 kết nối và các kết nối khác đang mở (~10), nền hiện tại chứa
 được khoảng ba làn sản phẩm nữa trước khi phải nghĩ tới cách gộp kết nối khác. Con số này là phép tính, chưa đo bộ nhớ database khi thêm kết nối.
 
-Vì sao làn 2 kết nối là đủ để bắt đầu (ước, sẽ đo ở S0): một video 8–9 lượt đi về, mỗi lượt vài mili giây, tức một kết nối chạy được vài chục video
-mỗi giây. Làn nhỏ không phải để Packing chạy chậm, mà để khi nó quá tải thì nó chạm trần của chính nó.
+Vì sao làn 2 kết nối là đủ để bắt đầu (đã đo ở S0, mục 16): một video tốn 7 lượt đi về, cả bể 5 kết nối chạy được khoảng 1.030 lượt mỗi giây ở
+độ trễ giả lập 4 ms một lượt, tức mỗi kết nối khoảng 200 lượt, hai kết nối khoảng 58 video mỗi giây. Làn nhỏ không phải để Packing chạy chậm, mà để
+khi nó quá tải thì nó chạm trần của chính nó.
 
 ## 8. Mốc chuyển tầng
 
@@ -339,3 +340,69 @@ S7 một ngày · S8 nửa ngày.
 6. Mở bán theo nấc 20 → 100 → 500, có trần đăng ký mỗi ngày.
 7. Có chờ Hubsell đạt đích bảng điểm rồi mới mở Packing cho khách ngoài không. Em đề nghị: nấc 20 mở được sau S0–S6 và S8; nấc 100 trở lên chờ
    ba ngày thường của Hubsell dưới 20 lỗi hết kết nối.
+
+## 16. Đã làm: S0 — thử tải ở máy (27/12/2026 ~15:00–15:15; chưa đổi dòng mã sản phẩm nào)
+
+**Công cụ** (repo Hubsell, `backend/scripts/`): `product-load-test.ts` + `product-load-proxy.mjs`. Script tự dựng một máy chủ web riêng (cổng 4020, vai
+`web`, không worker) trỏ database ở máy qua một cầu TCP. Cầu làm trễ mỗi chiều 2 ms và đếm số lượt đi về của giao thức Postgres. Script tạo 20 tài
+khoản Packing giả qua đúng đường đăng ký, dội "khớp tem + mở video" theo nhịp cố định, đồng thời một khách Hubsell (chủ gian nhiều đơn nhất ở máy,
+9.272 đơn) bấm đều 4 request mỗi giây vào `/auth/me`, `/subscription/me`, danh sách gian, danh sách đơn. Xong thì xóa tài khoản giả và tắt mọi thứ.
+Script tự dừng nếu `DATABASE_URL` không trỏ máy này.
+
+Chạy lại (từ `backend/`): `npx tsx scripts/product-load-test.ts`. Sau S2 thêm `--env=PACKING_DB_POOL=2 --label=sau-S2`. Mã thoát 1 = đỏ.
+
+**Mức chắc của các số dưới:** đo ở máy, database ở máy gần như trống tải và trả lời tức thì; độ trễ 4 ms một lượt đi về là em GIẢ ĐỊNH cho đường
+Render → Supabase, chưa đo trên hệ thống thật (một request tốn đúng 1 lượt database mất 6,8 ms qua cầu). Vì vậy **hình dạng** của kết quả là thứ dùng
+được; con số tuyệt đối trên production sẽ thấp hơn, vì ở đó bể 5 kết nối đã có sẵn tải của Hubsell.
+
+**Số lượt đi về database của từng việc** (trung bình 10 lượt sau lượt đầu):
+
+| Việc | Lượt đầu (đệm nguội) | Các lượt sau |
+|---|---|---|
+| Packing: khớp tem, có vé phiên | 6 | 3 |
+| Packing: khớp tem + mở video, có vé phiên | 20 | 7 |
+| Packing: khớp tem + mở video, không vé phiên | 9 | 9 |
+| Packing: hỏi số giờ còn (`/hours`) | 9 | 8,2 |
+| Packing: xin vé phiên | 1 | 1 |
+| Packing: `/auth/me` | 5 | 3,2 |
+| Packing: `/subscription/me` | 13 | 9,6 |
+| Packing: danh sách video | 5 | 3 |
+| Hubsell: `/auth/me` | 4 | 4,2 |
+| Hubsell: `/subscription/me` | 8 | 8 |
+| Hubsell: danh sách gian | 3 | 2 |
+| Hubsell: danh sách đơn (20 dòng) | 19 | 13,4 |
+
+Bước "xong video" không dội vì nó hỏi R2 thật; theo mã là thêm 1 lượt đọc + 1 lượt ghi, tức một video trọn vẹn khoảng 9 lượt.
+
+**Hubsell khi Packing bị dội** (mỗi mức 20 giây; Hubsell gộp bốn màn, 64 mẫu mỗi mức):
+
+| Packing, video / giây | Database, lượt / giây | Hubsell giữa | Hubsell p95 | Hubsell tệ nhất | `/health` p95 | Packing mở video p95 | Packing lỗi |
+|---|---|---|---|---|---|---|---|
+| 0 | 19 | 38 ms | 138 ms | 140 ms | 4 ms | — | — |
+| 1 | 34 | 36 ms | 136 ms | 163 ms | 4 ms | 140 ms | 0 / 20 |
+| 10 | 98 | 33 ms | 134 ms | 143 ms | 4 ms | 73 ms | 0 / 199 |
+| 50 | 376 | 27 ms | 54 ms | 56 ms | 2 ms | 26 ms | 0 / 999 |
+| 100 | 727 | 28 ms | 55 ms | 64 ms | 2 ms | 27 ms | 0 / 1.998 |
+| 150 | 1.026 | 465 ms | 1.213 ms | 1.307 ms | 1 ms | 1.021 ms | 0 / 2.998 |
+| 200 | 1.028 | 3.639 ms | 9.001 ms | 9.167 ms | 3 ms | 7.554 ms | 10 / 3.999 |
+| 300 | 1.038 | 10.428 ms | 18.627 ms | 22.428 ms | 19 ms | 13.332 ms | 3.807 / 6.000 |
+
+**Đọc kết quả:**
+
+1. **Bể 5 kết nối có trần cứng khoảng 1.030 lượt mỗi giây** ở độ trễ này. Chạm trần là mọi thứ dùng bể đó chậm cùng nhau: Hubsell từ 55 ms lên
+   1,2 giây, rồi 9 giây, rồi 18 giây. Không có đoạn chuyển tiếp êm.
+2. **`/health` vẫn 1–19 ms suốt lúc Hubsell chờ 18 giây**: máy chủ không bận, request chỉ đứng chờ kết nối. Đúng hình của các cú chậm đã đo trên
+   production (web CPU 10–20 % trong khi `/auth/me` chờ 5–48 giây, 11/12).
+3. **Packing vượt trần thì Hubsell chịu trước Packing.** Ở 200 video mỗi giây Packing mới lỗi 10 / 3.999 trong khi khách Hubsell đã chờ 9 giây.
+   Không có gì hôm nay bắt Packing phải chờ thay Hubsell.
+4. **Dưới trần thì không ai thấy gì** (tới 100 video mỗi giây). Đây là lý do rủi ro này không lộ ra khi thử với vài tài khoản.
+5. **Vé phiên đáng giá:** bớt 2 trong 9 lượt mỗi video. Ba lượt của bước khớp tem với tài khoản không có gian (hỏi bảng đơn, bảng gian) là phần S3
+   sẽ bỏ.
+6. **Hai đường đắt bất ngờ với tài khoản Packing:** `/subscription/me` 9,6 lượt và `/hours` 8,2 lượt mỗi lần gọi, trong khi web gọi `/subscription/me`
+   định kỳ. Cả hai vào danh sách của S3.
+
+**Chưa đo:** độ trễ một lượt đi về thật trên production (cần để quy đổi số tuyệt đối); bước "xong video"; chuông thông báo và luồng mở thường trực;
+trường hợp nhiều request Hubsell nặng chạy cùng lúc; bộ nhớ máy web khi có vài nghìn request Packing đang chờ.
+
+**Nghiệm thu S2 bằng đúng bài này:** bật làn riêng cho Packing rồi chạy lại. Đạt khi ở mọi mức dội, Hubsell p95 không quá ba lần lúc rảnh và không
+có lỗi; Packing vượt ngân sách thì nhận "bận" nhanh thay vì chờ hàng chục giây.
