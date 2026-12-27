@@ -50,6 +50,8 @@ afterEach(() => {
 
 function shopeeExisting(over: Partial<ShopeeExistingOrder> = {}): ShopeeExistingOrder {
   return {
+    isCod: false,
+    paidAt: null,
     shipByAt: null,
     prepDays: null,
     isPreOrder: false,
@@ -83,6 +85,28 @@ function shopeeOrder(over: Partial<ShopeeOrderDetail> = {}): ShopeeOrderDetail {
     ...over,
   };
 }
+
+describe("planShopeeOrderUpdate — đơn COD + giờ sàn thu tiền (27/12/2026)", () => {
+  const PAID_SEC = Math.floor(new Date("2026-10-12T09:00:00+07:00").getTime() / 1000);
+
+  it("đơn cũ chưa có dấu (cột null): lượt đọc đầu ghi dấu COD, lượt sau không ghi nữa", () => {
+    const old = shopeeExisting({ isCod: null });
+    expect(planShopeeOrderUpdate(old, shopeeOrder({ cod: true }), NOW)).toEqual({ isCod: true });
+    expect(planShopeeOrderUpdate(shopeeExisting({ isCod: true }), shopeeOrder({ cod: true }), NOW)).toEqual({});
+  });
+
+  it("đơn COD đang trên đường → sàn báo đã giao kèm pay_time: ghi giờ thu tiền", () => {
+    const saved = shopeeExisting({ isCod: true });
+    expect(planShopeeOrderUpdate(saved, shopeeOrder({ cod: true, order_status: "TO_CONFIRM_RECEIVE", pay_time: PAID_SEC }), NOW)).toEqual({
+      paidAt: new Date(PAID_SEC * 1000),
+    });
+  });
+
+  it("sàn không trả cod / pay_time → không đụng hai cột", () => {
+    const saved = shopeeExisting({ isCod: true, paidAt: new Date(PAID_SEC * 1000) });
+    expect(planShopeeOrderUpdate(saved, shopeeOrder(), NOW)).toEqual({});
+  });
+});
 
 describe("planShopeeOrderUpdate — chỉ cột khác", () => {
   it("sàn trả y nguyên → bản ghi rỗng", () => {

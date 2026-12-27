@@ -519,6 +519,11 @@ export interface ShopeeOrderDetail {
   create_time?: number;
   update_time?: number;
   pay_time?: number;
+  /**
+   * Đơn trả tiền khi nhận hàng — trường MẶC ĐỊNH, không phải xin (đo prod 27/12/2026: 74 / 74 đơn có).
+   * Đơn COD chỉ có pay_time sau khi giao xong (lib/cod-payment.ts).
+   */
+  cod?: boolean;
   /** Tổng tiền đơn (Shopee trả SỐ, không phải chuỗi). */
   total_amount?: number;
   currency?: string;

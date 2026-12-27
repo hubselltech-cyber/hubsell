@@ -16,6 +16,8 @@ const NOW = new Date("2026-10-23T09:00:00+07:00");
 
 function shopeeExisting(over: Partial<ShopeeExistingOrder> = {}): ShopeeExistingOrder {
   return {
+    isCod: false,
+    paidAt: null,
     shipByAt: null,
     prepDays: null,
     isPreOrder: false,

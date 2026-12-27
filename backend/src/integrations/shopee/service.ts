@@ -10,6 +10,7 @@
 import { costAtSaleForLine } from "../../lib/cost-price";
 import { buyerNoteChange, orderNoteCreateFields, sellerNoteChange } from "../../lib/order-note";
 import { preOrderChanges, shopeePreOrderFields } from "../../lib/pre-order";
+import { codPaymentChanges, shopeeCodPaymentFields } from "../../lib/cod-payment";
 import jwt from "jsonwebtoken";
 import { DISCONNECT_REASON } from "../channel-disconnect";
 import type { Channel, Prisma } from "@prisma/client";
@@ -877,6 +878,9 @@ export const SHOPEE_EXISTING_SELECT = {
   shipByAt: true,
   prepDays: true,
   isPreOrder: true,
+  // Đơn COD + giờ sàn thu tiền (27/12/2026, lib/cod-payment.ts).
+  isCod: true,
+  paidAt: true,
 } satisfies Prisma.OrderSelect;
 
 export type ShopeeExistingOrder = Prisma.OrderGetPayload<{ select: typeof SHOPEE_EXISTING_SELECT }>;
@@ -950,6 +954,8 @@ export function planShopeeOrderUpdate(
   if (sellerNote !== undefined) data.sellerNote = sellerNote;
   // Hàng đặt trước + hạn gửi: dữ kiện sàn đóng trên đơn — ghi khi khác, sàn không trả thì không đụng.
   Object.assign(data, preOrderChanges(existing, shopeePreOrderFields(order), always));
+  // Đơn COD + giờ sàn thu tiền: dữ kiện sàn trả kèm sẵn — ghi khi khác, sàn không trả thì không đụng.
+  Object.assign(data, codPaymentChanges(existing, shopeeCodPaymentFields(order), always));
   // Chỉ TIẾN cờ hoàn NONE → AWAITING; KHÔNG đụng nếu kho đã xử lý xong
   // (RECEIVED_INTACT / CLAIM_SETTLED…) để không regress tiến độ hoàn. Kèm mốc
   // "sàn báo hoàn" để trang Đối soát đơn hoàn tính tuổi đơn.
@@ -1078,6 +1084,8 @@ export async function upsertShopeeOrderTx(
       ...orderNoteCreateFields(order.message_to_seller, order.note),
       // Hàng đặt trước + hạn gửi — sàn đóng sẵn trên đơn (lib/pre-order.ts).
       ...shopeePreOrderFields(order),
+      // Đơn COD + giờ sàn thu tiền (lib/cod-payment.ts).
+      ...shopeeCodPaymentFields(order),
       ...(returning ? { returnStatus: returning, returnRequestedAt: new Date() } : {}),
       ...(isShopeeCancelRequested(order.order_status)
         ? shopeeCancelRequestFields(order, new Date())

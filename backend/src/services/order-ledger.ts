@@ -31,6 +31,7 @@ import {
   SALES_SOURCE_PENDING_SQL,
 } from "../lib/finance-definitions";
 import { prisma } from "../lib/prisma";
+import { COD_IN_TRANSIT_MAX_AGE_DAYS } from "../lib/cod-payment";
 import {
   buildLedgerRows,
   diffLedgerRows,
@@ -1910,6 +1911,43 @@ export async function ledgerOpenCashTotals(scope: ChannelScope): Promise<OpenCas
     }
   }
   return t;
+}
+
+/** Tiền + số đơn COD đang trên đường mà sàn chưa thu của một gian. */
+export interface CodInTransit {
+  count: number;
+  amount: number;
+}
+
+/**
+ * ĐƠN COD ĐANG TRÊN ĐƯỜNG mà sàn CHƯA thu tiền, của MỘT gian Shopee (27/12/2026) — phần mà
+ * get_income_overview.pending_amount không gồm (docs/CASH-FLOW-DESIGN.md).
+ *   · Đi qua chỉ mục cục bộ "order_ledger_open_cash_idx" (viết ĐÚNG điều kiện của nó) nên chỉ chạm
+ *     các đơn còn treo của gian, rồi tra "Order" theo khóa chính lấy dấu COD + giờ thu tiền.
+ *   · Chặn theo ngày tạo (COD_IN_TRANSIT_MAX_AGE_DAYS): chỉ chạm vài mảnh tháng gần nhất của sổ, và
+ *     đơn kẹt trạng thái không nằm trong tổng mãi.
+ *   · Tiền = "expectedPayout" (ước tính CỦA CHÍNH SÀN, get_escrow_detail); đơn chưa có ước tính
+ *     cộng 0 — không tự ước.
+ * Chỉ gọi lúc ĐỒNG BỘ (worker nhịp giờ + lượt làm mới), KHÔNG gọi trong GET /cash-flow.
+ */
+export async function ledgerCodInTransit(
+  ownerId: string,
+  channelId: string,
+  now: Date = new Date()
+): Promise<CodInTransit> {
+  const since = new Date(now.getTime() - COD_IN_TRANSIT_MAX_AGE_DAYS * 86_400_000);
+  const rows = await prisma.$queryRaw<{ n: unknown; v: unknown }[]>(Prisma.sql`
+    SELECT count(*) AS n, COALESCE(sum(o."expectedPayout"), 0) AS v
+    FROM "order_ledger" l
+    JOIN "Order" o ON o."id" = l."orderId"
+    WHERE l."ownerId" = ${ownerId} AND l."channelId" = ${channelId}
+      AND NOT l."isSettled" AND l."shippingStatus" IN ('SHIPPING', 'DELIVERED')
+      AND l."shippingStatus" = 'SHIPPING'
+      AND l."createdDate" >= ${dayParam(toBusinessDateKey(since))}
+      AND o."isCod" AND o."paidAt" IS NULL
+      AND NOT o."isSettled" AND o."shippingStatus" = 'SHIPPING'
+  `);
+  return { count: Number(rows[0]?.n ?? 0), amount: Number(rows[0]?.v ?? 0) };
 }
 
 /**

@@ -19,6 +19,8 @@ import { prisma } from "../../lib/prisma";
 import { getIncomeOverview, getWalletTransactionList, type ShopeeWalletTxn } from "./client";
 import { getValidShopeeAccessToken } from "./service";
 import { shopeePendingAmount } from "../../lib/pending-income";
+import { codInTransitEnabled } from "../../lib/cod-payment";
+import { ledgerCodInTransit } from "../../services/order-ledger";
 
 const DAY_SEC = 24 * 60 * 60;
 // Probe production 14/08: cửa sổ 15 ngày bị sàn chê "wallet.time_invalid — time
@@ -59,11 +61,26 @@ export async function syncShopeePendingIncome(channel: Channel): Promise<number 
   const data = await getIncomeOverview({ accessToken, shopId });
   const pending = shopeePendingAmount(data);
   if (pending == null) return null;
+  // TÍNH BÓNG (27/12/2026, lát 1): pending_amount của Shopee không gồm đơn COD còn trên đường (sàn chưa
+  // thu tiền). Tính phần đó cùng lúc với số sàn và lưu cạnh nhau — giao diện CHƯA đọc hai cột này.
+  // Lỗi câu tính không được làm hỏng số sàn; tắt gấp: SHOPEE_COD_TRANSIT=0.
+  const cod = codInTransitEnabled() ? await ledgerCodInTransit(channel.userId, channel.id).catch(logCodInTransitError(channel)) : null;
   await prisma.channel.update({
     where: { id: channel.id },
-    data: { pendingIncome: pending, pendingIncomeSyncedAt: new Date() },
+    data: {
+      pendingIncome: pending,
+      pendingIncomeSyncedAt: new Date(),
+      ...(cod ? { codInTransit: cod.amount, codInTransitCount: cod.count } : {}),
+    },
   });
   return pending;
+}
+
+function logCodInTransitError(channel: Channel): (err: unknown) => null {
+  return (err) => {
+    console.error(`[Shopee COD đang giao] Lỗi tính gian "${channel.shopName}":`, (err as Error).message);
+    return null;
+  };
 }
 
 export interface SyncWithdrawalsResult {

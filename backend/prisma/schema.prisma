@@ -487,6 +487,11 @@ model Channel {
   /// (Lazada/Offline) hoặc chưa sync được → bảng hiện "—", không bịa 0.
   pendingIncome         Decimal?  @db.Decimal(14, 2)
   pendingIncomeSyncedAt DateTime?
+  /// Shopee (27/12/2026): Σ tiền dự kiến của đơn COD đang trên đường mà sàn CHƯA thu — phần pendingIncome của
+  /// Shopee không gồm. Tính lúc đồng bộ pendingIncome (services/order-ledger.ts ledgerCodInTransit), cùng mốc
+  /// pendingIncomeSyncedAt. Lát 1: chỉ lưu (tính bóng), giao diện chưa đọc. null = chưa tính.
+  codInTransit          Decimal?  @db.Decimal(14, 2)
+  codInTransitCount     Int?
   /// Ví TikTok (23/10/2026): "số đầu sổ" = số Seller Center chủ shop nhập khi
   /// Đối chiếu − Σ thô sổ cái lúc đó. Có giá trị → số dư = Σ thô + số đầu sổ
   /// (bỏ cách đoán "ví cạn tại đáy"). Sổ giao dịch TikTok không có số dư nên
@@ -1928,6 +1933,10 @@ model Order {
   autoArrangeBlockedAt     DateTime?
   autoArrangeBlockedReason String?
   paymentStatus            String         @default("UNPAID") // ví dụ: UNPAID, PAID, REFUNDED
+  /// Shopee (27/12/2026, lib/cod-payment.ts): đơn trả tiền khi nhận hàng — get_order_detail.cod. null = chưa đọc lại từ sàn.
+  isCod                    Boolean?
+  /// Giờ sàn thu được tiền người mua (Shopee pay_time). Đơn COD chỉ có sau khi giao xong; còn null = sàn chưa cầm tiền.
+  paidAt                   DateTime?
   shippingStatus           ShippingStatus @default(PENDING)
 
   /// Trạng thái HÓA ĐƠN ĐIỆN TỬ mới nhất của đơn (denormalize từ InvoiceLog để

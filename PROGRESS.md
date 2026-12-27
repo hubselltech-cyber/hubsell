@@ -6,6 +6,13 @@
 
 ---
 
+## Phiên 27/12 (sáng, ghi 09:57) — Khách kêu "Tiền đang giao" Shopee thiếu đơn trả tiền khi nhận hàng: đã đo, khách đúng, CHƯA sửa
+
+- Số Hubsell = số Shopee, nhưng Shopee chỉ tính đơn đã cầm tiền người mua: gian khách thiếu 17 đơn COD đang vận chuyển, 8.999.928 đ. TikTok không bị.
+- Bảng đo + đề xuất: `docs/CASH-FLOW-DESIGN.md` mục "Số Shopee THIẾU đơn trả tiền khi nhận hàng đang trên đường". ⏳ Anh chốt có làm không.
+- **Khảo sát lại 10:06 (anh: tránh ảnh hưởng mô hình lớn):** không thêm lượt gọi sàn; tiền từng đơn có sẵn (số ở Lãi/Lỗ thực hiện), chỉ thiếu dấu "sàn chưa thu tiền"; phương án A (2 cột NULL trên Order, tính lúc đồng bộ, GET không thêm câu nào) + số tải hiện tại ở cùng mục, tiểu mục "Khảo sát lại". ⏳ Anh chốt.
+- **Lát 1 đã làm ở máy 10:17 (anh: "Làm lát 1") — CHƯA commit, CHƯA đẩy:** lưu dấu COD + giờ sàn thu tiền trên đơn Shopee (migration `20261227110000_order_cod_paid_at`), tính bóng tiền COD đang đi lúc đồng bộ và lưu trên gian; giao diện chưa đổi. `tsc` + build + test xanh. Tệp, việc chưa kiểm, cách đẩy: cùng mục docs, tiểu mục "Lát 1 đã làm ở máy". ⏳ Anh cho đẩy sau 23:00; lát 2 chờ anh gọi.
+
 ## Phiên 26/12 (tối, ghi 21:03) — Hub Packing đứng riêng: phương án — anh chưa duyệt, chưa code
 
 - Anh muốn Hub Packing thành ứng dụng độc lập cho khách chỉ cần quay video, sau này liên kết được với Hubsell.
