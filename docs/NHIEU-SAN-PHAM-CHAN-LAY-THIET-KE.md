@@ -756,3 +756,7 @@ thêm gì lúc lên"; câu đó sai, em không tính tới việc đổi bản l
 dùng được khóa chính nên database quét cả bảng `Order`, chạy khoảng 25–30 giây rồi tự dứt (em mở trang Kết nối để hủy thì nó đã hết). Trong lúc đó: 0 câu bị
 chặn, bảng điểm không ghi lỗi hết kết nối. Em chạy lại bằng danh sách 4 mã đơn, xem `EXPLAIN` trước (tra khóa chính, chi phí 8).
 
+**Chạy lại toàn bộ test máy chủ sau hai sửa cuối (17:07 → 17:19 27/12, trên `92e66116`; ghi 17:20 27/12/2026):** 4.761 đạt, 9 trượt ở 6 tệp. Sáu tệp đó đúng là sáu tệp
+đỏ sẵn không thuộc các lát này (`ads-rows-ledger-db` 2, `channel-delete-db` 3, `order-ledger-db` 1, `realized-pnl-ledger-db` 1, `label-template-http-db` 1,
+`plan-overage` 1). Hai tệp đỏ do các lát này (`pack-videos-http-db`, `no-module-state`) nay đã xanh.
+
