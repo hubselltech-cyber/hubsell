@@ -1,5 +1,6 @@
 // Lớp gọi API tới backend Hubsell (kèm token đăng nhập).
 
+import { apiBaseForPath, trustedApiBase } from "./api-base";
 import { rangeToQuery, type DateRange } from "./date-range";
 import type {
   ShipDiffParts,
@@ -13,6 +14,27 @@ import type {
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 const TOKEN_KEY = "hubsell_token";
 const USER_KEY = "hubsell_user";
+
+/**
+ * Địa chỉ gốc cho một lượt gọi (lát S8, lib/api-base.ts): đường của Hubsell Packing đi qua địa chỉ riêng nếu máy chủ đã
+ * báo trong `user.features.apiBase` (bản lưu ở máy) hoặc bản dựng có NEXT_PUBLIC_PACKING_API_URL; không thì địa chỉ chung.
+ * Đọc bản lưu theo chuỗi thô và nhớ kết quả: mỗi lượt gọi không phải phân tích lại JSON.
+ */
+let apiBaseMemo: { raw: string | null; packing: string | null } | null = null;
+function apiBase(path: string): string {
+  if (typeof window === "undefined") return API_URL;
+  const raw = localStorage.getItem(USER_KEY);
+  if (!apiBaseMemo || apiBaseMemo.raw !== raw) {
+    let fromServer: string | undefined;
+    try {
+      fromServer = raw ? (JSON.parse(raw) as AuthUser).features?.apiBase?.packing : undefined;
+    } catch {
+      fromServer = undefined;
+    }
+    apiBaseMemo = { raw, packing: trustedApiBase(fromServer ?? process.env.NEXT_PUBLIC_PACKING_API_URL, API_URL) };
+  }
+  return apiBaseForPath(path, API_URL, { packing: apiBaseMemo.packing });
+}
 
 // ----- Quản lý token đăng nhập (lưu trong trình duyệt) -----
 
@@ -147,7 +169,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   const token = getToken();
   let res: Response;
   try {
-    res = await fetch(`${API_URL}${path}`, {
+    res = await fetch(`${apiBase(path)}${path}`, {
       ...options,
       cache: "no-store",
       headers: {
@@ -294,6 +316,8 @@ export interface AuthUser {
      * Máy chủ bản cũ không trả. Dùng khi cần phân biệt "chưa có Hubsell" với "Hubsell hết hạn".
      */
     products?: { hubsell: "active" | "expired" | "none"; packing: "active" | "expired" | "none" };
+    /** Địa chỉ API riêng của từng sản phẩm con, nếu máy chủ có (lát S8, lib/api-base.ts). Vắng = gọi chung địa chỉ. */
+    apiBase?: { packing?: string };
   };
 }
 

@@ -115,6 +115,11 @@ export interface UserFeatures extends PackVideoFeatures {
    * với "Hubsell hết hạn" (nút Mở Hubsell ở lát 2 của Packing).
    */
   products?: { hubsell: "active" | "expired" | "none"; packing: "active" | "expired" | "none" };
+  /**
+   * Địa chỉ API riêng của từng sản phẩm, nếu có (lát S8, config/products.ts → publicApiEnv). Máy khách gọi các đường của
+   * sản phẩm qua địa chỉ này; vắng = gọi chung địa chỉ với Hubsell.
+   */
+  apiBase?: { packing?: string };
 }
 
 /** Khối `features` gắn vào đối tượng user mà /api/auth trả về (tính sẵn từ chủ thể). */

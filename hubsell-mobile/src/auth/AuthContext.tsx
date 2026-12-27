@@ -8,7 +8,7 @@ import React, {
   useState,
 } from "react";
 import { AppState } from "react-native";
-import { setAuthToken, setOnUnauthorized } from "../api/client";
+import { setAuthToken, setOnUnauthorized, setProductApiBases } from "../api/client";
 import {
   login as apiLogin,
   loginWithApple as apiLoginWithApple,
@@ -71,6 +71,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<AuthUser | null>(null);
   useTrackPendingUpdate();
+  // Địa chỉ API riêng của sản phẩm con do máy chủ báo (lát S8, lib/api-base.ts) — áp mỗi khi có user mới / đăng xuất.
+  useEffect(() => {
+    setProductApiBases(user?.features?.apiBase);
+  }, [user]);
 
   const signOut = useCallback(async () => {
     if (signingOut) return;

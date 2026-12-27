@@ -48,6 +48,13 @@ export interface ProductBudget {
   newWork: readonly (readonly [string, string])[];
   /** Công tắc trần số tài khoản tạo mới mỗi ngày (mở bán theo nấc): trống = không trần · 0 = đóng đăng ký. */
   signupCapEnv: string;
+  /**
+   * Công tắc khai ĐỊA CHỈ API CÔNG KHAI riêng của sản phẩm (lát S8), ví dụ https://packing-api.hubsell.vn. Có giá trị thì
+   * /api/auth/* báo cho máy khách (features.apiBase) và máy khách gọi các đường của sản phẩm qua địa chỉ đó. Trống = máy
+   * khách gọi chung địa chỉ với Hubsell. Nhờ vậy ngày tách sản phẩm ra máy riêng chỉ đổi công tắc này, không phát hành
+   * lại app. Chỉ nhận https và tên miền hubsell.vn (xem productPublicApiBase).
+   */
+  publicApiEnv: string;
   /** Biến môi trường của cổng sản phẩm: trống = tắt · shadow = chỉ đếm · on = xếp hàng thật. */
   gateModeEnv: string;
   gate: {
@@ -93,6 +100,7 @@ export const PRODUCTS: readonly ProductDef[] = [
         ["POST", "/v2"],
       ],
       signupCapEnv: "PACKING_SIGNUP_PER_DAY",
+      publicApiEnv: "PACKING_PUBLIC_API_URL",
       gateModeEnv: "PACKING_GATE_MODE",
       // Đo 27/12/2026 (bản thiết kế mục 16): một request của màn quay tốn 3–4 lượt database; làn 2 kết nối chạy được
       // khoảng 100 request / giây. 8 lượt cùng lúc = hàng chờ ở bể luôn ngắn (dưới ~100 ms).
@@ -102,6 +110,27 @@ export const PRODUCTS: readonly ProductDef[] = [
     },
   },
 ];
+
+/**
+ * Địa chỉ API công khai hợp lệ của một sản phẩm, hoặc null. Chỉ nhận https + tên miền hubsell.vn (hoặc tên miền con),
+ * không kèm đường dẫn / tham số: giá trị này được gửi cho máy khách và máy khách sẽ gửi mã đăng nhập tới đó, nên một giá
+ * trị gõ nhầm không được phép đưa mã đăng nhập ra ngoài. Máy khách kiểm lại đúng luật này.
+ */
+export function cleanPublicApiBase(raw: string | undefined | null): string | null {
+  const v = (raw ?? "").trim();
+  if (!v) return null;
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) return null;
+  if (u.pathname !== "/" && u.pathname !== "") return null;
+  const host = u.hostname.toLowerCase();
+  if (host !== "hubsell.vn" && !host.endsWith(".hubsell.vn")) return null;
+  return `https://${u.host}`;
+}
 
 /** Ngân sách của một sản phẩm con; ném nếu sản phẩm không khai (lỗi lập trình, phải lộ ngay lúc khởi động). */
 export function productBudget(key: ProductKey): ProductBudget {

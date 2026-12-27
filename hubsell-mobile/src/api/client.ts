@@ -3,6 +3,7 @@
  * backend, và bắn tín hiệu 401 để AuthContext tự đăng xuất phiên hết hạn.
  */
 
+import { apiBaseForPath, trustedApiBase } from "@/lib/api-base";
 import { Platform } from "react-native";
 import Constants from "expo-constants";
 import { createSharedGet } from "../lib/shared-get";
@@ -29,6 +30,23 @@ const API_BASE =
   window.location.hostname === "localhost"
     ? "http://localhost:8099"
     : REMOTE_BASE;
+
+/**
+ * Địa chỉ riêng của sản phẩm con (lát S8 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md, lib/api-base.ts). Máy chủ báo trong
+ * `user.features.apiBase`; AuthContext gọi setProductApiBases mỗi khi có user mới. Chưa có gì → gọi chung một địa chỉ.
+ * Giả lập web ở máy dev đi qua proxy nên luôn dùng địa chỉ chung.
+ */
+const USING_DEV_PROXY = API_BASE !== REMOTE_BASE;
+let productBases: { packing: string | null } = {
+  packing: USING_DEV_PROXY ? null : trustedApiBase(process.env.EXPO_PUBLIC_PACKING_API_URL, REMOTE_BASE),
+};
+
+export function setProductApiBases(bases: { packing?: string } | null | undefined): void {
+  if (USING_DEV_PROXY) return;
+  productBases = { packing: trustedApiBase(bases?.packing ?? process.env.EXPO_PUBLIC_PACKING_API_URL, REMOTE_BASE) };
+}
+
+const baseFor = (path: string): string => apiBaseForPath(path, API_BASE, productBases);
 
 let authToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
@@ -107,7 +125,7 @@ async function send<T>(path: string, opts: ApiOptions): Promise<T> {
   const sentToken = opts.anonymous ? null : authToken;
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
+    res = await fetch(`${baseFor(path)}${path}`, {
       method: opts.method ?? "GET",
       headers: {
         ...(isForm ? {} : { "Content-Type": "application/json" }),

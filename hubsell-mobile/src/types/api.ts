@@ -70,6 +70,8 @@ export interface AuthUser {
      * Máy chủ bản cũ không trả. Dùng khi cần phân biệt "chưa có Hubsell" với "Hubsell hết hạn".
      */
     products?: { hubsell: "active" | "expired" | "none"; packing: "active" | "expired" | "none" };
+    /** Địa chỉ API riêng của từng sản phẩm con, nếu máy chủ có (lát S8, lib/api-base.ts). Vắng = gọi chung địa chỉ. */
+    apiBase?: { packing?: string };
   };
 }
 

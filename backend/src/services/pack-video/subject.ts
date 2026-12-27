@@ -8,6 +8,8 @@
 // ============================================================
 
 import { prisma } from "../../lib/prisma";
+import { cleanPublicApiBase } from "../../config/products";
+import { readSwitch } from "../../lib/runtime-switches";
 import { productsOf, type Entitlements } from "../entitlements";
 import { capsAccess, featuresOf, packVideoCaps, type PackVideoCaps, type UserFeatures } from "./access";
 import { ownerPackVideoConsented } from "./consent";
@@ -88,6 +90,8 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
   let consented = false;
   let packingOnly = false;
   let products: Entitlements["products"] | undefined;
+  // Địa chỉ API riêng của Packing (lát S8): công tắc đổi được lúc đang chạy; trống / không hợp lệ thì không báo gì.
+  const packingApi = cleanPublicApiBase(readSwitch("PACKING_PUBLIC_API_URL"));
   try {
     if (staffOwner) ownerEmail = await ownerEmailOf(staffOwner);
     // Quyền dùng sản phẩm (services/entitlements.ts, lát S6): còn dùng được quay video không, và có phải chỉ dùng Packing không.
@@ -109,5 +113,6 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
     ),
     packingOnly,
     ...(products ? { products } : {}),
+    ...(packingApi ? { apiBase: { packing: packingApi } } : {}),
   };
 }

@@ -585,3 +585,36 @@ trên điện thoại thật; request của tài khoản Packing vào đường 
 - **Lượt tải nhiều phần bỏ dở của bản tải lên 2** không để lại dòng nào trong database nên lượt dọn không thấy. Cách dứt điểm là một luật vòng đời
   trên thùng R2 (tự hủy lượt tải nhiều phần quá 7 ngày) — cài đặt trên Cloudflare, việc của anh; bản tải lên 2 đang tắt nên chưa phát sinh.
 
+## 24. Đã làm: S8 — địa chỉ API riêng + mặt tiền của tiến trình (27/12/2026 ~16:21–16:26; CHƯA đẩy, app CHƯA OTA)
+
+**Khác bản thiết kế, có lý do:** bản thiết kế định cho máy khách gọi thẳng một tên miền riêng (`packing-api.hubsell.vn`) ngay từ đầu. Tên miền đó
+chưa tồn tại, viết cứng vào máy khách là Packing hỏng. Em làm cách chắc hơn: **máy chủ báo cho máy khách địa chỉ của từng sản phẩm.** Hôm nay máy
+chủ không báo gì nên mọi thứ gọi chung một địa chỉ như trước. Ngày tách, đổi một công tắc là máy khách ĐANG CHẠY tự gọi sang địa chỉ mới, không
+phát hành lại app, và không phụ thuộc việc tạo tên miền trước.
+
+- **Máy chủ:** công tắc `PACKING_PUBLIC_API_URL` (đổi được lúc đang chạy). Có giá trị hợp lệ thì `/api/auth/*` trả `features.apiBase.packing`.
+  Hợp lệ = https + tên miền `hubsell.vn` hoặc tên miền con, không kèm đường dẫn, tham số, tài khoản (`cleanPublicApiBase`).
+- **Web** (`lib/api-base.ts`, `lib/api.ts`) và **app** (`lib/api-base.ts`, `api/client.ts`, `AuthContext.tsx`): các đường `/api/pack-videos` đi qua
+  địa chỉ máy chủ báo; mọi đường khác vẫn ở địa chỉ chung. Máy khách KIỂM LẠI địa chỉ trước khi gửi mã đăng nhập tới đó (cùng luật: https + tên miền
+  hubsell.vn, hoặc trùng địa chỉ đang dùng); không đạt thì bỏ qua. Bản dựng cũng nhận `NEXT_PUBLIC_PACKING_API_URL` / `EXPO_PUBLIC_PACKING_API_URL`.
+- **Mặt tiền của tiến trình** (`middleware/app-surface.ts`): `APP_SURFACE=packing` thì tiến trình web chỉ phục vụ đường của Packing và phần lõi,
+  mọi đường khác trả 404 trước khi chạm xác thực hay database. Mặc định (trống) phục vụ mọi đường như trước. Webhook không thuộc mặt tiền Packing.
+  **Chưa có dịch vụ nào chạy chế độ này.**
+
+**Ngày tách Packing ra máy riêng (khi mốc ở mục 8 chạm), không cần sửa mã:**
+
+1. Tạo tên miền con (ví dụ `packing-api.hubsell.vn`) và một dịch vụ web thứ hai trên Render từ cùng kho, đặt `APP_SURFACE=packing`,
+   `HUBSELL_ROLE=web`, `PACKING_DB_POOL`, bể chính nhỏ (`DB_CONNECTION_LIMIT=2`), cùng các biến bí mật của web. Tính lại ngân sách kết nối (mục 7).
+2. Thêm tên miền đó vào danh sách CORS của máy chủ (`CORS_ORIGINS` là danh sách nguồn của web; tên miền API mới không cần, nhưng web gọi sang nó
+   nên dịch vụ mới phải mang cùng `CORS_ORIGINS`).
+3. Ghi công tắc `PACKING_PUBLIC_API_URL` vào `platform_switches`. Trong tối đa 30 giây máy chủ bắt đầu báo địa chỉ mới; máy khách nhận ở lượt `/me`
+   kế tiếp (web: lần mở trang; app: lần mở lại app). Lùi lại = xóa dòng công tắc.
+4. Máy web chính vẫn phục vụ `/api/pack-videos` cho máy khách bản cũ.
+
+**Đã kiểm:** mặt tiền + địa chỉ công khai 6 / 6 (máy chủ); hàm chọn địa chỉ 12 / 12 (cùng một bộ ca chạy cho cả bản web lẫn bản app); `tsc` và
+`eslint` sạch ở các tệp đã sửa của máy chủ, web, app.
+
+**Chưa:** chưa dựng thử một dịch vụ `APP_SURFACE=packing` thật (kể cả ở máy); app chưa OTA nên máy khách đang ngoài kia CHƯA biết đọc
+`features.apiBase` — phải OTA bản này trước ngày tách thì công tắc mới có tác dụng với app; đường tải tệp nhị phân của app (`binaryFetch`) không đổi
+vì không phục vụ Packing.
+

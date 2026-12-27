@@ -22,6 +22,7 @@ export const RUNTIME_SWITCH_KEYS = {
   PACK_RATE_LIMIT: "Hạn tốc đường nóng của màn quay: shadow (mặc định) · on · off",
   PACK_VIDEO_GATE: "Ai được dùng Video đóng hàng: all (mặc định) · pilot · off",
   PACKING_SIGNUP_PER_DAY: "Trần số tài khoản Hubsell Packing tạo mới mỗi ngày: (trống) không trần · 0 = đóng đăng ký",
+  PACKING_PUBLIC_API_URL: "Địa chỉ API riêng của Hubsell Packing báo cho máy khách (https, tên miền hubsell.vn): (trống) dùng chung địa chỉ với Hubsell",
   HUBSELL_EXPIRED_KEEPS_PACKING: "1 = gói Hubsell hết hạn thì tài khoản về chỉ Packing, video và giờ quay vẫn dùng · (trống) khóa như cũ",
 } as const;
 

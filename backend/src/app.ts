@@ -14,6 +14,7 @@ import {
   requireRole,
 } from "./middleware/auth";
 import { packVideoGateway } from "./middleware/pack-session";
+import { createSurfaceGuard } from "./middleware/app-surface";
 import { createProductGate, createProductValve } from "./middleware/product-gate";
 import adminRouter from "./routes/admin";
 import authRouter from "./routes/auth";
@@ -169,6 +170,10 @@ export function createApp() {
 
   // Kiểm tra sức khỏe máy chủ (công khai). version = SHA commit đang chạy
   // (Render tự đặt RENDER_GIT_COMMIT) — để xác minh deploy đã lên code mới.
+  // Mặt tiền của tiến trình (lát S8): APP_SURFACE=packing thì chỉ phục vụ đường của Hubsell Packing + phần lõi. Mặc định
+  // (trống) phục vụ mọi đường như trước. Đặt sau CORS để câu 404 của nó vẫn đọc được từ trình duyệt.
+  app.use(createSurfaceGuard());
+
   app.get("/health", (_req, res) => {
     res.json({
       status: "ok",
