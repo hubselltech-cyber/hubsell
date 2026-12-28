@@ -49,12 +49,25 @@ export interface OnlineIndexDef {
 export const ORDER_LIST_CELLS_DEFINITION =
   '("channelId", "shippingStatus", "carrier", "shippingCarrierName", "returnStatus", "isPreOrder", "itemCount", "labelPrintedAt", "packingDoneAt", "cancelRequestedAt")';
 
+/**
+ * Thông báo CHƯA ĐỌC của chủ shop. Câu đếm số trên chuông (services/notifications.ts) chạy mỗi lần mở app / mở web;
+ * trước lát L3 nó đi mọi thông báo của chủ shop (đã đọc lẫn chưa đọc) và mở từng dòng. Chỉ mục một phần này chỉ chứa
+ * dòng chưa đọc, nên database đếm từ chỉ mục. Có "category" để câu của nhân viên (lọc theo mục) cũng dùng được.
+ */
+export const NOTIFICATIONS_UNREAD_DEFINITION = '("ownerId", "category") WHERE "readAt" IS NULL';
+
 export const ONLINE_INDEXES: readonly OnlineIndexDef[] = [
   {
     name: "Order_list_cells_idx",
     table: "Order",
     definition: ORDER_LIST_CELLS_DEFINITION,
     why: "số đếm màn Đơn hàng + nhóm đơn ghim (lát L1)",
+  },
+  {
+    name: "notifications_unread_idx",
+    table: "notifications",
+    definition: NOTIFICATIONS_UNREAD_DEFINITION,
+    why: "đếm thông báo chưa đọc cho chuông (lát L3)",
   },
 ];
 

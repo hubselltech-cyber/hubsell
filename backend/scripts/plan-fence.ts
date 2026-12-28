@@ -93,7 +93,7 @@ async function build(): Promise<void> {
   const t0 = Date.now();
   await ddl(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
   await ddl(`CREATE SCHEMA ${SCHEMA}`);
-  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem", "order_return_codes"]) {
+  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem", "order_return_codes", "notifications"]) {
     await ddl(`CREATE TABLE ${SCHEMA}."${t}" (LIKE public."${t}" INCLUDING DEFAULTS INCLUDING INDEXES)`);
   }
   // Sổ thật chia mảnh theo tháng; ở đây một bảng thường cùng cột + cùng chỉ mục là đủ để tái hiện ca "mục
@@ -249,7 +249,21 @@ async function build(): Promise<void> {
   await ddl(`VACUUM (ANALYZE) ${SCHEMA}."Order"`);
   await ddl(`UPDATE ${SCHEMA}."Order" SET "sellerNote" = 't' WHERE id LIKE 'pf-o-mix-%' AND "createdAt" > (now() AT TIME ZONE 'UTC') - (${MIX_ROWS} * 0.06) * INTERVAL '30 seconds'`);
 
-  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem", "order_return_codes", "order_ledger"]) {
+  // ── Thông báo (lát L3, 28/12/2026): 240.000 dòng của 400 chủ shop nằm xen, một nửa chưa đọc như production. Shop nằm
+  // xen có 16.000 thông báo, 8.000 chưa đọc. VACUUM rồi chạm lại 5 % dòng mới nhất (trang của chúng mất dấu "all-visible").
+  await ddl(`
+    INSERT INTO ${SCHEMA}."notifications" (id, "ownerId", type, title, body, "readAt", "createdAt", category)
+    SELECT 'pf-n-' || g,
+           CASE WHEN g % 15 = 0 THEN '${MIX_SHOP}' ELSE 'pf-own-mixbg-' || (1 + (g::bigint * 7919) % 400) END,
+           'ops.alert', 'Thong bao ' || g, repeat('x', 300),
+           CASE WHEN (abs(hashtext('n' || g)::bigint) % 1000) < 500 THEN now() END,
+           (now() AT TIME ZONE 'UTC') - (240000 - g) * INTERVAL '30 seconds',
+           (ARRAY['orders','finance','inventory','ads','system'])[1 + g % 5]
+    FROM generate_series(1, 240000) g`);
+  await ddl(`VACUUM (ANALYZE) ${SCHEMA}."notifications"`);
+  await ddl(`UPDATE ${SCHEMA}."notifications" SET link = 't' WHERE "createdAt" > (now() AT TIME ZONE 'UTC') - 12000 * INTERVAL '30 seconds'`);
+
+  for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem", "order_return_codes", "order_ledger", "notifications"]) {
     await ddl(`ANALYZE ${SCHEMA}."${t}"`);
   }
   console.log(`[plan-fence] dựng dữ liệu xong sau ${((Date.now() - t0) / 1000).toFixed(1)} giây`);
@@ -387,6 +401,17 @@ function legacyPinnedCountSql(owner: string): Prisma.Sql {
       OR (o."shippingStatus" IN (CAST(${"PENDING"}::text AS "ShippingStatus"), CAST(${"PROCESSED"}::text AS "ShippingStatus")) AND (${express})))) OFFSET ${0}) sub`;
 }
 
+/**
+ * Câu đếm thông báo chưa đọc của chuông, đúng dạng Prisma gửi (chép từ db_statement_samples production 28/12/2026) — mã
+ * thật là `prisma.notification.count({ where: { ownerId, readAt: null } })` ở services/notifications.ts.
+ */
+function unreadCountSql(owner: string, categories?: string[]): Prisma.Sql {
+  const byCategory = categories ? Prisma.sql` AND n."category" IN (${Prisma.join(categories)})` : Prisma.empty;
+  return Prisma.sql`
+    SELECT COUNT(*) AS "_count$_all" FROM (SELECT n."id" FROM "notifications" n
+    WHERE (n."ownerId" = ${owner}${byCategory} AND n."readAt" IS NULL) OFFSET ${0}) AS "sub"`;
+}
+
 // Số đo lúc viết (12/12/2026, Postgres 17.10 ở máy) ghi cạnh từng trần: biết giá trị / kế hoạch chung.
 const CHECKS: Check[] = [
   // ── Cảnh báo cháy hàng (services/ops-alerts.ts, lát 4.2) ──
@@ -454,6 +479,13 @@ const CHECKS: Check[] = [
   // TỰ KIỂM: câu đếm ghim kiểu cũ đi HẾT đơn của shop (một chữ OR không dùng được chỉ mục cho từng vế). Có chỉ mục ô đếm
   // thì nó còn 6.382 trang; đường mới 728. Hàng rào phải thấy được chênh lệch đó, không thì khối nằm xen đã hỏng.
   { name: "TỰ KIỂM: câu đếm nhóm ghim kiểu cũ (một chữ OR) phải tốn hơn hẳn đường mới", sql: () => legacyPinnedCountSql(MIX_SHOP), genericMustExceed: 3000 },
+  // ── Đếm thông báo chưa đọc (lát L3, 28/12/2026): shop có 16.000 thông báo, 8.000 chưa đọc, nằm xen với 400 shop khác.
+  //    Cần chỉ mục một phần "notifications_unread_idx" (thiếu ở database dev thì chạy scripts/online-index.ts --now).
+  //    Đo lúc viết: 726 / 726 / 27 trang. Gỡ chỉ mục khỏi dữ liệu giả: 14.122 / 14.122 / 638 (đi mọi thông báo của chủ
+  //    shop, đã đọc lẫn chưa đọc, mở từng dòng). Trần quanh 3 lần số đo, thấp hơn hẳn mức không có chỉ mục. ──
+  { name: "thông báo chưa đọc — chủ shop 8.000 dòng chưa đọc", sql: () => unreadCountSql(MIX_SHOP), maxPages: 2500, noSeqScan: ["notifications"] },
+  { name: "thông báo chưa đọc — nhân viên, lọc hai mục", sql: () => unreadCountSql(MIX_SHOP, ["orders", "inventory"]), maxPages: 2500, noSeqScan: ["notifications"] },
+  { name: "thông báo chưa đọc — chủ shop nền ~280 dòng chưa đọc", sql: () => unreadCountSql("pf-own-mixbg-7"), maxPages: 150, noSeqScan: ["notifications"] },
   // ── Sổ cái đơn (services/order-ledger.ts) ──
   // Câu đang chạy chưa có trần: nó lội qua mục chỉ mục chết (ca thật 12/12/2026), chưa có cách sửa an toàn.
   { name: "sổ sạch chưa — câu đang chạy, 300.000 mục chỉ mục chết (chỉ in)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) },

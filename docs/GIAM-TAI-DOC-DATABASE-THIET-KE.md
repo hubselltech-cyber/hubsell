@@ -279,3 +279,13 @@ Trong 9.432 trang của câu số đếm, 3.600 là kiểm lại các trang đơ
 - Chưa lên production. Trình tự: đẩy sau 23:00 → worker dựng chỉ mục trong khung 03:00–04:29 → kiểm `pg_index` + `EXPLAIN` trên production → bật `shadow` → đọc log một ngày → chuyển `sql`.
 - Chưa đo số lượt "kiểm lại trang đơn mới" trên production (ở máy: 3.600 / 9.432 trang). Nếu lớn thì cân nhắc cho autovacuum bảng đơn chạy dày hơn.
 - Ô tìm kiếm tự do vẫn đi hết đơn của shop (63.000 trang ở máy): chỉ mục này không giúp được câu `ILIKE`. Thuộc việc của cổng theo shop (tầng C).
+
+### 13.3. L3 — Đếm thông báo chưa đọc (28/12 16:36, ở máy, đi cùng lượt đẩy của L1)
+
+- **Câu:** số trên chuông = `prisma.notification.count({ ownerId, readAt: null })` trong `GET /api/notifications`, chạy mỗi lần mở app / mở web. Bảng chỉ có chỉ mục `(ownerId, createdAt)`, nên câu đi MỌI thông báo của chủ shop (đã đọc lẫn chưa đọc) và mở từng dòng. Production 08h → 15h ngày 28/12: 4.351 lượt, 21,5 GB (6 %).
+- **Đã làm, KHÔNG đổi dòng mã nào của ứng dụng:**
+  1. Chỉ mục một phần `notifications_unread_idx ("ownerId", "category") WHERE "readAt" IS NULL` (worker dựng giờ vắng, thêm vào `ONLINE_INDEXES`).
+  2. Autovacuum riêng của bảng `notifications` chạy ở 5 % số dòng thay cho 20 % (migration `20261228170000`, một lệnh `ALTER TABLE … SET`, không ghi lại bảng). Lý do: Postgres chỉ đếm được từ chỉ mục trên các trang đã có dấu "all-visible", dấu này do vacuum đặt; production mới 32 % số trang có dấu.
+- **Đo ở máy** (240.000 thông báo của 400 chủ shop nằm xen, một nửa chưa đọc): shop có 8.000 dòng chưa đọc 14.122 → 726 trang; shop nền 638 → 27. Đã đưa ba mục vào hàng rào kế hoạch.
+- **Em không đặt trần cho con số** (kiểu "99+"): web và app vốn chỉ hiện "9+", nhưng số trên biểu tượng app iOS là số thật, đặt trần là đổi thứ khách nhìn thấy mà không cần.
+- **Chưa biết:** trên production sau khi có chỉ mục và vacuum chạy dày, phần "kiểm lại trang chưa có dấu" còn bao nhiêu. Đo bằng `db_statement_samples` ngày 29–30/12.

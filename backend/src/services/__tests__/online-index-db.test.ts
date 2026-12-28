@@ -6,7 +6,7 @@
 // ============================================================
 
 import "../../integrations/__tests__/load-env";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -89,14 +89,21 @@ describe("dựng chỉ mục trực tuyến — luật (không cần database)",
     expect(await runOnlineIndexBuild({ now: at(3), env: env({ ONLINE_INDEX_BUILD_OFF: "1", DATABASE_URL: "postgresql://khong-co-may-nay.invalid/x" }) })).toEqual({ kind: "off" });
   });
 
-  it("migration của chỉ mục ô đếm chép đúng định nghĩa trong mã, và chỉ dựng khi bảng còn nhỏ", () => {
-    const def = ONLINE_INDEXES.find((d) => d.name === "Order_list_cells_idx")!;
-    expect(def.definition).toBe(ORDER_LIST_CELLS_DEFINITION);
-    const sql = readFileSync(join(__dirname, "../../../prisma/migrations/20261228160000_order_list_cells_idx/migration.sql"), "utf8");
-    const flat = sql.replace(/\s+/g, " ");
-    expect(flat).toContain(`CREATE INDEX IF NOT EXISTS "${def.name}" ON "${def.table}" ${def.definition}`);
-    expect(flat).toContain(`pg_relation_size('"Order"'::regclass) < 64 * 1024 * 1024`);
-    expect(flat).not.toMatch(/CREATE INDEX CONCURRENTLY IF NOT EXISTS "Order_list_cells_idx"\s+ON/);
+  it("MỌI chỉ mục trong danh sách có migration chép đúng định nghĩa, và migration chỉ dựng khi tệp bảng còn nhỏ", () => {
+    expect(ONLINE_INDEXES.find((d) => d.name === "Order_list_cells_idx")!.definition).toBe(ORDER_LIST_CELLS_DEFINITION);
+    const dir = join(__dirname, "../../../prisma/migrations");
+    const migrations = readdirSync(dir).filter((d) => existsSync(join(dir, d, "migration.sql")));
+    for (const def of ONLINE_INDEXES) {
+      const hit = migrations
+        .map((m) => readFileSync(join(dir, m, "migration.sql"), "utf8").replace(/\s+/g, " "))
+        .filter((flat) => flat.includes(`CREATE INDEX IF NOT EXISTS "${def.name}" ON "${def.table}" ${def.definition}`));
+      expect(hit.length, `${def.name}: phải có đúng một migration chép đúng định nghĩa`).toBe(1);
+      expect(hit[0], def.name).toContain(`pg_relation_size('"${def.table}"'::regclass) < 64 * 1024 * 1024`);
+      // Không migration nào được dựng chỉ mục này mà không qua rào cỡ bảng.
+      expect(hit[0].match(new RegExp(`CREATE INDEX [^;]*"${def.name}"`, "g"))?.length, def.name).toBe(1);
+    }
+    // Tên không trùng nhau: `IF NOT EXISTS` chỉ nhìn tên.
+    expect(new Set(ONLINE_INDEXES.map((d) => d.name)).size).toBe(ONLINE_INDEXES.length);
   });
 
   it("dòng log: chỉ ghi khi có việc thật", () => {
