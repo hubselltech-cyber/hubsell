@@ -6,6 +6,7 @@
 ## Kiến trúc & quy mô
 - [KIEN-TRUC-QUY-MO-TRIEU-DON.md](KIEN-TRUC-QUY-MO-TRIEU-DON.md) — gốc 5 giai đoạn tới 1 triệu đơn/ngày
 - [CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md](CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md) — 26/12/2026 chặn lây giữa các shop: thiết kế 5 lát (bảng điểm tốc độ tự động, làn kết nối riêng cho webhook, cổng công bằng theo shop, làn nhẹ, việc nặng rời request); mục 11 = lát 0 + lát 1 đã code (làn webhook bật bằng `INGEST_DB_POOL`, mặc định tắt)
+- [GIAM-TAI-DOC-DATABASE-THIET-KE.md](GIAM-TAI-DOC-DATABASE-THIET-KE.md) — 28/12/2026 thiết kế tổng thể giảm tải đọc database (CHƯA code, chờ anh duyệt): khuôn lỗi thứ bảy "hỏi hôm nay bằng cách đi hết lịch sử", ba nguyên tắc đường đọc, bốn tầng (câu đúng hình · việc nền theo thay đổi · chặn lây · vòng đời dữ liệu), sáu lát theo bảng điểm, ảnh hưởng tới khách, mốc chuyển tầng
 - [NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md](NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md) — 27/12/2026 chặn lây giữa các SẢN PHẨM (Hubsell Packing và sản phẩm sau): 12 đường lây, 8 luật, 6 tầng chặn, ngân sách kết nối, mốc chuyển tầng, sổ tay thêm sản phẩm, các lát S0–S8 làm TRƯỚC lát 2 của Packing; chưa code, chờ anh duyệt
 - [HANG-DOI-BEN.md](HANG-DOI-BEN.md) — giai đoạn 2: hàng đợi bền pg-boss, webhook, đẩy tồn
 - [SO-CAI-DON.md](SO-CAI-DON.md) — giai đoạn 1: sổ cái đơn, mọi báo cáo đọc sổ

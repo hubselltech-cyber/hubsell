@@ -984,6 +984,98 @@ Luật em tự đặt: không gọi là "sửa gốc" khi bảng điểm chưa �
 
 ---
 
+### 10.17. Khách `…t3n21y` + anh kêu app quay vòng — đo 28/12/2026 15:15–15:21 (chỉ đọc, chưa sửa gì)
+
+**Kết luận: nghẽn thật, 15:05 → ~15:16, mọi shop cùng bị; không do deploy (bản đang chạy `efbccb20` lên 22:10 27/12).** 15:18–15:19 còn chậm nhẹ (request 5–25 giây), `/health` 0,2 giây suốt (đường này không chạm database nên KHÔNG dùng để kết luận khỏe).
+
+| Giờ 28/12 | Request | ≥ 5 giây | Lỗi hết kết nối | Webhook trả lại |
+|---|---|---|---|---|
+| 11h | 21.520 | 173 | 0 | 0 |
+| 13h | 15.304 | 189 | 0 | 0 |
+| 14h | 17.172 | 216 | 2 | 0 |
+| 15h (tới ~15:17) | 4.428 | **614** | **41** | 0 |
+
+- **Database chạm trần đĩa:** Read IOPS ~3.200 (trần) khoảng 15:06–15:13, IOwait tới ~70 %. 15:04:53 → 15:18:41 đọc 26,8 GB; bình thường 51–55 GB mỗi GIỜ, tức gấp khoảng 2 lần.
+- **Request nặng dồn chỗ** (dòng `[Cổng bóng]` 15:14:32, 10 phút): 251 lượt nặng, 166 lượt tới khi cả máy đã có ≥ 6, đỉnh một shop 21 lượt cùng lúc (`…aj4x32`), đỉnh cả máy 38 — trên bể 5 kết nối. Vì vậy `auth/me`, `subscription/me` (đáng ra vài mili giây) chờ tới 120 giây: từ 15:04 log ghi 73 lượt hai đường này ≥ 5 giây (cận dưới, log trần 60 dòng / phút).
+- **Khách báo:** 15:05–15:09 có bốn lượt `GET /api/quang-cao/shopee` 193 · 178 · 141 · 24 giây, `/api/orders` 26–112 giây (hai lượt 503). Lúc vắng hơn (15:00, 15:16) màn Quảng cáo vẫn 8,7 và 13,1 giây = bệnh riêng đã ghi ở 10.14, chưa sửa.
+- **Cái mở đầu (SUY RA từ thứ tự log, chưa chứng minh):** shop `…o30wnl` mở Tổng quan bản web 15:04:49 rồi tải lại 15:05:07, 15:05:27, 15:06:19, mỗi lần 4 báo cáo nặng chạy lại từ đầu; cùng lúc shop `…wtiicf` (Đơn hàng + quét mã), `…t3n21y`, `…aj4x32` mở app. Không một câu nào chiếm quá 14 % lượng đọc.
+
+**Câu nặng nhất trong 14 phút đó** (chênh `pg_stat_statements` với mốc `db_statement_baseline`; thời gian đã phồng vì nghẽn):
+
+| Câu | Lượt | Giây / lượt | GB |
+|---|---|---|---|
+| Top sản phẩm theo lãi (`ledgerPnlTopProducts`, `realized-pnl/insights`) | 2 | 26 | **3,66** |
+| Doanh thu đã thanh toán TOÀN THỜI GIAN (`GET /api/dashboard/summary`, dòng chữ nhỏ ở Tổng quan web) | 16 | 18,7 | 1,85 |
+| Đếm đơn xin hủy của danh sách Đơn hàng | 15 | 20,3 | 1,79 |
+| Số đơn theo hãng (`order-list-counts.ts`) | 16 | 19,8 | 1,77 |
+| Chuông chênh phí ship (`detectShippingFeeDiff`) | 48 | 5,0 | 1,03 |
+| Chuông sắp hết hàng (`detectStockouts`) | 11 | 16,3 | 0,95 |
+
+**Bảng điểm câu lệnh theo ngày** (`db_statement_samples`, cận dưới; 27/12): đếm đơn 106 phút / 76 GB · chuông hết hàng 55 / 44 · chuông phí ship 48 / 35 (3.752 lượt) · đếm thông báo 30 / 27 · số đơn theo hãng 25 / 16 · doanh thu toàn thời gian 1 / 1. Tức câu doanh thu toàn thời gian chỉ nặng khi shop lớn tải lại liên tục, không phải việc đầu bảng; HAI CHUÔNG cộng lại 103 phút / 79 GB mỗi ngày, ngang nhóm đếm đơn.
+
+**Đối với chương trình chặn lây:**
+- Lát 1 (làn webhook) đỡ đúng việc: 0 webhook bị trả lại trong lúc nghẽn. Nhưng 28/12 đã 43 lỗi hết kết nối tới 15:17, vượt đích 20 / ngày.
+- ⚠️ 22h ngày 27/12: 254 lỗi, 253 webhook bị trả lại dù làn đã bật. Trùng giờ hai lần deploy 21:48 và 22:08; CHƯA tra.
+- Điều kiện của lát 3 (≥ 20 lượt `auth/me` + `subscription/me` ≥ 5 giây mỗi ngày) đã gặp ngay trong một cú; bản thiết kế yêu cầu bật lát 2 trước, lát 2 còn chạy bóng.
+- Trần cả máy 6 của lát 2 LỚN HƠN bể 5 kết nối và mỗi request nặng giữ nhiều kết nối, nên riêng lát 2 với trần 6 chưa chắc chừa chỗ cho request nhẹ → cần lát 3 đi cùng, hoặc trần cả máy thấp hơn.
+
+**Đề xuất, chờ anh:** (1) lát 3 (làn nhẹ) + rà màn khi gặp 503 để bật được lát 2, làm ở máy, đẩy sau 23:00; (2) giảm tải theo bảng điểm: hai chuông, câu đếm đơn; (3) màn Quảng cáo Shopee của gian ~5.000 chiến dịch theo quy trình 10.14 (b). Chưa sửa, chưa đổi biến nào.
+
+---
+
+### 10.18. Anh: "Khảo sát lại xem vấn đề là gì mà quá tải" — đo 28/12/2026 15:24–15:31 (chỉ đọc, chưa sửa gì)
+
+**Kết luận: không có một câu thủ phạm. Database chạy sát trần đĩa suốt giờ bán vì bảng Đơn hàng không nằm vừa bộ nhớ đệm, mà hầu hết màn và việc nền lại đếm / cộng trên TOÀN BỘ lịch sử đơn của shop, lấy từng dòng từ bảng. Cú 15:05 chỉ là lúc vài shop lớn trùng nhau.**
+
+**(a) Sức chứa — CHẮC (đo):**
+- Trần đĩa ~3.200 lượt đọc / giây. Hôm nay 08h → 14h, bảy giờ liền, database đọc 39–57 GB mỗi giờ (`db_statement_samples`), Read IOPS dao động 400–2.300 từng phút, chạm trần lúc ~08:10 và ~15:08 (biểu đồ Supabase). Tức trung bình cả giờ đã ở khoảng 1/3–1/2 trần: chỉ cần tải gấp đôi trong vài phút là kịch.
+- Nền ban đêm (01–05h, gần như không ai dùng) vẫn 15–25 GB / giờ.
+- Tăng theo tuần, so cùng thứ Hai 21/12, 15 giờ đầu ngày: đọc đĩa 418 → 513 GB (+23 %), tổng thời gian chạy câu lệnh 439 → 681 phút (+55 %), trong khi số lượt câu lệnh GIẢM (8,2 → 5,0 triệu). Chủ nhật 20/12 → 27/12: 504 → 831 GB (+65 %). Tức mỗi lượt đắt hơn, không phải nhiều lượt hơn.
+
+**(b) Vì sao đọc đĩa nhiều — CHẮC (đo):**
+- Bảng `Order`: 2,1 triệu dòng, phần dữ liệu 1.204 MB, chỉ mục ~1.000 MB. Bộ nhớ đệm của Postgres (`shared_buffers`) 640 MB trên máy 2 GB (đang dùng ~600 MB swap). Cả database 13,7 GB.
+- Chênh `pg_statio_user_tables` 15:25:02 → 15:27:05 (lúc đã hết nghẽn): đọc từ đĩa 1.845 MB trong 2 phút, **67 % là phần dữ liệu của bảng `Order` (1.207 MB — bằng cả bảng trong hai phút)**; kế tiếp `order_ledger_2026_12` 8 %, `notifications` 7 %, `job_common` (pg-boss) 6 %.
+- `EXPLAIN` (không chạy) câu đếm của màn Đơn hàng: `Index Scan Order_channelId_idx` rồi lấy TỪNG DÒNG từ bảng. Đơn của mọi shop nằm xen nhau nên mỗi dòng gần như một lượt đọc đĩa riêng.
+- Shop lớn (thống kê có sẵn `pg_stats`): hai shop đứng đầu mỗi shop ~6,5 % bảng (~135 nghìn đơn); `…o30wnl` 3,2 % (~67 nghìn), `…wtiicf` 2,8 % (~59 nghìn). 67 nghìn dòng ÷ 3.200 lượt đọc / giây ≈ 21 giây TOÀN BỘ sức đĩa cho MỘT lượt đếm lạnh — khớp 17–20 giây đã đo ở 10.17.
+- `GET /api/orders` không có giới hạn ngày (`orderListFilterSql`): mỗi lần mở màn Đơn hàng là 5–6 câu đi hết lịch sử đơn của shop.
+
+**(c) Cái gì ăn tải 08h → 15h hôm nay (353 GB, 493 phút database; mẫu chỉ giữ nhóm đầu mỗi giờ nên là cận dưới, 33 % nằm ngoài mẫu):**
+
+| Nguồn | Đọc đĩa | Thời gian database |
+|---|---|---|
+| Màn Đơn hàng (đếm ghim, đếm xin hủy, số theo hãng, lấy trang) | ~76 GB, 22 % | ~109 phút, 22 % |
+| Chuông cảnh báo (sắp hết hàng, chênh phí ship, hai câu kiểm toán phí) | ~32 GB, 9 % | ~47 phút, 9,5 % |
+| Đếm thông báo chưa đọc | 21,5 GB, 6 % | 27 phút, 5,5 % |
+| Đếm dòng sổ bẩn (`ledgerFreshness`) | 19,7 GB, 5,6 % | 11 phút |
+| Vá giá vốn, câu quét cũ (đang chạy bóng nên vẫn chạy) | 17 GB, 4,8 % | 3 phút |
+| Worker đối soát TikTok (tìm đơn thiếu chi tiết giá) | 14 GB, 4 % | 19 phút |
+| pg-boss | 10 GB, 2,9 % | 12 phút |
+
+Không câu đơn lẻ nào quá 5 %. Chuông chạy đều cả đêm cho mọi chủ shop: 01–06h chiếm ~22 GB / 96 GB (23 %).
+
+**(d) SUY RA, chưa chứng minh:** mức tăng theo tuần do dữ liệu lớn dần (database 10,6 GB ngày 11/12 → 13,7 GB) và nạp lịch sử gian mới (bật 21/12) làm mỗi shop có nhiều đơn hơn; chưa tách được phần nào do mã mới.
+
+**(e) Hướng xử lý, chờ anh (chưa làm gì):**
+1. Giảm đọc bảng `Order` ở các câu nóng theo đúng bảng trên: màn Đơn hàng trước, rồi chuông, rồi đếm thông báo. Cách làm (chỉ mục phủ đủ cột để không phải mở bảng, chỉ mục một phần cho điều kiện hiếm, số đếm lưu sẵn, chuông chỉ chạy cho shop đang hoạt động) phải trình thiết kế + đo trước / sau từng câu; dựng chỉ mục trên bảng `Order` chỉ làm giờ vắng.
+2. Chặn lây (lát 3 + bật lát 2) vẫn cần, vì việc 1 mất nhiều ngày.
+3. Dữ kiện để anh biết, em KHÔNG đề xuất mua lúc này: bộ nhớ đệm 0,64 GB nhỏ hơn riêng bảng `Order`; theo luật anh chốt 31/10 thì đồng hồ Disk IO đã báo (chạm trần hai lần trong ngày), nhưng mã chưa sạch nên làm việc 1 trước rồi đo lại.
+
+Mẹo đo (nhẹ, dùng được giờ bán): bảng nào đang đọc đĩa = chụp `pg_statio_user_tables` hai lần cách 2 phút rồi trừ; shop nào lớn = `pg_stats.most_common_vals` của `Order.channelId` (không đụng bảng); tổng theo giờ / ngày = `db_statement_samples` gom `max("totalReadBytes")` mỗi giờ.
+
+---
+
+## Phụ lục A. Danh sách điểm ghi làm đổi số của đơn
+
+Sáu nhóm, khoảng 40 điểm: đồng bộ đơn 3 sàn và webhook; đối soát thật và ước tính; đồng bộ hoàn trả; nhận hàng hoàn, khiếu nại, hủy tay; sửa giá vốn và vá giá vốn đơn cũ; xóa gian. Chi tiết tệp và dòng nằm trong báo cáo mũi rà số 5.
+
+## Phụ lục B. Chỉ mục còn thiếu
+
+| Dạng truy vấn | Chỉ mục đề xuất |
+|---|---|
+| Gian + đã quyết toán + ngày tạo | (gian, đã quyết toán, ngày tạo) |
+| Gian + trạng thái giao + ngày tạo | (gian, trạng thái giao, ngày tạo) |
+| Theo ngày giao, ngày quyết toán | chỉ mục chứa từng cột ngày |
+| Quét mã vận đơn ở kho | (gian, mã vận đơn), (gian, mã vận đơn hoàn) |
 | Dòng hàng theo sản phẩm | (sản phẩm) |
 | Tìm gian theo mã shop của sàn khi nhận webhook | (sàn, mã shop sàn) |
 | Lấy việc webhook theo thứ tự | chỉ mục riêng phần cho việc đang chờ, theo ngày tạo |

@@ -1,0 +1,281 @@
+# Giảm tải đọc database — thiết kế tổng thể
+
+> 28/12/2026 15:39 viết thiết kế. **CHƯA code, chưa đổi gì trên production, chờ anh duyệt.**
+> Bối cảnh và số đo: `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.17 (cú nghẽn 15:05 ngày 28/12) và 10.18 (gốc quá tải).
+> Thiết kế này là phần "đường đọc của khách" mà mô hình lớn (29/09) chưa phủ. Nó đi cùng, không thay, `CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md`.
+
+## 1. Bài toán
+
+Database chạy ở 1/3 đến 1/2 trần đĩa suốt giờ bán và tăng theo tuần. Không có một câu thủ phạm: hầu hết màn và việc nền trả lời câu hỏi của mình bằng cách đi hết lịch sử đơn của shop và lấy từng dòng từ bảng `Order`, mà bảng này không nằm vừa bộ nhớ đệm.
+
+Ba cam kết của thiết kế:
+
+1. **Mở một màn tốn theo việc đang mở và kỳ đang xem, không theo cả lịch sử của shop.**
+2. **Việc nền chạy khi có thay đổi, không chạy theo đồng hồ nhân số shop.**
+3. **Mỗi câu nóng có ngân sách đọc viết thành test; vượt ngân sách thì build đỏ, không chờ khách kêu.**
+
+Thiết kế này KHÔNG chặn việc một shop làm chậm shop khác (đó là việc của bản Chặn lây), và KHÔNG sửa màn Quảng cáo Shopee của gian ~5.000 chiến dịch (mục 10.14 (b), có hạn riêng: trần 5.000 chạm khoảng 30–31/12).
+
+## 2. Hiện trạng đã đo (28/12, chỉ đọc)
+
+| Điều | Số | Nguồn |
+|---|---|---|
+| Trần đĩa | ~3.200 lượt đọc / giây | biểu đồ Supabase |
+| Đọc đĩa giờ bán | 39–57 GB / giờ, bảy giờ liền; chạm trần ~08:10 và ~15:08 | `db_statement_samples`, biểu đồ |
+| Nền ban đêm | 15–25 GB / giờ | như trên |
+| So thứ Hai tuần trước, 15 giờ đầu ngày | đọc +23 %, thời gian câu lệnh +55 %, số lượt câu lệnh giảm | như trên |
+| Bảng `Order` | 2,1 triệu dòng, dữ liệu 1.204 MB, 19 chỉ mục ~1.000 MB; 93 % trang "all-visible" | `pg_class`, `pg_stat_user_indexes` |
+| Bộ nhớ đệm | `shared_buffers` 640 MB, máy 2 GB | `pg_settings` |
+| Lúc bình thường, 2 phút | đọc đĩa 1.845 MB, 67 % là dữ liệu bảng `Order` | chênh `pg_statio_user_tables` |
+| Đơn theo trạng thái | Đã giao 80 % · Đã hủy 16,5 % · Đang giao 2,7 % · Chờ xử lý 0,4 % · Đã xử lý 0,4 % | `pg_stats` |
+| Cách câu đếm của màn Đơn hàng chạy | `Index Scan Order_channelId_idx` rồi lấy từng dòng từ bảng; không giới hạn ngày | `EXPLAIN`, `orderListFilterSql` |
+| Shop lớn | hai shop ~135 nghìn đơn; `…o30wnl` ~67 nghìn; `…wtiicf` ~59 nghìn | `pg_stats` |
+| Chuông cảnh báo | 13 bộ dò, mỗi chủ shop 30 phút một lượt, cả đêm; mốc "vừa quét" nằm trong RAM của từng tiến trình; còn chạy ngay trong request `GET /api/command-center/state` | đọc mã `services/ops-alerts.ts`, `routes/command-center.ts` |
+| Thông báo | 230 nghìn dòng, một nửa chưa đọc; chỉ có chỉ mục `(ownerId, createdAt)` nên đếm chưa đọc phải mở bảng | `pg_stats`, schema |
+| Quy mô hôm nay | 373 chủ shop, 609 gian | bảng `Channel` |
+
+**Con số quyết định thiết kế: việc shop đang làm (Chờ xử lý + Đã xử lý + Đang giao) là 3,5 % bảng đơn. Các màn hôm nay trả tiền cho 100 %.**
+
+Phần tải 08h → 15h ngày 28/12 (353 GB; mẫu là cận dưới, 33 % nằm ngoài mẫu):
+
+| Nguồn | Đọc đĩa | Lát xử lý |
+|---|---|---|
+| Màn Đơn hàng: bốn dạng câu đếm, câu số theo hãng, câu lấy trang | ~22 % | L1 |
+| Chuông cảnh báo: bốn câu trên bảng đơn | ~9 % ngày, ~23 % đêm | L2 |
+| Đếm thông báo chưa đọc | 6 % | L3 |
+| Đếm dòng sổ bẩn (`ledgerFreshness`) | 5,6 % | L4 |
+| Vá giá vốn, câu quét cũ (còn chạy vì đang `shadow`) | 4,8 % | đã có việc riêng, chờ anh cho đổi `keyed` |
+| Worker đối soát TikTok tìm đơn thiếu chi tiết giá | 4 % | L6 |
+
+## 3. Chẩn đoán: khuôn lỗi thứ bảy
+
+Mô hình lớn có sáu khuôn lỗi (mục 4 của tệp gốc), đều về số sai, trần im lặng, trạng thái trong RAM, vòng for của worker. Sự cố này là khuôn thứ bảy:
+
+**K7. Câu hỏi về "hôm nay" trả lời bằng cách đi hết "từ trước tới nay".** Màn hoặc việc nền chỉ cần biết vài trăm đơn đang mở, hoặc một con số tổng, nhưng câu lệnh đi qua mọi đơn của shop và mở từng dòng trong bảng. Chi phí tăng theo tuổi của shop, không theo việc shop đang làm.
+
+Vì sao chưa ai thấy: từng câu chỉ 1–5 % tải, lần nào đo cũng không ra thủ phạm; shop còn nhỏ thì bảng nằm trong bộ nhớ đệm nên nhanh. Khi bảng lớn hơn bộ nhớ đệm, mọi câu cùng chậm một lúc.
+
+Hai thứ làm nặng thêm, đã có trong mô hình lớn nhưng chưa làm xong: chuông quét theo đồng hồ cho mọi chủ shop (K5) và mốc quét nằm trong RAM (K4).
+
+## 4. Nguyên tắc bổ sung vào mô hình lớn
+
+Thêm vào tám nguyên tắc ở mục 5 của tệp gốc:
+
+9. **Đường đọc của khách có ngân sách.** Một lượt mở màn tốn theo việc đang mở và kỳ đang xem. Câu hỏi về cả lịch sử (đếm, cộng) phải trả lời được từ chỉ mục, không mở bảng.
+10. **Không hỏi lại cái không đổi.** Dữ liệu chưa đổi từ lượt trước thì trả "không đổi" trước khi tính; việc nền không quét shop không có thay đổi.
+11. **Mỗi câu nóng có ngân sách trang đọc trong test**, đo trên dữ liệu giả cỡ shop 300 nghìn đơn nằm xen với shop khác. Tính năng mới đụng bảng đơn phải thêm mục vào hàng rào này.
+
+## 5. Thiết kế đích: bốn tầng
+
+### Tầng A — Câu hỏi đúng hình (làm trước, khách không thấy đổi gì)
+
+| Loại câu hỏi | Hôm nay | Đích | Vì sao chọn |
+|---|---|---|---|
+| Về việc đang mở (đơn ghim, hỏa tốc, xin hủy, Chờ xử lý, Đã xử lý) | đi hết lịch sử rồi lọc | đi chỉ mục một phần của đúng tập đang mở (3,5 % bảng); câu có `OR` tách thành các nhánh, mỗi nhánh khớp một chỉ mục | tập nhỏ, luôn nằm trong bộ nhớ đệm |
+| Đếm trên cả lịch sử (số trên tab Tất cả, Đã giao, Đã hủy; số theo hãng) | mở từng dòng trong bảng | **chỉ mục phủ**: chỉ mục chứa đủ cột mà câu đếm cần, database trả lời từ chỉ mục, không mở bảng | database tự giữ chỉ mục đúng từng giao dịch, không thể trôi lệch như bảng số đếm; 93 % trang đã "all-visible" nên đọc chỉ mục là đủ |
+| Điều kiện hiếm (chênh phí ship chờ khiếu nại, sàn trả thiếu chờ xử lý, thông báo chưa đọc) | lọc trên mọi đơn 30–90 ngày của shop | chỉ mục một phần chỉ chứa dòng thỏa điều kiện | phần lớn shop có 0 dòng: trả lời trong vài trang |
+| "Sổ sạch chưa", báo cáo không đổi | đếm lại mỗi lượt mở | trả lời từ chỉ mục một phần của dòng bẩn; trả 304 trước khi tính khi dấu phiên bản không đổi | phần còn lại của lát 4.3 trong mô hình lớn |
+
+Ước lượng cho câu đếm của shop 67 nghìn đơn: hôm nay tới 67 nghìn lượt đọc rải khắp bảng; với chỉ mục phủ khoảng 800 trang nằm liền nhau (ước theo độ rộng cột trong `pg_stats`, **chưa đo**). Phải đo ở máy trước khi tin.
+
+Chi phí phải trả: mỗi chỉ mục thêm làm ghi đơn tốn hơn một chút và chiếm bộ nhớ đệm. Bảng `Order` đã có 19 chỉ mục, nên mỗi chỉ mục thêm phải đi kèm rà chỉ mục thừa (Phụ lục B của tệp gốc ghi sáu cái), và đo tỷ lệ cập nhật tại chỗ (hôm nay 90 %) trước / sau.
+
+### Tầng B — Việc nền theo thay đổi
+
+- Chuông cảnh báo: mốc "đã quét tới đâu" ghi vào database (hết quét lại sau mỗi lần deploy, hết cảnh web và worker mỗi bên quét một lượt).
+- Chỉ quét chủ shop có đơn hoặc tồn thay đổi từ lượt trước. Dấu thay đổi đã có sẵn: mốc nước đồng bộ đơn của từng gian.
+- Bộ dò phụ thuộc đồng hồ (ví dụ "giao xong quá 7 ngày chưa được trả tiền") chạy theo lưới thưa một lần mỗi ngày vào giờ vắng.
+- Request `command-center/state` chỉ đọc kết quả đã có, không tự quét trong lúc khách chờ.
+
+### Tầng C — Chặn lây (bản thiết kế 26/12, là bảo hiểm)
+
+Tầng A và B giảm tải nhưng mất nhiều ngày và không phủ được câu tìm kiếm tự do hay tính năng mới viết ẩu. Làn nhẹ (lát 3) và cổng theo shop (lát 2, đang chạy bóng) bảo đảm khi có cú dồn thì chỉ shop gây ra chậm.
+
+Ghi chú từ số đo 28/12: trần cả máy 6 của lát 2 lớn hơn bể 5 kết nối, và một request nặng giữ nhiều kết nối. Bật lát 2 phải đi cùng lát 3 hoặc hạ trần cả máy.
+
+### Tầng D — Vòng đời dữ liệu (giai đoạn 4 của mô hình lớn, làm khi chạm mốc)
+
+- Chia bảng `Order` theo tháng. Tháng đã đóng thì sắp lại dòng theo gian một lần, để đơn của một shop nằm liền nhau và chỉ mục của tháng đó không đổi nữa.
+- Khi đó các tab lịch sử mặc định xem một cửa sổ ngày, muốn xem cũ hơn thì bấm thêm. Đây là thay đổi khách nhìn thấy, chưa cần quyết bây giờ.
+- Mốc mở tầng này (số em tự chọn, chờ anh nhận): shop lớn nhất quá 500 nghìn đơn, hoặc bảng quá 5 triệu dòng, hoặc câu đếm của màn Đơn hàng p95 trên 1 giây sau khi xong tầng A.
+
+### Cố ý không làm
+
+- **Bảng số đếm lưu sẵn** (đếm sẵn theo gian × trạng thái): là bản sao có thể trôi lệch, cùng lý do em rút "bảng tổng hợp theo ngày" hôm 29/09. Chỉ mở lại ở tầng D nếu chỉ mục phủ không đủ, và khi đó phải do trigger giữ + đối soát đêm.
+- Bộ nhớ đệm kết quả trong RAM của web: trạng thái trong tiến trình (K4), sai khi chạy nhiều máy.
+- Nâng máy database, tăng bể kết nối: mã chưa sạch. Đồng hồ Disk IO đã báo theo luật 31/10; xong L1 + L2 thì đo lại, còn chạm trần mới trình.
+
+## 6. Các lát, theo bảng điểm
+
+Luật chung (giữ từ mục 10.3 của tệp gốc): giả thuyết → đo ở máy trên dữ liệu giả cỡ production → mã + test + mục hàng rào → chạy bóng hoặc công tắc → đo trước / sau bằng `db_statement_samples` → mới bật. Chỉ mục trên `Order` dựng tay 03:00–05:00, mỗi lần một cái. Đẩy máy chủ sau 23:00.
+
+| Lát | Làm gì | Nhắm tới | Đổi database | Công tắc / đường lui |
+|---|---|---|---|---|
+| **L0 Hàng rào ngân sách** | Thêm vào `plan-fence` shop giả 300 nghìn đơn nằm xen; ghi ngân sách trang cho từng câu của L1–L4. Tách tên bốn dạng câu đếm đang gộp chung trong mẫu | thước đo cho mọi lát sau | Không | — |
+| **L1 Màn Đơn hàng** | Câu ghim + xin hủy đi chỉ mục việc đang mở; câu số đếm trả lời từ chỉ mục phủ; gộp các câu đếm rời vào một câu | ~22 % | 1–2 chỉ mục mới; dựng luôn `Order_processed_created_idx` đang treo từ 01/12 | biến môi trường chọn câu cũ / mới; chạy bóng so từng con số |
+| **L2 Chuông** | Tầng B + chỉ mục một phần cho hai điều kiện hiếm | ~9 % ngày, ~23 % đêm | 1 cột mốc + 2 chỉ mục nhỏ | biến môi trường về nhịp cũ |
+| **L3 Thông báo** | Chỉ mục một phần "chưa đọc" | 6 % | 1 chỉ mục nhỏ (bảng 124 MB) | bỏ chỉ mục |
+| **L4 Sổ sạch chưa** | Trả lời từ chỉ mục dòng bẩn; 304 trước khi tính | 5,6 % + các lượt báo cáo trùng | chưa rõ | công tắc |
+| **L5 Tổng quan web** | Hai số "toàn thời gian": Tổng đơn lấy từ chỉ mục phủ; Doanh thu đã thanh toán chờ anh chốt (mục 10) | nhỏ theo ngày, nhưng 17–20 giây mỗi lượt với shop lớn | Không | — |
+| **L6 Worker TikTok** | Câu tìm đơn thiếu chi tiết giá đi chỉ mục một phần | 4 % | 1 chỉ mục | công tắc |
+
+Song song, theo bản Chặn lây: lát 3 (làn nhẹ) và rà màn khi gặp 503 để bật lát 2.
+
+Ước công: L0 + L1 khoảng 3–4 ngày làm việc kể cả hai đêm dựng chỉ mục và hai ngày chạy bóng; L2 khoảng 2 ngày; L3 nửa ngày. Là ước của em, chưa có căn cứ đo.
+
+## 7. Khách có bị ảnh hưởng không
+
+**Theo thiết kế: không màn nào đổi, không con số nào đổi.** Tầng A và B chỉ đổi cách database trả lời. Chi tiết:
+
+| Lúc | Khách có thể gặp gì | Cách giữ an toàn |
+|---|---|---|
+| Dựng chỉ mục | Không chặn ghi đơn (`CONCURRENTLY`). Trong vài phút database đọc cả bảng hai lần, nên ai dùng lúc đó thấy chậm hơn | chỉ làm 03:00–05:00, mỗi đêm một cái, kiểm không có giao dịch treo trước khi chạy. Bảng đã gấp đôi lần dựng 25/11 nên có thể quá trần 2 phút của SQL Editor; cách chạy em trình ở L1 |
+| Đẩy bản mới | Mỗi lần deploy máy chủ khách chậm vài phút (đã đo 23/12) | đẩy sau 23:00; lát chỉ đổi web không khởi động lại máy chủ |
+| Câu mới sai số | Số trên tab lệch | chạy bóng trên production: chạy cả câu cũ lẫn câu mới, log KHỚP / LỆCH từng con số, đủ số mới chuyển (cùng cách vá giá vốn đang làm) |
+| Câu mới chậm hơn câu cũ ở một kiểu shop | Màn chậm hơn với shop đó | đo ba kiểu shop ở máy (nhiều đơn; ít đơn nhiều sản phẩm; mới nối); `EXPLAIN` cả hai kế hoạch trên production trước khi bật; công tắc về câu cũ |
+| L2 chuông | Shop đang bán: như cũ. Shop không có đơn mới: chuông phụ thuộc đồng hồ tới chậm nhất 24 giờ thay vì 30 phút | ⏳ anh chốt độ trễ này (mục 10) |
+| Bật cổng theo shop (bản Chặn lây) | Shop mở quá nhiều báo cáo nặng cùng lúc thì báo cáo của chính shop đó xếp hàng, quá 25 giây báo "máy chủ bận" | chưa bật khi chưa rà xong từng màn web và app lúc gặp 503 |
+
+Không lát nào cần phát hành app. Không lát nào gọi thêm sàn.
+
+## 8. Đứng ở đâu trong mô hình lớn
+
+Mô hình lớn (29/09) đã làm xong phần số đúng (sổ cái, giai đoạn 1), webhook bền (giai đoạn 2) và mốc nước (giai đoạn 3). Nó chưa có nguyên tắc nào cho đường đọc của khách; em đã ghi nhận điều này ở mục 10.16 (c). Bản này lấp chỗ đó:
+
+| Trong mô hình lớn | Bản này |
+|---|---|
+| Mục 4, sáu khuôn lỗi | thêm K7 |
+| Mục 5, tám nguyên tắc | thêm 9, 10, 11 |
+| Mục 6.10, hàng rào | thêm hàng rào ngân sách đọc (L0) |
+| Lát 4.2 (chuông theo sự kiện), 4.3 (không tính lại khi sổ không đổi): mới làm một phần | L2, L4 làm nốt |
+| Giai đoạn 4 (chia bảng theo tháng), đang hoãn | tầng D, có mốc mở |
+
+Chiếu lên đích 50.000 khách, 1 triệu đơn / ngày:
+
+| Cơ chế | Chịu được tới đâu | Vì sao |
+|---|---|---|
+| Chỉ mục việc đang mở | tới đích | tập đang mở lớn theo số đơn vài ngày gần nhất, không theo tuổi hệ thống |
+| Chỉ mục điều kiện hiếm, thông báo chưa đọc | tới đích | chỉ chứa dòng thỏa điều kiện |
+| Chuông theo thay đổi | tới đích | chi phí theo số shop có thay đổi, không theo tổng số shop |
+| Chỉ mục phủ cho đếm cả lịch sử | **tới khoảng shop 500 nghìn đơn** (ước, chưa đo) | vẫn tăng theo lịch sử của shop, chỉ rẻ hơn hôm nay vài chục lần; qua mốc thì phải sang tầng D |
+| Chia tháng + sắp lại theo gian + cửa sổ ngày mặc định | tới đích | chi phí theo cửa sổ đang xem |
+
+Tức tầng A + B mua thời gian tới mốc tầng D, không phải lời giải cuối cho 1 triệu đơn / ngày. Em nói rõ để anh không phải nghe "sửa gốc" lần nữa rồi vẫn chậm: lời giải cuối cần chia bảng đơn, và việc đó nặng nên làm khi chạm mốc, không phải bây giờ.
+
+Hạ tầng: với mã đã theo các nguyên tắc trên, tải tăng thì nâng máy database theo mốc ở `capacity-plan.ts` như anh đã duyệt 29–30/09. Thứ tự vẫn là sạch mã trước, tiền sau.
+
+## 9. Đo và nghiệm thu
+
+Thước đo có sẵn, không dựng thêm: `db_statement_samples` (theo giờ, theo câu), bảng điểm tốc độ (`request_hourly_stats`), biểu đồ Supabase.
+
+| Chỉ số | Hôm nay (28/12) | Đích sau L1 + L2 + L3 | Căn cứ |
+|---|---|---|---|
+| Đọc đĩa giờ bán | 39–57 GB / giờ | dưới 30 GB / giờ | ước: năm nhóm đầu bảng chiếm ~47 % mẫu, giảm 85 % |
+| Nền ban đêm | 15–25 GB / giờ | dưới 12 GB / giờ | chuông chiếm ~23 % nền |
+| Phần của bảng `Order` trong lượng đọc | 67 % | dưới 40 % | số em tự chọn |
+| Hai dạng câu nặng nhất của màn Đơn hàng (đếm ghim, số theo hãng) | trung bình 6,5–7,9 giây mỗi lượt | dưới 500 ms | số em tự chọn |
+| Lỗi hết kết nối / ngày | 43 (tới 15:17) | dưới 20 | đích của bản Chặn lây |
+| Request ≥ 5 giây, giờ cao điểm | 173–216 / giờ | dưới 30 | đích đặt 11/12 |
+
+Đích là số để biết đạt hay chưa, chưa phải cam kết. Mỗi lát báo số trước / sau của đúng câu nó sửa; không gọi là "sửa gốc" khi bảng này chưa đổi.
+
+## 10. Điều em chưa biết
+
+- 33 % lượng đọc nằm ngoài mẫu (đuôi dài). Sau L1–L3 có thể lộ ra nhóm mới.
+- Chỉ mục phủ rộng bao nhiêu, ghi đơn chậm thêm bao nhiêu: chưa đo. Nếu đo ở máy thấy đắt, L1 lùi về phương án hai chỉ mục hẹp hơn (một cho việc đang mở, một cho lịch sử).
+- Mức tăng theo tuần do dữ liệu lớn dần hay do mã mới: chưa tách.
+- Kế hoạch chung của Postgres với câu có tham số có dùng chỉ mục phủ không: bẫy đã dính 18/12, phải `EXPLAIN` cả hai kế hoạch trên production cho từng câu.
+- Sắp lại bảng theo gian (tầng D) cần khóa bảng vài phút hoặc công cụ làm trực tuyến: chưa thử.
+
+## 11. Chờ anh chốt
+
+1. Duyệt hướng bốn tầng và thứ tự L0 → L1 → L2 → L3, song song lát 3 của Chặn lây.
+2. L2: shop không có đơn mới thì chuông phụ thuộc đồng hồ chậm tối đa 24 giờ, được không.
+3. L5: dòng "Doanh thu đã thanh toán" toàn thời gian ở Tổng quan web. Em đề nghị bỏ dòng này (mã ghi nó "chỉ là số tham chiếu", và nó cộng mọi đơn từ trước tới nay mỗi lần mở trang); giữ Tổng đơn, Sản phẩm, Gian hàng.
+4. Nhận hoặc sửa ba mốc mở tầng D ở mục 5.
+5. Cho dựng chỉ mục ban đêm theo từng lần em trình (mỗi lần em nêu câu lệnh và giờ chạy).
+
+## 12. Anh chốt 28/12 ~15:45: "Làm hết từ tầng A tới D, không cần hỏi, làm xong cứ push"
+
+Năm điểm ở mục 11 em tự quyết theo đề nghị của mình, ghi ở đây để anh kiểm:
+
+| Điểm | Em quyết | Ghi chú |
+|---|---|---|
+| Hướng và thứ tự | L0 → L1 → L3 → L2 → L4–L6, song song lát 3 của Chặn lây, rồi tầng D | L3 lên trước L2 vì nhỏ và không đổi hành vi |
+| Chuông của shop không có đơn mới | KHÔNG làm trễ 24 giờ nữa | Đọc lại mã thì bộ dò "đồng bộ đứng" phải chạy theo đồng hồ; cách đúng là làm cho từng câu của chuông rẻ (chỉ mục điều kiện hiếm) và giữ nguyên nhịp 30 phút. Không có gì khách thấy khác |
+| Dòng "Doanh thu đã thanh toán" toàn thời gian | Bỏ khi làm L5 | Thay đổi duy nhất khách nhìn thấy trong cả chương trình |
+| Mốc mở tầng D | Anh bảo làm luôn | Xem mục 14 khi tới lượt |
+| Dựng chỉ mục ban đêm | Worker tự dựng trong khung 03:00–05:00 | Xem 13.2; không còn dựng tay ở SQL Editor |
+
+Luật em giữ dù không phải hỏi: đẩy máy chủ sau 23:00; chỉ mục trên bảng lớn chỉ dựng 03:00–05:00; câu mới chạy song song với câu cũ trên production rồi mới chuyển; mỗi lần đẩy ghi ở `PROGRESS.md`.
+
+## 13. Nhật ký các lát
+
+### 13.1. L0 — Hàng rào ngân sách đọc (28/12, ở máy)
+
+- `backend/scripts/plan-fence.ts` thêm **khối nằm xen**: 450.000 đơn, mỗi dòng thuộc một shop khác dòng kế bên, shop được đo có 30.000 đơn (6,7 % khối, như shop lớn trên production), dòng rộng như đơn thật, trạng thái / hãng / tên hãng phân bố theo `pg_stats` production, 6 % đơn mới nhất không còn dấu "all-visible".
+- Vì sao cần: các shop giả cũ chèn lần lượt từng shop nên đơn của một shop nằm liền nhau, đọc 40.000 đơn chỉ chạm 39 trang. Production thì đơn mọi shop về xen kẽ theo thời gian. Đây là lý do hàng rào cũ không bắt được sự cố này.
+- 15 mục ngân sách cho màn Đơn hàng + một mục tự kiểm (câu kiểu cũ phải tốn hơn hẳn). Đã thử gỡ chỉ mục khỏi dữ liệu giả: 7 mục đỏ đúng như mong đợi (31.000–32.000 trang), tức hàng rào bắt được.
+
+### 13.2. L1 — Màn Đơn hàng (28/12, ở máy; trạng thái lên production ở cuối mục)
+
+**Tách tên các câu nặng** (nguyên văn từ `db_statement_samples`, 08h → 15h ngày 28/12):
+
+| Câu | Ở đâu trong mã | Đọc đĩa | Giây / lượt |
+|---|---|---|---|
+| Đếm nhóm ghim (hai dạng) | `GET /api/orders`, `prisma.order.count(pinnedWhere)` | 19,8 GB | 7,9 (dạng nặng) |
+| Số theo trạng thái × hãng (hai dạng) | `services/order-list-counts.ts` | 24,7 GB | 6,6 (dạng nặng) |
+| Lấy trang nhóm ghim | `GET /api/orders`, `findMany(pinnedWhere)` | ~10 GB | 1,7 |
+| **Đếm đơn theo kỳ gói** | `services/plan-enforcement.ts`, chạy trên đường của mọi request (đệm RAM 60 giây) | 14,7 GB | 1,0 |
+| Đếm đơn hoàn theo ngày yêu cầu | `routes/warehouse.ts` | 6,2 GB | 1,2 |
+
+Câu "đếm đơn theo kỳ gói" là phát hiện mới: nó nằm trên đường kiểm gói của mọi request, giải thích vì sao `subscription/me` chậm theo khi database nghẽn. Thêm thành lát **L7**.
+
+**Đo ở máy** (900.000 đơn nằm xen, shop 60.000 đơn; số lượt chạm trang, kế hoạch chung và kế hoạch theo giá trị gần như bằng nhau):
+
+| Câu | Trước | Sau | Cách |
+|---|---|---|---|
+| Số theo trạng thái × hãng, tab Tất cả | 63.632 | 9.432 | chỉ mục ô đếm, database trả lời từ chỉ mục |
+| Như trên, lọc đơn 1 món / đặt trước | 63.632 | 5.444 / 820 | như trên |
+| Đếm nhóm ghim | 63.632 | 501 | câu viết lại hai nhánh |
+| Lấy trang nhóm ghim | 63.632 | ~700 | câu viết lại hai nhánh |
+
+Trong 9.432 trang của câu số đếm, 3.600 là kiểm lại các trang đơn mới chưa có dấu "all-visible". Khi mọi trang có dấu, đếm 40.000 đơn chỉ còn 39 trang. Tức còn dư địa nữa nếu cho autovacuum bảng đơn chạy dày hơn: việc này phải đo trên production trước, chưa làm.
+
+**Đã làm:**
+
+1. **Một chỉ mục mới, `Order_list_cells_idx`**, mười cột đều là khóa: gian, trạng thái, hãng, tên hãng, trạng thái hoàn, đặt trước, số món, đã in, đã gói, xin hủy. Không dùng `INCLUDE` để Postgres nén khóa trùng: 19 MB cho 900.000 đơn (bản `INCLUDE` 55 MB); ước ~44 MB trên production. Chỉ mục này thay luôn cho `Order_processed_created_idx` đang treo từ 01/12 (đã đo: tab Đã xử lý xếp cũ nhất trước 258 trang mà không cần chỉ mục kia), nên em KHÔNG dựng chỉ mục kia nữa.
+2. **Nhóm ghim viết lại thành hai nhánh rời nhau** (`services/order-list.ts`: `pinnedOrderCount`, `pinnedOrderIdsPage`): đơn xin hủy đi chỉ mục xin hủy sẵn có; đơn hỏa tốc còn trong tay shop đi đầu chỉ mục mới. Câu cũ là một chữ `OR` nên Postgres không dùng được chỉ mục nào cho từng vế.
+3. **Công tắc `ORDER_LIST_PINNED_MODE`** (đổi được lúc đang chạy, có trên thẻ Công tắc vận hành của HQ): trống = đường cũ · `shadow` = vẫn trả theo đường cũ, 1 / 5 số lượt chạy thêm đường mới sau khi đã trả lời khách rồi so, log `[Đơn ghim bóng]` · `sql` = đường mới. Mặc định đường cũ. Mỗi lúc chỉ một lượt so chạy.
+4. **Worker tự dựng chỉ mục vào giờ vắng** (`services/online-index.ts`, `workers/online-index.ts`): hỏi 20 phút một lần, chỉ bắt đầu trong 03:00–04:29, mỗi lượt nhiều nhất một chỉ mục, `CONCURRENTLY` trên một kết nối riêng, một câu dựng bị cắt ở 45 phút, giữ khóa tư vấn, hoãn khi có giao dịch chạy quá 30 giây, chỉ mục dở dang thì gỡ rồi dựng lại, dựng xong kiểm hợp lệ, mỗi đêm tối đa hai lượt lỗi rồi nghỉ. Tắt: `ONLINE_INDEX_BUILD_OFF=1`. Chạy tay: `npx tsx scripts/online-index.ts --now`.
+5. **Migration `20261228160000_order_list_cells_idx`** chỉ dựng chỉ mục khi tệp bảng dưới 64 MB (database mới, máy dev, máy test); trên production (1.204 MB) nó bỏ qua. Nhờ vậy migration commit được ngay, không còn kiểu "tệp migration cố ý chưa commit".
+
+⚠️ **Thứ tự:** đường mới của nhóm ghim CẦN chỉ mục mới; chưa có chỉ mục thì nó tốn y như đường cũ (đo: 31.000 trang). Mã tự chặn việc này: công tắc chỉ có hiệu lực khi chỉ mục đã hợp lệ (`effectivePinnedMode`, hỏi `pg_index` 10 phút một lần), bật sớm thì vẫn chạy đường cũ. Khi chỉ mục có, log web ghi `[Đơn ghim] chỉ mục "Order_list_cells_idx" ĐÃ CÓ`.
+
+**Lượt rà độc lập (một phiên khác đọc lại toàn bộ thay đổi, không sửa gì):** không có lỗi chặn; xác nhận hai nhánh mới tương đương đường Prisma về tập, số đếm và thứ tự. Bảy điểm nên sửa, em đã sửa hết:
+
+| Điểm | Đã sửa thế nào |
+|---|---|
+| Lượt dựng không có giới hạn thời gian, có thể lấn sang giờ bán | Câu dựng bị cắt ở 45 phút; không bắt đầu trong 30 phút cuối khung |
+| Không kiểm rằng lệnh đặt giới hạn và lệnh dựng nằm trên cùng một kết nối (qua bộ gộp của Supabase có thể lệch nếu chuỗi kết nối bị đổi kiểu) | Trước câu dựng: kiểm lại mã kết nối và giới hạn vừa đặt, lệch thì dừng. Chuỗi kết nối không ép được về một kết nối thì không chạy |
+| Lỗi lặp lại sẽ thử mãi mỗi đêm; bị khóa thì im lặng | Mỗi đêm tối đa hai lượt lỗi, ghi log to; bị khóa ghi một dòng mỗi đêm |
+| Kết nối chết lặng giữa câu dựng làm worker kẹt cờ "đang chạy" | Bỏ lượt sau 60 phút |
+| Migration dựa vào số dòng ước tính (bằng −1 khi bảng vừa khôi phục chưa ANALYZE) | Đổi sang cỡ tệp của bảng |
+| Chạy bóng không tự kiểm chỉ mục, không giới hạn số lượt chạy cùng lúc | Hai chốt ở trên (chỉ có hiệu lực khi có chỉ mục; mỗi lúc một lượt so) |
+| Test dựng chỉ mục nhạy với hoạt động khác trên database dev | Ngưỡng 1 giây + chờ có mốc, không dùng `sleep` đoán |
+
+Điều lượt rà nêu mà CHƯA kiểm được ở máy: database dev nối thẳng Postgres, không qua bộ gộp kết nối của Supabase, nên đêm đầu trên production là lần thử thật đầu tiên của phần "một kết nối giữ được cài đặt". Mã đã viết để hỏng thì dừng sớm và nói rõ, không dựng dở.
+
+**Đã kiểm ở máy:**
+
+- Đường mới khớp đường Prisma về số đếm và từng id, đúng thứ tự: 40 bộ lọc × 6 phạm vi gian × 5 vị trí trang × 2 chiều xếp = 2.400 phép so (`order-list-db.test.ts`).
+- Tầng HTTP: `GET /api/orders` trả nguyên văn như nhau ở cả ba mức công tắc, 15 bộ lọc; chạy bóng thật sự chạy và báo KHỚP (`orders-list-pinned-http-db.test.ts`).
+- Dựng chỉ mục: 15 ca, chạy `CREATE INDEX CONCURRENTLY` thật trên Postgres dev, gồm ca chỉ mục dở dang, ca có giao dịch chạy lâu và ca hai lượt cùng lúc (`online-index-db.test.ts`).
+- Hàng rào kế hoạch: mọi mục có trần đều đạt.
+- Bộ test máy chủ đầy đủ (16:10–16:22 28/12, trước khi sửa theo lượt rà): 4.827 đạt, 9 trượt ở đúng 6 tệp vốn đỏ từ trước (`ads-rows-ledger-db`, `channel-delete-db`, `order-ledger-db`, `plan-overage`, `realized-pnl-ledger-db`, `label-template-http-db`), không có ca đỏ mới. Sau khi sửa theo lượt rà: chạy lại 5 tệp của lát này + hàng rào biến cấp module, 72 ca đạt; `npm run build` sạch.
+
+**Chưa làm / chưa biết:**
+
+- Chưa lên production. Trình tự: đẩy sau 23:00 → worker dựng chỉ mục trong khung 03:00–04:29 → kiểm `pg_index` + `EXPLAIN` trên production → bật `shadow` → đọc log một ngày → chuyển `sql`.
+- Chưa đo số lượt "kiểm lại trang đơn mới" trên production (ở máy: 3.600 / 9.432 trang). Nếu lớn thì cân nhắc cho autovacuum bảng đơn chạy dày hơn.
+- Ô tìm kiếm tự do vẫn đi hết đơn của shop (63.000 trang ở máy): chỉ mục này không giúp được câu `ILIKE`. Thuộc việc của cổng theo shop (tầng C).

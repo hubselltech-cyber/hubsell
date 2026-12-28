@@ -6,6 +6,18 @@
 
 ---
 
+## Phiên 28/12 (chiều, ghi 15:22) — Khách `…t3n21y` + anh kêu app quay vòng: đã đo, CHƯA sửa
+
+- Nghẽn thật 15:05 → ~15:16, mọi shop: database chạm trần đĩa, 38 báo cáo nặng cùng chạy trên bể 5 kết nối, `auth/me` chờ tới 120 giây; 614 request chậm + 41 lỗi hết kết nối trong ~17 phút. Không do deploy.
+- 0 webhook bị trả lại trong lúc nghẽn (làn webhook đỡ được). Màn Quảng cáo Shopee của khách còn bệnh riêng 9–13 giây, chưa sửa.
+- Số + câu nặng + đề xuất: `docs/KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.17. ⏳ Anh chốt có làm lát 3 chặn lây (làn nhẹ) + chuẩn bị bật lát 2 không.
+
+- **Khảo sát lại 15:24–15:31 (anh: "xem vấn đề là gì mà quá tải"):** không có một câu thủ phạm. Bảng Đơn hàng (1,2 GB) không vừa bộ nhớ đệm database (0,64 GB), lúc bình thường cứ 2 phút đọc lại từ đĩa lượng bằng cả bảng; database ở 1/3–1/2 trần đĩa suốt 08h–15h và tăng theo tuần (+23 % đọc, +55 % thời gian so thứ Hai trước). Màn Đơn hàng ~22 % tải, chuông cảnh báo ~9 %. Chi tiết + hướng xử lý: mục 10.18 cùng tệp. ⏳ Anh chốt có trình thiết kế giảm đọc bảng đơn không.
+
+- **Bản thiết kế tổng thể (15:39, anh: "cần có một thiết kế tổng thể, có ảnh hưởng khách không, mô hình lớn thì sao"):** `docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md`. Bốn tầng, sáu lát theo bảng điểm (màn Đơn hàng → chuông → thông báo trước); theo thiết kế không màn, không con số nào của khách đổi; tầng A + B chịu tới khoảng shop 500 nghìn đơn (ước), sau đó phải chia bảng đơn theo tháng. CHƯA code. ⏳ Anh chốt 5 điểm mục 11.
+
+- **Anh ~15:45: "Làm hết từ tầng A tới D, không cần hỏi, làm xong cứ push" → L0 + L1 đã làm ở máy (ghi 16:27), CHƯA đẩy (đẩy sau 23:00):** một chỉ mục mới `Order_list_cells_idx` (worker tự dựng 03:00–04:29, không dựng tay nữa), nhóm đơn ghim của màn Đơn hàng viết lại hai nhánh sau công tắc `ORDER_LIST_PINNED_MODE` (mặc định đường cũ), hàng rào ngân sách đọc với khối đơn nằm xen. Đo ở máy: câu số đếm 63.632 → 9.432 trang, đếm ghim 63.632 → 501. Bộ test đầy đủ 4.827 đạt / 9 trượt ở 6 tệp đỏ sẵn; có một lượt rà độc lập, 7 điểm đã sửa. Chi tiết + điều chưa kiểm: `docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md` mục 12–13.
+
 ## Phiên 27/12 (sáng, ghi 09:57) — Khách kêu "Tiền đang giao" Shopee thiếu đơn trả tiền khi nhận hàng: đã đo, khách đúng, CHƯA sửa
 
 - Số Hubsell = số Shopee, nhưng Shopee chỉ tính đơn đã cầm tiền người mua: gian khách thiếu 17 đơn COD đang vận chuyển, 8.999.928 đ. TikTok không bị.

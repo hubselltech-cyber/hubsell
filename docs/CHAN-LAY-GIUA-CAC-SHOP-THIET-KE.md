@@ -431,6 +431,7 @@ Có dấu hiệu nào vượt ngưỡng: ghi đúng con số, báo anh NGAY ở 
 | 13:35 27/12 (lịch tự động) | 27/12, 00h → 13:35 (cổng đếm từ 01:06) | 121.376 | 566 (11h: 140) | 0 | 0 | 10.149 | 2.387 / 1.542 / 890 | 1.772 / 1.144 / 951 | 17 | Chủ nhật, tải thấp hơn ngày thường. `/health` 10 lượt đều 200, chậm nhất 0,33 giây; tổng 23 / 90 kết nối; chờ 0, từ chối 0; không dấu hiệu nào vượt ngưỡng 13.3. ⚠️ Các cột của cổng bị ĐẾM DƯ, xem ghi chú dưới bảng |
 | 15:15 28/12 (lịch tự động) | 27/12, cả ngày (24 giờ) | 247.247 | 1.463 (168) | **254** | **253** | 23.195 | 6.124 / 4.043 / 2.409 | 6.893 / 5.426 / 4.931 | – | ⚠️ Lỗi dồn sau 19h, xem ghi chú 28/12. Số cổng của ngày này BẨN từ 12:53 đến 16:57, không dùng cả ngày để chọn trần |
 | 15:15 28/12 (lịch tự động) | 28/12, 00h → 15:15 | 172.925 | 1.669 (499) | 41 | 0 | 14.109 | 3.452 / 2.214 / 1.287 | 1.831 / 786 / 363 | 17 | Ngày thường đầu tiên. `/health` 10 lượt đều 200, chậm nhất 0,32 giây; tổng 23 / 90 kết nối; chờ 0, từ chối 0; không vượt ngưỡng 13.3 |
+| 15:17 28/12 (em, lúc khách kêu chậm) | 28/12, 00h → ~15:17 | 173.303 | 1.784 (15h: 614) | **43** | 0 | 14.198 | 3.522 (≥ 2; chưa lấy 3 / 4) | 850 (≥ 6; chưa lấy 4 / 8) | chưa đo | ⚠️ Nghẽn 15:05–15:16, chi tiết `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.17. Vượt đích 20 lỗi / ngày. 27/12 cả ngày: 254 lỗi, 253 webhook trả lại, đều ở giờ 22h (trùng giờ deploy, chưa tra) |
 
 **⚠️ Ghi chú lượt 13:35 27/12 — số chạy bóng bị đếm dư, CHƯA dùng để chọn trần được:**
 
