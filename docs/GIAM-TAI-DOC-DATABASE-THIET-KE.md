@@ -347,6 +347,22 @@ Bộ test máy chủ đầy đủ sau phần bổ sung (17:22–17:33 28/12): 4.
 - Hai đường còn lại: anh tự gõ lệnh trên trong Shell worker (mỗi lần gọi dựng một chỉ mục, theo thứ tự `ONLINE_INDEXES`), hoặc để worker tự dựng 03:00–04:29 (đêm đầu được bốn cái, cái thứ năm đêm kế).
 - Hẹn giờ 23:02 trong phiên đã tắt; lịch dự phòng `hubsell-giam-tai-doc-day-28-12-23h05` đã tắt.
 
+### 13.8. Hai chỉ mục ĐÃ DỰNG trên production 18:26–18:28 28/12 (anh: "Dựng ngay", ghi 18:29)
+
+Sau khi báo anh lệnh bị chặn và anh bấm cho phép, em gõ `npx tsx scripts/online-index.ts --now` hai lần trong Shell worker, lúc database đang lặng (0 câu đang chạy).
+
+| Chỉ mục | Bắt đầu | Thời gian | Cỡ | Hợp lệ |
+|---|---|---|---|---|
+| `Order_list_cells_idx` | 18:26:26 | 41,4 giây | 19,7 MB | có |
+| `notifications_unread_idx` | 18:27:49 | 0,9 giây | 1,0 MB | có |
+
+- Trong lúc dựng: không câu nào chờ khóa, câu khác lâu nhất 0,2 giây, số request chậm của giờ 18h đứng nguyên 385. Tức dựng một chỉ mục trên bảng đơn lúc database lặng KHÔNG gây nghẽn (số thật đầu tiên; trước đó chỉ là ước).
+- 18:27:50 log web: `[Đơn ghim] chỉ mục "Order_list_cells_idx" ĐÃ CÓ — công tắc ORDER_LIST_PINNED_MODE có hiệu lực` → chạy bóng nhóm đơn ghim bắt đầu từ đây.
+- 18:28:42 (chưa đầy hai phút sau): `Order_list_cells_idx` đã được quét 142 lượt, `notifications_unread_idx` 5 lượt → các câu thật đang dùng chỉ mục mới.
+- Đã xóa hai tệp log tạm `/tmp/ix1.log`, `/tmp/ix2.log` trên máy worker.
+- **Còn ba chỉ mục của chuông** (`Order_ship_diff_pending_idx`, `Order_unsettled_delivered_idx`, `Order_payout_short_pending_idx`): chưa dựng, anh mới cho phép hai cái; worker tự dựng 03:00–04:29 đêm nay.
+- **Chưa đo:** lượng đọc đĩa trước / sau trên production, và kết quả chạy bóng (cần ít nhất vài dòng tổng 10 phút).
+
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
 Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật chạy bóng, tự chuyển đường mới) bị chế độ tự động của ứng dụng chặn, vì chúng đổi công tắc production lúc không có người. Em không lách; các bước 3–5 dưới đây làm trong phiên có anh, hoặc anh bấm trên thẻ Công tắc vận hành của HQ.
