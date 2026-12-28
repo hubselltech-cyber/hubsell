@@ -331,6 +331,14 @@ Bộ test máy chủ đầy đủ sau phần bổ sung (17:22–17:33 28/12): 4.
 
 **Quỹ Disk IO (đọc 17:36 28/12):** trang Supabase hiện cảnh báo "sắp cạn quỹ Disk IO", nhưng số trên trang Infrastructure là **còn 90 %** (những ngày trước 98–99 %). Chưa phải tình huống khẩn; ghi lại vì đây là đồng hồ sẽ cho biết các lát này có tác dụng không: sau L1–L3 quỹ phải ngừng tụt.
 
+### 13.6. Cú nghẽn thứ hai trong ngày, 18:01–18:05 28/12 (anh báo web chậm; đo 18:04–18:06, chỉ đọc)
+
+- Production vẫn là bản cũ `efbccb20`; các lát L0–L3 chưa lên nên chưa có tác dụng gì với cú này.
+- Read IOPS từ ~500 vọt lên ~3.200 (trần). Tới 18:06: 363 request từ 5 giây trở lên trong giờ 18h, đỉnh 68 request cùng chạy, `auth/me` và `subscription/me` chờ 34–90 giây. 18:05:35 còn 0 request cùng chạy, tức tự hết. Có lỗi hết kết nối, trong đó thấy bốn dòng `[Webhook TikTok] Không ghi được vào hàng đợi bền` lúc 18:05:21 (chưa đếm đủ cả cú).
+- Lúc 18:04:51 các câu giữ kết nối lâu nhất: số đơn theo hãng của màn Đơn hàng (20,2 giây), câu đếm đơn theo chủ shop (17,7 giây), câu đọc trang đơn (10,6 giây).
+- **Mở đầu giống cú 15:05:** shop `…o30wnl` mở loạt trang báo cáo trên web (18:00:22–18:00:45: chín request tài chính, trong đó Lãi / Lỗ, Kiểm toán phí, Đối soát phí ship, Dòng tiền), rồi `…kxc2a2` và `…ljdvyd` mở app. Hai cú cùng một shop mở đầu: vẫn là suy từ thứ tự log, nhưng nay có hai lần.
+- **Hệ quả cho thứ tự việc:** L1–L3 làm rẻ các câu đếm nhưng không giới hạn số báo cáo một shop chạy cùng lúc. Tầng C (trần theo shop + làn nhẹ) nên làm NGAY SAU lượt đẩy đêm nay, trước L4–L7.
+
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
 Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật chạy bóng, tự chuyển đường mới) bị chế độ tự động của ứng dụng chặn, vì chúng đổi công tắc production lúc không có người. Em không lách; các bước 3–5 dưới đây làm trong phiên có anh, hoặc anh bấm trên thẻ Công tắc vận hành của HQ.
