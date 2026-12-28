@@ -467,7 +467,11 @@ Bộ test máy chủ đầy đủ: trước các sửa này (20:06–20:19) 4.87
   - Một câu treo trên làn vẫn giữ kết nối của làn tới 2 phút dù request đã rơi về bể chính. Làn chỉ có 2 kết nối, nên hai câu treo là làn kín → các lượt sau chờ 3 giây rồi rơi về bể chính → cầu dao nghỉ làn. Trong lúc đó hệ thống chạy y như khi chưa có làn. Chấp nhận; muốn chặt hơn thì phải cắt câu từ phía Node (hủy truy vấn), chưa làm.
   - Nỗi lo "tham số áp lên kết nối rồi lan sang bể chính" không còn: tham số không được áp ở đâu cả. Tham số `statementTimeoutMs` của làn Hubsell Packing (`PACKING_DB_POOL`, chưa bật) cũng sẽ bị bỏ qua y như vậy — phải ghi cho phiên Packing.
 - Kết nối 20:54: 27 qua bộ gộp (trần 40), tổng 36 / 90; 9 kết nối mới mở sau 20:51. Bảng điểm giờ 20h tới 20:54: 31 request chậm / 11.729, 0 lỗi hết kết nối, 0 webhook trả lại.
+- **Dòng tổng đầu tiên, 21:01:50:** `[Làn nhẹ] 10 phút: 901 lượt · đi làn 901 · lâu nhất 1074 ms`. Không lượt nào rơi về bể chính, không nghỉ làn. "Lâu nhất" 1,07 giây là một lượt lẻ; phải theo dõi con số này ở giờ đông ban ngày (đích em tự đặt: dưới vài trăm mili giây, số lượt rơi về bể chính gần 0).
+- 21:02: 20 kết nối qua bộ gộp (bản web cũ đã tắt hẳn), tổng 32 / 90. Giờ 20h cả giờ: 39 request chậm / 12.928, 0 lỗi hết kết nối, 0 webhook trả lại.
+- Vẫn còn thấy, không thuộc phần làn nhẹ: 21:00:43 một shop mở app trúng lúc hai trang HQ nặng đang chạy (`admin/stats` 12 giây, `admin/investor-report` 12 giây), sáu request báo cáo của shop đó chờ ~7 giây mỗi cái, kể cả `subscription/me` (lượt tính đầu, chưa có số trong bộ đệm). Đây là bể chính bị trang HQ chiếm — việc của cổng (trần HQ) và của việc đưa câu đếm đơn theo kỳ gói ra khỏi đường request (L7).
 - Đường lui: xóa biến `LIGHT_DB_POOL` trên Render ("Save and deploy", ~30 giây).
+- **Chưa kiểm được:** làn có đỡ thật trong một cú nghẽn trên production không (chưa có cú nào từ lúc bật); con số "lâu nhất" ở giờ đông.
 
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
