@@ -363,6 +363,25 @@ Sau khi báo anh lệnh bị chặn và anh bấm cho phép, em gõ `npx tsx scr
 - **Còn ba chỉ mục của chuông** (`Order_ship_diff_pending_idx`, `Order_unsettled_delivered_idx`, `Order_payout_short_pending_idx`): chưa dựng, anh mới cho phép hai cái; worker tự dựng 03:00–04:29 đêm nay.
 - **Chưa đo:** lượng đọc đĩa trước / sau trên production, và kết quả chạy bóng (cần ít nhất vài dòng tổng 10 phút).
 
+### 13.9. Ba chỉ mục của chuông ĐÃ DỰNG 19:35–19:37 28/12 (anh: "Dựng luôn", ghi 19:40) — đủ năm chỉ mục
+
+Cùng cách như 13.8 (Shell worker, `npx tsx scripts/online-index.ts --now`, mỗi lần một chỉ mục, kiểm database lặng trước mỗi lượt).
+
+| Chỉ mục | Bắt đầu | Thời gian | Cỡ | Đọc đĩa lúc dựng |
+|---|---|---|---|---|
+| `Order_ship_diff_pending_idx` | 19:35:02 | 19,1 giây | 0,2 MB | 2,21 GB |
+| `Order_unsettled_delivered_idx` | 19:36:18 | 18,9 giây | 15,7 MB | 2,19 GB |
+| `Order_payout_short_pending_idx` | 19:37:25 | 21,5 giây | 16 kB | 2,35 GB |
+
+- Cả năm chỉ mục `indisvalid = true` (kiểm 19:38:04). Trong lúc dựng: không câu nào chờ khóa, request chậm của giờ 19h chỉ nhích 22 → 26. Worker 03:00 sẽ không còn gì để dựng.
+- Mỗi chỉ mục một phần trên bảng đơn tốn ~2,2 GB đọc (hai lượt quét bảng 1,2 GB) dù chỉ mục chỉ vài trăm kB: lần sau thêm chỉ mục trên `Order` phải tính con số này.
+- **Chạy bóng nhóm đơn ghim** (log web, 18:42 → 19:32, sáu dòng tổng 10 phút): 81 lượt so, KHỚP 81, LỆCH 0, lỗi 0. Chưa đủ 300 lượt + một ngày bán để đặt `sql`.
+- **Vòng quét chuông bản mới:** một giờ qua không có dòng `Detector … lỗi`; câu chênh phí ship dạng mới đã chạy 110 lượt.
+- **Đo đọc đĩa, CHƯA kết luận được:** 19:01 → 19:39 đọc 24,5 GB, trừ 6,75 GB của ba lượt dựng còn 17,7 GB / 38 phút ≈ 27,6 GB / giờ. Cùng giờ hôm qua (Chủ nhật 27/12, 19h) 25,3 GB; hôm nay 17h là 54,6 GB. Khác ngày trong tuần + ba chỉ mục chuông mới có từ 19:35 nên chưa so được. Dấu hiệu tốt: các câu của màn Đơn hàng (số theo hãng, đếm đơn ghim) và câu đếm thông báo đã rời khỏi nhóm 8 câu đọc đĩa nhiều nhất. Nhóm đầu lúc này: chuông "sắp hết hàng" (1,59 GB / 25 lượt, mã kho, chờ anh), kiểm sổ trước báo cáo (1,38 GB, L4), việc nền đối soát TikTok (1,21 GB, L6). Phải so trọn ngày thứ Ba 29/12 với thứ Hai 28/12.
+- Đã xóa ba tệp log tạm trên máy worker.
+
+**Sơ suất của em lúc 18:29 (ghi để lần sau tránh):** lượt đẩy tài liệu `6fa4f98c..1b9464c4` mang theo commit `febe2027` của một phiên khác (tách dòng "Phí dịch vụ App Store", lời commit ghi rõ "CHƯA push"). Em chỉ soát `origin/master..master` trước lượt đẩy 18:11, không soát lại trước lượt 18:29. Hệ quả: Render dựng lại máy chủ lúc ~18:30 với phần `apple-iap` của commit đó. Em đã đọc phần máy chủ: chỉ tách vòng lặp thành hàm `buildAppleCatalog`, dữ liệu trả về giữ nguyên trường và nghĩa; phần app không lên theo push. Từ nay trước MỖI lượt đẩy, kể cả chỉ tài liệu, phải soát lại danh sách commit sẽ đi.
+
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
 Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật chạy bóng, tự chuyển đường mới) bị chế độ tự động của ứng dụng chặn, vì chúng đổi công tắc production lúc không có người. Em không lách; các bước 3–5 dưới đây làm trong phiên có anh, hoặc anh bấm trên thẻ Công tắc vận hành của HQ.
