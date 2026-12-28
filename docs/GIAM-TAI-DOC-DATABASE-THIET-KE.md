@@ -339,6 +339,14 @@ Bộ test máy chủ đầy đủ sau phần bổ sung (17:22–17:33 28/12): 4.
 - **Mở đầu giống cú 15:05:** shop `…o30wnl` mở loạt trang báo cáo trên web (18:00:22–18:00:45: chín request tài chính, trong đó Lãi / Lỗ, Kiểm toán phí, Đối soát phí ship, Dòng tiền), rồi `…kxc2a2` và `…ljdvyd` mở app. Hai cú cùng một shop mở đầu: vẫn là suy từ thứ tự log, nhưng nay có hai lần.
 - **Hệ quả cho thứ tự việc:** L1–L3 làm rẻ các câu đếm nhưng không giới hạn số báo cáo một shop chạy cùng lúc. Tầng C (trần theo shop + làn nhẹ) nên làm NGAY SAU lượt đẩy đêm nay, trước L4–L7.
 
+### 13.7. ĐÃ ĐẨY LÊN PRODUCTION 18:11 28/12 (anh: "Không đợi tới 23h nữa mà push luôn đi", ghi 18:17)
+
+- Đẩy `cc6b9751..78e6c030` lúc 18:11:12. Worker lên bản mới 18:12, web 18:13:20 (`/health` trả `78e6c030`). Lúc deploy database đang lặng; số request chậm của giờ 18h đứng nguyên 367 từ 18:13 tới 18:16, tức lượt deploy không gây nghẽn thêm.
+- Ba migration áp lúc 18:12:53, không dựng chỉ mục nào (đúng rào 64 MB); `notifications` đã có `autovacuum_vacuum_scale_factor=0.05`. Log worker 18:12:55: `[Chỉ mục] BẬT`. Công tắc `ORDER_LIST_PINNED_MODE` vẫn `shadow`, chưa có hiệu lực vì chưa có chỉ mục. 15 phút đầu chưa thấy dòng `Detector … lỗi` (vòng quét chuông chạy mỗi 30 phút, phải xem lại sau).
+- **CHƯA dựng chỉ mục nào.** Em định dựng ngay hai cái lợi nhất (`Order_list_cells_idx`, `notifications_unread_idx`) bằng `npx tsx scripts/online-index.ts --now` trong Shell worker, nhưng chế độ tự động của ứng dụng chặn lệnh đó (lý do: thao tác phá hủy / ngoài ý muốn). Không lách. Cho tới khi có chỉ mục, bản mới KHÔNG nhẹ hơn bản cũ: ba câu chuông dạng SQL mới và các câu của màn Đơn hàng vẫn đi theo chỉ mục cũ.
+- Hai đường còn lại: anh tự gõ lệnh trên trong Shell worker (mỗi lần gọi dựng một chỉ mục, theo thứ tự `ONLINE_INDEXES`), hoặc để worker tự dựng 03:00–04:29 (đêm đầu được bốn cái, cái thứ năm đêm kế).
+- Hẹn giờ 23:02 trong phiên đã tắt; lịch dự phòng `hubsell-giam-tai-doc-day-28-12-23h05` đã tắt.
+
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
 Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật chạy bóng, tự chuyển đường mới) bị chế độ tự động của ứng dụng chặn, vì chúng đổi công tắc production lúc không có người. Em không lách; các bước 3–5 dưới đây làm trong phiên có anh, hoặc anh bấm trên thẻ Công tắc vận hành của HQ.
