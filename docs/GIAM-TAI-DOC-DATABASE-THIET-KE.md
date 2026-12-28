@@ -450,6 +450,14 @@ Bộ test máy chủ đầy đủ: trước các sửa này (20:06–20:19) 4.87
 4. Sau lượt tổng kết 31/12: anh chốt trần, rồi bật cổng thật ở HQ → Công tắc vận hành (`REQUEST_GATE_PER_SHOP`, `REQUEST_GATE_GLOBAL`, rồi `REQUEST_GATE_MODE` = Bật thật). Đường lui: chọn lại "Chạy bóng", 30 giây.
 5. Nghiệm thu: trong một phút có shop chạy việc nặng, shop khác không có `auth/me` hay thông báo nào từ 5 giây; số lượt cổng từ chối dưới 0,1 % request; request từ 5 giây cả ngày giảm so với thứ Hai 28/12.
 
+### 13.11. Tầng C ĐÃ LÊN PRODUCTION 20:43 28/12 (anh: "Đã push ngay được chưa em", ghi 20:45)
+
+- Commit `dd5c1c51` (33 tệp), đẩy 20:41:26 sau khi soát `origin/master..master` chỉ có đúng commit này. `/health` trả `dd5c1c51` lúc 20:43:40, không lượt nào khác 200. Web (Vercel): tệp JS của `app.hubsell.vn` đã có chuỗi `SERVER_BUSY` của luật thử lại mới (dò 20:44).
+- Log web 20:43:32: `[DB] Làn webhook BẬT: bể riêng 3 kết nối` · `[DB] Làn nhẹ tắt: câu kiểm đăng nhập dùng chung bể chính (đặt LIGHT_DB_POOL để bật)`. Tức làn nhẹ đúng là chưa bật.
+- Bảng điểm 20:45: giờ 19h có 50 request chậm / 13.402, giờ 20h có 24 / 9.479, 0 lỗi hết kết nối, 0 webhook trả lại (giờ 17h trước khi có chỉ mục: 107 / 17.503). Lượt deploy không gây nghẽn.
+- **Đang có hiệu lực:** trạng thái gói trả ngay; web thử lại đúng một lần khi máy bận; ba công tắc của cổng đã hiện ở HQ (chưa mở giao diện để nhìn; cổng vẫn chạy bóng theo biến Render, bảng `platform_switches` chưa có dòng đè nào cho cổng).
+- **Chưa bật:** làn nhẹ (`LIGHT_DB_POOL` chưa đặt) và cổng thật. Cả hai chờ anh nói.
+
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
 Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật chạy bóng, tự chuyển đường mới) bị chế độ tự động của ứng dụng chặn, vì chúng đổi công tắc production lúc không có người. Em không lách; các bước 3–5 dưới đây làm trong phiên có anh, hoặc anh bấm trên thẻ Công tắc vận hành của HQ.
