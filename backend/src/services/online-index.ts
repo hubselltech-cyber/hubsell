@@ -60,8 +60,10 @@ export const NOTIFICATIONS_UNREAD_DEFINITION = '("ownerId", "category") WHERE "r
  * Ba "điều kiện hiếm" của chuông cảnh báo trên bảng đơn (services/ops-alerts.ts, lát L2). Mỗi chủ shop 30 phút một lượt,
  * cả đêm; trước lát L2 mỗi câu đi mọi đơn 30–90 ngày của shop để tìm vài dòng thỏa điều kiện, mà phần lớn shop không có
  * dòng nào. Chỉ mục một phần chỉ chứa đúng các dòng đó.
- * Vị từ PHẢI được câu hỏi suy ra: "phí ship lệch > 0", "sàn trả thiếu >= 1.000" (suy ra > 0), "chưa quyết toán" — và mã
- * chạy các câu này qua withValuePlan để Postgres lập kế hoạch khi đã biết giá trị (Prisma gửi mọi giá trị bằng tham số).
+ * Câu hỏi PHẢI viết từng điều kiện của vị từ thành HẰNG VIẾT THẲNG, đúng chữ như ở đây ("shippingFeeDiff" > 0,
+ * NOT "isSettled", nhãn enum trong nháy đơn) — services/ops-alert-order-queries.ts. Giá trị đi qua tham số thì Postgres
+ * không chứng minh được câu hỏi nằm trong chỉ mục: ngưỡng "trả thiếu từ 1.000 đ" là tham số, nên câu đó viết thêm
+ * `"payoutShortfall" > 0` bằng hằng.
  */
 export const ORDER_SHIP_DIFF_PENDING_DEFINITION =
   '("channelId", "createdAt") WHERE "shippingFeeDiff" > 0 AND "shippingDisputeStatus" = \'CHO_KHIEU_NAI\'';

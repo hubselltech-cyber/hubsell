@@ -1711,6 +1711,73 @@ export async function closeOpsAlert(
 }
 
 /**
+ * BỘ DÒ NÀO SINH LOẠI THẺ NÀO — để vòng quét biết thẻ nào "chưa biết còn hay hết" khi một bộ dò LỖI (28/12/2026, lượt rà
+ * lát L2 của docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md).
+ *
+ * Trước đó: bộ dò ném lỗi (hết kết nối, câu lệnh bị cắt…) thì nó không trả thẻ nào, vòng hòa giải hiểu là "điều kiện đã
+ * hết" và TỰ ĐÓNG mọi thẻ của nó, kể cả thẻ chủ shop đã bấm Đã xử lý; lượt quét sau chạy được thì mở lại như thẻ mới và
+ * báo chuông lần nữa. Một lần database nghẽn là khách nhận lại cả loạt cảnh báo cũ.
+ * Nay: thẻ thuộc loại của bộ dò vừa lỗi được GIỮ NGUYÊN trong lượt đó. Bộ dò lỗi mà không có trong bảng này thì lượt
+ * đó không tự đóng thẻ nào (thà chậm đóng một lượt còn hơn đóng nhầm).
+ * Thêm bộ dò / loại thẻ mới: thêm vào đây — test so bảng này với mọi chữ `type: "…"` trong tệp.
+ */
+export const DETECTOR_ALERT_TYPES: Readonly<Record<string, readonly string[]>> = {
+  detectStockouts: ["stockout"],
+  detectLowStock: [LOW_STOCK_ALERT_TYPE],
+  detectDisconnectedChannels: ["channel-disconnected"],
+  detectHubsellAdsLinkGaps: ["ads-app-expired", "ads-app-not-linked"],
+  detectLossOrders: ["loss-orders"],
+  detectShippingFeeDiff: ["shipping-fee-diff"],
+  detectFeeAudit: ["fee-audit-shortfall", "fee-audit-pending"],
+  detectKocSampleOverdue: ["koc-sample-overdue"],
+  detectSyncStalled: ["channel-sync-stalled"],
+  detectAdsSpike: ["ads-spike"],
+  detectShopeeAdsAssistant: ["ads-spend-spike", "ads-zero-order-drain", "ads-roas-risk", "ads-low-balance"],
+  detectAdsAutoActions: ["ads-auto-paused", "ads-auto-planned", "ads-auto-deferred", "ads-auto-failed", "ads-auto-resumed"],
+  detectDeliveryFailed: ["delivery-fail"],
+};
+
+/** Thẻ nào KHÔNG được tự đóng trong lượt này, theo tên các bộ dò vừa lỗi. `all` = không tự đóng thẻ nào. */
+export function autoCloseShield(failedDetectors: readonly string[]): { all: boolean; types: ReadonlySet<string> } {
+  const types = new Set<string>();
+  let all = false;
+  for (const name of failedDetectors) {
+    const owned = DETECTOR_ALERT_TYPES[name];
+    if (!owned) all = true;
+    else for (const t of owned) types.add(t);
+  }
+  return { all, types };
+}
+
+/**
+ * Hòa giải kết quả một lượt quét với bảng OpsAlert: ghi / cập nhật thẻ đang có điều kiện, tự đóng thẻ đã hết điều kiện —
+ * trừ thẻ thuộc bộ dò vừa lỗi (xem DETECTOR_ALERT_TYPES). Tách hàm để test chạy thẳng trên database.
+ */
+export async function reconcileOpsAlerts(ownerId: string, detected: DetectedAlert[], failedDetectors: readonly string[] = []): Promise<void> {
+  const existing = await prisma.opsAlert.findMany({ where: { ownerId } });
+  const byKey = new Map(existing.map((r) => [`${r.type}|${r.dedupeKey}`, r]));
+  const desired = new Set(detected.map((d) => `${d.type}|${d.dedupeKey}`));
+
+  for (const d of detected) {
+    await applyDetectedAlert(ownerId, d, byKey.get(`${d.type}|${d.dedupeKey}`) ?? null);
+  }
+
+  // Điều kiện đã hết → tự đóng (cả bản OPEN lẫn RESOLVED). Thẻ của bộ dò vừa lỗi: chưa biết, để nguyên.
+  const shield = autoCloseShield(failedDetectors);
+  if (shield.all) return;
+  for (const row of existing) {
+    if (row.status === "AUTO_CLOSED") continue;
+    if (shield.types.has(row.type)) continue;
+    if (!desired.has(`${row.type}|${row.dedupeKey}`)) {
+      await prisma.opsAlert.update({
+        where: { id: row.id },
+        data: { status: "AUTO_CLOSED" },
+      });
+    }
+  }
+}
+
+/**
  * Quét toàn bộ detector cho một chủ shop rồi hoà giải với bảng OpsAlert.
  * Throttle 10 phút/owner (bỏ qua bằng force=true). KHÔNG BAO GIỜ ném lỗi.
  */
@@ -1722,6 +1789,7 @@ export async function scanOpsAlerts(ownerId: string, force = false): Promise<voi
 
     // Mỗi detector lỗi riêng lẻ không được kéo sập các detector còn lại.
     const detected: DetectedAlert[] = [];
+    const failed: string[] = [];
     const detectors = [
       detectStockouts,
       detectLowStock,
@@ -1741,28 +1809,12 @@ export async function scanOpsAlerts(ownerId: string, force = false): Promise<voi
       try {
         detected.push(...(await detect(ownerId)));
       } catch (err) {
+        failed.push(detect.name);
         console.error(`[Ops-alerts] Detector ${detect.name} lỗi:`, (err as Error).message);
       }
     }
 
-    const existing = await prisma.opsAlert.findMany({ where: { ownerId } });
-    const byKey = new Map(existing.map((r) => [`${r.type}|${r.dedupeKey}`, r]));
-    const desired = new Set(detected.map((d) => `${d.type}|${d.dedupeKey}`));
-
-    for (const d of detected) {
-      await applyDetectedAlert(ownerId, d, byKey.get(`${d.type}|${d.dedupeKey}`) ?? null);
-    }
-
-    // Điều kiện đã hết → tự đóng (cả bản OPEN lẫn RESOLVED).
-    for (const row of existing) {
-      if (row.status === "AUTO_CLOSED") continue;
-      if (!desired.has(`${row.type}|${row.dedupeKey}`)) {
-        await prisma.opsAlert.update({
-          where: { id: row.id },
-          data: { status: "AUTO_CLOSED" },
-        });
-      }
-    }
+    await reconcileOpsAlerts(ownerId, detected, failed);
   } catch (err) {
     console.error("[Ops-alerts] Lỗi vòng quét:", err);
   }

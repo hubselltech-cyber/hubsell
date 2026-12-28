@@ -314,6 +314,23 @@ Trong 9.432 trang của câu số đếm, 3.600 là kiểm lại các trang đơ
 - **Còn lại của chuông, CHƯA làm:** câu "sắp hết hàng" (`detectStockouts`) với các shop có hàng hết đang bán vẫn đọc mọi đơn 30 ngày (13 GB trong 08h → 15h). Gỡ nó phải đổi cách biết "sản phẩm còn bán", đụng mã kho, đã ghi là chờ anh từ 12/12 (KIEN-TRUC 10.7 (e)). Mốc "vừa quét" vẫn nằm trong RAM; sau khi ba câu trên rẻ đi thì việc quét lại sau mỗi lần deploy không còn đắt, em để nguyên.
 - **Thứ tự dựng chỉ mục** (mỗi lượt một cái, mỗi đêm bắt đầu được bốn lượt): ô đếm màn Đơn hàng → thông báo chưa đọc → chênh phí ship → quá hạn chưa trả → trả thiếu (cái cuối sang đêm kế).
 
+### 13.5. Lượt rà độc lập thứ hai (L2 + L3) và phần bổ sung (28/12 17:22, ở máy)
+
+Một phiên khác đọc lại hai commit `b4499745` + `befff2ec`, không sửa gì. Kết luận: không có lỗi chặn; ba câu SQL mới tương đương câu Prisma cũ về số đếm, tổng tiền, top đơn và mép ngày; mọi giá trị đi qua tham số, chỉ có hằng của mã được viết thẳng; bốn vị từ chỉ mục đều được câu hỏi suy ra ở kế hoạch chung; hai migration không khóa ghi (`ALTER TABLE … SET` chỉ giữ khóa không đụng đọc / ghi).
+
+Hai điểm em xử lý trước giờ đẩy:
+
+1. **Migration thông báo chỉ bỏ qua khi tệp bảng ≥ 64 MB.** Đã đọc cỡ thật trên production 17:30 28/12: `notifications` 89 MB, `Order` 1.204 MB → cả hai đều bỏ qua bước dựng chỉ mục ở migration, đúng như thiết kế.
+2. **Điểm yếu CÓ SẴN của vòng quét chuông, câu SQL mới không được làm lộ ra:** một bộ dò ném lỗi (hết kết nối, câu lệnh bị cắt) thì nó không trả thẻ nào, vòng hòa giải hiểu là "điều kiện đã hết" và tự đóng mọi thẻ của nó, kể cả thẻ khách đã bấm Đã xử lý; lượt sau chạy được thì mở lại như thẻ mới và báo chuông lần nữa. Tức một lần database nghẽn là khách nhận lại cả loạt cảnh báo cũ. **Đã sửa:** `ops-alerts.ts` có bảng "bộ dò nào sinh loại thẻ nào" (`DETECTOR_ALERT_TYPES`); thẻ thuộc bộ dò vừa lỗi được giữ nguyên trong lượt đó; bộ dò lỗi mà không có trong bảng thì lượt đó không tự đóng thẻ nào. Test: bảng phải phủ mọi loại thẻ và mọi bộ dò viết trong tệp; bốn ca chạy thật trên database (`ops-alerts-reconcile-db.test.ts`).
+
+Ba chỗ hổng của test ba câu chuông mà lượt rà chỉ ra, đã vá: thêm đơn nằm đúng mép và lệch 1 mili giây hai phía của từng mốc 30 / 7 / 21 / 90 ngày; shop nhiễu nay cũng có đơn "trả thiếu chờ xử lý"; thêm chủ shop mà mọi đơn treo đều không có số ước tính.
+
+Ghi chú lượt rà, em để nguyên: đánh dấu đã đọc một thông báo từ nay phải ghi thêm vào chỉ mục (chi phí nhỏ, bảng gần như chỉ thêm dòng); nếu chỉ mục đầu danh sách (`Order_list_cells_idx`) cứ lỗi thì bốn chỉ mục sau không được dựng (phải xem dòng `[Chỉ mục]` trong log worker).
+
+Bộ test máy chủ đầy đủ sau phần bổ sung (17:22–17:33 28/12): 4.843 đạt, 9 trượt ở đúng 6 tệp vốn đỏ từ trước; `npm run build` sạch.
+
+**Quỹ Disk IO (đọc 17:36 28/12):** trang Supabase hiện cảnh báo "sắp cạn quỹ Disk IO", nhưng số trên trang Infrastructure là **còn 90 %** (những ngày trước 98–99 %). Chưa phải tình huống khẩn; ghi lại vì đây là đồng hồ sẽ cho biết các lát này có tác dụng không: sau L1–L3 quỹ phải ngừng tụt.
+
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
 Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật chạy bóng, tự chuyển đường mới) bị chế độ tự động của ứng dụng chặn, vì chúng đổi công tắc production lúc không có người. Em không lách; các bước 3–5 dưới đây làm trong phiên có anh, hoặc anh bấm trên thẻ Công tắc vận hành của HQ.
