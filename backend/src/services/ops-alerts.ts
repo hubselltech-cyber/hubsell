@@ -14,21 +14,20 @@
 // cần cron riêng. Mọi lỗi được nuốt: quét hỏng không được làm vỡ Dashboard.
 // ============================================================
 
-import {
-  ChannelAppKind,
-  ChannelName,
-  FeeAuditStatus,
-  KocSampleStatus,
-  Prisma,
-  ReturnStatus,
-  ShippingDisputeStatus,
-  ShippingStatus,
-} from "@prisma/client";
+import { ChannelAppKind, ChannelName, KocSampleStatus, Prisma } from "@prisma/client";
 import { notify } from "./notifications";
 import { humanizeOrderSyncError } from "./sync-alert-text";
 import { isHubsellAdsConfigured } from "../integrations/hubsell-ads";
 import { ADS_CADENCE } from "../config/ads-cadence";
 import { prisma } from "../lib/prisma";
+import {
+  payoutShortRefs,
+  payoutShortSummary,
+  pendingPayoutRefs,
+  pendingPayoutSummary,
+  shipDiffRefs,
+  shipDiffSummary,
+} from "./ops-alert-order-queries";
 import { loadLossOrders } from "../routes/finance";
 import { LOSS_ORDERS_ALERT_FEATURE } from "../lib/finance-views";
 import {
@@ -156,45 +155,6 @@ export interface DetectedAlert {
  */
 export function pickTopOrderRefs(refs: AlertOrderRef[], limit = ALERT_REF_LIMIT): AlertOrderRef[] {
   return [...refs].sort((a, b) => b.amount - a.amount).slice(0, Math.max(0, limit));
-}
-
-/**
- * Top N đơn theo một cột tiền của Order — MỘT câu SELECT có ORDER BY + LIMIT,
- * đi cạnh câu aggregate của detector (không kéo cả tập đơn về RAM). Cột null
- * (vd expectedPayout chưa có) xếp cuối; `fallbackField` thay số tiền khi null.
- */
-async function topOrderRefs(
-  where: NonNullable<Parameters<typeof prisma.order.findMany>[0]>["where"],
-  amountField: "shippingFeeDiff" | "payoutShortfall" | "expectedPayout",
-  fallbackField?: "totalAmount"
-): Promise<AlertOrderRef[]> {
-  // `nulls: "last"` chỉ hợp lệ với cột nullable (expectedPayout); cột có
-  // @default(0) truyền object là Prisma từ chối cả câu (bắt được khi thử local 09/10).
-  const nullable = amountField === "expectedPayout";
-  const rows = await prisma.order.findMany({
-    where,
-    orderBy: { [amountField]: nullable ? { sort: "desc", nulls: "last" } : "desc" },
-    take: ALERT_REF_LIMIT,
-    select: {
-      orderCode: true,
-      [amountField]: true,
-      ...(fallbackField ? { [fallbackField]: true } : {}),
-      channel: { select: { channelName: true, shopName: true } },
-    },
-  });
-  return rows.map((r) => {
-    const o = r as Record<string, unknown> & {
-      orderCode: string;
-      channel: { channelName: string; shopName: string | null };
-    };
-    const raw = o[amountField] ?? (fallbackField ? o[fallbackField] : null);
-    return {
-      code: o.orderCode,
-      channelName: o.channel.channelName,
-      shopName: o.channel.shopName,
-      amount: Number(raw ?? 0),
-    };
-  });
 }
 
 /** Điều kiện "sản phẩm kho đang bán mà hết tồn khả dụng" — MỘT chỗ cho cả câu cổng lẫn câu chính. */
@@ -609,22 +569,11 @@ async function detectLossOrders(ownerId: string): Promise<DetectedAlert[]> {
  * còn ở trạng thái "Chờ khiếu nại" — tiền đòi lại được nếu khiếu nại sớm.
  */
 async function detectShippingFeeDiff(ownerId: string): Promise<DetectedAlert[]> {
-  const where = {
-    channel: { userId: ownerId },
-    shippingFeeDiff: { gt: 0 },
-    shippingDisputeStatus: ShippingDisputeStatus.CHO_KHIEU_NAI,
-    createdAt: { gte: daysAgo(SHIPPING_WINDOW_DAYS) },
-  };
-  const agg = await prisma.order.aggregate({
-    where,
-    _count: { _all: true },
-    _sum: { shippingFeeDiff: true },
-  });
-
-  const count = agg._count._all;
+  // Hỏi đúng tập "lệch phí ship, chờ khiếu nại" qua chỉ mục một phần (services/ops-alert-order-queries.ts, lát L2).
+  const since = daysAgo(SHIPPING_WINDOW_DAYS);
+  const { count, total } = await shipDiffSummary(ownerId, since);
   if (count === 0) return [];
-  const total = Number(agg._sum.shippingFeeDiff ?? 0);
-  const refs = await topOrderRefs(where, "shippingFeeDiff");
+  const refs = await shipDiffRefs(ownerId, since, ALERT_REF_LIMIT);
 
   return [
     {
@@ -667,20 +616,12 @@ const FEE_AUDIT_MAX_AGE_DAYS = 90;
 async function detectFeeAudit(ownerId: string): Promise<DetectedAlert[]> {
   const alerts: DetectedAlert[] = [];
 
-  const shortWhere = {
-    channel: { userId: ownerId },
-    payoutShortfall: { gte: FEE_AUDIT_SHORTFALL_MIN },
-    payoutAuditStatus: FeeAuditStatus.CHO_XU_LY,
-    createdAt: { gte: daysAgo(SHIPPING_WINDOW_DAYS) },
-  };
-  const shortAgg = await prisma.order.aggregate({
-    where: shortWhere,
-    _count: { _all: true },
-    _sum: { payoutShortfall: true },
-  });
-  if (shortAgg._count._all > 0) {
-    const total = Number(shortAgg._sum.payoutShortfall ?? 0);
-    const refs = await topOrderRefs(shortWhere, "payoutShortfall");
+  // Ba câu dưới hỏi đúng "điều kiện hiếm" qua chỉ mục một phần (services/ops-alert-order-queries.ts, lát L2).
+  const shortSince = daysAgo(SHIPPING_WINDOW_DAYS);
+  const short = await payoutShortSummary(ownerId, FEE_AUDIT_SHORTFALL_MIN, shortSince);
+  if (short.count > 0) {
+    const total = short.total;
+    const refs = await payoutShortRefs(ownerId, FEE_AUDIT_SHORTFALL_MIN, shortSince, ALERT_REF_LIMIT);
     alerts.push({
       type: "fee-audit-shortfall",
       dedupeKey: "rolling-30d",
@@ -688,10 +629,10 @@ async function detectFeeAudit(ownerId: string): Promise<DetectedAlert[]> {
       severity: total >= HIGH_MONEY_THRESHOLD ? "high" : "medium",
       // Giọng NGHI VẤN, không phải kết luận (chốt 01/09): xúi seller khiếu nại
       // sai một lần là mất niềm tin cả radar — hướng dẫn đối chiếu trước.
-      title: `Hubsell đối soát: ${shortAgg._count._all} đơn nghi sàn trả thiếu so với số sàn ước tính — chênh ${vnd(total)}`,
-      summary: `Tiền giải ngân thực tế thấp hơn số Shopee tự ước tính trên ${shortAgg._count._all} đơn, so theo từng loại phí (đã loại đơn hoàn tiền và khoản chỉ chốt lúc quyết toán). Mở Kiểm toán phí sàn xem chênh từng loại phí, đối chiếu chi tiết quyết toán trên Seller Center rồi hãy quyết định khiếu nại.`,
+      title: `Hubsell đối soát: ${short.count} đơn nghi sàn trả thiếu so với số sàn ước tính — chênh ${vnd(total)}`,
+      summary: `Tiền giải ngân thực tế thấp hơn số Shopee tự ước tính trên ${short.count} đơn, so theo từng loại phí (đã loại đơn hoàn tiền và khoản chỉ chốt lúc quyết toán). Mở Kiểm toán phí sàn xem chênh từng loại phí, đối chiếu chi tiết quyết toán trên Seller Center rồi hãy quyết định khiếu nại.`,
       refs,
-      refTotal: shortAgg._count._all,
+      refTotal: short.count,
       payload: {
         kind: "navigate",
         href: "/finance/fee-audit?tab=payout",
@@ -701,44 +642,18 @@ async function detectFeeAudit(ownerId: string): Promise<DetectedAlert[]> {
   }
 
   const now = Date.now();
-  const pendingWhere = {
-    channel: {
-      userId: ownerId,
-      channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
-    },
-    isSettled: false,
-    shippingStatus: ShippingStatus.DELIVERED,
-    returnStatus: ReturnStatus.NONE,
-    // Trần tuổi đứng NGOÀI OR — cả hai nhánh đều phải trong cửa sổ 90 ngày.
-    createdAt: { gte: daysAgo(FEE_AUDIT_MAX_AGE_DAYS) },
-    OR: [
-      { deliveredAt: { lt: new Date(now - FEE_AUDIT_PENDING_DAYS * DAY_MS) } },
-      {
-        deliveredAt: null,
-        createdAt: { lt: new Date(now - FEE_AUDIT_FALLBACK_DAYS * DAY_MS) },
-      },
-    ],
+  // Trần tuổi áp cho CẢ hai nhánh quá hạn: đơn cũ hơn cửa sổ đối soát 90 ngày thì sàn không còn sao kê để trả.
+  const pendingWindow = {
+    since: daysAgo(FEE_AUDIT_MAX_AGE_DAYS),
+    deliveredBefore: new Date(now - FEE_AUDIT_PENDING_DAYS * DAY_MS),
+    createdBefore: new Date(now - FEE_AUDIT_FALLBACK_DAYS * DAY_MS),
   };
-  // Số tiền treo = expectedPayout, chưa có thì totalAmount — hai câu aggregate
-  // (có / không expectedPayout) thay cho việc kéo mọi đơn treo về RAM cộng tay
-  // (09/10/2026: shop lớn có thể hàng nghìn đơn treo mỗi lượt quét).
-  const [withPayout, withoutPayout] = await Promise.all([
-    prisma.order.aggregate({
-      where: { ...pendingWhere, expectedPayout: { not: null } },
-      _count: { _all: true },
-      _sum: { expectedPayout: true },
-    }),
-    prisma.order.aggregate({
-      where: { ...pendingWhere, expectedPayout: null },
-      _count: { _all: true },
-      _sum: { totalAmount: true },
-    }),
-  ]);
-  const pendingCount = withPayout._count._all + withoutPayout._count._all;
+  // Số tiền treo của một đơn = expectedPayout, chưa có thì totalAmount — một câu gộp trong database.
+  const pending = await pendingPayoutSummary(ownerId, pendingWindow);
+  const pendingCount = pending.count;
   if (pendingCount > 0) {
-    const total =
-      Number(withPayout._sum.expectedPayout ?? 0) + Number(withoutPayout._sum.totalAmount ?? 0);
-    const refs = await topOrderRefs(pendingWhere, "expectedPayout", "totalAmount");
+    const total = pending.total;
+    const refs = await pendingPayoutRefs(ownerId, pendingWindow, ALERT_REF_LIMIT);
     alerts.push({
       type: "fee-audit-pending",
       dedupeKey: "overdue",

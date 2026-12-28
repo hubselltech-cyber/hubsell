@@ -56,6 +56,21 @@ export const ORDER_LIST_CELLS_DEFINITION =
  */
 export const NOTIFICATIONS_UNREAD_DEFINITION = '("ownerId", "category") WHERE "readAt" IS NULL';
 
+/**
+ * Ba "điều kiện hiếm" của chuông cảnh báo trên bảng đơn (services/ops-alerts.ts, lát L2). Mỗi chủ shop 30 phút một lượt,
+ * cả đêm; trước lát L2 mỗi câu đi mọi đơn 30–90 ngày của shop để tìm vài dòng thỏa điều kiện, mà phần lớn shop không có
+ * dòng nào. Chỉ mục một phần chỉ chứa đúng các dòng đó.
+ * Vị từ PHẢI được câu hỏi suy ra: "phí ship lệch > 0", "sàn trả thiếu >= 1.000" (suy ra > 0), "chưa quyết toán" — và mã
+ * chạy các câu này qua withValuePlan để Postgres lập kế hoạch khi đã biết giá trị (Prisma gửi mọi giá trị bằng tham số).
+ */
+export const ORDER_SHIP_DIFF_PENDING_DEFINITION =
+  '("channelId", "createdAt") WHERE "shippingFeeDiff" > 0 AND "shippingDisputeStatus" = \'CHO_KHIEU_NAI\'';
+export const ORDER_PAYOUT_SHORT_PENDING_DEFINITION =
+  '("channelId", "createdAt") WHERE "payoutShortfall" > 0 AND "payoutAuditStatus" = \'CHO_XU_LY\'';
+export const ORDER_UNSETTLED_DELIVERED_DEFINITION =
+  '("channelId", "deliveredAt") WHERE NOT "isSettled" AND "shippingStatus" = \'DELIVERED\' AND "returnStatus" = \'NONE\'';
+
+// Thứ tự trong danh sách = thứ tự dựng (mỗi lượt một cái, mỗi đêm bắt đầu được bốn–năm lượt): cái giảm tải nhiều đứng trước.
 export const ONLINE_INDEXES: readonly OnlineIndexDef[] = [
   {
     name: "Order_list_cells_idx",
@@ -68,6 +83,24 @@ export const ONLINE_INDEXES: readonly OnlineIndexDef[] = [
     table: "notifications",
     definition: NOTIFICATIONS_UNREAD_DEFINITION,
     why: "đếm thông báo chưa đọc cho chuông (lát L3)",
+  },
+  {
+    name: "Order_ship_diff_pending_idx",
+    table: "Order",
+    definition: ORDER_SHIP_DIFF_PENDING_DEFINITION,
+    why: "chuông chênh phí ship chờ khiếu nại (lát L2)",
+  },
+  {
+    name: "Order_unsettled_delivered_idx",
+    table: "Order",
+    definition: ORDER_UNSETTLED_DELIVERED_DEFINITION,
+    why: "chuông giao xong quá hạn chưa được trả tiền (lát L2)",
+  },
+  {
+    name: "Order_payout_short_pending_idx",
+    table: "Order",
+    definition: ORDER_PAYOUT_SHORT_PENDING_DEFINITION,
+    why: "chuông sàn trả thiếu chờ xử lý (lát L2)",
   },
 ];
 

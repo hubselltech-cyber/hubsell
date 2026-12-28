@@ -36,6 +36,14 @@ import "dotenv/config";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../src/lib/prisma";
 import { stockoutGateSql, stockoutSql } from "../src/services/ops-alerts";
+import {
+  payoutShortRefsSql,
+  payoutShortSummarySql,
+  pendingPayoutRefsSql,
+  pendingPayoutSummarySql,
+  shipDiffRefsSql,
+  shipDiffSummarySql,
+} from "../src/services/ops-alert-order-queries";
 import { ledgerFreshnessSql, ledgerScopeSql } from "../src/services/order-ledger";
 import { LEDGER_FORMULA_VERSION } from "../src/lib/order-ledger";
 import { parseOrderListFilters, pinnedOrderCountSql, pinnedOrderIdsSql, restOrderNewestSql, scopeChannelsSql } from "../src/services/order-list";
@@ -216,7 +224,8 @@ async function build(): Promise<void> {
     UNION ALL SELECT 'pf-ch-mix' || n, '${MIX_SHOP}', (CASE WHEN n = 3 THEN 'SHOPEE' ELSE 'TIKTOK' END)::public."ChannelName", 'Gian nam xen ' || n, 'pf-mix' || n, 'ACTIVE' FROM generate_series(1, 3) n`);
   await ddl(`
     INSERT INTO ${SCHEMA}."Order" (id, "channelId", "orderCode", "customerName", "createdAt", "shippingStatus", carrier, "shippingCarrierName",
-                                   "labelPrintedAt", "packingDoneAt", "itemCount", "returnStatus", "isPreOrder", "cancelRequestedAt", "buyerNote", "totalAmount")
+                                   "labelPrintedAt", "packingDoneAt", "itemCount", "returnStatus", "isPreOrder", "cancelRequestedAt", "buyerNote", "totalAmount",
+                                   "deliveredAt", "isSettled", "shippingFeeDiff", "shippingDisputeStatus", "payoutShortfall", "expectedPayout")
     SELECT 'pf-o-mix-' || g,
            CASE WHEN g % 15 = 0 THEN 'pf-ch-mix' || (1 + (g / 15) % 3) ELSE 'pf-ch-mixbg-' || (1 + (g::bigint * 7919) % 300) END,
            'PFMIX' || g, 'Khach ' || g,
@@ -233,7 +242,15 @@ async function build(): Promise<void> {
            h.h8 < 24,
            CASE WHEN st.s IN ('PENDING','PROCESSED','SHIPPING') AND h.h9 % 400 = 0 THEN now() END,
            repeat('x', 380),
-           100000 + h.h1
+           100000 + h.h1,
+           -- Chuông cảnh báo (lát L2): đơn giao xong sau 3 ngày; đơn cũ hơn ~9 ngày đã quyết toán trừ 1 % bị treo; 2,4 % đơn
+           -- bị trừ thêm phí ship, phần lớn đã đối soát; rất ít đơn sàn trả thiếu — như pg_stats production 28/12/2026.
+           CASE WHEN st.s = 'DELIVERED' THEN (now() AT TIME ZONE 'UTC') - (${MIX_ROWS} - g) * INTERVAL '30 seconds' + INTERVAL '3 days' END,
+           st.s = 'DELIVERED' AND g < ${MIX_ROWS} * 0.94 AND h.h9 >= 10,
+           CASE WHEN h.h8 >= 976 THEN 5000 + h.h1 ELSE 0 END,
+           (CASE WHEN h.h8 >= 976 AND h.h7 < 850 THEN 'DA_DOI_SOAT' ELSE 'CHO_KHIEU_NAI' END)::public."ShippingDisputeStatus",
+           CASE WHEN h.h9 = 999 AND h.h8 < 500 THEN 5000 + h.h2 ELSE 0 END,
+           CASE WHEN h.h4 < 350 THEN 90000 + h.h1 END
     FROM generate_series(1, ${MIX_ROWS}) g,
          LATERAL (SELECT (abs(hashtext('a' || g)::bigint) % 1000)::int h1, (abs(hashtext('b' || g)::bigint) % 1000)::int h2, (abs(hashtext('c' || g)::bigint) % 1000)::int h3,
                          (abs(hashtext('d' || g)::bigint) % 1000)::int h4, (abs(hashtext('e' || g)::bigint) % 1000)::int h5, (abs(hashtext('f' || g)::bigint) % 1000)::int h6,
@@ -412,6 +429,15 @@ function unreadCountSql(owner: string, categories?: string[]): Prisma.Sql {
     WHERE (n."ownerId" = ${owner}${byCategory} AND n."readAt" IS NULL) OFFSET ${0}) AS "sub"`;
 }
 
+// ── Chuông cảnh báo trên bảng đơn (services/ops-alert-order-queries.ts, lát L2) ──
+const d30 = new Date(Date.now() - 30 * 86_400_000);
+const PENDING_WINDOW = { since: new Date(Date.now() - 90 * 86_400_000), deliveredBefore: new Date(Date.now() - 7 * 86_400_000), createdBefore: new Date(Date.now() - 21 * 86_400_000) };
+/** Câu "chênh phí ship" kiểu cũ, đúng dạng Prisma gửi (chép từ db_statement_samples production 28/12/2026) — chỉ để TỰ KIỂM. */
+const legacyShipDiffSql = (owner: string) => Prisma.sql`
+  SELECT COUNT(*) AS "_count$_all", SUM("shippingFeeDiff") AS "_sum$shippingFeeDiff" FROM (SELECT o."id", o."shippingFeeDiff" FROM "Order" o
+  LEFT JOIN "Channel" j0 ON (j0."id") = (o."channelId") WHERE ((j0."userId" = ${owner} AND (j0."id" IS NOT NULL)) AND o."shippingFeeDiff" > ${0}
+  AND o."shippingDisputeStatus" = CAST(${"CHO_KHIEU_NAI"}::text AS "ShippingDisputeStatus") AND o."createdAt" >= ${d30}) OFFSET ${0}) AS "sub"`;
+
 // Số đo lúc viết (12/12/2026, Postgres 17.10 ở máy) ghi cạnh từng trần: biết giá trị / kế hoạch chung.
 const CHECKS: Check[] = [
   // ── Cảnh báo cháy hàng (services/ops-alerts.ts, lát 4.2) ──
@@ -479,6 +505,20 @@ const CHECKS: Check[] = [
   // TỰ KIỂM: câu đếm ghim kiểu cũ đi HẾT đơn của shop (một chữ OR không dùng được chỉ mục cho từng vế). Có chỉ mục ô đếm
   // thì nó còn 6.382 trang; đường mới 728. Hàng rào phải thấy được chênh lệch đó, không thì khối nằm xen đã hỏng.
   { name: "TỰ KIỂM: câu đếm nhóm ghim kiểu cũ (một chữ OR) phải tốn hơn hẳn đường mới", sql: () => legacyPinnedCountSql(MIX_SHOP), genericMustExceed: 3000 },
+  // ── Chuông cảnh báo trên bảng đơn, shop nằm xen (lát L2, 28/12/2026). Cần ba chỉ mục một phần "Order_ship_diff_pending_idx",
+  //    "Order_payout_short_pending_idx", "Order_unsettled_delivered_idx" (thiếu ở database dev → scripts/online-index.ts --now).
+  //    Đo lúc viết (biết giá trị / kế hoạch chung): chênh ship 25 / 25 · trả thiếu 15 / 15 · quá hạn chưa trả 866 / 1.097 ·
+  //    shop nền 6. Gỡ ba chỉ mục khỏi dữ liệu giả: 7.224 · 7.224 · 23.930 · 387 (bằng đúng mức của câu Prisma cũ). ──
+  { name: "chuông — chênh phí ship chờ khiếu nại, số đơn + tổng", sql: () => shipDiffSummarySql(MIX_SHOP, d30), maxPages: 150, noSeqScan: ["Order"] },
+  { name: "chuông — chênh phí ship, top đơn", sql: () => shipDiffRefsSql(MIX_SHOP, d30, 3), maxPages: 150, noSeqScan: ["Order"] },
+  { name: "chuông — sàn trả thiếu chờ xử lý, số đơn + tổng", sql: () => payoutShortSummarySql(MIX_SHOP, 1000, d30), maxPages: 100, noSeqScan: ["Order"] },
+  { name: "chuông — sàn trả thiếu, top đơn", sql: () => payoutShortRefsSql(MIX_SHOP, 1000, d30, 3), maxPages: 100, noSeqScan: ["Order"] },
+  { name: "chuông — giao xong quá hạn chưa trả, số đơn + tổng", sql: () => pendingPayoutSummarySql(MIX_SHOP, PENDING_WINDOW), maxPages: 4000, noSeqScan: ["Order"] },
+  { name: "chuông — giao xong quá hạn chưa trả, top đơn", sql: () => pendingPayoutRefsSql(MIX_SHOP, PENDING_WINDOW, 3), maxPages: 4000, noSeqScan: ["Order"] },
+  { name: "chuông — chênh phí ship, shop nền không có đơn nào thỏa", sql: () => shipDiffSummarySql("pf-own-mixbg-9", d30), maxPages: 40, noSeqScan: ["Order"] },
+  // TỰ KIỂM: câu Prisma cũ gửi enum dạng CAST($n::text AS "Enum") nên KHÔNG dùng được chỉ mục một phần dù chỉ mục có đó —
+  // nó vẫn đi mọi đơn 30 ngày của shop. Hàng rào phải thấy được điều đó.
+  { name: "TỰ KIỂM: câu chênh phí ship kiểu cũ (enum qua tham số) không dùng được chỉ mục một phần", sql: () => legacyShipDiffSql(MIX_SHOP), genericMustExceed: 3000 },
   // ── Đếm thông báo chưa đọc (lát L3, 28/12/2026): shop có 16.000 thông báo, 8.000 chưa đọc, nằm xen với 400 shop khác.
   //    Cần chỉ mục một phần "notifications_unread_idx" (thiếu ở database dev thì chạy scripts/online-index.ts --now).
   //    Đo lúc viết: 726 / 726 / 27 trang. Gỡ chỉ mục khỏi dữ liệu giả: 14.122 / 14.122 / 638 (đi mọi thông báo của chủ
