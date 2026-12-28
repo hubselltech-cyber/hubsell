@@ -458,6 +458,17 @@ Bộ test máy chủ đầy đủ: trước các sửa này (20:06–20:19) 4.87
 - **Đang có hiệu lực:** trạng thái gói trả ngay; web thử lại đúng một lần khi máy bận; ba công tắc của cổng đã hiện ở HQ (chưa mở giao diện để nhìn; cổng vẫn chạy bóng theo biến Render, bảng `platform_switches` chưa có dòng đè nào cho cổng).
 - **Chưa bật:** làn nhẹ (`LIGHT_DB_POOL` chưa đặt) và cổng thật. Cả hai chờ anh nói.
 
+### 13.12. LÀN NHẸ ĐÃ BẬT 20:51 28/12 (anh: "Bật ngay", ghi 20:54)
+
+- 20:51:21 thêm biến `LIGHT_DB_POOL=2` trên dịch vụ web của Render, "Save and deploy" (không dựng lại). 30 lượt `/health` trong lúc khởi động lại đều 200, chậm nhất 0,22 giây.
+- Log web 20:51:51: `[DB] Làn nhẹ BẬT: bể riêng 2 kết nối (LIGHT_DB_POOL), đã mở được kết nối, giới hạn mỗi câu đang là 2min (đặt 5000 ms)`.
+- **★ Bộ gộp Supavisor BỎ QUA tham số `options`:** giới hạn thật của câu trên làn là `2min` (mặc định của database), không phải 5 giây. Hệ quả:
+  - Lớp "database cắt câu sau 5 giây" KHÔNG có trên production. Lớp bảo vệ đang chạy là hạn 6 giây đếm ở phía Node (thêm sau lượt rà độc lập) + hạn chờ kết nối 3 giây + cầu dao.
+  - Một câu treo trên làn vẫn giữ kết nối của làn tới 2 phút dù request đã rơi về bể chính. Làn chỉ có 2 kết nối, nên hai câu treo là làn kín → các lượt sau chờ 3 giây rồi rơi về bể chính → cầu dao nghỉ làn. Trong lúc đó hệ thống chạy y như khi chưa có làn. Chấp nhận; muốn chặt hơn thì phải cắt câu từ phía Node (hủy truy vấn), chưa làm.
+  - Nỗi lo "tham số áp lên kết nối rồi lan sang bể chính" không còn: tham số không được áp ở đâu cả. Tham số `statementTimeoutMs` của làn Hubsell Packing (`PACKING_DB_POOL`, chưa bật) cũng sẽ bị bỏ qua y như vậy — phải ghi cho phiên Packing.
+- Kết nối 20:54: 27 qua bộ gộp (trần 40), tổng 36 / 90; 9 kết nối mới mở sau 20:51. Bảng điểm giờ 20h tới 20:54: 31 request chậm / 11.729, 0 lỗi hết kết nối, 0 webhook trả lại.
+- Đường lui: xóa biến `LIGHT_DB_POOL` trên Render ("Save and deploy", ~30 giây).
+
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
 Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật chạy bóng, tự chuyển đường mới) bị chế độ tự động của ứng dụng chặn, vì chúng đổi công tắc production lúc không có người. Em không lách; các bước 3–5 dưới đây làm trong phiên có anh, hoặc anh bấm trên thẻ Công tắc vận hành của HQ.
