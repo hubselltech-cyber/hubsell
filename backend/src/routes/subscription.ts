@@ -210,7 +210,9 @@ router.put("/billing-profile", requireAdmin, async (req: AuthRequest, res, next)
 
 router.get("/me", async (req: AuthRequest, res, next) => {
   try {
-    const state = await getOwnerPlanState(req.ownerId!);
+    // `allowStale`: số vừa hết hạn 60 giây thì trả ngay và tính lại ở nền (services/plan-enforcement.ts, STALE_OK_MS).
+    // Sau thanh toán / đổi gói, `invalidatePlanState` đã xóa số cũ nên lượt này vẫn tính mới.
+    const state = await getOwnerPlanState(req.ownerId!, { allowStale: true });
     const isShopAdmin = req.userRole === "ADMIN";
 
     // Yêu cầu mua đang chờ + số dư Ví + SĐT hồ sơ (điền sẵn ô "để lại SĐT") —

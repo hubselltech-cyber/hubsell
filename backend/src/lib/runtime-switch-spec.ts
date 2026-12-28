@@ -95,6 +95,42 @@ export const SWITCH_SPECS: Record<RuntimeSwitchKey, SwitchSpec> = {
       { value: "sql", label: "Đường mới" },
     ],
   },
+  REQUEST_GATE_MODE: {
+    label: "Cổng theo shop: chế độ",
+    help: "Giới hạn số báo cáo / danh sách nặng một shop chạy cùng lúc, để một shop mở dồn không làm chậm shop khác. Chạy bóng chỉ đếm. Bật thật: phần vượt trần của CHÍNH shop đó phải chờ, quá 25 giây thì nhận báo bận; shop khác không bị ảnh hưởng. Đổi ở đây có hiệu lực sau khoảng 30 giây, không phải khởi động lại.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Tắt" },
+      { value: "shadow", label: "Chạy bóng (chỉ đếm)" },
+      { value: "on", label: "Bật thật (vượt trần thì chờ)" },
+    ],
+  },
+  REQUEST_GATE_PER_SHOP: {
+    label: "Cổng theo shop: trần mỗi shop",
+    help: "Số báo cáo / danh sách nặng một shop được chạy cùng lúc khi cổng bật thật. Thấp thì chặn lây chắc hơn nhưng màn mở nhiều thẻ của chính shop đó tải lần lượt nên chậm hơn.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Mặc định trong mã (2)" },
+      { value: "2", label: "2" },
+      { value: "3", label: "3" },
+      { value: "4", label: "4" },
+      { value: "6", label: "6" },
+      { value: "8", label: "8" },
+    ],
+  },
+  REQUEST_GATE_GLOBAL: {
+    label: "Cổng theo shop: trần cả máy chủ",
+    help: "Số báo cáo / danh sách nặng cả máy chủ web chạy cùng lúc khi cổng bật thật. Chạm trần thì shop đang chạy ít việc nhất được vào trước. Bể kết nối chính có 5 chỗ.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Mặc định trong mã (6)" },
+      { value: "4", label: "4" },
+      { value: "5", label: "5" },
+      { value: "6", label: "6" },
+      { value: "8", label: "8" },
+      { value: "10", label: "10" },
+    ],
+  },
   HUBSELL_EXPIRED_KEEPS_PACKING: {
     label: "Hubsell hết hạn thì còn dùng Packing",
     help: "Mặc định bật: tài khoản Hubsell hết hạn vẫn quay và xem video bằng số giờ còn lại; giao diện và màn khóa tính năng nâng cao không đổi. Tắt là về luật cũ: hết hạn thì khóa cả quay video.",

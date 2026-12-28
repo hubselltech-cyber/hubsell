@@ -109,6 +109,19 @@ export function pastExpiredGraceWhere(now: Date) {
 
 /** Cache trạng thái theo chủ shop — tránh COUNT đơn mỗi request. */
 const CACHE_TTL_MS = 60 * 1000;
+/**
+ * TRẢ SỐ CŨ, TÍNH LẠI Ở NỀN (28/12/2026, tầng C của docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md). Lượt tính trạng thái gói
+ * có câu đếm đơn của kỳ, chạy trên bể chính; lúc database nghẽn nó mất 34–90 giây và request nào trượt cache cũng chờ
+ * theo (`subscription/me`, mọi route có `requirePlanUnlocked`). Với nơi gọi cho phép (`allowStale`): số đã hết hạn
+ * chưa quá STALE_OK_MS thì trả NGAY số đó và tính lại ở nền; lượt sau nhận số mới.
+ *
+ * Chỉ hai nơi trên đường request bật `allowStale`: `requirePlanUnlocked` và GET /api/subscription/me. Các chốt
+ * giữ chỗ (`assertChannelSlot`, `assertStaffSlot`…) và worker vẫn chờ số mới như trước.
+ * Không làm lệch luật gói: `invalidatePlanState` (sau thanh toán, thêm / xóa gian, nhân viên) xóa hẳn số cũ nên lượt
+ * kế tiếp luôn tính mới; còn lại số trả về cũ thêm nhiều nhất bằng thời gian một lượt tính.
+ * 5 phút là MẶC ĐỊNH TỰ CHỌN: đủ phủ một cú nghẽn (28/12/2026 hai cú dài 4 và 11 phút), không để số cũ sống lâu.
+ */
+export const STALE_OK_MS = 5 * 60 * 1000;
 const cache = new Map<string, { state: OwnerPlanState; expires: number }>();
 /**
  * Lượt tính ĐANG CHẠY của từng chủ shop (07/12/2026). Khách mở app là 8–23 request đi song
@@ -290,10 +303,27 @@ async function casSubscription(
  * Có cache TTL 60s; mọi side-effect (ghi mốc ân hạn, phát chuông) đều lười
  * và idempotent — chỉ chạy khi trạng thái thực sự đổi.
  */
-export async function getOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
+export async function getOwnerPlanState(
+  ownerId: string,
+  opts: { /** Cho phép trả số vừa hết hạn và tính lại ở nền — xem STALE_OK_MS. */ allowStale?: boolean } = {}
+): Promise<OwnerPlanState> {
+  const now = Date.now();
   const hit = cache.get(ownerId);
-  if (hit && hit.expires > Date.now()) return hit.state;
+  if (hit && hit.expires > now) return hit.state;
 
+  if (opts.allowStale && hit && now - hit.expires < STALE_OK_MS) {
+    // Lỗi của lượt nền không được thành unhandled rejection (25/11/2026 web tự thoát vì một lỗi kiểu đó); lượt sau
+    // sẽ tính lại, và khi số cũ quá hạn STALE_OK_MS thì nơi gọi nhận lỗi thật.
+    refreshOwnerPlanState(ownerId).catch((err) => {
+      console.error("[plan-enforcement] Tính lại trạng thái gói ở nền lỗi — vẫn trả số cũ:", (err as Error)?.message ?? err);
+    });
+    return hit.state;
+  }
+  return refreshOwnerPlanState(ownerId);
+}
+
+/** Tính lại trạng thái của một chủ shop; đã có lượt đang tính thì dùng chung lượt đó. */
+function refreshOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   // Đã có lượt đang tính cho chủ shop này → dùng chung, không tính thêm.
   const running = inflight.get(ownerId);
   if (running) return running;
@@ -853,7 +883,7 @@ export async function requirePlanUnlocked(
       next();
       return;
     }
-    const st = await getOwnerPlanState(req.ownerId!);
+    const st = await getOwnerPlanState(req.ownerId!, { allowStale: true });
     if (!st.locked) {
       next();
       return;

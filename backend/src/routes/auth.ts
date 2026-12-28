@@ -1,6 +1,7 @@
 import { Router, type Request } from "express";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
+import { onLightLane } from "../lib/light-lane";
 import { prisma } from "../lib/prisma";
 import { seesOnboardingChoice } from "../lib/onboarding-choice";
 import { requireAuth, signToken, type AuthRequest } from "../middleware/auth";
@@ -178,13 +179,17 @@ const PUBLIC_USER_SELECT = {
  * cho sidebar shop — chỉ là lớp trải nghiệm; lớp chặn thật vẫn là
  * requirePlatformPermission ở /api/admin.
  */
-async function isPlatformWorkspace(user: {
-  isPlatformAdmin: boolean;
-  ownerId: string | null;
-}): Promise<boolean> {
+async function isPlatformWorkspace(
+  user: {
+    isPlatformAdmin: boolean;
+    ownerId: string | null;
+  },
+  /** Bể kết nối dùng để đọc; GET /me truyền làn nhẹ. */
+  db: Pick<typeof prisma, "user"> = prisma
+): Promise<boolean> {
   if (user.isPlatformAdmin) return true;
   if (!user.ownerId) return false;
-  const owner = await prisma.user.findUnique({
+  const owner = await db.user.findUnique({
     where: { id: user.ownerId },
     select: { isPlatformAdmin: true },
   });
@@ -497,17 +502,23 @@ router.post("/login", async (req, res, next) => {
 // đặt hiện "Đặt mật khẩu" không đòi mật khẩu hiện tại (xem User.passwordSetAt).
 router.get("/me", requireAuth, async (req: AuthRequest, res, next) => {
   try {
-    const [row, channels, ownerRow] = await Promise.all([
-      prisma.user.findUnique({
-        where: { id: req.userId! },
-        select: { ...PUBLIC_USER_SELECT, createdAt: true, passwordSetAt: true, googleId: true, appleUserId: true },
-      }),
-      prisma.channel.findMany({ where: { userId: req.ownerId! }, select: { isPos: true } }),
-      // Ngày đăng ký của CHỦ SHOP (nhân viên đăng nhập thì khác người đang gọi) — cho cờ onboardingChoice.
-      req.ownerId && req.ownerId !== req.userId
-        ? prisma.user.findUnique({ where: { id: req.ownerId }, select: { createdAt: true } })
-        : null,
-    ]);
+    // Mọi câu đọc của route này là tra theo khóa trên bảng nhỏ → đi LÀN NHẸ (lib/light-lane.ts), không xếp hàng sau
+    // báo cáo trên bể chính. Việc truyền vào chỉ đọc (làn bận thì nó được chạy lại trên bể chính).
+    const userId = req.userId!;
+    const ownerId = req.ownerId!;
+    const loaded = await onLightLane("auth.me", async (db) => {
+      const [row, channels, ownerRow] = await Promise.all([
+        db.user.findUnique({
+          where: { id: userId },
+          select: { ...PUBLIC_USER_SELECT, createdAt: true, passwordSetAt: true, googleId: true, appleUserId: true },
+        }),
+        db.channel.findMany({ where: { userId: ownerId }, select: { isPos: true } }),
+        // Ngày đăng ký của CHỦ SHOP (nhân viên đăng nhập thì khác người đang gọi) — cho cờ onboardingChoice.
+        ownerId !== userId ? db.user.findUnique({ where: { id: ownerId }, select: { createdAt: true } }) : null,
+      ]);
+      return { row, channels, ownerRow, platformWorkspace: row ? await isPlatformWorkspace(row, db) : false };
+    });
+    const { row, channels, ownerRow } = loaded;
     if (!row) {
       res.status(401).json({ error: "Tài khoản không tồn tại" });
       return;
@@ -519,7 +530,7 @@ router.get("/me", requireAuth, async (req: AuthRequest, res, next) => {
         hasPassword: passwordSetAt !== null,
         // Đã liên kết đăng nhập Google / Apple (1.3.0) — Cài đặt hiện trạng thái.
         linked: { google: googleId !== null, apple: appleUserId !== null },
-        platformWorkspace: await isPlatformWorkspace(user),
+        platformWorkspace: loaded.platformWorkspace,
         features: await userFeatures(user),
       },
       hasChannels: channels.length > 0,

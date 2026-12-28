@@ -10,6 +10,7 @@ import { startScoreboard } from "./services/request-scoreboard-store";
 import { startRuntimeSwitches } from "./services/runtime-switch-store";
 import { ingestPoolSize } from "./lib/db-url";
 import { ingestLaneEnabled, packingLaneEnabled, packingLanePool } from "./lib/prisma";
+import { probeLightLane } from "./lib/light-lane";
 import { installProcessNet } from "./lib/process-net";
 import { startQueue, stopQueue } from "./lib/queue";
 import { checkSecretBoxAtBoot, secretBoxEnabled } from "./lib/secret-box";
@@ -158,6 +159,8 @@ function startWebServer(): void {
       ? `[DB] Làn Hubsell Packing BẬT: bể riêng ${packingLanePool} kết nối (PACKING_DB_POOL)`
       : "[DB] Làn Hubsell Packing tắt: Packing dùng chung bể chính (đặt PACKING_DB_POOL để bật)"
   );
+  // Làn nhẹ (tầng C): mở thử một kết nối rồi mới ghi log, để dòng log nói đúng làn có dùng được không.
+  void probeLightLane().then((line) => console.log(line));
   // Cầu SSE: worker ở tiến trình khác ghi thông báo vào DB → web đẩy tới trình
   // duyệt đang mở (vai "all" thì notify() đẩy thẳng, cầu chỉ là lưới an toàn).
   startNotificationSseBridge();

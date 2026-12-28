@@ -7,6 +7,7 @@
 // Nạp hỏng (database bận, bảng chưa có vì chưa chạy migration) thì giữ bản đè đang có và thử lại ở nhịp sau.
 // ============================================================
 
+import { onLightLane } from "../lib/light-lane";
 import { prisma } from "../lib/prisma";
 import { setRuntimeOverrides } from "../lib/runtime-switches";
 
@@ -19,11 +20,13 @@ let warned = false;
 
 /** Nạp một lượt. Trả số thay đổi so với lượt trước; -1 nếu không đọc được (bản đè cũ giữ nguyên). KHÔNG ném. */
 export async function refreshRuntimeSwitches(opts: { db?: Db; log?: (line: string) => void } = {}): Promise<number> {
-  const db = opts.db ?? prisma;
   const log = opts.log ?? ((line: string) => console.log(line));
+  const read = (db: Db) => db.$queryRaw<{ key: string; value: string }[]>`SELECT "key", "value" FROM "platform_switches"`;
   let rows: { key: string; value: string }[];
   try {
-    rows = await db.$queryRaw<{ key: string; value: string }[]>`SELECT "key", "value" FROM "platform_switches"`;
+    // Mặc định đọc qua LÀN NHẸ (lib/light-lane.ts; làn tắt thì là bể chính như trước): bảng vài dòng, chỉ đọc. Lý do:
+    // công tắc là đường LÙI lúc sự cố, mà lúc sự cố bể chính kín — đọc trên bể chính thì lệnh lùi chờ chính thứ đang nghẽn.
+    rows = opts.db ? await read(opts.db) : await onLightLane("switches.read", (db) => read(db));
   } catch (err) {
     if (!warned) {
       warned = true;

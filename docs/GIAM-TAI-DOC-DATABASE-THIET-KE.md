@@ -382,6 +382,74 @@ Cùng cách như 13.8 (Shell worker, `npx tsx scripts/online-index.ts --now`, m�
 
 **Sơ suất của em lúc 18:29 (ghi để lần sau tránh):** lượt đẩy tài liệu `6fa4f98c..1b9464c4` mang theo commit `febe2027` của một phiên khác (tách dòng "Phí dịch vụ App Store", lời commit ghi rõ "CHƯA push"). Em chỉ soát `origin/master..master` trước lượt đẩy 18:11, không soát lại trước lượt 18:29. Hệ quả: Render dựng lại máy chủ lúc ~18:30 với phần `apple-iap` của commit đó. Em đã đọc phần máy chủ: chỉ tách vòng lặp thành hàm `buildAppleCatalog`, dữ liệu trả về giữ nguyên trường và nghĩa; phần app không lên theo push. Từ nay trước MỖI lượt đẩy, kể cả chỉ tài liệu, phải soát lại danh sách commit sẽ đi.
 
+### 13.10. Tầng C — chặn lây (28/12 19:48–20:06, ở máy; anh: "Làm luôn tầng C nhé em")
+
+**Vì sao làm ngay:** hai cú nghẽn trong ngày (15:05 và 18:01) cùng một dạng: vài shop mở loạt báo cáo, bể chính 5 kết nối kín, và việc kiểm đăng nhập của mọi shop khác xếp hàng sau các báo cáo đó. L1–L3 làm từng câu rẻ đi nhưng không ngăn được dạng này.
+
+**Số chạy bóng của cổng, 28/12 (thứ Hai, đọc 19:50, cột `gate*` của `request_hourly_stats`):**
+
+| Giờ | Lượt nặng | Cùng shop đã có ≥ 1 / 2 / 3 / 4 lượt đang chạy | Cả máy đã ≥ 4 / 6 / 8 |
+|---|---|---|---|
+| 04h (máy khỏe, vắng) | 290 | 32 / 4 / 2 / 1 | 1 / 0 / 0 |
+| 09h | 1.216 | 479 / 319 / 196 / 107 | 147 / 37 / 2 |
+| 10h | 1.467 | 554 / 355 / 211 / 110 | 156 / 60 / 21 |
+| 15h (nghẽn) | 1.715 | 939 / 647 / 452 / 307 | 456 / 306 / 246 |
+| 18h (nghẽn) | 1.092 | 529 / 315 / 209 / 131 | 234 / 156 / 127 |
+| 19h (sau khi có chỉ mục) | 1.169 | 584 / 359 / 232 / 138 | 170 / 62 / 23 |
+
+Đọc bảng: giờ thường (09h, 10h, 19h) có 24–31 % lượt nặng tới cổng khi shop đó đã có 2 lượt đang chạy, 8–12 % khi đã có 4. Lý do: một lần mở màn bắn 6–13 request nặng cùng lúc. Tức **trần 2 mỗi shop (mặc định hiện tại) sẽ bắt gần một phần ba số lượt phải chờ ngay cả khi máy khỏe**, màn nhiều thẻ của mọi shop tải lần lượt hai cái một. Em đề nghị **trần 4 mỗi shop, 6 cả máy** khi bật thật; quyết định là của anh sau lượt tổng kết 31/12 (bản chặn lây mục 13.5). Bảng điểm chỉ đếm tới "đã có 4", nên chưa có số cho trần 6 hay 8.
+
+**Đã làm ở máy (mặc định TẮT; riêng (2) và (4) có hiệu lực ngay khi lên):**
+
+1. **Làn nhẹ.** `lib/prisma-light.ts` (bể riêng, bật bằng `LIGHT_DB_POOL`, đề nghị 2) + `lib/light-lane.ts` (`onLightLane`). Đi làn: hai câu của `requireAuth`, `requireChannel`, chốt quyền HQ, GET `auth/me`, chuông (30 dòng + số chưa đọc), chấm đỏ hỗ trợ, danh sách gian (không kèm đếm). Lời hứa "không bao giờ tệ hơn trước": làn lỗi bất kỳ thì chạy lại đúng việc đó trên bể chính; chờ kết nối của làn tối đa 3 giây; database cắt mỗi câu trên làn sau 5 giây; việc trên làn quá 6 giây (đếm ở phía Node, không dựa vào database) cũng rơi về bể chính; trong 30 giây có từ 5 lượt lỗi và lỗi chiếm từ 30 % thì nghỉ làn 60 giây, hết nghỉ cho đúng một lượt dò. Các con số là mặc định em tự chọn. Cũng đi làn: hai câu của cờ tính năng trong `auth/me` (email chủ của nhân viên, "đã đồng ý quay video chưa") và lượt nạp bảng công tắc 30 giây một lần. Lúc khởi động web mở thử một kết nối và ghi log `[DB] Làn nhẹ BẬT … giới hạn mỗi câu đang là 5s`; mỗi 10 phút một dòng `[Làn nhẹ] 10 phút: N lượt · đi làn a · lâu nhất m ms` (kèm số lượt rơi về bể chính nếu có).
+   - KHÔNG đưa vào làn: lượt tính trạng thái gói (có câu đếm đơn của kỳ, là câu nặng) và các câu đọc khác của `subscription/me`.
+2. **Trạng thái gói trả ngay, tính lại ở nền** (`services/plan-enforcement.ts`, `STALE_OK_MS` = 5 phút, tự chọn). Chỉ `requirePlanUnlocked` và GET `subscription/me` bật `allowStale`: số vừa hết hạn 60 giây thì trả ngay số đó và tính lại ở nền. Sau thanh toán / thêm gian / thêm nhân viên, `invalidatePlanState` xóa hẳn số cũ nên lượt kế vẫn tính mới. Các chốt giữ chỗ và worker không đổi.
+3. **Cổng theo shop đổi được ở HQ.** `REQUEST_GATE_MODE`, `REQUEST_GATE_PER_SHOP`, `REQUEST_GATE_GLOBAL` nay là công tắc đổi lúc đang chạy (thẻ "Công tắc vận hành", có hiệu lực sau ~30 giây, không khởi động lại web). Dòng đè trong bảng thắng biến môi trường; dòng đè rỗng ép về tắt.
+4. **Web khi máy chủ báo bận** (`frontend/src/lib/query-retry.ts`). Trước: 503 nào cũng thử lại 3 lần cách 1 / 2 / 4 giây, không nhìn `Retry-After`; mỗi lượt lại xếp hàng từ đầu ở cổng nên một lượt hỏng thành bốn request và khách chờ tới ~107 giây (suy từ mã). Nay: 503 `SERVER_BUSY` thử lại đúng một lần sau đúng khoảng máy chủ bảo chờ (1–15 giây) cộng tối đa 1 giây ngẫu nhiên; máy chủ bảo chờ hơn 15 giây thì không tự thử. Lỗi khác giữ luật cũ. Kèm: dòng "Bấm đúp file start-backend.bat" ở Tổng quan chỉ còn hiện trên máy lập trình.
+
+**Đã kiểm ở máy:**
+
+- Dựng lại cảnh nghẽn trên database dev (`light-lane-db.test.ts`): bể chính kín 4 giây, chốt đăng nhập + chốt "đã nối gian" của chủ shop và của nhân viên vẫn xong dưới 1,5 giây. Đối chứng (`light-lane-off-db.test.ts`, làn tắt, cùng kịch bản): chờ hơn 2,5 giây. Câu ngủ 8 giây trên làn bị cắt ở giây thứ 5 rồi việc chạy lại trên bể chính; làn kín chỗ thì chốt đăng nhập rơi về bể chính sau 3 giây và vẫn trả đúng.
+- Hàng rào mã nguồn (`light-lane-fence.test.ts`): chỉ `light-lane.ts` được nhập bể của làn; việc truyền vào làn không có lệnh ghi, không gọi thẳng `prisma.`; chốt đăng nhập không còn câu đọc nào chạy thẳng trên bể chính.
+- Trạng thái gói (`plan-state-stale-db.test.ts`, 5 ca): trả số cũ dưới 20 ms; sau `invalidatePlanState` tính mới; số cũ quá 5 phút không trả; 12 request cùng trượt bộ đệm chỉ sinh một lượt tính; lượt nền lỗi không thành lỗi lọt ra ngoài.
+- Công tắc cổng (5 ca trong `request-gate.test.ts`); luật thử lại của web (6 ca).
+
+**Lượt rà độc lập (một phiên khác đọc toàn bộ thay đổi, không sửa, không chạy test):** không thấy lỗi chặn; với mọi công tắc để mặc định chỉ (2) và (4) đổi hành vi. Các điểm nó chỉ ra và cách em xử lý:
+
+| Điểm | Xử lý |
+|---|---|
+| `auth/me` vẫn chờ bể chính vì cờ tính năng (`userFeatures`) đọc trạng thái gói không `allowStale`, và câu "đã đồng ý quay video chưa" chạy trên bể chính ở mọi lượt với shop chưa đồng ý | ĐÃ SỬA: `productsOf(ownerId, { allowStale: true })` chỉ ở chỗ hiển thị này (chốt chặn `gateForUser` vẫn đọc số mới); hai câu tra theo khóa chuyển sang làn. Có ca test `GET /api/auth/me … không chờ bể chính` |
+| Lệnh lùi công tắc phụ thuộc đúng thứ đang nghẽn: bảng công tắc đọc trên bể chính; `PUT /api/admin/switches` bị cổng xếp vào hàng HQ trần 1 | ĐÃ SỬA: lượt nạp bảng công tắc đi làn nhẹ; `/api/admin/switches` không qua cổng (`HQ_EXCEPT`). Câu GHI công tắc vẫn dùng bể chính (một câu, không đưa lệnh ghi vào làn) |
+| Giới hạn "database cắt câu sau 5 giây" gửi qua tham số `options`; bộ gộp Supavisor có thể bỏ tham số này, và chưa loại trừ khả năng nó áp lên kết nối rồi tái dùng cho bể chính | ĐÃ THÊM hạn 6 giây phía Node. CHƯA kiểm được trên production: sau khi bật phải đọc dòng log khởi động (phải ghi `5s`) VÀ chạy `SHOW statement_timeout` qua bể chính sau lần deploy kế (không được là `5s`; nếu là `5s` thì đặt ngay `LIGHT_DB_STATEMENT_TIMEOUT_MS=0`) |
+| Cầu dao đếm "lỗi liền nhau" nên làn hỏng một nửa không bao giờ bị ngắt; hết nghỉ thì cả loạt request cùng thử lại | ĐÃ SỬA: đếm theo tỷ lệ trong cửa sổ 30 giây, hết nghỉ chỉ một lượt dò |
+| Làn 2 kết nối có thể là nút cổ chai lúc bình thường; chuông và danh sách gian nặng hơn câu kiểm đăng nhập | CHƯA có số production. Theo dõi "lâu nhất" và "hết chỗ" ở dòng 10 phút; nếu cao thì nâng `LIGHT_DB_POOL=3` (khi đó lúc deploy là 40 / 40 kết nối, phải nâng trần bộ gộp trước) hoặc rút chuông khỏi làn |
+| Trạng thái gói: nếu chạy hai máy web, hoặc sửa thuê bao bằng SQL / script, khách vừa được mở khóa có thể còn thấy khóa ở loạt request đầu tiên, tới ~6 phút nếu trong lúc đó không gọi gì (trước là 60 giây) | Ghi nhận. Hiện một máy web và mọi đường ghi tiền đều gọi `invalidatePlanState` trong tiến trình web. Sửa thuê bao bằng tay thì khởi động lại web hoặc chờ 6 phút |
+| Lùi cổng từ bật thật về chạy bóng: người đang xếp hàng vẫn có thể nhận 503 thêm tối đa 25 giây | Ghi nhận, không sửa |
+| Hàng rào mã nguồn bỏ lọt hàm phụ quên truyền `db`, vài cách ghi | ĐÃ SỬA: thêm ca kiểm bốn hàm phụ luôn nhận `db` của làn; thêm `updateManyAndReturn`, câu thô có chữ ghi, `res.`, gán `req.`, `notify(` |
+
+Bộ test máy chủ đầy đủ: trước các sửa này (20:06–20:19) 4.877 đạt; sau các sửa (20:26–20:40) 4.887 đạt; cả hai lượt 9 trượt ở đúng 6 tệp vốn đỏ. Build máy chủ và build web sạch.
+
+**Rà web và app khi nhận 503 (một phiên khác đọc mã, không sửa; chưa chạy thử thật):**
+
+- Không màn nào đăng xuất hay trắng cả trang vì 503.
+- **Web, CHƯA sửa, phải sửa trước khi bật cổng thật:** Lãi / Lỗ và Chi phí không đọc lỗi nên hiện câu "không có đơn hàng nào khớp bộ lọc" / "chưa có khoản thu chi nào" SAI khi máy bận (Chi phí có nguy cơ khách nhập trùng); bốn thẻ của Báo cáo dòng tiền mất mà không báo gì; Đơn hàng và Đơn hoàn có toast nhưng bảng ghi "Chưa có đơn…" khi chưa có số của bộ lọc đó; bảng Dòng tiền theo gian không gỡ cờ lỗi khi lượt sau thành công; Quảng cáo Shopee, bảng Dòng tiền theo gian và các trang HQ không tự thử lại. Trang HQ còn tự nghẽn với trần HQ = 1 (một trang gọi 2–4 lượt song song, mỗi lượt 7–21 giây).
+- **App, CHƯA sửa (đi bản build / OTA sau, không tự OTA):** không tự thử lại ngay; Tài chính, Quảng cáo, Quảng cáo TikTok kẹt thẻ lỗi dù lượt nền sau đó thành công (thiếu `setError("")`); Tổng quan thành thẻ lỗi cả màn nếu một trong ba lượt chính hỏng.
+- Ghi chú đính chính: chú thích ở `middleware/auth.ts` nói mã `SERVER_BUSY` là "mã mà giao diện đã biết"; thật ra trước hôm nay không chỗ nào ở web / app so mã này.
+
+**Chưa làm của tầng C:** sửa các màn web nêu trên (cần ảnh chụp từng màn) · app · việc nặng rời request (lát 4 của bản chặn lây) · đo trên production.
+
+**Giới hạn phải nói trước:** cổng đếm request, không đếm kết nối. Một request nặng bắn nhiều câu song song vẫn giữ được nhiều kết nối của bể chính, nên bật cổng + làn nhẹ thì shop khác đăng nhập và xem chuông bình thường, nhưng báo cáo của họ vẫn có thể chậm theo (ít hơn nhiều so với hôm nay: nhiều nhất 6 lượt nặng cùng lúc thay vì 38–68). Chặn hẳn phải giới hạn số câu chạy song song theo shop ở tầng Prisma; em chưa làm vì đụng giao dịch, cần thiết kế và chạy bóng riêng.
+
+**Ngân sách kết nối:** web 5 + 3 (làn webhook) + 1 (hàng đợi) + 2 (làn nhẹ) = 11, worker 8 → 19; lúc deploy hai bản cùng sống = 38, dưới trần bộ gộp 40. Bật thêm `PACKING_DB_POOL=2` thì thành 42, phải nâng trần bộ gộp trước (trang Database Settings của Supabase, không tốn tiền).
+
+**Trình tự trên production (mỗi bước cần anh nói rõ; em không tự đặt biến Render, không tự bật công tắc):**
+
+1. Đẩy mã. Chưa đặt gì thì chỉ (2) và (4) đổi hành vi.
+2. Đặt `LIGHT_DB_POOL=2` trên dịch vụ web (Render, "Save and deploy", ~26 giây). Kiểm log `[DB] Làn nhẹ BẬT … đang là 5s`; nếu log báo KHÔNG MỞ ĐƯỢC kết nối hoặc giới hạn không phải `5s` (bộ gộp Supavisor không nhận tham số `options`) thì đặt thêm `LIGHT_DB_STATEMENT_TIMEOUT_MS=0` hoặc xóa biến. Sau một giờ bán đọc dòng `[Làn nhẹ] 10 phút`: số lượt rơi về bể chính phải gần 0, "lâu nhất" dưới vài trăm mili giây.
+3. Sửa các màn web báo sai khi máy bận (mục trên), đẩy web.
+4. Sau lượt tổng kết 31/12: anh chốt trần, rồi bật cổng thật ở HQ → Công tắc vận hành (`REQUEST_GATE_PER_SHOP`, `REQUEST_GATE_GLOBAL`, rồi `REQUEST_GATE_MODE` = Bật thật). Đường lui: chọn lại "Chạy bóng", 30 giây.
+5. Nghiệm thu: trong một phút có shop chạy việc nặng, shop khác không có `auth/me` hay thông báo nào từ 5 giây; số lượt cổng từ chối dưới 0,1 % request; request từ 5 giây cả ngày giảm so với thứ Hai 28/12.
+
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
 Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật chạy bóng, tự chuyển đường mới) bị chế độ tự động của ứng dụng chặn, vì chúng đổi công tắc production lúc không có người. Em không lách; các bước 3–5 dưới đây làm trong phiên có anh, hoặc anh bấm trên thẻ Công tắc vận hành của HQ.
@@ -431,7 +499,7 @@ Ghi lại từ câu A: `Heap Fetches` và dòng `Buffers`. Nếu `Heap Fetches` 
 | L5 | Tổng quan web: hai số "toàn thời gian" | nhỏ theo ngày; 17–20 giây mỗi lượt với shop lớn | CHƯA làm |
 | — | Chuông "sắp hết hàng" với shop có hàng hết đang bán | 13 GB, 3,7 % | chờ anh từ 12/12 (đụng mã kho) |
 | — | Vá giá vốn: câu quét cũ còn chạy vì công tắc đang `shadow` | 17 GB, 4,8 % | việc riêng, có lịch soi 22:30 28/12; chờ anh cho đổi `keyed` |
-| C | Chặn lây: lát 3 (làn nhẹ) + rà màn 503 để bật lát 2 | — | CHƯA làm |
+| C | Chặn lây: lát 3 (làn nhẹ) + rà màn 503 để bật lát 2 | — | Mã ĐÃ làm ở máy 28/12 (mục 13.10): làn nhẹ, trạng thái gói trả ngay, công tắc cổng ở HQ, luật thử lại của web. CHƯA: sửa các màn web báo sai khi máy bận, app, bật trên production |
 | D | Chia bảng `Order` theo tháng | — | CHƯA làm; xem ghi chú dưới |
 
 **Ghi chú về tầng D, để anh biết trước khi em đụng vào:** đọc mã để chuẩn bị thì thấy chia bảng `Order` theo tháng bằng cơ chế sẵn có của Postgres buộc mọi khóa duy nhất phải chứa cột ngày. Bảng `Order` đang dựa vào hai khóa duy nhất không chứa ngày: `id` (mọi bảng con như dòng hàng, bản kê đối soát trỏ về) và `(gian, mã đơn)` (đường nhận đơn từ sàn dùng nó để không tạo đơn trùng). Chia bảng thẳng tay là mất bảo đảm "một mã đơn một dòng" ở mức database, đúng chỗ không được phép sai. Vì vậy tầng D em sẽ làm thành một bản thiết kế riêng có đo trên bản sao cỡ production trước, không làm vội trong đêm. Sau L1, câu của màn Đơn hàng không còn mở bảng nữa nên mốc phải chia bảng cũng lùi xa hơn.

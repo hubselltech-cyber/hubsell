@@ -22,6 +22,7 @@ import type { Response } from "express";
 import { Router } from "express";
 import jwt from "jsonwebtoken";
 import { Role, type Prisma } from "@prisma/client";
+import { onLightLane } from "../lib/light-lane";
 import { prisma } from "../lib/prisma";
 import { requireAdmin, type AuthRequest } from "../middleware/auth";
 import { cleanChannelIds, staffNotificationScope, staffNotificationWhere } from "./notification-access";
@@ -348,10 +349,14 @@ export const notificationsRouter = Router();
  *  - nhân viên không có quyền nào ứng với một mục thông báo: null — không có chuông.
  * Quyền và gian đọc tươi mỗi request (requireAuth) nên chủ shop đổi là có hiệu lực ngay.
  */
-async function readScopeOf(req: AuthRequest): Promise<Prisma.NotificationWhereInput | null> {
+async function readScopeOf(
+  req: AuthRequest,
+  /** Bể kết nối dùng để đọc; GET / truyền làn nhẹ. */
+  db: Pick<typeof prisma, "channel"> = prisma
+): Promise<Prisma.NotificationWhereInput | null> {
   const ownerId = req.ownerId!;
   if (req.userRole === Role.ADMIN) return { ownerId };
-  const channels = await prisma.channel.findMany({ where: { userId: ownerId }, select: { id: true } });
+  const channels = await db.channel.findMany({ where: { userId: ownerId }, select: { id: true } });
   const scope = staffNotificationScope(
     req.permissions ?? [],
     req.allowedChannelIds ?? [],
@@ -368,21 +373,27 @@ async function readScopeOf(req: AuthRequest): Promise<Prisma.NotificationWhereIn
  * không có phạm vi thì danh sách rỗng (không 403 — app khỏi phải rẽ nhánh lỗi).
  */
 notificationsRouter.get("/", async (req: AuthRequest, res) => {
-  const scope = await readScopeOf(req);
-  if (!scope) {
+  const beforeRaw = typeof req.query.before === "string" ? new Date(req.query.before) : null;
+  const before = beforeRaw && !Number.isNaN(beforeRaw.getTime()) ? beforeRaw : null;
+  // Chuông được mọi màn hỏi → đi LÀN NHẸ (lib/light-lane.ts): 30 dòng mới nhất theo chỉ mục (ownerId, createdAt) và số
+  // chưa đọc theo chỉ mục một phần notifications_unread_idx. Việc truyền vào chỉ đọc.
+  const loaded = await onLightLane("notifications.list", async (db) => {
+    const scope = await readScopeOf(req, db);
+    if (!scope) return null;
+    return Promise.all([
+      db.notification.findMany({
+        where: { ...scope, ...(before ? { createdAt: { lt: before } } : {}) },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
+      db.notification.count({ where: { ...scope, readAt: null } }),
+    ]);
+  });
+  if (!loaded) {
     res.json({ items: [], unread: 0, hasMore: false });
     return;
   }
-  const beforeRaw = typeof req.query.before === "string" ? new Date(req.query.before) : null;
-  const before = beforeRaw && !Number.isNaN(beforeRaw.getTime()) ? beforeRaw : null;
-  const [items, unread] = await Promise.all([
-    prisma.notification.findMany({
-      where: { ...scope, ...(before ? { createdAt: { lt: before } } : {}) },
-      orderBy: { createdAt: "desc" },
-      take: 30,
-    }),
-    prisma.notification.count({ where: { ...scope, readAt: null } }),
-  ]);
+  const [items, unread] = loaded;
   res.json({
     items: items.map((n) => ({ ...n, category: categoryOf(n.type) })),
     unread,

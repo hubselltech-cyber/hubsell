@@ -134,3 +134,39 @@ export function productPoolSize(envName: string, env: NodeJS.ProcessEnv = proces
   const n = Number(env[envName]);
   return Number.isInteger(n) && n >= 1 && n <= MAX_LANE_POOL ? n : 0;
 }
+
+// ============================================================
+// LÀN NHẸ (28/12/2026, tầng C của docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md = lát 3 của bản chặn lây).
+//
+// Hai cú nghẽn 28/12/2026 (15:05 và 18:01): vài shop mở loạt báo cáo, bể chính 5 kết nối kín, và câu kiểm đăng nhập
+// của MỌI shop khác xếp hàng sau các báo cáo đó (auth/me chờ 35–120 giây). Làn nhẹ = bể riêng nhỏ cho đúng các câu
+// "ai đang gọi, có gian chưa, mấy thông báo chưa đọc": chúng không còn đứng chung hàng với báo cáo.
+//
+// Làn này là nơi MỌI request đi qua, nên một câu chậm lọt vào là cả hệ thống đứng. Hai rào:
+//   · chờ lấy kết nối tối đa LIGHT_POOL_TIMEOUT_SEC rồi rơi về bể chính (lib/light-lane.ts);
+//   · mỗi câu trên làn bị database cắt sau LIGHT_STATEMENT_TIMEOUT_MS (đặt lúc mở kết nối), rồi cũng rơi về bể chính.
+// Tức tệ nhất là thêm vài giây rồi chạy y như khi chưa có làn. Hai con số là MẶC ĐỊNH TỰ CHỌN, chưa có nguồn ngoài:
+// câu của làn bình thường 1–5 mili giây, nên 3 và 5 giây là "chắc chắn có chuyện" chứ không phải "hơi chậm".
+// ============================================================
+
+/** Chờ lấy kết nối của làn nhẹ tối đa bấy nhiêu giây rồi rơi về bể chính. */
+export const LIGHT_POOL_TIMEOUT_SEC = 3;
+/** Database cắt một câu trên làn nhẹ sau bấy nhiêu mili giây. */
+export const LIGHT_STATEMENT_TIMEOUT_MS = 5_000;
+
+/** Số kết nối của làn nhẹ theo LIGHT_DB_POOL. 0 = không tách làn (đường lui: xóa biến). */
+export function lightPoolSize(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.LIGHT_DB_POOL);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_LANE_POOL ? n : 0;
+}
+
+/**
+ * Giới hạn thời gian một câu trên làn nhẹ: LIGHT_DB_STATEMENT_TIMEOUT_MS, 100–60.000; "0" = không đặt (đường lui nếu
+ * bộ gộp kết nối không nhận tham số `options`); trống / sai = mặc định.
+ */
+export function lightStatementTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.LIGHT_DB_STATEMENT_TIMEOUT_MS ?? "").trim();
+  if (raw === "0") return 0;
+  const n = Number(raw);
+  return raw !== "" && Number.isInteger(n) && n >= 100 && n <= 60_000 ? n : LIGHT_STATEMENT_TIMEOUT_MS;
+}

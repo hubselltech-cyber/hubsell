@@ -7,7 +7,7 @@ import {
   keepPreviousData,
 } from "@tanstack/react-query";
 
-import { ApiError } from "@/lib/api";
+import { queryRetryDelay, shouldRetryQuery } from "@/lib/query-retry";
 
 /**
  * TẦNG CACHE DỮ LIỆU TOÀN APP (React Query) — Tầng 1 kế hoạch UI đẳng cấp.
@@ -30,15 +30,11 @@ function makeQueryClient() {
         staleTime: 30_000,
         gcTime: 30 * 60_000,
         placeholderData: keepPreviousData,
-        // 4xx là lỗi "có chủ đích" của backend (401 hết phiên, 403 không quyền,
-        // 409 chưa có kênh…) — retry chỉ tổ trễ thêm. Lỗi mạng / 5xx thử lại 3
-        // lần giãn 1s → 2s → 4s (≈7s, đủ che một nhịp Render khởi động lại ngắn;
-        // lâu hơn thì useApiQuery tự gọi lại mỗi 8s — 22/09/2026 sau sự cố OOM).
-        retry: (failureCount, error) => {
-          if (error instanceof ApiError && error.status < 500) return false;
-          return failureCount < 3;
-        },
-        retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 4000),
+        // Luật thử lại nằm ở lib/query-retry.ts (tệp thuần, có test): 4xx không thử lại; lỗi mạng / 5xx thử 3 lần
+        // giãn 1s → 2s → 4s; máy chủ BẬN CÓ CHỦ ĐÍCH (503 SERVER_BUSY) chỉ thử lại một lần, sau đúng khoảng máy chủ
+        // bảo chờ — thử dồn dập lúc đó chỉ làm máy nghẽn thêm.
+        retry: shouldRetryQuery,
+        retryDelay: queryRetryDelay,
         // Các trang đều có nút "Làm mới" / polling riêng khi cần số nóng —
         // tự refetch lúc đổi cửa sổ dễ gây nhảy số bất ngờ giữa lúc đang đọc.
         refetchOnWindowFocus: false,

@@ -25,6 +25,10 @@ describe("classifyRequest", () => {
     // Trang HQ → hàng riêng
     ["GET", "/api/admin/users", "hq"],
     ["GET", "/api/admin/health/scoreboard", "hq"],
+    // Thẻ "Công tắc vận hành" là nút bật / LÙI của chính cổng → không được xếp hàng sau các trang HQ khác
+    ["GET", "/api/admin/switches", null],
+    ["PUT", "/api/admin/switches/REQUEST_GATE_MODE", null],
+    ["GET", "/api/admin/switches-khac", "hq"],
     // Việc nhẹ và việc của kho không bao giờ qua cổng
     ["GET", "/api/auth/me", null],
     ["GET", "/api/subscription/me", null],

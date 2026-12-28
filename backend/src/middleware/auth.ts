@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { Role } from "@prisma/client";
+import { onLightLane } from "../lib/light-lane";
 import { prisma } from "../lib/prisma";
 import { SERVER_BUSY_CODE } from "../lib/request-ledger";
 import { notePoolTimeout } from "../lib/request-scoreboard";
@@ -78,20 +79,24 @@ export async function requireAuth(
   // trả 503 để app báo "máy chủ bận" và giữ nguyên phiên. Bản cũ gộp chung một khối catch → 25/11/2026
   // database cạn Disk IO, mọi request nhận 401 và web / app đẩy khách ra màn đăng nhập
   // (docs/DONG-BO-GIAI-DOAN-3.md mục 8.8).
+  // Hai câu đọc của chốt này đi LÀN NHẸ (lib/light-lane.ts): báo cáo của shop khác có chiếm hết bể chính thì việc
+  // kiểm đăng nhập vẫn có chỗ. Làn tắt / bận / hỏng thì tự chạy trên bể chính như trước.
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        role: true,
-        ownerId: true,
-        isPlatformAdmin: true,
-        permissions: true,
-        lastActiveAt: true,
-        deletedAt: true,
-      },
-    });
+    const user = await onLightLane("auth.user", (db) =>
+      db.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          role: true,
+          ownerId: true,
+          isPlatformAdmin: true,
+          permissions: true,
+          lastActiveAt: true,
+          deletedAt: true,
+        },
+      })
+    );
     // Đã tự xóa tài khoản trong app → token cũ còn hạn cũng không được vào.
     if (!user || user.deletedAt) {
       res.status(401).json({ error: "Tài khoản không còn tồn tại" });
@@ -123,10 +128,12 @@ export async function requireAuth(
     //   (Nhân viên kiểu cũ SALES/WAREHOUSE đã XÓA HẲN trong migration 10/08 —
     //    chỉ là tài khoản test; mọi nhân viên từ nay đều là SALES nhánh này.)
     if (user.role === Role.SALES) {
-      const perms = await prisma.staffChannel.findMany({
-        where: { staffId: user.id },
-        select: { channelId: true },
-      });
+      const perms = await onLightLane("auth.staffChannels", (db) =>
+        db.staffChannel.findMany({
+          where: { staffId: user.id },
+          select: { channelId: true },
+        })
+      );
       req.allowedChannelIds = perms.map((p) => p.channelId);
     } else {
       req.allowedChannelIds = null;
@@ -168,7 +175,7 @@ export async function requireChannel(
 ) {
   let count: number;
   try {
-    count = await prisma.channel.count({ where: { userId: req.ownerId! } });
+    count = await onLightLane("auth.channelCount", (db) => db.channel.count({ where: { userId: req.ownerId! } }));
   } catch (err) {
     replyServerBusy(res, "requireChannel", err);
     return;
@@ -233,10 +240,13 @@ export function requirePlatformPermission(...keys: string[]) {
       if (req.ownerId && req.ownerId !== req.userId) {
         const perms = req.permissions ?? [];
         if (keys.some((k) => hasHqPermission(perms, k))) {
-          const owner = await prisma.user.findUnique({
-            where: { id: req.ownerId },
-            select: { isPlatformAdmin: true },
-          });
+          const ownerId = req.ownerId;
+          const owner = await onLightLane("auth.platformOwner", (db) =>
+            db.user.findUnique({
+              where: { id: ownerId },
+              select: { isPlatformAdmin: true },
+            })
+          );
           if (owner?.isPlatformAdmin) {
             next();
             return;

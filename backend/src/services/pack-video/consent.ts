@@ -14,6 +14,7 @@ import { PRIVACY_VERSION, TERMS_VERSION } from "../../lib/legal";
 // BỂ CHÍNH, có chủ ý (27/12/2026, lát S2 của docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md): `ownerPackVideoConsented` chạy
 // trong /api/auth/* của MỌI tài khoản (services/pack-video/subject.ts → userFeatures), kể cả tài khoản Hubsell chưa từng
 // dùng video. Đặt trên làn của Packing thì Packing quá tải sẽ làm chậm đăng nhập của Hubsell — lây ngược chiều.
+import { onLightLane } from "../../lib/light-lane";
 import { prisma } from "../../lib/prisma";
 import { isPackVideoPilot } from "./access";
 
@@ -30,10 +31,14 @@ export function forgetPackVideoConsents(): void {
 export async function ownerPackVideoConsented(ownerId: string, ownerEmail: string | null | undefined): Promise<boolean> {
   if (isPackVideoPilot(ownerEmail)) return true;
   if (consentedOwners.has(ownerId)) return true;
-  const row = await prisma.termsAcceptance.findFirst({
-    where: { userId: ownerId, source: PACK_VIDEO_CONSENT_SOURCE },
-    select: { id: true },
-  });
+  // Chủ shop CHƯA đồng ý thì câu này chạy ở mọi lượt /api/auth/me (chỉ kết quả "đã đồng ý" được nhớ) → làn nhẹ
+  // (lib/light-lane.ts): tra theo chỉ mục (userId, source), chỉ đọc.
+  const row = await onLightLane("packVideo.consent", (db) =>
+    db.termsAcceptance.findFirst({
+      where: { userId: ownerId, source: PACK_VIDEO_CONSENT_SOURCE },
+      select: { id: true },
+    })
+  );
   if (!row) return false;
   if (consentedOwners.size >= CONSENTED_CACHE_MAX) consentedOwners.clear();
   consentedOwners.add(ownerId);

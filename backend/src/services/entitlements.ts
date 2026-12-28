@@ -61,9 +61,13 @@ export function entitlementsFromPlan(
   return { products: { hubsell: "expired", packing: keep ? "active" : "expired" }, packingOnly: false };
 }
 
-/** Quyền dùng của một chủ shop. Một lượt đọc trạng thái gói (đệm 60 giây trong tiến trình). */
-export async function productsOf(ownerId: string): Promise<Entitlements> {
-  return entitlementsFromPlan(await getOwnerPlanState(ownerId));
+/**
+ * Quyền dùng của một chủ shop. Một lượt đọc trạng thái gói (đệm 60 giây trong tiến trình).
+ * `allowStale` (28/12/2026): chỉ cho nơi HIỂN THỊ (cờ tính năng trong /api/auth/me) — trả số vừa hết hạn và tính lại ở
+ * nền, xem STALE_OK_MS ở services/plan-enforcement.ts. Chốt chặn thật (`canUseProduct`, `gateForUser`) KHÔNG bật.
+ */
+export async function productsOf(ownerId: string, opts: { allowStale?: boolean } = {}): Promise<Entitlements> {
+  return entitlementsFromPlan(await getOwnerPlanState(ownerId, opts));
 }
 
 /** true = chủ shop này đang dùng được sản phẩm `product`. */

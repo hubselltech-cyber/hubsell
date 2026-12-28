@@ -2,6 +2,7 @@ import { Router, type Response } from "express";
 import crypto from "crypto";
 import { ChannelName, type Channel } from "@prisma/client";
 import { DISCONNECT_REASON } from "../integrations/channel-disconnect";
+import { onLightLane } from "../lib/light-lane";
 import { prisma } from "../lib/prisma";
 import { AUTO_ARRANGE_LANE, AUTO_ARRANGE_STREAM } from "../lib/auto-arrange";
 import { countByChannel } from "../services/channel-counts";
@@ -138,14 +139,20 @@ function publicChannel(c: Channel, isAdmin: boolean) {
 // trang, trước 28/10/2026 mỗi lượt gom cả bảng Order + ChannelProduct 3–10 s.
 router.get("/", async (req: AuthRequest, res, next) => {
   try {
-    const channels = await prisma.channel.findMany({
-      where: {
-        userId: req.ownerId!,
-        // Nhân viên bị giới hạn kênh chỉ thấy các kênh được gán
-        ...(req.allowedChannelIds ? { id: { in: req.allowedChannelIds } } : {}),
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    // Danh sách gian được mọi màn hỏi (banner mất ủy quyền, bộ lọc gian) → đi LÀN NHẸ (lib/light-lane.ts). Phần đếm
+    // đơn / sản phẩm của `?withCounts=1` đọc bảng lớn nên vẫn ở bể chính.
+    const ownerId = req.ownerId!;
+    const allowedChannelIds = req.allowedChannelIds;
+    const channels = await onLightLane("channels.list", (db) =>
+      db.channel.findMany({
+        where: {
+          userId: ownerId,
+          // Nhân viên bị giới hạn kênh chỉ thấy các kênh được gán
+          ...(allowedChannelIds ? { id: { in: allowedChannelIds } } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    );
     const withCounts = req.query.withCounts === "1";
     const counts = withCounts ? await countByChannel(channels.map((c) => c.id)) : null;
 

@@ -7,6 +7,7 @@
 // đổi email; quyền của nhân viên (permissions) KHÔNG đệm, luôn đọc tươi trong requireAuth.
 // ============================================================
 
+import { onLightLane } from "../../lib/light-lane";
 import { prisma } from "../../lib/prisma";
 import { cleanPublicApiBase } from "../../config/products";
 import { readSwitch } from "../../lib/runtime-switches";
@@ -27,7 +28,8 @@ export function forgetOwnerEmails(): void {
 export async function ownerEmailOf(ownerId: string): Promise<string | null> {
   const hit = ownerEmailCache.get(ownerId);
   if (hit && Date.now() - hit.at < OWNER_EMAIL_TTL_MS) return hit.email;
-  const owner = await prisma.user.findUnique({ where: { id: ownerId }, select: { email: true, deletedAt: true } });
+  // Tra theo khóa trên bảng tài khoản, chạy trong /api/auth/me của mọi nhân viên → làn nhẹ (lib/light-lane.ts).
+  const owner = await onLightLane("packVideo.ownerEmail", (db) => db.user.findUnique({ where: { id: ownerId }, select: { email: true, deletedAt: true } }));
   const email = owner && !owner.deletedAt ? owner.email : null;
   if (ownerEmailCache.size >= OWNER_EMAIL_CACHE_MAX) ownerEmailCache.clear();
   ownerEmailCache.set(ownerId, { email, at: Date.now() });
@@ -97,7 +99,9 @@ export async function userFeatures(user: LoggedInUser): Promise<UserFeatures> {
   try {
     if (staffOwner) ownerEmail = await ownerEmailOf(staffOwner);
     // Quyền dùng sản phẩm (services/entitlements.ts, lát S6): còn dùng được quay video không, và có phải chỉ dùng Packing không.
-    const ent = await productsOf(ownerId);
+    // `allowStale`: đây là cờ HIỂN THỊ trong /api/auth/me — không được chờ lượt tính trạng thái gói (có câu đếm đơn)
+    // lúc database nghẽn. Chốt chặn thật ở máy chủ (`gateForUser`) vẫn đọc số mới.
+    const ent = await productsOf(ownerId, { allowStale: true });
     planActive = ent.products.packing === "active";
     packingOnly = ent.packingOnly;
     products = ent.products;

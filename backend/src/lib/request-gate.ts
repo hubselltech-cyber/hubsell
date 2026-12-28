@@ -17,8 +17,10 @@
 // nối là của từng tiến trình. Chạy nhiều máy web thì mỗi máy có bể riêng và cổng riêng. Đây là van an
 // toàn, không phải khóa nghiệp vụ; mất khi khởi động lại là vô hại.
 //
-// Tệp này thuần (không Express, không database) để test được từng luật.
+// Tệp này thuần (không Express, không database) để test được từng luật. Nó chỉ nhập lib/runtime-switches (cũng thuần).
 // ============================================================
+
+import { readSwitch } from "./runtime-switches";
 
 export interface GateLimits {
   /** Lượt nặng chạy cùng lúc của một shop. */
@@ -46,9 +48,15 @@ export const DEFAULT_GATE_LIMITS: GateLimits = { perOwner: 2, hq: 1, global: 6, 
 
 export type GateMode = "off" | "shadow" | "on";
 
-/** REQUEST_GATE_MODE: trống = tắt · "shadow" = chỉ đếm, không giữ ai lại · "on" = xếp hàng thật. */
+/**
+ * REQUEST_GATE_MODE: trống = tắt · "shadow" = chỉ đếm, không giữ ai lại · "on" = xếp hàng thật.
+ *
+ * Từ 28/12/2026 chế độ và hai trần (mỗi shop, cả máy) là CÔNG TẮC ĐỔI ĐƯỢC LÚC ĐANG CHẠY (lib/runtime-switches.ts):
+ * dòng trong bảng platform_switches đè biến môi trường, có hiệu lực sau ~30 giây, đổi được ở thẻ "Công tắc vận hành"
+ * của HQ. Nhờ vậy bật thật / lùi về chạy bóng không phải khởi động lại web. Truyền `env` riêng (test) thì chỉ đọc env đó.
+ */
 export function gateMode(env: NodeJS.ProcessEnv = process.env): GateMode {
-  const v = (env.REQUEST_GATE_MODE ?? "").trim().toLowerCase();
+  const v = readSwitch("REQUEST_GATE_MODE", env).trim().toLowerCase();
   return v === "shadow" || v === "on" ? v : "off";
 }
 
@@ -61,9 +69,9 @@ function intEnv(raw: string | undefined, fallback: number, min: number, max: num
 export function gateLimits(env: NodeJS.ProcessEnv = process.env): GateLimits {
   const d = DEFAULT_GATE_LIMITS;
   return {
-    perOwner: intEnv(env.REQUEST_GATE_PER_SHOP, d.perOwner, 1, 50),
+    perOwner: intEnv(readSwitch("REQUEST_GATE_PER_SHOP", env), d.perOwner, 1, 50),
     hq: intEnv(env.REQUEST_GATE_HQ, d.hq, 1, 50),
-    global: intEnv(env.REQUEST_GATE_GLOBAL, d.global, 1, 500),
+    global: intEnv(readSwitch("REQUEST_GATE_GLOBAL", env), d.global, 1, 500),
     waitMs: intEnv(env.REQUEST_GATE_WAIT_MS, d.waitMs, 100, 120_000),
     maxQueue: intEnv(env.REQUEST_GATE_QUEUE, d.maxQueue, 1, 1_000),
   };

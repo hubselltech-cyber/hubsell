@@ -46,6 +46,13 @@ export const HEAVY_RULES: readonly LaneRule[] = [
 
 export const HQ_RULES: readonly LaneRule[] = [{ prefix: "/api/admin" }];
 
+/**
+ * Đường dẫn của HQ KHÔNG qua cổng: thẻ "Công tắc vận hành". Đây là nút bật / LÙI của chính cổng này — để nó xếp hàng
+ * sau các trang HQ 7–21 giây (trần HQ là 1) thì lúc cần lùi nhất lại không bấm được (rà 28/12/2026). Đọc / ghi một
+ * bảng vài dòng, không phải việc nặng.
+ */
+export const HQ_EXCEPT: readonly string[] = ["/api/admin/switches"];
+
 const under = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);
 
 function matches(rule: LaneRule, method: string, path: string): boolean {
@@ -61,6 +68,7 @@ function matches(rule: LaneRule, method: string, path: string): boolean {
 export function classifyRequest(method: string, path: string): RequestClass | null {
   const m = method.toUpperCase();
   const p = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  if (HQ_EXCEPT.some((e) => under(p, e))) return null;
   if (HQ_RULES.some((r) => matches(r, m, p))) return "hq";
   if (HEAVY_EXCEPT.some((e) => under(p, e))) return null;
   return HEAVY_RULES.some((r) => matches(r, m, p)) ? "heavy" : null;

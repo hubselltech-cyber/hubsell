@@ -14,6 +14,7 @@
 
 import { randomUUID } from "node:crypto";
 import express, { Router } from "express";
+import { onLightLane } from "../lib/light-lane";
 import { prisma } from "../lib/prisma";
 import { formatE164 } from "../lib/phone";
 import { isMailerConfigured, sendMail } from "../lib/mailer";
@@ -288,8 +289,8 @@ router.post(
 // không so sánh thời gian (bài học 27/09: updateMany đóng dấu "đã xem" cũng
 // bơm @updatedAt lên vài ms SAU mốc đã xem → chấm đỏ không bao giờ tắt).
 // HQ trả lời / chuyển DONE thì admin.ts xóa customerSeenAt về null.
-function countUnread(ownerId: string): Promise<number> {
-  return prisma.supportRequest.count({
+function countUnread(ownerId: string, db: Pick<typeof prisma, "supportRequest"> = prisma): Promise<number> {
+  return db.supportRequest.count({
     where: {
       userId: ownerId,
       customerSeenAt: null,
@@ -328,7 +329,9 @@ router.get("/mine", async (req: AuthRequest, res, next) => {
 // (nuôi chấm đỏ trên avatar; shell hỏi 5' một lần, rất nhẹ).
 router.get("/mine/unread-count", async (req: AuthRequest, res, next) => {
   try {
-    res.json({ count: await countUnread(req.ownerId!) });
+    // Chấm đỏ trên avatar, mọi màn đều hỏi → đi làn nhẹ (lib/light-lane.ts).
+    const ownerId = req.ownerId!;
+    res.json({ count: await onLightLane("support.unreadCount", (db) => countUnread(ownerId, db)) });
   } catch (err) {
     next(err);
   }

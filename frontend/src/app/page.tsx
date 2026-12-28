@@ -695,11 +695,15 @@ export default function DashboardPage() {
               <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" />
               <div className="space-y-1 text-sm">
                 <p className="font-medium text-amber-700">{error}</p>
-                <p className="text-amber-700">
-                  Bấm đúp file{" "}
-                  <code className="rounded bg-amber-50 px-1">start-backend.bat</code>{" "}
-                  trong thư mục dự án, sau đó bấm “Làm mới”.
-                </p>
+                {/* Gợi ý dưới đây chỉ dành cho máy lập trình: khách thật thấy nó khi máy chủ bận là sai chỗ
+                    (rà 28/12/2026 trước khi bật cổng theo shop). */}
+                {process.env.NODE_ENV === "development" && (
+                  <p className="text-amber-700">
+                    Bấm đúp file{" "}
+                    <code className="rounded bg-amber-50 px-1">start-backend.bat</code>{" "}
+                    trong thư mục dự án, sau đó bấm “Làm mới”.
+                  </p>
+                )}
               </div>
             </CardContent>
           </Card>

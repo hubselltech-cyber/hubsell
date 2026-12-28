@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   MAX_LANE_POOL,
+  LIGHT_POOL_TIMEOUT_SEC,
+  LIGHT_STATEMENT_TIMEOUT_MS,
   ingestPoolSize,
   laneDatabaseUrl,
+  lightPoolSize,
+  lightStatementTimeoutMs,
   productPoolSize,
   productStatementTimeoutMs,
   resolveDatabaseUrl,
@@ -142,3 +146,29 @@ describe("giới hạn thời gian câu lệnh trên làn sản phẩm (lát S4)
   });
 });
 
+
+describe("làn nhẹ (tầng C, docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md)", () => {
+  it("LIGHT_DB_POOL: không đặt / sai / ngoài khoảng = tắt làn", () => {
+    expect(lightPoolSize({})).toBe(0);
+    for (const v of ["", "0", "-1", "2.5", "abc", String(MAX_LANE_POOL + 1)]) expect(lightPoolSize({ LIGHT_DB_POOL: v }), v).toBe(0);
+    expect(lightPoolSize({ LIGHT_DB_POOL: "2" })).toBe(2);
+    expect(lightPoolSize({ LIGHT_DB_POOL: String(MAX_LANE_POOL) })).toBe(MAX_LANE_POOL);
+  });
+
+  it("giới hạn mỗi câu: mặc định 5 giây; '0' = không đặt (đường lui); sai thì về mặc định", () => {
+    expect(lightStatementTimeoutMs({})).toBe(LIGHT_STATEMENT_TIMEOUT_MS);
+    expect(lightStatementTimeoutMs({ LIGHT_DB_STATEMENT_TIMEOUT_MS: "0" })).toBe(0);
+    expect(lightStatementTimeoutMs({ LIGHT_DB_STATEMENT_TIMEOUT_MS: "2000" })).toBe(2000);
+    for (const v of ["", "50", "abc", "999999", "1.5"]) expect(lightStatementTimeoutMs({ LIGHT_DB_STATEMENT_TIMEOUT_MS: v }), v).toBe(LIGHT_STATEMENT_TIMEOUT_MS);
+  });
+
+  it("chuỗi kết nối của làn: bể 2, chờ 3 giây, câu bị cắt sau 5 giây; đặt 0 thì không gửi `options`", () => {
+    const env = { DATABASE_URL: `${BASE}&connection_limit=5` };
+    const on = new URL(laneDatabaseUrl(2, env, LIGHT_POOL_TIMEOUT_SEC, lightStatementTimeoutMs(env))!);
+    expect(on.searchParams.get("connection_limit")).toBe("2");
+    expect(on.searchParams.get("pool_timeout")).toBe(String(LIGHT_POOL_TIMEOUT_SEC));
+    expect(on.searchParams.get("options")).toBe(`-c statement_timeout=${LIGHT_STATEMENT_TIMEOUT_MS}`);
+    const off = new URL(laneDatabaseUrl(2, env, LIGHT_POOL_TIMEOUT_SEC, lightStatementTimeoutMs({ LIGHT_DB_STATEMENT_TIMEOUT_MS: "0" }))!);
+    expect(off.searchParams.has("options")).toBe(false);
+  });
+});

@@ -10,6 +10,8 @@ import {
   type Admission,
   type GateLimits,
 } from "../request-gate";
+import { SWITCH_SPECS } from "../runtime-switch-spec";
+import { setRuntimeOverrides } from "../runtime-switches";
 
 const limitsOf = (over: Partial<GateLimits> = {}): GateLimits => ({ ...DEFAULT_GATE_LIMITS, ...over });
 /** Cho các promise đã resolve chạy hết phần `.then`. */
@@ -225,5 +227,72 @@ describe("chạy bóng", () => {
     r2();
     r3();
     expect(gate.snapshot()).toEqual({ total: 0, running: {}, queued: {} });
+  });
+});
+
+describe("công tắc đổi được lúc đang chạy (28/12/2026, tầng C)", () => {
+  afterEach(() => {
+    setRuntimeOverrides([]);
+    delete process.env.REQUEST_GATE_MODE;
+    delete process.env.REQUEST_GATE_PER_SHOP;
+    delete process.env.REQUEST_GATE_GLOBAL;
+  });
+
+  it("dòng đè trong bảng thắng biến môi trường của tiến trình — bật thật không phải khởi động lại", () => {
+    process.env.REQUEST_GATE_MODE = "shadow";
+    expect(gateMode()).toBe("shadow");
+    setRuntimeOverrides([
+      { key: "REQUEST_GATE_MODE", value: "on" },
+      { key: "REQUEST_GATE_PER_SHOP", value: "4" },
+      { key: "REQUEST_GATE_GLOBAL", value: "5" },
+    ]);
+    expect(gateMode()).toBe("on");
+    expect(gateLimits()).toMatchObject({ perOwner: 4, global: 5, hq: DEFAULT_GATE_LIMITS.hq, waitMs: DEFAULT_GATE_LIMITS.waitMs });
+  });
+
+  it("đường lui: dòng đè rỗng ép về TẮT dù biến môi trường đang bật; gỡ dòng đè thì về lại biến môi trường", () => {
+    process.env.REQUEST_GATE_MODE = "on";
+    setRuntimeOverrides([{ key: "REQUEST_GATE_MODE", value: "" }]);
+    expect(gateMode()).toBe("off");
+    setRuntimeOverrides([]);
+    expect(gateMode()).toBe("on");
+  });
+
+  it("dòng đè sai (trần 0, chữ lạ) không làm hỏng cổng: về mặc định trong mã / coi là tắt", () => {
+    setRuntimeOverrides([
+      { key: "REQUEST_GATE_MODE", value: "bat" },
+      { key: "REQUEST_GATE_PER_SHOP", value: "0" },
+      { key: "REQUEST_GATE_GLOBAL", value: "nhiều" },
+    ]);
+    expect(gateMode()).toBe("off");
+    expect(gateLimits()).toEqual(DEFAULT_GATE_LIMITS);
+  });
+
+  it("truyền env riêng (test, hàm thuần) thì dòng đè của tiến trình không chen vào", () => {
+    setRuntimeOverrides([{ key: "REQUEST_GATE_MODE", value: "on" }]);
+    expect(gateMode({})).toBe("off");
+    expect(gateMode({ REQUEST_GATE_MODE: "shadow" })).toBe("shadow");
+  });
+
+  const choicesOf = (key: "REQUEST_GATE_MODE" | "REQUEST_GATE_PER_SHOP" | "REQUEST_GATE_GLOBAL") => {
+    const spec = SWITCH_SPECS[key];
+    if (spec.kind !== "choice") throw new Error(`${key} phải là công tắc dạng chọn`);
+    return spec.choices;
+  };
+
+  it("mọi lựa chọn hiện ở HQ đều là giá trị mà cổng hiểu", () => {
+    for (const c of choicesOf("REQUEST_GATE_MODE")) {
+      expect(gateMode({ REQUEST_GATE_MODE: c.value })).toBe(c.value === "" ? "off" : c.value);
+    }
+    for (const c of choicesOf("REQUEST_GATE_PER_SHOP")) {
+      expect(gateLimits({ REQUEST_GATE_PER_SHOP: c.value }).perOwner).toBe(c.value === "" ? DEFAULT_GATE_LIMITS.perOwner : Number(c.value));
+    }
+    for (const c of choicesOf("REQUEST_GATE_GLOBAL")) {
+      expect(gateLimits({ REQUEST_GATE_GLOBAL: c.value }).global).toBe(c.value === "" ? DEFAULT_GATE_LIMITS.global : Number(c.value));
+    }
+    // Nhãn "Mặc định trong mã (n)" phải nói đúng con số đang nằm trong mã.
+    const label = (k: "REQUEST_GATE_PER_SHOP" | "REQUEST_GATE_GLOBAL") => choicesOf(k).find((c) => c.value === "")!.label;
+    expect(label("REQUEST_GATE_PER_SHOP")).toContain(`(${DEFAULT_GATE_LIMITS.perOwner})`);
+    expect(label("REQUEST_GATE_GLOBAL")).toContain(`(${DEFAULT_GATE_LIMITS.global})`);
   });
 });
