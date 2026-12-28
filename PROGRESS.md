@@ -6,6 +6,17 @@
 
 ---
 
+## Phiên 28/12 (tối, ghi 18:09) — App iOS: dòng "Phí dịch vụ App Store" — làm tiếp sau 26 ngày nằm máy: nâng rào bản dựng, soi màn lần đầu, sửa giá gãy dòng. ĐÃ commit ở máy (chỉ phần dòng phí), CHƯA push / build / OTA / nộp
+
+- Anh hỏi lại "khách gia hạn trên app mất thêm 15 %, cần hạn chế" → "Làm tiếp".
+- **Rào bản dựng `FEE_SPLIT_MIN_RUNTIME` 1.6.1 → 1.6.3** (`hubsell-mobile/src/lib/app-store-fee.ts` + test + Review Notes nháp). Lý do: bản kho 1.6.1 (03/12) và 1.6.2 (15/12) đã ra mà không có dòng phí; để nguyên 1.6.1 thì một bản OTA từ master sẽ mang dòng phí tới khách khi chưa qua duyệt Apple. Số 1.6.3 là em giả định bản kho kế tiếp; bản dựng mang số khác thì sửa hằng + test.
+- **Soi màn lần đầu** (giả lập web, màn tạm dựng `PlanCard` + `PlanConfirmSheet` với 20 cặp giá thật, dữ liệu gói GIẢ; StoreKit không chạy trong trình duyệt): 375 px sáng + tối, 320 px, cỡ chữ 1,2× (mô phỏng: nhân cỡ chữ bằng JS, không phải Dynamic Type thật), số to nhất 14.199.000 ₫, ca vượt hạn mức, ca không tách được phí (cách hiện cũ).
+- **Lỗi tìm thấy + đã sửa (`PlanCard.tsx`):** ở 320 px giá trên thẻ gãy giữa con số ("1.089.0 / 00 ₫"), cả cách hiện cũ cũng dính. Khối giá nay không co; thiếu chỗ thì nút Mua gói / Gia hạn tự xuống dòng dưới, sát mép phải. Ở 375 px trở lên với cỡ chữ thường: bố cục y như cũ.
+- **Kiểm:** 411 ca lib app đạt, `apple-iap-products.test.ts` 6 / 6 (vitest), `tsc` app + backend sạch, ESLint 3 tệp app sạch.
+- **CHƯA:** iPhone thật; mua thử sandbox / TestFlight; giá trị thật `price` / `currency` của StoreKit; máy đặt tiếng Anh thì dòng Tổng ra kiểu "₫14,199,000" đứng cạnh "11.990.000 ₫" (đã thấy trên màn tạm, chưa xử lý, chờ nhìn chuỗi thật của StoreKit); commit; build; nộp. Màn tạm đã xóa, không còn trong cây.
+- ✅ 18:11 anh chốt sau khi xem ảnh: **GIỮ dòng nhỏ** "Chưa gồm phí dịch vụ App Store" trên thẻ (mã không phải đổi, đã ghi vào Review Notes nháp). Anh bấm commit → commit ở máy, không push. NGOÀI commit như cũ: chống văng (`crash-guard`, `PageGuard`), hai migration chỉ mục bảng đơn + `schema.prisma`, các docs khác, `hubsell-marketing/`, `tools/`.
+- ⏳ Chờ anh: số phiên bản (em giả định 1.6.3) + ngày dựng bản TestFlight để mua thử sandbox, rồi nộp bản iOS riêng. ⛔ Chưa OTA gì mang phần này: màn mua gói đã viết lại mà chưa mua thử trên iPhone thật.
+
 ## Phiên 28/12 (chiều, ghi 15:22) — Khách `…t3n21y` + anh kêu app quay vòng: đã đo, CHƯA sửa
 
 - Nghẽn thật 15:05 → ~15:16, mọi shop: database chạm trần đĩa, 38 báo cáo nặng cùng chạy trên bể 5 kết nối, `auth/me` chờ tới 120 giây; 614 request chậm + 41 lỗi hết kết nối trong ~17 phút. Không do deploy.

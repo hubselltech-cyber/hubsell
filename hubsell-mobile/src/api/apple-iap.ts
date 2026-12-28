@@ -2,8 +2,9 @@ import { api } from "./client";
 
 /**
  * MUA GÓI TRONG APP iOS (10/10/2026) — backend phát danh mục mã sản phẩm App
- * Store + appAccountToken của chủ shop; giá hiển thị lấy từ StoreKit, KHÔNG từ
- * backend (Apple duyệt giá trong app phải là giá App Store).
+ * Store + appAccountToken của chủ shop; số tiền khách bị trừ (Tổng thanh toán)
+ * luôn lấy từ StoreKit, KHÔNG từ backend. Backend chỉ cho biết giá gói để tách
+ * dòng phí dịch vụ App Store (docs APPLE-IAP mục 7).
  */
 export type AppleCycle = "MONTHLY" | "QUARTERLY" | "SEMIANNUAL" | "YEARLY";
 
@@ -14,6 +15,12 @@ export interface AppleCatalogItem {
   planName: string;
   tier: number;
   cycle: AppleCycle;
+  /**
+   * Giá gói (VND) của kỳ này — app hiện làm "giá gói" và lấy giá StoreKit trừ
+   * đi để ra dòng "Phí dịch vụ App Store" (02/12/2026). Có thể thiếu / sai kiểu
+   * nếu backend khác bản → lib/app-store-fee.ts tự rào, màn về cách hiện cũ.
+   */
+  webPrice?: number | null;
   maxOrdersPerMonth: number | null;
   maxChannels: number | null;
   maxStaff: number | null;

@@ -164,7 +164,7 @@ Sửa: `PlanStoreScreen` gọi `type:"all"` + đọc gộp `[...products, ...sub
 Chi tiết + thư trả lời: `docs/store/APPLE-REVIEW-REPLY-6.md`. Bài học: luồng StoreKit PHẢI thử
 trên iPhone thật qua TestFlight + Sandbox Tester trước khi nộp; web không có StoreKit nên không lộ.
 
-## 7. Tách dòng "Phí dịch vụ App Store" ở bước thanh toán (anh Trung chốt 30/11/2026 — ĐÃ CODE LOCAL tối 02/12, chưa commit / build / nộp; CHƯA nhìn màn thật, CHƯA mua thử sandbox)
+## 7. Tách dòng "Phí dịch vụ App Store" ở bước thanh toán (anh Trung chốt 30/11/2026 — code tối 02/12, soi màn + commit ở máy 28/12 (mục 7.2), CHƯA push / build / nộp; CHƯA nhìn màn thật, CHƯA mua thử sandbox)
 
 **Anh nói 30/11:** "giá trên app nhìn đang cao hơn giá trên web… Có phương án nào để khách nhìn đúng
 giá trị thực còn việc thanh toán thêm 15% hỏi sau không" · "Anh nạp tiền quảng cáo trên tiktok, tới
@@ -182,7 +182,7 @@ trong app" (TechCrunch 30/04/2024) → mình KHÔNG viết câu kiểu đó.
   cùng nguồn với bảng giá web. Không qua Apple duyệt.
 - **App (`hubsell-mobile/src/components/PlanStoreScreen.tsx`):**
   1. Thẻ gói hiện **giá web** (vd 199.000 ₫), dưới có dòng nhỏ "Chưa gồm phí dịch vụ App Store"
-     (để khách không bất ngờ ở bước sau; anh xem ảnh rồi chốt giữ / bỏ dòng này).
+     (để khách không bất ngờ ở bước sau). **✅ Anh chốt 28/12/2026 sau khi xem ảnh: "Giữ dòng nhỏ".**
   2. Bấm Mua → màn xác nhận trong app: `Gói Growth · 1 tháng 199.000` / `Phí dịch vụ App Store
      40.000` / **`Tổng thanh toán 239.000`** → nút mở bảng Apple.
   3. Bảng Apple hiện đúng 239.000 (= `displayPrice` StoreKit) — hai màn khớp nhau.
@@ -238,6 +238,26 @@ trong app" (TechCrunch 30/04/2024) → mình KHÔNG viết câu kiểu đó.
   app.json (1.6.1) khớp `FEE_SPLIT_MIN_RUNTIME`; (3) TestFlight + Sandbox Tester mua thử một gói, so tổng trên tấm
   với bảng Apple; (4) chụp lại Review Screenshot; (5) được duyệt rồi mới sửa hai câu "không +15 %" ở mục 2 và mục 5.
 - ⏳ Chờ anh: giữ / bỏ dòng nhỏ trên thẻ gói; cho commit chưa; khi nào dựng + nộp.
+
+### 7.2 Làm tiếp 28/12/2026 18:09 — nâng rào bản dựng, soi màn lần đầu, sửa giá gãy dòng (commit ở máy 28/12, CHƯA push)
+
+- **Rào bản dựng nay là `FEE_SPLIT_MIN_RUNTIME = "1.6.3"`** (thay "1.6.1" ở mục 7.1). Bản kho 1.6.1 (03/12) và 1.6.2
+  (15/12) đã ra mà không có dòng phí; để mốc cũ thì OTA từ master mang dòng phí tới hai bản đó khi chưa qua duyệt.
+  Mọi chỗ mục 7 / 7.1 ghi "1.6.1" cho bản mang dòng phí nay đọc là **bản kho kế tiếp (giả định 1.6.3)**; số khác thì sửa
+  hằng + test + Review Notes nháp trước khi dựng.
+- **Đã soi (giả lập web, màn tạm, dữ liệu gói GIẢ + 20 cặp giá thật):** 375 px sáng / tối, 320 px, cỡ chữ 1,2× (nhân
+  cỡ chữ bằng JS, không phải Dynamic Type thật), tấm xác nhận số to nhất (11.990.000 + 2.209.000 = 14.199.000), ca
+  vượt hạn mức, ca không tách được (cách hiện cũ). Không chữ nào tràn mép.
+- **Lỗi đã sửa:** thẻ gói ở 320 px gãy giá giữa con số ("1.089.0 / 00 ₫") — có từ bố cục cũ (`flex-1` cho khối giá). Nay
+  khối giá không co, hàng `flex-wrap`; thiếu chỗ thì nút tự xuống dòng dưới, sát mép phải (`ml-auto`). 375 px trở lên,
+  cỡ chữ thường: nút vẫn nằm cạnh giá như trước.
+- **Điểm mở sau khi soi:** máy đặt ngôn ngữ không phải tiếng Việt → Tổng là chuỗi StoreKit kiểu "₫14,199,000", hai dòng
+  trên là "11.990.000 ₫" (em dựng thử bằng chuỗi giả, CHƯA biết chuỗi thật). Người duyệt Apple nhiều khả năng dùng máy
+  tiếng Anh → phải nhìn trên TestFlight rồi mới quyết có để app tự định dạng Tổng từ `price` hay không.
+- **Vẫn CHƯA:** iPhone thật, sandbox / TestFlight, push, build, nộp. ⛔ Chưa OTA gì mang phần này (màn mua gói đã viết lại, chưa mua thử trên máy thật). Việc trước khi dựng: như danh sách ở 7.1, thay
+  "1.6.1" bằng số bản kho kế tiếp.
+- **✅ 28/12/2026 18:11 anh chốt (sau khi xem 6 ảnh): GIỮ dòng nhỏ "Chưa gồm phí dịch vụ App Store" trên thẻ gói.**
+  Anh bấm commit cùng lúc → commit ở máy, chỉ gồm phần dòng phí. ⏳ Còn chờ anh: số phiên bản + ngày dựng bản TestFlight, nộp.
 
 ## Phụ lục hợp đồng Apple nói gì về Việt Nam (đọc 12/11/2026)
 

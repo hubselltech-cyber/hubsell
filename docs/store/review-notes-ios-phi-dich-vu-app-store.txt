@@ -1,0 +1,30 @@
+DRAFT 02/12/2026 - Review Notes paragraph for the iOS build that itemizes the App Store service fee
+(planned 1.6.3). NOT submitted. Replace the "PAYMENTS (In-App Purchase)" paragraph of the current
+notes (review-notes-1.6.0.txt) with the text between the lines. Plain ASCII, no Vietnamese accents,
+same as the other notes. Design: docs/APPLE-IAP-MUA-GOI-TRONG-APP.md section 7.
+
+------------------------------------------------------------------------------------------------
+PAYMENTS (In-App Purchase)
+Service plans are purchased inside the app with In-App Purchase (20 non-renewing subscriptions: 5 plans x 1 / 3 / 6 / 12 months). Entry: Settings -> "Goi dich vu". In-App Purchase is the only purchase method in the app. Merchants who bought a plan on our website keep using it (Guideline 3.1.3(b)).
+
+WHAT CHANGED IN THIS VERSION: PRICE BREAKDOWN BEFORE THE APPLE PAYMENT SHEET
+The In-App Purchase products and their prices in App Store Connect are unchanged. The only change is how the app presents the price before the purchase:
+1. Each plan card shows the plan price, with the line "Chua gom phi dich vu App Store" ("App Store service fee not included") under it.
+2. Tapping "Mua goi" opens a confirmation sheet with three lines:
+   - "Goi <plan> - <N> thang": the plan price
+   - "Phi dich vu App Store" (App Store service fee): shown as an amount in VND
+   - "Tong thanh toan" (Total): the price of the In-App Purchase product, read from StoreKit (Product.displayPrice)
+3. Tapping "Thanh toan qua App Store" opens the standard Apple payment sheet, which shows the same total.
+Example (Growth, 1 month): plan 199,000 VND + App Store service fee 40,000 VND = total 239,000 VND; the Apple payment sheet shows 239,000 VND.
+The total is always the StoreKit price of the product, so the customer sees the full amount before confirming and is never charged more than the amount shown. If the app cannot read a numeric VND price from StoreKit, it shows only the StoreKit price, with no breakdown.
+The app does not mention, link to or compare with any other purchase method or any price outside the app, and does not suggest buying elsewhere. There is no external link, button or call to action related to purchasing.
+
+HOW TO TEST THE PURCHASE
+Sign in with the demo account -> Settings ("Cau hinh") -> "Goi dich vu" -> pick a plan and a period -> "Mua goi" (or "Gia han" on the current plan) -> review the three lines -> "Thanh toan qua App Store" -> complete the sandbox purchase. The plan is activated immediately.
+------------------------------------------------------------------------------------------------
+
+Checklist before using this text:
+- Fill in the real version number if it is not 1.6.3 (and update FEE_SPLIT_MIN_RUNTIME in hubsell-mobile/src/lib/app-store-fee.ts to match).
+- Re-check the example numbers against the live prices in App Store Connect.
+- Attach new review screenshots of the plan card and the confirmation sheet taken on a real iPhone (TestFlight + Sandbox Tester).
+- Decided 28/12/2026 (anh Trung: "Giu dong nho"): the small line on the plan card STAYS, keep sentence 1 as written.

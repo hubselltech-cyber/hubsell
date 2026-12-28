@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import * as Updates from "expo-updates";
 import * as WebBrowser from "expo-web-browser";
 import {
   finishTransaction,
@@ -31,13 +32,22 @@ import {
   type AppleCatalogItem,
   type AppleCycle,
 } from "@/api/apple-iap";
+import { feeSplitAllowedOnRuntime, splitAppStorePrice } from "@/lib/app-store-fee";
+import { CYCLE_LABEL, PlanCard, PlanConfirmSheet, type PlanCycleEntry, type PlanGroup } from "@/components/PlanCard";
 
 /**
  * MÀN GÓI DỊCH VỤ — MUA QUA APP STORE (10/10/2026, Apple từ chối 3.1.1 ba lần).
  *
  * Luật viết chữ trên màn này (Apple 3.1.1 + 3.1.3): chỉ có MỘT cách mua là
  * App Store; KHÔNG nhắc web, payOS, chuyển khoản, giá nơi khác, không so sánh
- * hay chú thích vì sao giá như vậy. Giá in ra là displayPrice StoreKit trả về.
+ * hay chú thích vì sao giá như vậy.
+ *
+ * TÁCH DÒNG PHÍ (02/12/2026, anh Trung chốt 30/11 — docs APPLE-IAP mục 7): thẻ
+ * gói hiện GIÁ GÓI (giá web backend trả trong catalog), bấm Mua mở tấm xác nhận
+ * kê giá gói + "Phí dịch vụ App Store" (số tiền, ⛔ không phần trăm) + Tổng thanh
+ * toán = displayPrice StoreKit, rồi mới mở bảng Apple. Không tách được (xem
+ * lib/app-store-fee.ts) → y như trước: chỉ displayPrice, bấm là mua thẳng.
+ * Phần vẽ nằm ở PlanCard.tsx. ⛔ Không OTA phần này: có rào bản dựng FEE_SPLIT_ON.
  *
  * Luồng: catalog backend (mã sản phẩm + appAccountToken) → fetchProducts
  * StoreKit → khách chọn gói + kỳ → requestPurchase → onPurchaseSuccess →
@@ -62,34 +72,19 @@ import {
 /** Món hàng StoreKit mình cần: chỉ id + giá hiển thị, bất kể openiap xếp loại gì. */
 type StoreItem = Product | ProductSubscription;
 
+/**
+ * Chỉ bản dựng kho từ FEE_SPLIT_MIN_RUNTIME (đã qua duyệt Apple với dòng phí) mới
+ * tách; mã này lọt vào một bản OTA cho bản kho cũ hơn thì màn vẫn y như cũ.
+ */
+const FEE_SPLIT_ON = feeSplitAllowedOnRuntime(Updates.runtimeVersion);
+
 const CYCLE_ORDER: AppleCycle[] = ["MONTHLY", "QUARTERLY", "SEMIANNUAL", "YEARLY"];
-const CYCLE_LABEL: Record<AppleCycle, string> = {
-  MONTHLY: "1 tháng",
-  QUARTERLY: "3 tháng",
-  SEMIANNUAL: "6 tháng",
-  YEARLY: "12 tháng",
-};
-const CYCLE_MONTHS: Record<AppleCycle, number> = {
-  MONTHLY: 1,
-  QUARTERLY: 3,
-  SEMIANNUAL: 6,
-  YEARLY: 12,
-};
 
-const nf = new Intl.NumberFormat("vi-VN");
-
-interface PlanGroup {
-  planId: string;
-  planCode: string;
-  planName: string;
-  tier: number;
-  maxOrdersPerMonth: number | null;
-  maxChannels: number | null;
-  maxStaff: number | null;
-  /** Chỉ các kỳ StoreKit có sản phẩm (đã duyệt + có giá). */
-  cycles: { cycle: AppleCycle; productId: string; product: StoreItem }[];
-}
-
+/**
+ * Ghép danh mục backend với sản phẩm StoreKit. Mỗi kỳ thử tách tổng StoreKit
+ * thành giá gói (giá web backend trả) + phí dịch vụ App Store — không tách được
+ * (backend cũ, tiền khác VND, phí ≤ 0…) thì split = null và thẻ hiện kiểu cũ.
+ */
 function groupCatalog(items: AppleCatalogItem[], products: StoreItem[]): PlanGroup[] {
   const byId = new Map(products.map((p) => [p.id, p]));
   const groups = new Map<string, PlanGroup>();
@@ -110,7 +105,18 @@ function groupCatalog(items: AppleCatalogItem[], products: StoreItem[]): PlanGro
       };
       groups.set(it.planId, g);
     }
-    g.cycles.push({ cycle: it.cycle, productId: it.productId, product });
+    g.cycles.push({
+      cycle: it.cycle,
+      productId: it.productId,
+      displayPrice: product.displayPrice,
+      split: FEE_SPLIT_ON
+        ? splitAppStorePrice({
+            webPrice: it.webPrice,
+            storePrice: product.price,
+            currency: product.currency,
+          })
+        : null,
+    });
   }
   return [...groups.values()]
     .map((g) => ({
@@ -118,15 +124,6 @@ function groupCatalog(items: AppleCatalogItem[], products: StoreItem[]): PlanGro
       cycles: g.cycles.sort((a, b) => CYCLE_ORDER.indexOf(a.cycle) - CYCLE_ORDER.indexOf(b.cycle)),
     }))
     .sort((a, b) => a.tier - b.tier);
-}
-
-function limitLine(g: PlanGroup): string {
-  const parts = [
-    g.maxOrdersPerMonth != null ? `${nf.format(g.maxOrdersPerMonth)} đơn/tháng` : "Không giới hạn đơn",
-    g.maxChannels != null ? `${g.maxChannels} gian hàng` : "Không giới hạn gian hàng",
-    g.maxStaff != null ? `${g.maxStaff} nhân viên` : "Không giới hạn nhân viên",
-  ];
-  return parts.join(" · ");
 }
 
 export function PlanStoreScreen() {
@@ -140,6 +137,8 @@ export function PlanStoreScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCycle, setSelectedCycle] = useState<Record<string, AppleCycle>>({});
   const [buying, setBuying] = useState<string | null>(null);
+  // Tấm xác nhận đang mở cho (gói, sản phẩm) nào — chỉ dùng khi tách được dòng phí.
+  const [confirming, setConfirming] = useState<{ planId: string; productId: string } | null>(null);
   const [restoring, setRestoring] = useState(false);
   // Giao dịch đang xử lý — chống xử lý trùng khi StoreKit bắn lặp.
   const handling = useRef(new Set<string>());
@@ -221,12 +220,27 @@ export function PlanStoreScreen() {
   const storeReady = connected && catalog !== null;
   const nothingToSell = storeReady && catalog.length > 0 && storeItems.length === 0;
 
-  const buy = async (g: PlanGroup) => {
+  /** Kỳ đang chọn của một gói, đã qua các rào (có token, không vượt hạn mức). */
+  const pickEntry = (g: PlanGroup): PlanCycleEntry | null => {
     const cycle = selectedCycle[g.planId] ?? g.cycles[0]?.cycle;
     const entry = g.cycles.find((c) => c.cycle === cycle);
-    if (!entry || !token) return;
-    if (g.maxOrdersPerMonth != null && (myPlan?.orders.used ?? 0) > g.maxOrdersPerMonth) return; // nút đã xám, chặn thêm cho chắc
+    if (!entry || !token) return null;
+    if (g.maxOrdersPerMonth != null && (myPlan?.orders.used ?? 0) > g.maxOrdersPerMonth) return null; // nút đã xám, chặn thêm cho chắc
+    return entry;
+  };
+
+  // Bấm nút trên thẻ: tách được dòng phí → mở tấm xác nhận; không thì mua thẳng như trước.
+  const startBuy = (g: PlanGroup) => {
+    const entry = pickEntry(g);
+    if (!entry || buying !== null) return;
     hapticTap();
+    if (entry.split) setConfirming({ planId: g.planId, productId: entry.productId });
+    else void purchase(entry);
+  };
+
+  const purchase = async (entry: PlanCycleEntry) => {
+    if (!token) return;
+    setConfirming(null);
     setBuying(entry.productId);
     try {
       await requestPurchase({
@@ -269,7 +283,10 @@ export function PlanStoreScreen() {
   // mất tiền mà vẫn khóa. Phát hiện 14/10/2026 khi thử sandbox: reviewer@ mua
   // Starter (300 đơn) trong khi shop demo ~1.000 đơn/tháng → "đang tạm khóa".
   const ordersUsed = myPlan?.orders.used ?? 0;
-  const tooSmall = (g: PlanGroup) => g.maxOrdersPerMonth != null && ordersUsed > g.maxOrdersPerMonth;
+
+  // Tìm lại theo mã từ danh sách hiện tại: giá StoreKit đổi / sản phẩm biến mất giữa chừng thì tấm tự đóng.
+  const confirmGroup = confirming ? groups.find((g) => g.planId === confirming.planId) : undefined;
+  const confirmEntry = confirmGroup?.cycles.find((c) => c.productId === confirming?.productId);
 
   return (
     <View className="flex-1 bg-slate-50 dark:bg-slate-950">
@@ -348,106 +365,21 @@ export function PlanStoreScreen() {
           groups.map((g) => {
             const cycle = selectedCycle[g.planId] ?? g.cycles[0].cycle;
             const entry = g.cycles.find((c) => c.cycle === cycle) ?? g.cycles[0];
-            const isCurrent = current?.id === g.planId;
-            const busy = buying === entry.productId;
-            const blocked = tooSmall(g);
-            const disabled = blocked || busy || buying !== null;
             return (
-              <View
+              <PlanCard
                 key={g.planId}
-                className={`mb-4 rounded-2xl bg-white p-4 dark:bg-slate-900 ${
-                  isCurrent ? "border border-emerald-300 dark:border-emerald-500/40" : ""
-                }`}
-                style={{ elevation: 2 }}
-              >
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-base font-bold text-slate-900 dark:text-slate-100">{g.planName}</Text>
-                  {isCurrent ? (
-                    <View className="rounded-full bg-emerald-100 px-2 py-0.5 dark:bg-emerald-500/15">
-                      <Text className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">Đang dùng</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text className="mt-1 text-xs text-slate-500 dark:text-slate-400">{limitLine(g)}</Text>
-                {blocked ? (
-                  <Text className="mt-1.5 text-xs font-medium leading-5 text-red-600 dark:text-red-400">
-                    Tháng này shop đã có {nf.format(ordersUsed)} đơn, gói này tối đa{" "}
-                    {nf.format(g.maxOrdersPerMonth!)} đơn/tháng — chọn gói có hạn mức cao hơn.
-                  </Text>
-                ) : null}
-
-                {/* Kỳ hạn */}
-                <View className="mt-3 flex-row flex-wrap gap-2">
-                  {g.cycles.map((c) => {
-                    const on = c.cycle === cycle;
-                    return (
-                      <Pressable
-                        key={c.productId}
-                        onPress={() => {
-                          hapticTap();
-                          setSelectedCycle((s) => ({ ...s, [g.planId]: c.cycle }));
-                        }}
-                        className={`rounded-full border px-3 py-1.5 ${
-                          on
-                            ? "border-emerald-500 bg-emerald-50 dark:bg-emerald-500/15"
-                            : "border-slate-200 dark:border-slate-700"
-                        }`}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: on }}
-                      >
-                        <Text
-                          className={`text-xs font-medium ${
-                            on ? "text-emerald-700 dark:text-emerald-300" : "text-slate-600 dark:text-slate-300"
-                          }`}
-                        >
-                          {CYCLE_LABEL[c.cycle]}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <View className="mt-3 flex-row items-end justify-between">
-                  <View>
-                    <Text className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">
-                      {entry.product.displayPrice}
-                    </Text>
-                    <Text className="text-[11px] text-slate-400 dark:text-slate-500">
-                      cho {CYCLE_MONTHS[entry.cycle]} tháng
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => void buy(g)}
-                    disabled={disabled}
-                    className={`flex-row items-center gap-2 rounded-xl px-4 py-2.5 ${
-                      blocked
-                        ? "bg-slate-200 dark:bg-slate-700"
-                        : busy || buying !== null
-                          ? "bg-emerald-300"
-                          : "bg-emerald-600 active:bg-emerald-700"
-                    }`}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled }}
-                  >
-                    {busy ? (
-                      <ActivityIndicator color="#fff" />
-                    ) : (
-                      <Ionicons
-                        name={blocked ? "lock-closed-outline" : "logo-apple"}
-                        size={16}
-                        color={blocked ? "#64748b" : "#fff"}
-                      />
-                    )}
-                    <Text
-                      className={`text-sm font-semibold ${
-                        blocked ? "text-slate-500 dark:text-slate-300" : "text-white"
-                      }`}
-                    >
-                      {blocked ? "Vượt hạn mức" : isCurrent ? "Gia hạn" : "Mua gói"}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
+                group={g}
+                entry={entry}
+                isCurrent={current?.id === g.planId}
+                busy={buying === entry.productId}
+                anyBusy={buying !== null}
+                ordersUsed={ordersUsed}
+                onSelectCycle={(c) => {
+                  hapticTap();
+                  setSelectedCycle((s) => ({ ...s, [g.planId]: c }));
+                }}
+                onBuy={() => startBuy(g)}
+              />
             );
           })
         )}
@@ -481,6 +413,17 @@ export function PlanStoreScreen() {
           </View>
         ) : null}
       </ScrollView>
+      {confirmGroup && confirmEntry?.split ? (
+        <PlanConfirmSheet
+          planName={confirmGroup.planName}
+          entry={{ ...confirmEntry, split: confirmEntry.split }}
+          onClose={() => setConfirming(null)}
+          onPay={() => {
+            hapticTap();
+            void purchase(confirmEntry);
+          }}
+        />
+      ) : null}
     </View>
   );
 }

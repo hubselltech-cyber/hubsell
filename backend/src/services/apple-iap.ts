@@ -29,7 +29,7 @@ import { prisma } from "../lib/prisma";
 import { mailHq } from "./hq-mail";
 import { notify } from "./notifications";
 import { CYCLE_LABEL, planPriceFor, recordPackagePayment } from "./subscription-service";
-import { appleProductId, parseAppleProductId } from "../integrations/apple-iap/products";
+import { appleProductId, buildAppleCatalog, parseAppleProductId } from "../integrations/apple-iap/products";
 import {
   type AppleEnv,
   verifyAppleNotification,
@@ -52,7 +52,11 @@ export interface AppleCatalogItem {
   planName: string;
   tier: number;
   cycle: "MONTHLY" | "QUARTERLY" | "SEMIANNUAL" | "YEARLY";
-  /** Giá web (VND) — app KHÔNG hiển thị, chỉ để đối chiếu/log; giá bán là của StoreKit. */
+  /**
+   * Giá web (VND) của (gói, kỳ). Từ bản iOS tách dòng phí (02/12/2026, docs
+   * APPLE-IAP mục 7) app HIỆN số này làm "giá gói"; tổng thanh toán vẫn là giá
+   * StoreKit, phần chênh = "Phí dịch vụ App Store". ĐỪNG bỏ / đổi nghĩa trường này.
+   */
   webPrice: number;
   maxOrdersPerMonth: number | null;
   maxChannels: number | null;
@@ -106,27 +110,20 @@ export async function appleCatalogFor(ownerId: string): Promise<{
     token = again.appleAppAccountToken ?? token;
   }
 
-  const items: AppleCatalogItem[] = [];
-  for (const p of plans) {
-    for (const cycle of ["MONTHLY", "QUARTERLY", "SEMIANNUAL", "YEARLY"] as const) {
-      const webPrice = planPriceFor(p, cycle);
-      if (!(webPrice > 0)) continue;
-      const productId = appleProductId(p.code, cycle);
-      if (!productId) continue;
-      items.push({
-        productId,
-        planId: p.id,
-        planCode: p.code,
-        planName: p.name,
-        tier: p.tier,
-        cycle,
-        webPrice,
-        maxOrdersPerMonth: p.maxOrdersPerMonth,
-        maxChannels: p.maxChannels,
-        maxStaff: p.maxStaff,
-      });
-    }
-  }
+  const items: AppleCatalogItem[] = buildAppleCatalog(plans, planPriceFor).map(
+    ({ plan: p, cycle, productId, webPrice }) => ({
+      productId,
+      planId: p.id,
+      planCode: p.code,
+      planName: p.name,
+      tier: p.tier,
+      cycle,
+      webPrice,
+      maxOrdersPerMonth: p.maxOrdersPerMonth,
+      maxChannels: p.maxChannels,
+      maxStaff: p.maxStaff,
+    })
+  );
   return { appAccountToken: token, items };
 }
 

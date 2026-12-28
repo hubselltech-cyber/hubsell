@@ -34,6 +34,41 @@ export function appleProductId(planCode: string, cycle: BillingCycle): string | 
   return `${APPLE_PRODUCT_PREFIX}${planCode.toLowerCase()}.${CYCLE_SUFFIX[cycle]}`;
 }
 
+export const APPLE_CYCLES = ["MONTHLY", "QUARTERLY", "SEMIANNUAL", "YEARLY"] as const;
+
+export interface AppleCatalogEntry<P> {
+  plan: P;
+  cycle: BillingCycle;
+  productId: string;
+  /** Giá web (VND) của đúng (gói, kỳ) — cùng nguồn với bảng giá web (ServicePlan.price*). */
+  webPrice: number;
+}
+
+/**
+ * Danh mục (gói, kỳ) bán được trên App Store kèm GIÁ WEB từng kỳ. Hàm thuần để
+ * test: kỳ giá 0 / không phải số và gói không có mã sản phẩm thì bỏ.
+ *
+ * Giá web là một phần HỢP ĐỒNG với app iOS (02/12/2026, docs APPLE-IAP mục 7):
+ * app tách tổng StoreKit thành "giá gói" (= webPrice) + "Phí dịch vụ App Store"
+ * (= giá StoreKit − webPrice). Thiếu / sai webPrice thì app tự về cách hiện cũ.
+ */
+export function buildAppleCatalog<P extends { code: string }>(
+  plans: P[],
+  priceFor: (plan: P, cycle: BillingCycle) => number
+): AppleCatalogEntry<P>[] {
+  const out: AppleCatalogEntry<P>[] = [];
+  for (const plan of plans) {
+    for (const cycle of APPLE_CYCLES) {
+      const webPrice = priceFor(plan, cycle);
+      if (!Number.isFinite(webPrice) || !(webPrice > 0)) continue;
+      const productId = appleProductId(plan.code, cycle);
+      if (!productId) continue;
+      out.push({ plan, cycle, productId, webPrice });
+    }
+  }
+  return out;
+}
+
 export interface ParsedAppleProduct {
   /** Mã gói viết THƯỜNG (so với ServicePlan.code bằng mode insensitive). */
   planCodeLower: string;
