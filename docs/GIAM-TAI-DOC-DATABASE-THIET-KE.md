@@ -1,6 +1,6 @@
 # Giảm tải đọc database — thiết kế tổng thể
 
-> 28/12/2026 15:39 viết thiết kế; ~15:45 anh chốt "làm hết từ tầng A tới D, không cần hỏi, làm xong cứ push". **Hiện trạng (16:56 28/12): L0 + L1 + L3 + L2 đã làm ở máy, CHƯA lên production (lịch đẩy 23:05 đêm 28/12). Sau khi đẩy hành vi với khách chưa đổi: chỉ mục do worker dựng 03:00–04:29, nhóm đơn ghim còn ở đường cũ cho tới khi bật công tắc. Trình tự các bước còn lại: mục 14. Nhật ký từng lát: mục 13.**
+> 28/12/2026 15:39 viết thiết kế; ~15:45 anh chốt "làm hết từ tầng A tới D, không cần hỏi, làm xong cứ push". **Hiện trạng (16:56 28/12): L0 + L1 + L3 + L2 đã làm ở máy, CHƯA lên production (lịch đẩy 23:05 đêm 28/12). Chỉ mục do worker dựng 03:00–04:29. Công tắc nhóm đơn ghim ĐÃ đặt `shadow` lúc 17:52 28/12 theo lời anh ("Bật luôn đi em"); nó tự có hiệu lực khi bản mới lên và chỉ mục hợp lệ, khách vẫn nhận kết quả của đường cũ. Trình tự các bước còn lại: mục 14. Nhật ký từng lát: mục 13.**
 > Bối cảnh và số đo: `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.17 (cú nghẽn 15:05 ngày 28/12) và 10.18 (gốc quá tải).
 > Thiết kế này là phần "đường đọc của khách" mà mô hình lớn (29/09) chưa phủ. Nó đi cùng, không thay, `CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md`.
 
@@ -340,7 +340,7 @@ Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật
 | 1. Đẩy | 23:05 28/12 | `git push origin master` (các commit "Giam tai doc database" + "Ghi chep") | `/health` báo bản mới ở web; log worker có `[Chỉ mục] BẬT`; hai migration `xong`; `notifications` có `autovacuum_vacuum_scale_factor=0.05` | lịch tự động `hubsell-giam-tai-doc-day-28-12-23h05` (đã đặt; chạy ở chế độ quyền mặc định nên có thể dừng chờ anh bấm cho phép) |
 | 2. Dựng chỉ mục | 03:00–04:29, mỗi 20 phút một cái | không ai làm gì | log worker `[Chỉ mục] ĐÃ DỰNG "…": N giây, M MB`; `pg_index.indisvalid` | worker tự làm |
 | 3. Kiểm chỉ mục + kế hoạch câu lệnh | sau bước 2, trước 07:30 nếu muốn `explain analyze` | hai câu SQL dưới | câu A có `Index Only Scan using "Order_list_cells_idx"`, không có `Seq Scan` / `Bitmap Heap Scan` trên `"Order"` | em, trong phiên |
-| 4. Bật chạy bóng | ngay sau bước 3 đạt | công tắc `ORDER_LIST_PINNED_MODE` = `shadow` | log web: `[Đơn ghim] chỉ mục … ĐÃ CÓ`, rồi `[Đơn ghim bóng] 10 phút: N lượt so · KHỚP a · LỆCH b · lỗi c` | em, trong phiên |
+| 4. Bật chạy bóng | **ĐÃ ĐẶT 17:52:25 28/12** (anh: "Bật luôn đi em") | công tắc `ORDER_LIST_PINNED_MODE` = `shadow`. Bản đang chạy lúc đặt (`efbccb20`) chưa biết công tắc này nên bỏ qua; sau khi bản mới lên, mã hỏi `pg_index` mỗi phút và tự bắt đầu chạy bóng khi chỉ mục hợp lệ (khoảng 03:15) | log web: `[Đơn ghim] chỉ mục … ĐÃ CÓ`, rồi `[Đơn ghim bóng] 10 phút: N lượt so · KHỚP a · LỆCH b · lỗi c` | đã làm |
 | 5. Chuyển đường mới | sau ít nhất một ngày bán có chạy bóng, giờ vắng | công tắc = `sql` | 10 phút sau: `/health` đều 200; log web không có lỗi mới ở `GET /api/orders` | em, trong phiên |
 | 6. Đo trước / sau | ngày kế | `db_statement_samples` hai ngày, theo nhóm câu | bảng ở mục 9 | em |
 
