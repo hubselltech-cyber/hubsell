@@ -429,6 +429,8 @@ Có dấu hiệu nào vượt ngưỡng: ghi đúng con số, báo anh NGAY ở 
 |---|---|---|---|---|---|---|---|---|---|---|
 | 01:11 27/12 (em, lúc bật) | 27/12, 5 phút đầu chạy bóng, một máy | 625 | 1 | 0 | 0 | 94 | 12 / 4 / 2 | 2 / 0 / 0 | 24 | giờ đêm; 13 % lượt nặng chạm trần 2 |
 | 13:35 27/12 (lịch tự động) | 27/12, 00h → 13:35 (cổng đếm từ 01:06) | 121.376 | 566 (11h: 140) | 0 | 0 | 10.149 | 2.387 / 1.542 / 890 | 1.772 / 1.144 / 951 | 17 | Chủ nhật, tải thấp hơn ngày thường. `/health` 10 lượt đều 200, chậm nhất 0,33 giây; tổng 23 / 90 kết nối; chờ 0, từ chối 0; không dấu hiệu nào vượt ngưỡng 13.3. ⚠️ Các cột của cổng bị ĐẾM DƯ, xem ghi chú dưới bảng |
+| 15:15 28/12 (lịch tự động) | 27/12, cả ngày (24 giờ) | 247.247 | 1.463 (168) | **254** | **253** | 23.195 | 6.124 / 4.043 / 2.409 | 6.893 / 5.426 / 4.931 | – | ⚠️ Lỗi dồn sau 19h, xem ghi chú 28/12. Số cổng của ngày này BẨN từ 12:53 đến 16:57, không dùng cả ngày để chọn trần |
+| 15:15 28/12 (lịch tự động) | 28/12, 00h → 15:15 | 172.925 | 1.669 (499) | 41 | 0 | 14.109 | 3.452 / 2.214 / 1.287 | 1.831 / 786 / 363 | 17 | Ngày thường đầu tiên. `/health` 10 lượt đều 200, chậm nhất 0,32 giây; tổng 23 / 90 kết nối; chờ 0, từ chối 0; không vượt ngưỡng 13.3 |
 
 **⚠️ Ghi chú lượt 13:35 27/12 — số chạy bóng bị đếm dư, CHƯA dùng để chọn trần được:**
 
@@ -441,6 +443,14 @@ Có dấu hiệu nào vượt ngưỡng: ghi đúng con số, báo anh NGAY ở 
 - **Bộ test đầy đủ (chạy hai lượt, 13:47 và 13:59):** 4.645 đạt, 10 trượt ở 7 tệp. 8 ca là 8 ca đỏ sẵn ở 5 tệp cũ (`ads-rows-ledger-db`, `channel-delete-db`, `order-ledger-db`, `plan-overage`, `realized-pnl-ledger-db`). Hai ca đỏ thêm KHÔNG do bản sửa này (trả tệp cổng về bản cũ vẫn đỏ y như vậy): `label-template-http-db` (ô `itemSku` thừa trong mẫu vận đơn) và `pos-shift-db` (danh sách ca Bán tại quầy); lượt đầu còn một ca `reviewer-demo-topup` trượt, lượt sau đạt. Chưa tra hai ca đó, thuộc việc khác.
 - **ĐÃ LÊN production 16:57 27/12 (ghi 17:04 27/12/2026):** anh cho đẩy cả `master` lúc 16:55 (không chờ 23:00), bản sửa này (`322378c7`) lên cùng lượt, `/health` báo `92e66116` lúc 16:57:44. Lịch 23:05 đã tắt, nhánh `day/chan-lay-sua-dem-du` đã xóa. **Số của cổng chạy bóng tính sạch từ lần khởi động lại 16:57 27/12.** Chi tiết lượt đẩy: `docs/NHIEU-SAN-PHAM-CHAN-LAY-THIET-KE.md` mục 26.
 - Lịch soi 13:30 các ngày 28–30/12: ngày nào dòng `[Cổng bóng]` có "đỉnh cả máy" không tụt về dưới 10 thì bỏ số cổng của ngày đó. Lượt 31/12 chỉ đề xuất trần từ các ngày sạch.
+
+**Ghi chú lượt 15:15 28/12 (lịch 13:30 chạy trễ, 15:14 mới bắt đầu):**
+
+- **27/12 có 254 lỗi hết kết nối, 253 webhook bị trả lại, đều SAU 19h.** Lượt 13:35 còn 0 cả hai, câu B cho 0 ở mọi giờ tới hết 18h. Chưa biết giờ nào trong khoảng 19–23h và chưa biết nguyên nhân: công cụ cắt kết quả câu B ở 1.000 ký tự (mất từ 19h 27/12 trở đi), luật của lịch không cho chạy lại. Trong khoảng đó production có lượt đẩy Hubsell Packing lát 2 (LIVE 21:50) và một lượt lên máy chủ nữa quanh 22:08; mới chỉ là trùng khoảng giờ, chưa đối chiếu log.
+- Hai số này cao hơn mức 100 / 20 của mục 13.3 nếu áp cho cả ngày 27/12 (ngưỡng đặt cho "hôm nay tới lúc soi"). Tới 15:15 28/12 không còn webhook nào bị trả lại.
+- **28/12 đã có 41 lỗi hết kết nối, không lỗi nào là webhook bị trả lại**, tức đã quá đích dưới 20 của ngày. Chưa biết rơi vào giờ và đường nào. Giờ chậm nhất có 499 request chậm; cũng chưa biết là giờ nào vì câu B bị cắt.
+- Tỷ lệ trên lượt nặng 28/12: cùng shop ≥ 2 / 3 / 4 = 24,5 % / 15,7 % / 9,1 %; cả máy ≥ 4 / 6 / 8 = 13,0 % / 5,6 % / 2,6 %. Chưa kiểm dòng `[Cổng bóng]` trong log để xác nhận ngày sạch.
+- Lượt sau: đọc câu B từng đoạn dưới 1.000 ký tự (`.slice(0, 900)`, `.slice(900, 1800)`…) TRƯỚC khi đặt câu C vào ô, vì câu C thay mất kết quả cũ.
 
 ### 13.5. Lượt tổng kết 31/12
 
