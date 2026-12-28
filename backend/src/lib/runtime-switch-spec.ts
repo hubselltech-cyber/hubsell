@@ -85,6 +85,16 @@ export const SWITCH_SPECS: Record<RuntimeSwitchKey, SwitchSpec> = {
     kind: "url",
     emptyLabel: "Dùng chung địa chỉ với Hubsell",
   },
+  ORDER_LIST_PINNED_MODE: {
+    label: "Đơn ghim của màn Đơn hàng: đường đọc",
+    help: "Cách máy chủ lấy nhóm đơn ghim đầu bảng (xin hủy, hỏa tốc). Khách không thấy khác gì; đường mới đọc ít database hơn. Chạy bóng = vẫn trả theo đường cũ, so thêm đường mới ở một phần lượt. Chỉ có hiệu lực khi chỉ mục Order_list_cells_idx đã dựng xong; chưa có thì vẫn chạy đường cũ.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Đường cũ" },
+      { value: "shadow", label: "Chạy bóng (so hai đường)" },
+      { value: "sql", label: "Đường mới" },
+    ],
+  },
   HUBSELL_EXPIRED_KEEPS_PACKING: {
     label: "Hubsell hết hạn thì còn dùng Packing",
     help: "Mặc định bật: tài khoản Hubsell hết hạn vẫn quay và xem video bằng số giờ còn lại; giao diện và màn khóa tính năng nâng cao không đổi. Tắt là về luật cũ: hết hạn thì khóa cả quay video.",

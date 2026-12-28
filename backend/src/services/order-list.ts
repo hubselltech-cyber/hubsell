@@ -23,6 +23,7 @@
 import { Carrier, Prisma, ReturnStatus, ShippingStatus } from "@prisma/client";
 import type { ChannelScope } from "../lib/channel-filter";
 import { prisma } from "../lib/prisma";
+import { readSwitch } from "../lib/runtime-switches";
 import { orderIdsByReturnCode } from "./order-return-codes";
 import { EXPRESS_KEYWORDS, expressShippingWhere, notExpressShippingWhere } from "./shipping";
 
@@ -398,16 +399,108 @@ async function restOrderIdsBySku(scope: ChannelScope, f: OrderListFilters, s: nu
   return orderIdsBySku(scope, f, s, t, "rest");
 }
 
+/**
+ * Hai trạng thái ghim viết THẲNG vào câu lệnh (hằng của enum, không phải chữ người dùng gõ). Qua tham số thì kế
+ * hoạch chung của Postgres không biết câu chỉ hỏi tập "đơn còn trong tay shop" (0,8 % bảng đơn, đo 28/12/2026).
+ */
+const PINNED_STATUS_LITERALS = Prisma.raw(PINNED_STATUSES.map((s) => `'${s}'`).join(", "));
+
 /** Bản SQL của điều kiện riêng nhóm GHIM trong pinnedOrderWhere(). */
 function pinnedOrderSql(alias = "o"): Prisma.Sql {
   const o = Prisma.raw(alias);
   return Prisma.sql`(
     ${o}."cancelRequestedAt" IS NOT NULL
     OR (
-      ${o}."shippingStatus" IN (${Prisma.join(PINNED_STATUSES.map((s) => Prisma.sql`${s}::"ShippingStatus"`))})
+      ${o}."shippingStatus" IN (${PINNED_STATUS_LITERALS})
       AND ${expressSql(o)}
     )
   )`;
+}
+
+// ============================================================
+// NHÓM GHIM ĐI THEO VIỆC ĐANG MỞ (28/12/2026, lát L1 của docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md)
+//
+// Đường Prisma cũ gửi `cancelRequestedAt IS NOT NULL OR (trạng thái IN ($1, $2) AND tên hãng ILIKE …)`. Với một
+// chữ OR như vậy Postgres không dùng được chỉ mục nào cho riêng từng vế, nên đi HẾT đơn của shop rồi mới lọc —
+// đo production 28/12: 7,9 giây và 94 MB đọc đĩa mỗi lượt, chạy hai lần mỗi lần mở màn (đếm + lấy trang).
+//
+// Cách mới: hai nhánh RỜI NHAU, mỗi nhánh hỏi đúng một tập nhỏ có chỉ mục riêng:
+//   A. đơn khách đang xin hủy            → "Order_cancel_request_pending_idx"
+//   B. đơn Chờ xử lý / Đã xử lý hỏa tốc  → đầu chỉ mục "Order_list_cells_idx" (gian, trạng thái)
+// Nhánh B loại đơn xin hủy để không đếm đôi. Mọi dòng của A đứng trước mọi dòng của B theo đúng thứ tự cũ (đơn
+// xin hủy luôn có "cancelRequestedAt", xếp NULLS LAST), nên gộp hai nhánh rồi xếp bằng cùng ORDER BY là đủ.
+// Test db so số đếm và từng id với đường Prisma trên mọi bộ lọc (order-list-db.test.ts).
+// ============================================================
+
+/** Cột cần để xếp trang nhóm ghim. */
+const PINNED_SORT_COLS = Prisma.sql`o."id", o."createdAt", o."cancelRequestDueAt", o."cancelRequestedAt"`;
+
+/** Các nhánh của nhóm ghim với bộ lọc `f`. Nhánh B bỏ hẳn khi bộ lọc đã loại nó (tab ngoài hai trạng thái ghim, lọc "xin hủy"). */
+function pinnedBranchesSql(scope: ChannelScope, f: OrderListFilters, cols: Prisma.Sql): Prisma.Sql[] {
+  const filter = orderListFilterSql(f, "o", { inlineStatus: true });
+  const base = Prisma.sql`SELECT ${cols} FROM "Order" o WHERE o."channelId" IN (${scopeChannelsSql(scope)}) AND ${filter}`;
+  const branches = [Prisma.sql`${base} AND o."cancelRequestedAt" IS NOT NULL`];
+  const expressPossible = !f.cancelRequested && (!f.shippingStatus || (PINNED_STATUSES as ShippingStatus[]).includes(f.shippingStatus));
+  if (expressPossible) {
+    branches.push(Prisma.sql`${base}
+      AND o."cancelRequestedAt" IS NULL
+      AND o."shippingStatus" IN (${PINNED_STATUS_LITERALS})
+      AND ${expressSql(Prisma.raw("o"))}`);
+  }
+  return branches;
+}
+
+/** Câu đếm nhóm ghim — tách hàm để scripts/plan-fence.ts đo đúng câu của mã thật. */
+export function pinnedOrderCountSql(scope: ChannelScope, f: OrderListFilters): Prisma.Sql {
+  const parts = pinnedBranchesSql(scope, f, Prisma.sql`1`).map((b) => Prisma.sql`(SELECT count(*) FROM (${b}) b)`);
+  return Prisma.sql`SELECT (${Prisma.join(parts, " + ")})::int AS "n"`;
+}
+
+/** Số đơn ghim khớp bộ lọc — cùng tập với `prisma.order.count({ where: pinnedOrderWhere(...) })`. */
+export async function pinnedOrderCount(scope: ChannelScope, f: OrderListFilters): Promise<number> {
+  const rows = await prisma.$queryRaw<{ n: number }[]>(pinnedOrderCountSql(scope, f));
+  return Number(rows[0]?.n ?? 0);
+}
+
+/** Câu lấy id một trang nhóm ghim (đơn xin hủy trước theo hạn trả lời, rồi hỏa tốc theo thời gian). */
+export function pinnedOrderIdsSql(scope: ChannelScope, f: OrderListFilters, s: number, t: number, oldestFirst: boolean): Prisma.Sql {
+  const dir = Prisma.raw(oldestFirst ? "ASC" : "DESC");
+  return Prisma.sql`
+    SELECT u."id"
+    FROM (${Prisma.join(pinnedBranchesSql(scope, f, PINNED_SORT_COLS), " UNION ALL ")}) u
+    ORDER BY u."cancelRequestDueAt" ASC NULLS LAST, u."cancelRequestedAt" ASC NULLS LAST, u."createdAt" ${dir}, u."id" ${dir}
+    OFFSET ${s}::int
+    LIMIT ${t}::int
+  `;
+}
+
+/**
+ * Id một trang nhóm ghim khi bảng xếp theo thời gian ("mới nhất" / "cũ nhất") — cùng thứ tự với đường Prisma cũ.
+ * Bảng xếp "theo SKU" đi pinnedOrderIdsBySku.
+ */
+export async function pinnedOrderIdsPage(
+  scope: ChannelScope,
+  f: OrderListFilters,
+  skip: number,
+  take: number,
+  sort: OrderListSort = "newest"
+): Promise<string[]> {
+  const s = Math.max(0, Math.floor(skip));
+  const t = Math.max(0, Math.floor(take));
+  if (t === 0) return [];
+  const rows = await prisma.$queryRaw<{ id: string }[]>(pinnedOrderIdsSql(scope, f, s, t, sort === "oldest"));
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Nhóm ghim của màn Đơn hàng đi đường nào — công tắc ORDER_LIST_PINNED_MODE (đổi được lúc đang chạy):
+ *   (trống) / legacy = đường Prisma cũ · shadow = vẫn trả theo đường cũ, chạy thêm đường mới ở một phần lượt để so
+ *   (services/order-list-shadow.ts) · sql = đường mới.
+ */
+export type PinnedMode = "legacy" | "shadow" | "sql";
+export function orderListPinnedMode(env: NodeJS.ProcessEnv = process.env): PinnedMode {
+  const v = readSwitch("ORDER_LIST_PINNED_MODE", env).trim().toLowerCase();
+  return v === "sql" || v === "shadow" ? v : "legacy";
 }
 
 /**

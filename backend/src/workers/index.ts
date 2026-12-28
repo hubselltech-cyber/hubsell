@@ -40,6 +40,7 @@ import { startReviewerDemoTopupWorker } from "./reviewer-demo-topup";
 import { startMisaWebhookWorker } from "../integrations/invoice/misa-webhook-queue";
 import { startHealthWatchWorker } from "./health-watch";
 import { startDbStatementWatchWorker } from "./db-statement-watch";
+import { startOnlineIndexWorker } from "./online-index";
 import { startProductCatalogSyncWorker } from "./product-catalog-sync";
 import { startOrderLedgerWorker } from "./order-ledger";
 import { startStockPushScheduler } from "./stock-queue";
@@ -150,6 +151,8 @@ export function startAllWorkers(): void {
   startHealthWatchWorker();
   // Thước đo câu lệnh: chụp chênh pg_stat_statements mỗi giờ cho thẻ HQ "Câu lệnh đọc đĩa nhiều nhất".
   startDbStatementWatchWorker();
+  // Dựng chỉ mục còn thiếu trên bảng lớn vào khung giờ vắng (28/12/2026, services/online-index.ts).
+  startOnlineIndexWorker();
   // Danh mục sản phẩm: gian vừa nối kéo ngay, làm mới mỗi đêm (anh Trung 28/09).
   startProductCatalogSyncWorker();
   // Sổ cái đơn (giai đoạn 1 kiến trúc quy mô): tính lại dòng trigger đánh dấu,

@@ -22,13 +22,16 @@ import {
   orderListWhere,
   parseOrderListFilters,
   parseOrderListSort,
+  pinnedOrderCount,
   pinnedOrderIdsBySku,
+  pinnedOrderIdsPage,
   pinnedOrderWhere,
   restOrderIdsPage,
   resolveReturnCodeSearch,
   restOrderWhere,
 } from "../services/order-list";
 import { orderListCounts } from "../services/order-list-counts";
+import { type PinnedShadowInput, effectivePinnedMode, shadowComparePinned, shouldShadowPinned } from "../services/order-list-shadow";
 import { exactLookupWheres, lookupChannelIds, looseLookupIds, returnCodeLookupIds } from "../services/order-lookup";
 import { getLabelStore, loadSavedLabel, LABEL_ARCHIVE_DAYS } from "../services/label-archive";
 import { applySavedLabelTemplate, buildPrintFile } from "../services/label-print";
@@ -180,15 +183,23 @@ router.get("/", async (req: AuthRequest, res, next) => {
       const byId = new Map(rows.map((r) => [r.id, r]));
       return ids.flatMap((id) => byId.get(id) ?? []);
     };
+    // NHÓM GHIM đi đường nào (28/12/2026, lát L1 của docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md): đường Prisma cũ đi hết đơn
+    // của shop cho cả câu đếm lẫn câu lấy trang; đường mới (hai nhánh theo chỉ mục) chỉ đọc đơn xin hủy + đơn còn
+    // trong tay shop. Công tắc ORDER_LIST_PINNED_MODE, mặc định đường cũ; đường mới chỉ chạy khi chỉ mục của nó đã có.
+    const pinnedMode = effectivePinnedMode();
+    const pinnedBySql = pinnedMode === "sql";
+    const shadow: { input: PinnedShadowInput | null } = { input: null };
     const fetchPage = async () => {
-      const pinnedTotal = await prisma.order.count({ where: pinnedWhere });
+      const pinnedTotal = pinnedBySql ? await pinnedOrderCount(scope, filters) : await prisma.order.count({ where: pinnedWhere });
       const pinned =
         offset >= pinnedTotal
           ? []
           : sort === "sku"
             ? // Theo SKU: khối ghim cũng gom theo SKU (đơn xin hủy vẫn trên cùng) — services/order-list.ts.
               await loadInOrder(await pinnedOrderIdsBySku(scope, filters, offset, pageSize))
-            : await prisma.order.findMany({
+            : pinnedBySql
+              ? await loadInOrder(await pinnedOrderIdsPage(scope, filters, offset, pageSize, sort))
+              : await prisma.order.findMany({
                 where: pinnedWhere,
                 // Đơn xin hủy lên trước (hạn gần nhất trước), rồi hỏa tốc theo thời gian — chiều thời
                 // gian đi theo ô Sắp xếp để khối ghim không ngược với phần còn lại của bảng.
@@ -202,6 +213,9 @@ router.get("/", async (req: AuthRequest, res, next) => {
                 take: pageSize,
                 include: listInclude,
               });
+      if (pinnedMode === "shadow" && sort !== "sku" && shouldShadowPinned()) {
+        shadow.input = { scope, filters, offset, pageSize, sort, legacyTotal: pinnedTotal, legacyIds: pinned.map((o) => o.id) };
+      }
       const remain = pageSize - pinned.length;
       const restSkip = Math.max(0, offset - pinnedTotal);
       // ĐƠN THƯỜNG — lấy id theo TỪNG GIAN rồi mới nạp chi tiết (25/11/2026, services/order-list.ts):
@@ -246,6 +260,8 @@ router.get("/", async (req: AuthRequest, res, next) => {
       counts,
       carrierCounts,
     });
+    // Chạy bóng SAU khi đã trả lời khách; hàm tự nuốt lỗi.
+    if (shadow.input) void shadowComparePinned(shadow.input);
   } catch (err) {
     next(err);
   }

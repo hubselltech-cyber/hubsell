@@ -23,6 +23,7 @@ export const RUNTIME_SWITCH_KEYS = {
   PACK_VIDEO_GATE: "Ai được dùng Video đóng hàng: all (mặc định) · pilot · off",
   PACKING_SIGNUP_PER_DAY: "Trần số tài khoản Hubsell Packing tạo mới mỗi ngày: (trống) không trần · 0 = đóng đăng ký",
   PACKING_PUBLIC_API_URL: "Địa chỉ API riêng của Hubsell Packing báo cho máy khách (https, tên miền hubsell.vn): (trống) dùng chung địa chỉ với Hubsell",
+  ORDER_LIST_PINNED_MODE: "Nhóm đơn ghim của màn Đơn hàng: (trống) / legacy = đường Prisma cũ · shadow = so đường mới ở một phần lượt · sql = đường mới (docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md lát L1)",
   HUBSELL_EXPIRED_KEEPS_PACKING: "Gói Hubsell hết hạn thì VẪN quay video bằng số giờ còn lại (giao diện không đổi): (trống) bật, mặc định từ lát 2 · 0 = khóa cả quay video như cũ",
 } as const;
 

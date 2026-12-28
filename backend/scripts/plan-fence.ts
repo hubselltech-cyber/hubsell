@@ -38,7 +38,8 @@ import { prisma } from "../src/lib/prisma";
 import { stockoutGateSql, stockoutSql } from "../src/services/ops-alerts";
 import { ledgerFreshnessSql, ledgerScopeSql } from "../src/services/order-ledger";
 import { LEDGER_FORMULA_VERSION } from "../src/lib/order-ledger";
-import { parseOrderListFilters, restOrderNewestSql, scopeChannelsSql } from "../src/services/order-list";
+import { parseOrderListFilters, pinnedOrderCountSql, pinnedOrderIdsSql, restOrderNewestSql, scopeChannelsSql } from "../src/services/order-list";
+import { EXPRESS_KEYWORDS } from "../src/services/shipping";
 import { orderCountCellsSql } from "../src/services/order-list-counts";
 import { returnCodeOrdersSql } from "../src/services/order-return-codes";
 import { claimedOrderIdsSql } from "../src/services/fulfillment/handover-sheet-claim";
@@ -70,6 +71,10 @@ const OOS_SELLING = "pf-own-oos"; // 5.000 sản phẩm kho (2.700 hết) đều
 const BACKGROUND = "pf-own-200"; // một trong 250 chủ shop nền: 1.200 đơn, 1.000 dòng sàn chưa nối, không kho
 const BACKGROUND_WH = "pf-own-17"; // chủ shop nền CÓ kho: 300 sản phẩm kho đều còn hàng, chưa nối gian
 const COST_SHOP = "pf-own-cost"; // shop đang nhập giá vốn: 60.000 đơn / 90.000 dòng còn 0, 2.000 mã sàn (500 mã nối kho)
+// Shop NẰM XEN (28/12/2026, lát L0 của docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md): 30.000 đơn rải đều giữa 420.000 đơn của
+// 300 shop khác (6,7 % khối, như shop lớn trên production), dòng rộng như thật, 3,5 % đơn mới còn đang mở.
+const MIX_SHOP = "pf-own-mix";
+const MIX_ROWS = 450_000;
 
 type PlanNode = {
   "Node Type": string;
@@ -201,6 +206,49 @@ async function build(): Promise<void> {
     FROM generate_series(1, 300) n, generate_series(1, 1000) g`);
   await ddl(`UPDATE ${SCHEMA}.order_ledger SET "formulaVersion" = ${LEDGER_FORMULA_VERSION}, "dirtyAt" = NULL`);
 
+  // ── Khối NẰM XEN (lát L0). Các shop giả ở trên chèn lần lượt từng shop nên đơn của một shop nằm liền nhau trong
+  // bảng — đẹp hơn production rất nhiều: ở production đơn của mọi shop về xen kẽ theo thời gian, đọc hết đơn của một
+  // shop lớn là chạm gần hết số trang của cả bảng (đo 28/12/2026). Khối này tái hiện đúng điều đó: mỗi dòng thuộc một
+  // shop khác dòng kế bên, cột rộng như đơn thật, trạng thái / hãng / tên hãng phân bố như `pg_stats` production.
+  await ddl(`
+    INSERT INTO ${SCHEMA}."Channel" (id, "userId", "channelName", "shopName", "externalShopId", status)
+    SELECT 'pf-ch-mixbg-' || n, 'pf-own-mixbg-' || n, 'SHOPEE'::public."ChannelName", 'Gian xen ' || n, 'pf-mixbg-' || n, 'ACTIVE' FROM generate_series(1, 300) n
+    UNION ALL SELECT 'pf-ch-mix' || n, '${MIX_SHOP}', (CASE WHEN n = 3 THEN 'SHOPEE' ELSE 'TIKTOK' END)::public."ChannelName", 'Gian nam xen ' || n, 'pf-mix' || n, 'ACTIVE' FROM generate_series(1, 3) n`);
+  await ddl(`
+    INSERT INTO ${SCHEMA}."Order" (id, "channelId", "orderCode", "customerName", "createdAt", "shippingStatus", carrier, "shippingCarrierName",
+                                   "labelPrintedAt", "packingDoneAt", "itemCount", "returnStatus", "isPreOrder", "cancelRequestedAt", "buyerNote", "totalAmount")
+    SELECT 'pf-o-mix-' || g,
+           CASE WHEN g % 15 = 0 THEN 'pf-ch-mix' || (1 + (g / 15) % 3) ELSE 'pf-ch-mixbg-' || (1 + (g::bigint * 7919) % 300) END,
+           'PFMIX' || g, 'Khach ' || g,
+           (now() AT TIME ZONE 'UTC') - (${MIX_ROWS} - g) * INTERVAL '30 seconds',
+           st.s::public."ShippingStatus",
+           cr.c::public."Carrier",
+           CASE WHEN h.h5 < 17 THEN NULL
+                WHEN h.h5 < 32 THEN (ARRAY['SPX Instant','Hỏa Tốc','GrabExpress','Siêu Tốc - 4 Giờ'])[1 + h.h6 % 4]
+                ELSE (ARRAY['J&T Express','Standard shipping','Vận chuyển tiêu chuẩn','SPX Express','Nhanh','Giao Hàng Nhanh','BEST Express','Viettel Post','Ninja Van','Tiết kiệm','Hàng Cồng Kềnh','Standard Delivery','Next-day delivery','Trong Ngày','J&T','Express','VNPost Nhanh','GHTK'])[1 + h.h6 % 18] END,
+           CASE WHEN (st.s = 'PROCESSED' AND h.h3 < 600) OR (st.s IN ('DELIVERED','SHIPPING') AND h.h3 < 25) THEN now() - (${MIX_ROWS} - g) * INTERVAL '29 seconds' END,
+           CASE WHEN (st.s = 'PROCESSED' AND h.h3 < 150) OR (st.s IN ('DELIVERED','SHIPPING') AND h.h3 < 4) THEN now() - (${MIX_ROWS} - g) * INTERVAL '28 seconds' END,
+           CASE WHEN h.h4 < 700 THEN 1 WHEN h.h4 < 900 THEN 2 WHEN h.h4 < 990 THEN 3 ELSE 0 END,
+           (CASE WHEN st.s <> 'DELIVERED' OR h.h7 < 973 THEN 'NONE' WHEN h.h7 < 992 THEN 'AWAITING' ELSE 'RECEIVED' END)::public."ReturnStatus",
+           h.h8 < 24,
+           CASE WHEN st.s IN ('PENDING','PROCESSED','SHIPPING') AND h.h9 % 400 = 0 THEN now() END,
+           repeat('x', 380),
+           100000 + h.h1
+    FROM generate_series(1, ${MIX_ROWS}) g,
+         LATERAL (SELECT (abs(hashtext('a' || g)::bigint) % 1000)::int h1, (abs(hashtext('b' || g)::bigint) % 1000)::int h2, (abs(hashtext('c' || g)::bigint) % 1000)::int h3,
+                         (abs(hashtext('d' || g)::bigint) % 1000)::int h4, (abs(hashtext('e' || g)::bigint) % 1000)::int h5, (abs(hashtext('f' || g)::bigint) % 1000)::int h6,
+                         (abs(hashtext('g' || g)::bigint) % 1000)::int h7, (abs(hashtext('h' || g)::bigint) % 1000)::int h8, (abs(hashtext('i' || g)::bigint) % 1000)::int h9) h,
+         LATERAL (SELECT CASE WHEN g > ${MIX_ROWS} * 0.965 THEN (CASE WHEN h.h1 < 770 THEN 'SHIPPING' WHEN h.h1 < 885 THEN 'PENDING' ELSE 'PROCESSED' END)
+                              ELSE (CASE WHEN h.h1 < 830 THEN 'DELIVERED' ELSE 'CANCELLED' END) END AS s) st,
+         LATERAL (SELECT CASE WHEN h.h2 < 706 THEN 'JT' WHEN h.h2 < 886 THEN 'SPX' WHEN h.h2 < 943 THEN 'GHN' WHEN h.h2 < 963 THEN 'BEST' WHEN h.h2 < 971 THEN 'VIETTEL_POST'
+                              WHEN h.h2 < 977 THEN 'KHAC' WHEN h.h2 < 978 THEN 'NINJA_VAN' END AS c) cr`);
+
+  // VACUUM để các trang đơn cũ mang dấu "all-visible" như production (93 % số trang, đo 28/12/2026) — không có dấu này thì
+  // Postgres không trả lời được từ chỉ mục. Rồi chạm lại 6 % đơn mới nhất của khối nằm xen: trang của chúng mất dấu, như
+  // đơn đang mở trên production bị cập nhật liên tục.
+  await ddl(`VACUUM (ANALYZE) ${SCHEMA}."Order"`);
+  await ddl(`UPDATE ${SCHEMA}."Order" SET "sellerNote" = 't' WHERE id LIKE 'pf-o-mix-%' AND "createdAt" > (now() AT TIME ZONE 'UTC') - (${MIX_ROWS} * 0.06) * INTERVAL '30 seconds'`);
+
   for (const t of ["Channel", "ChannelProduct", "Product", "Order", "OrderItem", "order_return_codes", "order_ledger"]) {
     await ddl(`ANALYZE ${SCHEMA}."${t}"`);
   }
@@ -328,6 +376,17 @@ const costKeys: Record<"one" | "many" | "product", LeafKeys> = {
   product: { ids: [], codes: [] },
 };
 
+// ── Màn Đơn hàng trên shop NẰM XEN (lát L0 + L1, 28/12/2026) ──
+const MIX = { userId: MIX_SHOP };
+/** Câu đếm nhóm ghim kiểu cũ (dạng Prisma gửi tới 28/12/2026: một chữ OR, trạng thái qua tham số) — chỉ để TỰ KIỂM. */
+function legacyPinnedCountSql(owner: string): Prisma.Sql {
+  const express = Prisma.join(EXPRESS_KEYWORDS.map((k) => Prisma.sql`o."shippingCarrierName" ILIKE ${`%${k}%`}`), " OR ");
+  return Prisma.sql`
+    SELECT COUNT(*) FROM (SELECT o."id" FROM "Order" o LEFT JOIN "Channel" j0 ON (j0."id") = (o."channelId")
+    WHERE ((j0."userId" = ${owner} AND (j0."id" IS NOT NULL)) AND (o."cancelRequestedAt" IS NOT NULL
+      OR (o."shippingStatus" IN (CAST(${"PENDING"}::text AS "ShippingStatus"), CAST(${"PROCESSED"}::text AS "ShippingStatus")) AND (${express})))) OFFSET ${0}) sub`;
+}
+
 // Số đo lúc viết (12/12/2026, Postgres 17.10 ở máy) ghi cạnh từng trần: biết giá trị / kế hoạch chung.
 const CHECKS: Check[] = [
   // ── Cảnh báo cháy hàng (services/ops-alerts.ts, lát 4.2) ──
@@ -368,6 +427,33 @@ const CHECKS: Check[] = [
   { name: "vá giá vốn — theo khóa, nối kho 1 sản phẩm", sql: () => backfillSql(zeroLinesByKeys(COST_CH, costKeys.product, COST_PRODUCT), warehouseCostParts(COST_PRODUCT, COST_SHOP, COST_CH), false), maxPages: 1500, noSeqScan: ORDER_TABLES },
   { name: "vá giá vốn — cách QUÉT, lưu 1 mã sàn (đọc hết đơn của shop; chỉ in)", sql: () => backfillSql(zeroLinesByScan(COST_CH), channelCostParts(costLeaves(1)), false) },
   { name: "vá giá vốn — cách QUÉT, nối kho 1 sản phẩm (chỉ in)", sql: () => backfillSql(zeroLinesByScan(COST_CH), warehouseCostParts(COST_PRODUCT, COST_SHOP, COST_CH), false) },
+  // ── NGÂN SÁCH ĐỌC của màn Đơn hàng trên shop NẰM XEN (lát L0 + L1, 28/12/2026): 30.000 đơn chiếm 6,7 % khối 450.000
+  //    đơn. Trước lát L1 các câu số đếm / nhóm ghim chạm gần hết số trang của khối dù shop chỉ có 6,7 % số đơn (đo ở máy
+  //    28/12 trên khối 900.000 đơn, shop 60.000: 63.632 trang mỗi câu, tức 81 % bảng).
+  //    Sau L1 câu số đếm trả lời từ chỉ mục "Order_list_cells_idx"; nhóm ghim chỉ đọc đơn xin hủy + đơn còn trong tay
+  //    shop. Thiếu chỉ mục đó ở database dev (chưa chạy `npx tsx scripts/online-index.ts --now`) thì các mục này ĐỎ.
+  //    Số đo lúc viết (biết giá trị / kế hoạch chung): số đếm tab Tất cả 6.760 / 6.382 · lọc 1 món 3.941 · đặt trước 469 ·
+  //    đơn hoàn 497 / 316 · một gian 2.137 · đếm ghim 728 / 683 (tab Đã giao 46) · trang ghim 798 / 686 (Đã xử lý 335,
+  //    Đã giao 46) · trang đơn thường 139 / 76. Phần lớn số trang của câu số đếm là kiểm lại các trang đơn MỚI chưa có
+  //    dấu "all-visible" (6 % khối). Trần đặt quanh 2–3 lần số đo — cố ý chặt hơn luật 5–10 lần ở đầu tệp, vì mức phải
+  //    bắt ("đi hết đơn của shop trong bảng", ~33.000 trang) chỉ gấp 5 lần số đo. ──
+  { name: "nằm xen — số đếm màn Đơn hàng, tab Tất cả", sql: () => orderCountCellsSql(MIX, parseOrderListFilters({})), maxPages: 12000, noSeqScan: ["Order"] },
+  { name: "nằm xen — số đếm màn Đơn hàng, tab Chờ xử lý", sql: () => orderCountCellsSql(MIX, parseOrderListFilters({ shippingStatus: "PENDING" })), maxPages: 12000, noSeqScan: ["Order"] },
+  { name: "nằm xen — số đếm màn Đơn hàng, lọc đơn 1 món", sql: () => orderCountCellsSql(MIX, parseOrderListFilters({ orderType: "single" })), maxPages: 8000, noSeqScan: ["Order"] },
+  { name: "nằm xen — số đếm màn Đơn hàng, lọc đặt trước", sql: () => orderCountCellsSql(MIX, parseOrderListFilters({ preOrder: "yes" })), maxPages: 1500, noSeqScan: ["Order"] },
+  { name: "nằm xen — số đếm màn Đơn hàng, lọc đơn hoàn", sql: () => orderCountCellsSql(MIX, parseOrderListFilters({ returnStatus: "AWAITING" })), maxPages: 1500, noSeqScan: ["Order"] },
+  { name: "nằm xen — số đếm màn Đơn hàng, nhân viên một gian", sql: () => orderCountCellsSql({ userId: MIX_SHOP, id: "pf-ch-mix2" }, parseOrderListFilters({})), maxPages: 5000, noSeqScan: ["Order"] },
+  { name: "nằm xen — đếm nhóm ghim, tab Tất cả", sql: () => pinnedOrderCountSql(MIX, parseOrderListFilters({})), maxPages: 2500, noSeqScan: ["Order"] },
+  { name: "nằm xen — đếm nhóm ghim, tab Đã giao", sql: () => pinnedOrderCountSql(MIX, parseOrderListFilters({ shippingStatus: "DELIVERED" })), maxPages: 300, noSeqScan: ["Order"] },
+  { name: "nằm xen — đếm nhóm ghim, lọc đơn 1 món", sql: () => pinnedOrderCountSql(MIX, parseOrderListFilters({ orderType: "single" })), maxPages: 2500, noSeqScan: ["Order"] },
+  { name: "nằm xen — trang nhóm ghim, tab Tất cả", sql: () => pinnedOrderIdsSql(MIX, parseOrderListFilters({}), 0, 20, false), maxPages: 2500, noSeqScan: ["Order"] },
+  { name: "nằm xen — trang nhóm ghim, tab Đã xử lý, cũ nhất trước", sql: () => pinnedOrderIdsSql(MIX, parseOrderListFilters({ shippingStatus: "PROCESSED" }), 0, 20, true), maxPages: 1200, noSeqScan: ["Order"] },
+  { name: "nằm xen — trang nhóm ghim, tab Đã giao", sql: () => pinnedOrderIdsSql(MIX, parseOrderListFilters({ shippingStatus: "DELIVERED" }), 0, 20, false), maxPages: 300, noSeqScan: ["Order"] },
+  { name: "nằm xen — trang đơn thường, tab Tất cả", sql: () => restOrderNewestSql(MIX, parseOrderListFilters({}), 0, 20, false), maxPages: 600, noSeqScan: ["Order"] },
+  { name: "nằm xen — trang đơn thường, tab Đã xử lý", sql: () => restOrderNewestSql(MIX, parseOrderListFilters({ shippingStatus: "PROCESSED" }), 0, 20, true), maxPages: 600, noSeqScan: ["Order"] },
+  // TỰ KIỂM: câu đếm ghim kiểu cũ đi HẾT đơn của shop (một chữ OR không dùng được chỉ mục cho từng vế). Có chỉ mục ô đếm
+  // thì nó còn 6.382 trang; đường mới 728. Hàng rào phải thấy được chênh lệch đó, không thì khối nằm xen đã hỏng.
+  { name: "TỰ KIỂM: câu đếm nhóm ghim kiểu cũ (một chữ OR) phải tốn hơn hẳn đường mới", sql: () => legacyPinnedCountSql(MIX_SHOP), genericMustExceed: 3000 },
   // ── Sổ cái đơn (services/order-ledger.ts) ──
   // Câu đang chạy chưa có trần: nó lội qua mục chỉ mục chết (ca thật 12/12/2026), chưa có cách sửa an toàn.
   { name: "sổ sạch chưa — câu đang chạy, 300.000 mục chỉ mục chết (chỉ in)", sql: () => ledgerFreshnessSql({ userId: BACKGROUND }) },

@@ -16,7 +16,9 @@ import {
   orderListWhere,
   parseOrderListFilters,
   parseOrderListSort,
+  pinnedOrderCount,
   pinnedOrderIdsBySku,
+  pinnedOrderIdsPage,
   pinnedOrderWhere,
   restOrderIdsPage,
   restOrderWhere,
@@ -541,4 +543,90 @@ describe.skipIf(!dbReady)("Danh sách đơn — lấy trang theo từng gian kh�
     expect(parseOrderListSort({ sort: "x; DROP TABLE" }, pending)).toBe("newest");
     expect(parseOrderListSort({}, pending)).toBe("newest");
   });
+
+  // ===== NHÓM GHIM THEO HAI NHÁNH (28/12/2026, lát L1 của docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md) =====
+  // Đường mới (pinnedOrderCount / pinnedOrderIdsPage) tách chữ OR của đường Prisma thành hai nhánh rời nhau. Đối
+  // chứng là ĐÚNG hai câu Prisma mà route đang chạy. Đứng CUỐI tệp vì nó sửa hạn trả lời của các đơn xin hủy.
+  it("nhóm ghim đường SQL: số đếm và từng id khớp đường Prisma trên mọi bộ lọc × phạm vi × trang × chiều xếp", async () => {
+    // Hạn trả lời khác nhau, có trùng và có NULL, để thứ tự trong khối xin hủy thật sự được kiểm.
+    const cancels = await prisma.order.findMany({
+      where: { channelId: { in: [...ch, chNoise] }, cancelRequestedAt: { not: null } },
+      select: { id: true },
+      orderBy: { id: "asc" },
+    });
+    expect(cancels.length).toBeGreaterThan(5);
+    for (let k = 0; k < cancels.length; k++) {
+      await prisma.order.update({
+        where: { id: cancels[k].id },
+        data: {
+          cancelRequestDueAt: k % 3 === 0 ? null : new Date(BASE + (k % 4) * 3_600_000),
+          cancelRequestedAt: new Date(BASE + (k % 5) * 60_000),
+        },
+      });
+    }
+    const scopes: Record<string, ChannelScope> = {
+      "cả shop": { userId: owner },
+      "một gian": { userId: owner, id: ch[1] },
+      "nhân viên 2 gian": { userId: owner, id: { in: [ch[0], ch[2]] } },
+      "nhân viên chưa được phân gian": { userId: owner, id: { in: [] } },
+      "lọc theo sàn": { userId: owner, channelName: ChannelName.SHOPEE },
+      "gian của shop khác (phải rỗng)": { userId: owner, id: chNoise },
+    };
+    const pinnedCases: Record<string, Record<string, unknown>> = {
+      ...filterCases,
+      "tab Đang giao (chỉ còn đơn xin hủy)": { shippingStatus: "SHIPPING" },
+      "tab Đã hủy": { shippingStatus: "CANCELLED" },
+      "Chờ xử lý · hỏa tốc": { shippingStatus: "PENDING", carrier: "EXPRESS" },
+      "Chờ xử lý · xin hủy": { shippingStatus: "PENDING", cancelRequested: "1" },
+      "xin hủy · hỏa tốc": { cancelRequested: "1", carrier: "EXPRESS" },
+      "Đã xử lý · đã gói · hãng SPX": { shippingStatus: "PROCESSED", printed: "packed", carrier: "SPX" },
+      "Đã xử lý · đơn 1 dòng · đặt trước": { shippingStatus: "PROCESSED", orderType: "single", preOrder: "yes" },
+    };
+    const pages: [number, number][] = [
+      [0, 20],
+      [0, 3],
+      [3, 3],
+      [2, 50],
+      [40, 20],
+    ];
+    let compared = 0;
+    let nonEmpty = 0;
+    let cancelAndExpress = 0;
+    for (const [fname, query] of Object.entries(pinnedCases)) {
+      const f = parseOrderListFilters(query);
+      for (const [sname, scope] of Object.entries(scopes)) {
+        const where = pinnedOrderWhere(orderListWhere(scope, f));
+        const [wantTotal, gotTotal] = await Promise.all([prisma.order.count({ where }), pinnedOrderCount(scope, f)]);
+        expect(gotTotal, `${fname} · ${sname} · số đơn ghim`).toBe(wantTotal);
+        for (const sort of ["newest", "oldest"] as const) {
+          for (const [skip, take] of pages) {
+            const [want, got] = await Promise.all([
+              prisma.order.findMany({
+                where,
+                orderBy: [
+                  { cancelRequestDueAt: { sort: "asc", nulls: "last" } },
+                  { cancelRequestedAt: { sort: "asc", nulls: "last" } },
+                  { createdAt: sort === "oldest" ? "asc" : "desc" },
+                  { id: sort === "oldest" ? "asc" : "desc" },
+                ],
+                skip,
+                take,
+                select: { id: true, cancelRequestedAt: true },
+              }),
+              pinnedOrderIdsPage(scope, f, skip, take, sort),
+            ]);
+            expect(got, `${fname} · ${sname} · ${sort} · skip ${skip} take ${take}`).toEqual(want.map((o) => o.id));
+            compared++;
+            if (want.length) nonEmpty++;
+            if (want.some((o) => o.cancelRequestedAt) && want.some((o) => !o.cancelRequestedAt)) cancelAndExpress++;
+          }
+        }
+      }
+    }
+    expect(compared).toBe(Object.keys(pinnedCases).length * Object.keys(scopes).length * pages.length * 2);
+    // Chống test "xanh vì rỗng": phải có nhiều trang thật sự có dòng, và có trang chứa CẢ hai nhánh.
+    expect(nonEmpty).toBeGreaterThan(compared / 8);
+    expect(cancelAndExpress).toBeGreaterThan(10);
+    expect(await pinnedOrderIdsPage({ userId: owner }, parseOrderListFilters({}), 0, 0)).toEqual([]);
+  }, 300_000);
 });
