@@ -39,6 +39,7 @@ import { AutoArrangeButton } from "@/components/orders/auto-arrange-dialog";
 import { LabelArchiveButton, ReprintSavedLabelButton } from "@/components/orders/label-archive-dialog";
 import { OrderVideoFlag, OrderVideoFlagsProvider } from "@/components/orders/videos/order-video-flag";
 import { PickSummaryDialog } from "@/components/orders/pick-summary-dialog";
+import { LoadError } from "@/components/shared/load-error";
 import { Refreshing } from "@/components/shared/refreshing";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -1416,7 +1417,8 @@ export default function OrdersPage() {
               </NativeSelect>
             )}
             <p className="text-sm text-muted-foreground">
-              {formatNumber(total)} đơn
+              {/* Lượt tải hỏng thì không ghi "0 đơn" — chưa biết có bao nhiêu. */}
+              {ordersQ.error && items.length === 0 ? "—" : `${formatNumber(total)} đơn`}
             </p>
           </div>
           </CardContent>
@@ -1438,12 +1440,17 @@ export default function OrdersPage() {
                     {toolbarActions}
                   </div>
                 )}
-                <div className="py-12 text-center text-sm text-muted-foreground">
-                  <PackageOpen className="mx-auto mb-2 size-8" />
-                  {isFiltering
-                    ? "Không có đơn hàng nào khớp bộ lọc."
-                    : "Chưa có đơn hàng nào ở trạng thái này."}
-                </div>
+                {/* Lượt tải hỏng thì không được nói "chưa có đơn": đơn vẫn còn, chỉ là chưa tải được. */}
+                {ordersQ.error ? (
+                  <LoadError message={ordersQ.error} onRetry={() => void ordersQ.refetch()} retrying={loading} />
+                ) : (
+                  <div className="py-12 text-center text-sm text-muted-foreground">
+                    <PackageOpen className="mx-auto mb-2 size-8" />
+                    {isFiltering
+                      ? "Không có đơn hàng nào khớp bộ lọc."
+                      : "Chưa có đơn hàng nào ở trạng thái này."}
+                  </div>
+                )}
               </>
             ) : (
               <Refreshing active={loading}>

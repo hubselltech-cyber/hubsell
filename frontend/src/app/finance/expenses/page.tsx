@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Receipt, Repeat, Scale, Search, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 
+import { LoadError, StaleDataNotice } from "@/components/shared/load-error";
 import { AccessDenied } from "@/components/shared/access-denied";
 import { can } from "@/lib/permissions";
 import { AppShell } from "@/components/shell/app-shell";
@@ -129,6 +130,9 @@ export default function FinanceExpensesPage() {
   const activeRules = rules.filter((r) => r.status === "ACTIVE").length;
   const channels = channelsQ.data ?? [];
   const loading = expensesQ.refreshing;
+  // Lượt tải hỏng mà chưa có số nào: KHÔNG vẽ ba thẻ tổng (sẽ ra 0 ₫) và câu "Chưa có khoản thu/chi nào" — khách tưởng
+  // mất dữ liệu rồi nhập lại. Còn số của lần tải trước thì giữ số đó, báo bằng dải mỏng.
+  const loadFailed = Boolean(expensesQ.error) && expensesQ.data === undefined;
   const denied = !allowed || expensesQ.denied;
   const load = () => invalidate(["expenses"]);
 
@@ -252,7 +256,10 @@ export default function FinanceExpensesPage() {
         <div className={cn("space-y-6", tab !== "entries" && "hidden")}>
 
         {/* 3 card tổng hợp — theo tập đã lọc */}
-        <Refreshing active={loading} className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {expensesQ.error && !loadFailed && (
+          <StaleDataNotice message={expensesQ.error} onRetry={() => void expensesQ.refetch()} retrying={loading} />
+        )}
+        <Refreshing active={loading} className={cn("grid grid-cols-1 gap-4 sm:grid-cols-3", loadFailed && "hidden")}>
           <DashboardCard
             title="Tổng khoản thu"
             value={<Money value={totalIncome} />}
@@ -329,7 +336,9 @@ export default function FinanceExpensesPage() {
               )}
             </div>
             {/* Lần đầu mới hiện "Đang tải…"; đổi kỳ thì giữ bảng cũ và làm mờ */}
-            {expensesQ.loading ? (
+            {loadFailed ? (
+              <LoadError message={expensesQ.error!} onRetry={() => void expensesQ.refetch()} retrying={loading} />
+            ) : expensesQ.loading ? (
               <p className="py-10 text-center text-sm text-muted-foreground">Đang tải…</p>
             ) : shown.length === 0 && filtering && rows.length > 0 ? (
               <div className="py-10 text-center text-sm text-muted-foreground">

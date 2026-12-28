@@ -26,6 +26,7 @@ import { ReturnDialog } from "@/components/orders/return-dialog";
 import { ScanReturnBox } from "@/components/orders/scan-return-box";
 import { OrderVideoFlag, OrderVideoFlagsProvider } from "@/components/orders/videos/order-video-flag";
 import { UnboxRecordLink } from "@/components/orders/videos/unbox-record-link";
+import { LoadError } from "@/components/shared/load-error";
 import { DateRangePicker } from "@/components/shared/date-range-picker";
 import { ComplaintDueCell, useMinuteClock } from "@/components/shared/complaint-due-cell";
 import { Refreshing } from "@/components/shared/refreshing";
@@ -498,12 +499,15 @@ export default function WarehouseReturnsPage() {
         />
 
         {/* ===== CÁC THẺ SỐ = BỘ LỌC TÌNH TRẠNG KHO (bấm để lọc, bấm lại để bỏ) ===== */}
-        <ReturnStatusCards
-          value={statusFilter}
-          onToggle={toggleStatus}
-          summary={summary}
-          overdueDays={thresholds.overdueDays}
-        />
+        {/* Lượt tải hỏng mà chưa có số nào thì không vẽ hàng thẻ: năm con số 0 sẽ bị đọc là "không có đơn hoàn nào". */}
+        {!(returnsQ.error && !returnsQ.data) && (
+          <ReturnStatusCards
+            value={statusFilter}
+            onToggle={toggleStatus}
+            summary={summary}
+            overdueDays={thresholds.overdueDays}
+          />
+        )}
 
         {/* Dải nhắc mỏng một dòng (anh Trung 13/11: "rải màu cam cho nhỏ lại") — con
             số chính đã có ở thẻ "Quá N ngày chưa về" ngay trên. */}
@@ -595,6 +599,9 @@ export default function WarehouseReturnsPage() {
               <p className="py-10 text-center text-sm text-muted-foreground">
                 Đang tải danh sách đơn hoàn…
               </p>
+            ) : rows.length === 0 && returnsQ.error ? (
+              // Lượt tải hỏng thì không được nói "chưa có đơn hoàn": đơn vẫn còn, chỉ là chưa tải được.
+              <LoadError message={returnsQ.error} onRetry={() => void returnsQ.refetch()} retrying={loading} />
             ) : rows.length === 0 ? (
               <div className="py-12 text-center text-sm text-muted-foreground">
                 <PackageSearch className="mx-auto mb-2 size-8" />

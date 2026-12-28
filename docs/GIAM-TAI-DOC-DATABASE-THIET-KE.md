@@ -473,6 +473,29 @@ Bộ test máy chủ đầy đủ: trước các sửa này (20:06–20:19) 4.87
 - Đường lui: xóa biến `LIGHT_DB_POOL` trên Render ("Save and deploy", ~30 giây).
 - **Chưa kiểm được:** làn có đỡ thật trong một cú nghẽn trên production không (chưa có cú nào từ lúc bật); con số "lâu nhất" ở giờ đông.
 
+### 13.13. Web: lượt tải hỏng không còn bị vẽ thành "không có dữ liệu" (28/12 21:05–21:14, anh: "Làm tiếp")
+
+Phần "rà màn 503" của tầng C, điều kiện để bật cổng thật. Gốc: nhiều màn chỉ có hai trạng thái "đang tải" và "không có dữ liệu"; lượt tải hỏng rơi vào nhánh thứ hai. `useApiQuery` vốn đã trả sẵn `error` và `refetch`, các màn này chỉ không đọc.
+
+- **Thành phần dùng chung** `frontend/src/components/shared/load-error.tsx`:
+  - `LoadError`: chưa có gì để hiện → đứng thay cho khối "không có…" (biểu tượng, câu của máy chủ, một nút Thử lại).
+  - `StaleDataNotice`: lượt mới hỏng nhưng trên màn còn số của lần tải trước → một dải mỏng trên số đó: "Chưa tải được số mới, màn hình đang hiện số của lần tải trước." + câu của máy chủ + Thử lại.
+  - Màu họ amber như các chỗ báo lỗi tải có sẵn; nền tối do `globals.css` tự đổi.
+- **Sáu chỗ đã gắn:**
+
+| Màn | Trước | Nay |
+|---|---|---|
+| Lãi / Lỗ thực hiện | "Không có đơn hàng nào khớp bộ lọc" | `LoadError`; còn số cũ thì dải mỏng (cả khi chỉ phần phân tích của tab Tổng quan hỏng) |
+| Thu chi vận hành | ba thẻ 0 ₫ + "Chưa có khoản thu/chi nào" (nguy cơ khách nhập lại) | ẩn ba thẻ, `LoadError`; còn số cũ thì dải mỏng |
+| Báo cáo dòng tiền | bốn thẻ biến mất, không báo gì | `LoadError` / dải mỏng |
+| Bảng Phân bổ dòng tiền theo gian | chữ xám "Không tải được…", che cả số cũ; cờ lỗi kẹt dù lượt đọc ngầm sau đó thành công | còn số cũ thì giữ bảng + dải mỏng; chưa có thì `LoadError`; lượt đọc ngầm thành công gỡ cờ |
+| Quản lý đơn hàng | toast + "Chưa có đơn hàng nào ở trạng thái này", "0 đơn" | toast + `LoadError`; số đơn ghi "—" |
+| Đối soát đơn hoàn | toast + năm thẻ 0 + "Chưa có đơn hoàn nào" | toast + ẩn hàng thẻ + `LoadError` |
+
+- **Đã soi ở máy** (máy chủ + web chạy local, tài khoản thử 4.798 đơn; giả lập máy chủ trả 503 `SERVER_BUSY` kèm `Retry-After` cho đúng đường dẫn của từng màn): cả sáu chỗ hiện đúng hai trạng thái; bấm Thử lại ở Đơn hàng thì bảng về lại đủ đơn; nền sáng ở 1440, nền tối ở 1280 (Đơn hoàn, Thu chi). Chưa soi ở 1700 và ở cỡ điện thoại. `tsc`, lint, `npm run build` sạch.
+- **Chưa sửa của phần rà (không chặn việc bật cổng nhưng nên làm):** Quảng cáo Shopee / Lazada và các trang HQ không tự thử lại (đã có ô báo lỗi + giữ số cũ); trang Nối kho thay cả bảng bằng chữ vàng dù còn số cũ; trang Đơn lỗ của Trợ lý nuốt lỗi; Tổng quan không đi qua React Query nên không hưởng luật thử lại mới (đã có hộp vàng + nút Làm mới). App: chưa đụng.
+- Trang HQ tự nghẽn với trần HQ = 1 (một trang gọi 2–4 lượt song song): khi bật cổng thật nên đặt `REQUEST_GATE_HQ` 2–3 qua biến Render (trần này chưa có công tắc ở HQ).
+
 ## 14. Trình tự trên production (ai làm cũng theo đúng thứ tự này)
 
 Hai lượt tự động em định đặt cho sáng và tối 29/12 (tự bật chạy bóng, tự chuyển đường mới) bị chế độ tự động của ứng dụng chặn, vì chúng đổi công tắc production lúc không có người. Em không lách; các bước 3–5 dưới đây làm trong phiên có anh, hoặc anh bấm trên thẻ Công tắc vận hành của HQ.

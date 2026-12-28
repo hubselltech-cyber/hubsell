@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Banknote, Plus, RefreshCw } from "lucide-react";
 
+import { LoadError, StaleDataNotice } from "@/components/shared/load-error";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -175,6 +176,8 @@ export function CashFlowTable() {
         await refreshCashFlow({ auto: true });
         const res = await fetchCashFlow();
         setRows(res.rows);
+        // Lượt đọc ngầm này thành công thì gỡ luôn cờ lỗi của lượt đầu (trước đây cờ kẹt lại, che mất số vừa về).
+        setError(false);
       } catch {
         // Sàn lỗi/chậm thì giữ nguyên số đã sync — cron giờ vẫn đuổi kịp.
       }
@@ -312,14 +315,24 @@ export function CashFlowTable() {
       </CardHeader>
 
       <CardContent className="p-0">
+        {error && rows.length > 0 && (
+          <StaleDataNotice
+            className="mx-4 mb-3"
+            message="Máy chủ có thể đang bận, anh/chị thử lại sau ít giây."
+            onRetry={() => void load()}
+            retrying={loading}
+          />
+        )}
         {loading && rows.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">
             Đang tải dòng tiền…
           </p>
-        ) : error ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">
-            Không tải được dữ liệu dòng tiền.
-          </p>
+        ) : error && rows.length === 0 ? (
+          <LoadError
+            message="Chưa tải được dữ liệu dòng tiền. Máy chủ có thể đang bận, anh/chị thử lại sau ít giây."
+            onRetry={() => void load()}
+            retrying={loading}
+          />
         ) : shown.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">
             Chưa có gian hàng nào để phân bổ dòng tiền.

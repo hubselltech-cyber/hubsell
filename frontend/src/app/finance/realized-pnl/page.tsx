@@ -15,6 +15,7 @@ import {
   TrendingDown,
 } from "lucide-react";
 
+import { LoadError, StaleDataNotice } from "@/components/shared/load-error";
 import { AccessDenied } from "@/components/shared/access-denied";
 import { AppShell } from "@/components/shell/app-shell";
 import { DateRangePicker } from "@/components/shared/date-range-picker";
@@ -384,7 +385,21 @@ export default function RealizedPnlPage() {
             TOÀN BỘ đơn khớp lọc, không phụ thuộc trang); các tab sàn con =
             bảng đối soát chi tiết + phân trang. Cùng một state lọc/nạp dùng
             chung nên chuyển tab không vỡ ngữ cảnh. */}
-        {tab === "overview" ? (
+        {/* Lượt tải hỏng (máy chủ bận, mất mạng) KHÔNG được rơi vào câu "Không có đơn hàng nào khớp bộ lọc":
+            còn số cũ thì báo bằng dải mỏng trên số đó, chưa có gì thì khối báo lỗi thay cho bảng. */}
+        {pnlQ.error && summary && (
+          <StaleDataNotice message={pnlQ.error} onRetry={() => void pnlQ.refetch()} retrying={loading} />
+        )}
+        {!pnlQ.error && tab === "overview" && insightsQ.error && summary && summary.count > 0 && (
+          <StaleDataNotice message={insightsQ.error} onRetry={() => void insightsQ.refetch()} retrying={insightsQ.refreshing} />
+        )}
+        {pnlQ.error && !summary ? (
+          <Card className="shadow-sm">
+            <CardContent>
+              <LoadError message={pnlQ.error} onRetry={() => void pnlQ.refetch()} retrying={loading} />
+            </CardContent>
+          </Card>
+        ) : tab === "overview" ? (
           (loading && !summary) || (insightsQ.refreshing && !insights) ? (
             <Card className="shadow-sm">
               <CardContent>

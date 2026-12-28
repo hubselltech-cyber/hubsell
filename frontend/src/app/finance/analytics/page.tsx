@@ -42,6 +42,7 @@ import { CounterCashflowStrip } from "@/components/finance/counter-cashflow-stri
 import { MissingCostNote, missingCostHref } from "@/components/finance/missing-cost-note";
 import { MissingCostPrompt } from "@/components/finance/missing-cost-prompt";
 import { LedgerPendingNotice, TruncatedNotice } from "@/components/finance/truncated-notice";
+import { LoadError, StaleDataNotice } from "@/components/shared/load-error";
 import { HistoryLoadingNotice } from "@/components/shared/history-loading-notice";
 import { Button } from "@/components/ui/button";
 import {
@@ -134,6 +135,18 @@ export default function FinanceAnalyticsPage() {
 
         {/* Gian đang nạp đơn cũ: báo TRƯỚC các thẻ số — khách thấy lý do trước khi đọc số 0. */}
         <HistoryLoadingNotice range={range} channel={channel} />
+
+        {/* Lượt tải hỏng: trước đây bốn thẻ biến mất mà không báo gì. Còn số cũ thì dải mỏng, chưa có gì thì khối báo lỗi. */}
+        {dataQ.error &&
+          (data ? (
+            <StaleDataNotice message={dataQ.error} onRetry={load} retrying={loading} />
+          ) : (
+            <Card className="shadow-sm">
+              <CardContent>
+                <LoadError message={dataQ.error} onRetry={load} retrying={loading} />
+              </CardContent>
+            </Card>
+          ))}
 
         {/* ===== BÓC TÁCH DÒNG TIỀN 4 CỘT =====
             Chú thích công thức ẩn hết vào tooltip (?) cạnh tiêu đề cho gọn;
