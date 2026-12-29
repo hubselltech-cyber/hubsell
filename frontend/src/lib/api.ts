@@ -12352,6 +12352,9 @@ export interface FlashSaleChannelDetail {
     /** Mức % nhỏ nhất khách được nhập (điều kiện thật của sàn kiểm ở từng phân loại). */
     percentInputMin: number;
     promoStockMax: number;
+    /** Khoảng % tồn khách được nhập khi đặt số lượng theo % tồn. */
+    stockPercentMin: number;
+    stockPercentMax: number;
     purchaseLimitMax: number;
   };
   traits: FlashSaleTraits;
@@ -12363,15 +12366,19 @@ export interface FlashSaleChannelDetail {
   sessions: FlashSaleSessionRow[];
 }
 
+export type FlashSaleStockMode = "COUNT" | "PERCENT";
+
 /** Một sản phẩm của chiến dịch: đúng các ô khách đặt. */
 export interface FlashSaleProductDraft {
   itemId: string;
   discountMode: FlashSaleDiscountMode;
   discountValue: number;
-  /** Số lượng mỗi phân loại; 0 = không giới hạn (chỉ ở sàn có `traits.stockLimitOptional`). */
+  /** Cách đặt số lượng: "COUNT" = số cái mỗi phân loại; "PERCENT" = % của số còn bán được, lấy phần nguyên. */
+  stockMode: FlashSaleStockMode;
+  /** Theo `stockMode`: số cái (0 = không giới hạn, chỉ ở sàn có `traits.stockLimitOptional`) hoặc số %. */
   promoStock: number;
   allowLoss: boolean;
-  /** Chỉ các phân loại khách ghi đè riêng. */
+  /** Chỉ các phân loại khách ghi đè riêng — `promoStock` ở đây luôn là số cái. */
   leaves: { externalId: string; promoPrice: number | null; promoStock: number | null; excluded: boolean }[];
 }
 

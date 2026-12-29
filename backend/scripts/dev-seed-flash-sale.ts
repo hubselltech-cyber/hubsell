@@ -208,6 +208,29 @@ async function main() {
     },
     now
   );
+  // Số lượng theo % TỒN (docs mục 8c, anh Trung 29/12/2026): phần nguyên của số còn bán được; phân loại ít hàng
+  // ra dưới 1 cái thì không vào đợt. Ba ca trên một màn: ra số đẹp, ra số lẻ, và rơi về 0.
+  const windbreaker = await mkItem(A.id, "Áo Khoác Gió Hai Lớp Chống Nước (có phân loại ít hàng)", [
+    { variant: "Đen, L", sku: "KHOAC-GIO-DEN-L", price: 289_000, stock: 120, cost: 140_000 },
+    { variant: "Xanh than, M", sku: "KHOAC-GIO-XANH-THAN-M", price: 289_000, stock: 7, cost: 140_000 },
+    { variant: "Be, XL", sku: "KHOAC-GIO-BE-XL", price: 289_000, stock: 3, cost: 140_000 },
+  ]);
+  await saveCampaign(
+    channelA,
+    null,
+    {
+      name: "Theo % tồn kho",
+      slotStartMin: 1020,
+      slotEndMin: 1140,
+      repeatDaily: true,
+      leadMinutes: 10,
+      products: [
+        { itemId: hoodie, discountMode: "AMOUNT", discountValue: 1_000, stockMode: "PERCENT", promoStock: 20 },
+        { itemId: windbreaker, discountMode: "PERCENT", discountValue: 10, stockMode: "PERCENT", promoStock: 10 },
+      ],
+    },
+    now
+  );
   await copyCampaign(channelA, night.id, [{ startMin: 540, endMin: 600 }], now);
   const sale = await prisma.flashSaleCampaign.findFirstOrThrow({ where: { channelId: A.id, slotStartMin: 540, slotEndMin: 600 } });
   await setCampaignEnabled(A.id, sale.id, false, now);
@@ -358,7 +381,7 @@ async function main() {
   console.log("\n=== SHOP THỬ FLASH SALE (local) ===");
   console.log(`Đăng nhập : ${OWNER_EMAIL}`);
   console.log(`Mật khẩu  : ${password}`);
-  console.log(`Gian A    : ${A.id} — 4 chiến dịch (12:00–15:00, 15:00–17:00 sản phẩm đang giảm giá sẵn, 21:00–24:00, 09:00–10:00 ngày sale đang tắt)`);
+  console.log(`Gian A    : ${A.id} — 5 chiến dịch (12:00–15:00, 15:00–17:00 sản phẩm đang giảm giá sẵn, 17:00–19:00 số lượng theo % tồn, 21:00–24:00, 09:00–10:00 ngày sale đang tắt)`);
   console.log(`Gian TikTok: ${T.id} — 3 chiến dịch (09:00–11:00, 20:00–22:00, cả ngày mai); gian TikTok thứ hai hiện hộp Kết nối lại`);
   console.log("Màn hình  : /operations-assistant/flash-sale   ·   TikTok: thêm ?san=tiktok   ·   Tổng kho: /products (tìm TUI-TOTE, BINH-NUOC)");
 }

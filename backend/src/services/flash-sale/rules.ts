@@ -135,6 +135,16 @@ export const MIN_CREATE_MARGIN_MS = 90_000;
 
 export type DiscountMode = "PERCENT" | "AMOUNT";
 
+/**
+ * Cách đặt SỐ LƯỢNG của một sản phẩm trong chiến dịch: "COUNT" = số cái mỗi phân loại; "PERCENT" = số % của
+ * số còn bán được của từng phân loại lúc đưa lên sàn (anh Trung 29/12/2026: "theo % số lượng hàng tồn… lấy
+ * phần chẵn"). Ghi đè riêng ở lá luôn là số cái.
+ */
+export type StockMode = "COUNT" | "PERCENT";
+/** Khoảng % tồn khách được nhập. 100 = đưa hết số còn bán được vào đợt (vẫn kẹp trần của sàn). */
+export const STOCK_PERCENT_MIN = 1;
+export const STOCK_PERCENT_MAX = 100;
+
 // ───────────────────────── Khung giờ ─────────────────────────
 
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -322,7 +332,7 @@ export function slotsOverlap(a: { startMin: number; endMin: number }, b: { start
 // ───────────────────────── Giá, rào không lỗ, tồn khuyến mãi ─────────────────────────
 
 /** Vì sao một phân loại không vào đợt. Chữ cho khách ở leafReasonText. */
-export type LeafSkipReason = "excluded" | "no_price" | "not_below_list" | "discount_range" | "below_floor" | "no_stock";
+export type LeafSkipReason = "excluded" | "no_price" | "not_below_list" | "discount_range" | "below_floor" | "no_stock" | "stock_percent_low";
 
 /** Câu cho khách về lý do một phân loại không vào đợt. */
 export function leafReasonText(reason: LeafSkipReason, traits: PlatformTraits): string {
@@ -339,6 +349,8 @@ export function leafReasonText(reason: LeafSkipReason, traits: PlatformTraits): 
       return "Giá khuyến mãi thấp hơn giá hòa vốn";
     case "no_stock":
       return "Hết hàng có thể bán";
+    case "stock_percent_low":
+      return "Mức % tồn kho đang đặt chưa đủ 1 cái";
   }
 }
 
@@ -374,6 +386,23 @@ export function promoStockOf(available: number, wanted: number, platformMax: num
   return Math.min(Math.floor(wanted), Math.floor(available), platformMax);
 }
 
+/**
+ * SỐ LƯỢNG THEO % TỒN: phần NGUYÊN của (số còn bán được × % ÷ 100). Ra 0 (ví dụ 10 % của 7 cái) thì phân
+ * loại không vào đợt — anh Trung chốt 29/12/2026 "Bỏ khỏi đợt", KHÔNG ép lên 1 cái (phân loại còn 1 cái
+ * mà ép 1 là đưa 100 %, ngược ý giữ hàng). Hai số đều nguyên nên phép chia không lệch dấu phẩy động.
+ */
+export function percentStockOf(available: number, percent: number): number {
+  if (!(available > 0) || !(percent > 0)) return 0;
+  return Math.floor((Math.floor(available) * Math.min(STOCK_PERCENT_MAX, Math.floor(percent))) / 100);
+}
+
+/** Số lượng khách nhập có hợp lệ không theo cách đặt (kiểm lúc lưu). Ở sàn cho bỏ trống, 0 cái = không giới hạn. */
+export function validStock(mode: StockMode, value: number, traits: Pick<PlatformTraits, "stockLimitOptional" | "promoStockMax">): boolean {
+  if (!Number.isInteger(value)) return false;
+  if (mode === "PERCENT") return value >= STOCK_PERCENT_MIN && value <= STOCK_PERCENT_MAX;
+  return (traits.stockLimitOptional && value === 0) || (value >= 1 && value <= traits.promoStockMax);
+}
+
 export interface LeafInput {
   externalId: string;
   variantName: string | null;
@@ -394,7 +423,12 @@ export interface LeafInput {
 export interface ProductRule {
   discountMode: DiscountMode;
   discountValue: number;
-  /** Số lượng mỗi phân loại; 0 = không giới hạn (chỉ ở sàn cho bỏ trống — PlatformTraits.stockLimitOptional). */
+  /** Cách đặt số lượng; thiếu = "COUNT". */
+  stockMode?: StockMode;
+  /**
+   * Số lượng mỗi phân loại theo `stockMode`: số cái (0 = không giới hạn, chỉ ở sàn cho bỏ trống —
+   * PlatformTraits.stockLimitOptional) hoặc số % của số còn bán được.
+   */
   promoStock: number;
   allowLoss: boolean;
 }
@@ -449,8 +483,12 @@ export function planLeaf(leaf: LeafInput, rule: ProductRule, feeRate: number, tr
   const inRange = cut >= traits.discountMinPercent * basePrice && cut <= traits.discountMaxPercent * basePrice;
   const floorPrice = floorPriceOf(leaf.cost, feeRate);
   const belowFloor = floorPrice !== null && promoPrice < floorPrice;
-  const wanted = leaf.override?.promoStock && leaf.override.promoStock > 0 ? leaf.override.promoStock : rule.promoStock;
-  const unlimited = traits.stockLimitOptional && !(wanted > 0);
+  // Số riêng của phân loại luôn là SỐ CÁI; không có thì theo sản phẩm: số cái, hoặc % của số còn bán được.
+  const ownStock = leaf.override?.promoStock && leaf.override.promoStock > 0 ? leaf.override.promoStock : null;
+  const byPercent = ownStock === null && rule.stockMode === "PERCENT";
+  const wanted = ownStock ?? (byPercent ? percentStockOf(leaf.available, rule.promoStock) : rule.promoStock);
+  // Đặt theo % thì không bao giờ là "không giới hạn": % ra 0 nghĩa là phân loại không đủ hàng để vào đợt.
+  const unlimited = traits.stockLimitOptional && !byPercent && !(wanted > 0);
   const promoStock = unlimited ? 0 : promoStockOf(leaf.available, wanted, traits.promoStockMax);
 
   let reason: LeafSkipReason | null = null;
@@ -461,7 +499,7 @@ export function planLeaf(leaf: LeafInput, rule: ProductRule, feeRate: number, tr
   else if (!inRange) reason = "discount_range";
   else if (belowFloor && !rule.allowLoss) reason = "below_floor";
   // Không giới hạn vẫn phải còn hàng để bán: phân loại hết hàng không đưa vào đợt.
-  else if (unlimited ? !(leaf.available > 0) : promoStock < 1) reason = "no_stock";
+  else if (unlimited ? !(leaf.available > 0) : promoStock < 1) reason = byPercent && leaf.available > 0 ? "stock_percent_low" : "no_stock";
 
   return {
     externalId: leaf.externalId,
@@ -517,6 +555,7 @@ export function planProduct(p: ProductInput, feeRate: number, traits: PlatformTr
     imageUrl: p.imageUrl,
     discountMode: p.discountMode,
     discountValue: p.discountValue,
+    stockMode: p.stockMode ?? "COUNT",
     promoStock: p.promoStock,
     allowLoss: p.allowLoss,
     leaves,

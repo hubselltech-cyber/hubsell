@@ -11,17 +11,20 @@
 
 import { ChannelProductStatus, Prisma, type FlashSaleCampaign } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
-import { ITEM_ID_RE, type ProductDraft } from "./data";
+import { ITEM_ID_RE, stockModeOf, type ProductDraft } from "./data";
 import {
   LEAD_MINUTES_DEFAULT,
   LEAD_MINUTES_OPTIONS,
   MIN_CREATE_MARGIN_MS,
+  STOCK_PERCENT_MAX,
+  STOCK_PERCENT_MIN,
   platformTraits,
   slotLabel,
   slotsOverlap,
   percentInputMin,
   validDiscount,
   validSlotMinutes,
+  validStock,
   type DiscountMode,
   type PlatformTraits,
 } from "./rules";
@@ -117,12 +120,14 @@ function cleanProducts(raw: unknown, traits: PlatformTraits): ProductDraft[] {
     if (!validDiscount(r.discountMode, r.discountValue, traits)) {
       throw new CampaignInputError(`Mức giảm không hợp lệ: theo % phải từ ${percentInputMin(traits)} đến ${traits.discountMaxPercent}, theo số tiền phải lớn hơn 0.`);
     }
-    // Sàn cho bỏ trống số lượng: 0 = không giới hạn số bán ở giá Flash Sale.
+    // Số lượng: số cái mỗi phân loại (sàn cho bỏ trống thì 0 = không giới hạn), hoặc % của số còn bán được.
+    const stockMode = stockModeOf(r.stockMode);
     const promoStock = Math.floor(Number(r.promoStock) || 0);
-    const unlimited = traits.stockLimitOptional && promoStock === 0;
-    if (!unlimited && !(promoStock >= 1 && promoStock <= traits.promoStockMax)) {
+    if (!validStock(stockMode, promoStock, traits)) {
       throw new CampaignInputError(
-        `Số lượng mỗi phân loại phải từ 1 đến ${traits.promoStockMax}${traits.stockLimitOptional ? ", hoặc bỏ trống nếu không giới hạn" : ""}.`
+        stockMode === "PERCENT"
+          ? `Số lượng theo % tồn kho phải từ ${STOCK_PERCENT_MIN} đến ${STOCK_PERCENT_MAX}.`
+          : `Số lượng mỗi phân loại phải từ 1 đến ${traits.promoStockMax}${traits.stockLimitOptional ? ", hoặc bỏ trống nếu không giới hạn" : ""}.`
       );
     }
     const leaves = (Array.isArray(r.leaves) ? (r.leaves as Record<string, unknown>[]) : [])
@@ -139,7 +144,7 @@ function cleanProducts(raw: unknown, traits: PlatformTraits): ProductDraft[] {
       // Lá phải thuộc đúng sản phẩm (ID sàn bắt đầu bằng id sản phẩm) và phải có gì đó được ghi đè.
       .filter((l) => (l.externalId === itemId || l.externalId.startsWith(`${itemId}-`)) && (l.promoPrice !== null || l.promoStock !== null || l.excluded))
       .slice(0, 300);
-    out.push({ itemId, discountMode: r.discountMode as DiscountMode, discountValue: Number(r.discountValue), promoStock, allowLoss: r.allowLoss === true, leaves });
+    out.push({ itemId, discountMode: r.discountMode as DiscountMode, discountValue: Number(r.discountValue), stockMode, promoStock, allowLoss: r.allowLoss === true, leaves });
   }
   if (out.length === 0) throw new CampaignInputError("Chưa chọn sản phẩm nào.");
   if (out.length > traits.maxProducts) {
@@ -221,6 +226,7 @@ async function writeProducts(tx: Prisma.TransactionClient, campaignId: string, p
         itemId: p.itemId,
         discountMode: p.discountMode,
         discountValue: p.discountValue,
+        stockMode: p.stockMode,
         promoStock: p.promoStock,
         allowLoss: p.allowLoss,
         leaves: { create: p.leaves.map((l) => ({ campaignId, externalId: l.externalId, promoPrice: l.promoPrice, promoStock: l.promoStock, excluded: l.excluded })) },
@@ -302,6 +308,7 @@ export async function copyCampaign(
     itemId: p.itemId,
     discountMode: p.discountMode === "AMOUNT" ? "AMOUNT" : "PERCENT",
     discountValue: p.discountValue,
+    stockMode: stockModeOf(p.stockMode),
     promoStock: p.promoStock,
     allowLoss: p.allowLoss,
     leaves: p.leaves.map((l) => ({ externalId: l.externalId, promoPrice: l.promoPrice === null ? null : Number(l.promoPrice), promoStock: l.promoStock, excluded: l.excluded })),

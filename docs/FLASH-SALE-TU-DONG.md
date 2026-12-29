@@ -71,7 +71,7 @@ Trợ lý vận hành → **Tạo flash sale tự động** (`/operations-assist
 | --- | --- |
 | Đầu trang | Hai tab **Shopee · TikTok** + ô chọn gian (khi có từ hai gian). Tab TikTok (từ 26/12): gian đã có quyền khuyến mãi thì đủ màn như Shopee, gian còn token cũ hiện MỘT hộp với MỘT nút Kết nối lại (mục 7c). |
 | Chiến dịch của gian | Mỗi dòng một chiến dịch = một khung giờ: khung (nhãn "ngày sale" nếu là khung ngày sale), tên, lặp lại / chỉ ngày nào, số sản phẩm, lần chạy kế + giờ Hubsell đưa lên sàn, công tắc, Sửa · Sao chép · Xóa. |
-| Form tạo / sửa (mở ngay trên màn) | **1** Chọn khung giờ — khung lấy từ sàn, chia nhóm Ngày thường / Ngày sale (kèm ngày), khung đã có chiến dịch thì gạch; công tắc Lặp lại mỗi ngày; ô Đưa lên sàn trước giờ chạy. **2** Tên — tự đặt theo khung giờ, sửa được (Shopee không có trường tên cho đợt → tên chỉ nằm trong Hubsell). **3** Chọn sản phẩm — sản phẩm TRÊN SÀN của gian, tối đa 10. **4** Giá và số lượng — thanh giảm hàng loạt (theo % / theo số tiền + số lượng) cho các dòng đang tích; mỗi dòng có cột Giảm riêng (% hoặc đ), giá Flash Sale, số lượng, lãi mỗi cái; bấm dòng để chỉnh từng phân loại (giá riêng, số lượng riêng, tắt riêng). Chân form: tóm tắt · Sao chép sang khung giờ khác · Hủy · Lưu. |
+| Form tạo / sửa (mở ngay trên màn) | **1** Chọn khung giờ — khung lấy từ sàn, chia nhóm Ngày thường / Ngày sale (kèm ngày), khung đã có chiến dịch thì gạch; công tắc Lặp lại mỗi ngày; ô Đưa lên sàn trước giờ chạy. **2** Tên — tự đặt theo khung giờ, sửa được (Shopee không có trường tên cho đợt → tên chỉ nằm trong Hubsell). **3** Chọn sản phẩm — sản phẩm TRÊN SÀN của gian, tối đa 10. **4** Giá và số lượng — thanh áp hàng loạt hai hàng (mức giảm: theo % / theo số tiền · số lượng: theo số lượng / theo % tồn kho) cho các dòng đang tích; mỗi dòng có cột Giảm riêng (% hoặc đ), giá Flash Sale, số lượng (cái hoặc %), lãi mỗi cái; bấm dòng để chỉnh từng phân loại (giá riêng, số lượng riêng, tắt riêng). Chân form: tóm tắt · Sao chép sang khung giờ khác · Hủy · Lưu. |
 | Cảnh báo dưới hòa vốn | Phân loại có giá Flash Sale < giá hòa vốn bị LOẠI khỏi đợt; hộp cảnh báo nêu giá cũ → mới, giá hòa vốn, lãi mỗi cái, nút **Vẫn chạy** (cảnh báo, không khóa cứng). |
 | Đợt gần đây | Mỗi dòng một lần chiến dịch được đưa lên sàn; bấm xem từng phân loại + lý do sàn từ chối ở đúng phân loại đó. |
 | Tổng kho | Cột **Đang giữ** gồm cả phần các gian đang giữ cho Flash Sale (tia chớp + số, rê chuột thấy từng gian). **Có thể bán được ÂM**. Hộp "Bán trên": gian đang giữ ghi "trong đó N giữ cho Flash Sale". |
@@ -101,8 +101,8 @@ Gian → **Chiến dịch (một khung giờ)** → Sản phẩm sàn → Lá. D
 | --- | --- | --- |
 | Gian | `flash_sale_channels` (một dòng / gian) | **vé lịch `nextRunAt`**, tỷ lệ phí thật, kết quả lượt gần nhất |
 | Chiến dịch | `flash_sale_campaigns`, duy nhất (`channelId`, `slotStartMin`, `slotEndMin`) | tên, khung (phút bắt đầu + kết thúc, giờ Việt Nam), lặp lại / ngày chạy, số phút đưa lên sàn trước, giới hạn mua, bật / tắt |
-| Sản phẩm sàn | `flash_sale_campaign_products`, duy nhất (`campaignId`, `itemId`) | giảm theo % hoặc số tiền, số lượng mỗi phân loại, "Vẫn chạy" |
-| Lá | `flash_sale_campaign_leaves`, duy nhất (`campaignId`, `externalId`) | chỉ khi khách ghi đè giá / số lượng / tắt riêng |
+| Sản phẩm sàn | `flash_sale_campaign_products`, duy nhất (`campaignId`, `itemId`) | giảm theo % hoặc số tiền (`discountMode` + `discountValue`), số lượng mỗi phân loại theo số cái hoặc % tồn kho (`stockMode` + `promoStock`, mục 8c), "Vẫn chạy" |
+| Lá | `flash_sale_campaign_leaves`, duy nhất (`campaignId`, `externalId`) | chỉ khi khách ghi đè giá / số lượng / tắt riêng — số ghi đè luôn là số tuyệt đối (giá bằng đồng, số lượng bằng cái) |
 | Đợt | `flash_sale_sessions`, duy nhất (`channelId`, `timeslotId`) | một lần chiến dịch được đưa lên sàn + từng phân loại; giữ 30 ngày |
 | Khung giờ | `flash_sale_time_slots` | khung của sàn, dùng CHUNG cả hệ thống (mã khung giống nhau giữa các gian) |
 
@@ -153,7 +153,7 @@ Ba cột mới ngoài cụm bảng: `ChannelProduct.channelReservedStock` (phầ
 - **Đưa lên sàn:** giờ chạy − số phút khách đặt − độ lệch của gian. Còn dưới 90 giây tới giờ chạy thì thôi không tạo.
 - **Giá:** mức giảm khách đặt trừ từ giá ĐANG BÁN: theo % → làm tròn XUỐNG 100 đ; theo số tiền → trừ đúng số khách nhập. Giá Flash Sale phải thấp hơn giá đang bán (rào của Hubsell, sàn không chặn). Mức giảm thật phải 5–90 % **so với giá gốc** ở Shopee (luật sàn, đo 29/12 — mục 8b); chưa có giá gốc thì so với giá đang bán. *(Sửa ở local 29/12, chưa lên production.)*
 - **Rào không lỗ:** giá hòa vốn = giá vốn ÷ (1 − phí sàn). Phí sàn = Σ sàn khấu trừ ÷ Σ doanh thu của đơn đã quyết toán 30 ngày của chính gian; chưa đủ 1 triệu đồng doanh thu đã quyết toán thì dùng tỷ lệ tạm tính. Chưa có giá vốn → không chặn, ghi "chưa có giá vốn".
-- **Số lượng:** số khách đặt cho mỗi phân loại, không vượt số còn bán được lúc đưa lên sàn (lá đã nối kho + bật đồng bộ: theo Có thể bán của Tổng kho; lá chưa nối: tồn sàn trừ phần sàn đang giữ).
+- **Số lượng:** số khách đặt cho mỗi phân loại, không vượt số còn bán được lúc đưa lên sàn (lá đã nối kho + bật đồng bộ: theo Có thể bán của Tổng kho; lá chưa nối: tồn sàn trừ phần sàn đang giữ). Đặt theo **% tồn** (mục 8c, ở local từ 29/12): phần nguyên của số còn bán được × %; ra dưới 1 cái thì phân loại không vào đợt.
 - **Tổng kho:** phần sàn giữ cộng vào Đang giữ; gian thường nhận Có thể bán (kẹp 0); gian đang giữ nhận Có thể bán + phần chính nó giữ.
 - **Lưới đỡ:** Có thể bán của SKU kho xuống âm → gỡ sản phẩm khỏi các đợt CHƯA chạy để sàn nhả tồn.
 - **Sửa chiến dịch:** đợt chưa chạy đã lên sàn được gỡ rồi tạo lại theo cài đặt mới nếu còn kịp giờ. Đợt ĐANG chạy giữ nguyên, bản sửa có hiệu lực từ khung kế.
@@ -320,6 +320,82 @@ Ba việc đầu của bảng phương án + (13:58 29/12, anh: "Làm trọn v�
 - Giá gốc chỉ có sau lượt đồng bộ sản phẩm kế của gian; trước đó luật chạy như cũ (so với giá đang bán). Chưa kiểm nhịp đồng bộ sản phẩm thật của các gian.
 - Rào giảm chồng không phân biệt được ca người bán tự đặt giá bán đúng bằng giá Flash Sale hôm trước (ghi ở chú thích mã).
 - Chưa có công tắc gửi sàn theo từng gian; TikTok chưa gửi thật.
+
+### 8b.2 LÊN PRODUCTION `90a1a09c` 14:07 29/12/2026 — Shopee gửi sàn thật; đã thử bằng mã tính năng trên gian nhà
+
+Anh Trung 29/12 ~13:55: "Làm trọn vẹn, push lên cho khách dùng thật luôn có sao đâu".
+
+- **Đẩy:** master ở máy còn 20 commit của phiên khác chưa đẩy (app iOS, app Packing, ghi chép) → commit Flash Sale được đặt riêng lên một cây tạm dựng từ origin/master, kiểm kiểu hai bên trên cây đó, rồi push 14:05:46 (`08c4cf1a..90a1a09c`). Sau đó master ở máy gộp lại origin/master (`7069007f`, cây không đổi). Lượt đẩy đầu bị công cụ chặn vì tài liệu có email khách; đã thay bằng mã rút gọn.
+- **Trước khi đẩy (14:03):** `/health` 0,16–0,23 giây; bảng điểm tốc độ bốn giờ gần nhất 0 lỗi hết kết nối database.
+- **Deploy:** `/health` báo bản mới 14:07:56, trong lúc đó không lần nào chậm quá 0,36 giây. Migration cột giá gốc xong 14:07:25. Worker lên bản mới (kiểm trong Shell 14:09). Web: tệp JS trên app.hubsell.vn có chữ mới (14:18). Giờ 14:00–14:20: 4.359 request, 32 request chậm, 0 lỗi hết kết nối, 0 webhook bị trả lại.
+- **Đường ghi giá gốc với Shopee thật:** xin đồng bộ sản phẩm cho gian nhà ANO (cùng đường với nút "Đồng bộ từ sàn"), 72 giây sau 194 / 351 phân loại có giá gốc; sản phẩm thử ghi đúng 269.000 / gốc 350.000.
+- **Thử trọn lượt bằng mã tính năng trên gian nhà ANO (14:13–14:15):** tạo chiến dịch một ngày khung 15:00–17:00, giảm 1.000 đ, 1 cái mỗi phân loại (qua `saveCampaign`, script tạm trên máy worker). Mười giây sau worker production tự chạy: lượt `ok`, tạo 1 đợt, có mã đợt của sàn; trên Shopee hai phân loại đều bật ở giá 268.000 (giá gốc 350.000), sàn giữ 1 cái mỗi phân loại, Hubsell ghi đúng phần giữ 1 + 1. Xóa chiến dịch → lượt kế của worker gỡ đợt khỏi sàn, phần giữ về 0 ở cả sàn lẫn Hubsell. Máy worker đã dọn (`git status` = 0, 14:17).
+- **Cho hai khách:** đã xin đồng bộ sản phẩm ba gian Shopee của họ để có giá gốc trước đêm nay. Gian khách `…fd7gm`: 80 / 81 phân loại có giá gốc (gần như cả gian đang giảm giá sẵn — đúng lý do họ dính luật cũ). Hai gian khách `…t3n21y`: 3 / 199 và 253 / 409 (gian sau lúc đọc còn đang đồng bộ).
+- **Lượt chạy thật đầu tiên của khách:** 23:49 đêm 29/12 (khung 00:00–02:00) và 01:49 (khung 02:00–09:00) của khách `…fd7gm`. **Gian nhà ANO cũng có hai chiến dịch đang bật ở hai khung này → đêm nay ANO chạy Flash Sale thật** (giảm 10.000 đ, 10 cái mỗi phân loại); không muốn thì tắt chiến dịch trước 23:49.
+- **CHƯA kiểm:** lượt chạy thật trên gian KHÁCH (chưa tới giờ); đợt chạy hết khung rồi đóng + nhả tồn qua mã tính năng; lưới đỡ khi kho thiếu; đơn thật mang mã đợt vào bảng kết quả; ngày sale 01/01 (bộ khung khác, chiến dịch ngày thường tự nghỉ); nhật ký worker.
+- **Lùi:** đặt `FLASH_SALE_MODE=shadow` cho worker và web trên Render (mục 4), hoặc khách tự tắt chiến dịch.
+
+## 8c. Số lượng theo % tồn — khảo sát 21:16 29/12/2026; ĐÃ DỰNG Ở LOCAL 21:32 (mục 8c.1), chưa commit, chưa lên production
+
+Anh Trung 29/12 tối (kèm ảnh thanh "Số lượng mỗi phân loại" ở bước 4): "Đặt số lượng chạy flash sale nhưng mà theo % số lượng hàng tồn. Khi tính % chắc sẽ ra số thập phân nên cần lấy phần chẵn. Em thử khảo sát lại xem".
+
+**Hiện nay:** `rules.ts › promoStockOf` = số khách đặt, kẹp theo số còn bán được (`LeafInput.available`) và trần 1.000 của sàn. Số còn bán được do `data.ts › loadProducts` tính lúc Hubsell đưa đợt lên sàn: lá đã nối kho + bật đồng bộ tồn → Có thể bán của Tổng kho (kẹp 0, không vượt phần bán thường còn trên sàn); lá chưa nối → tồn sàn trừ phần sàn đang giữ.
+
+**Số đo production 21:10 29/12 (chỉ đọc, hai câu gom theo gian, chi phí kế hoạch ~10.000; phần tồn an toàn mặc định của shop chưa trừ):** 308 phân loại đang nằm trong chiến dịch của bốn gian Shopee, 256 phân loại còn hàng, tổng số còn bán được 11.325 cái.
+
+| Số còn bán được của phân loại | 0 | 1–4 | 5–9 | 10–19 | 20–49 | 50–99 | từ 100 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Số phân loại | 52 | 27 | 28 | 42 | 69 | 71 | 19 |
+
+| Cách đặt | Phân loại vào đợt (trên 256) | Tổng số cái đưa vào đợt |
+| --- | --- | --- |
+| Số cố định như hiện nay (5 hoặc 10 cái) | 256 | 2.108 |
+| 5 % lấy phần nguyên | 159 | 466 |
+| 10 % | 201 | 1.035 |
+| 20 % | 229 | 2.182 |
+| 30 % | 233 | 3.302 |
+| 50 % | 244 | 5.604 |
+| 100 % | 256 | 11.325 |
+
+- Với số cố định, **59 / 256 phân loại (23 %) đang đưa TOÀN BỘ số còn bán được vào Flash Sale** (tồn ít hơn hoặc bằng số khách đặt). Đặt theo % thì phân loại ít hàng tự giữ lại hàng.
+- Lấy phần nguyên ở 10 %: 55 phân loại có từ 1 đến 9 cái ra 0 → không vào đợt. Nếu ép "ít nhất 1 cái" thì cả 256 vào, tổng chỉ thêm 55 cái, nhưng phân loại còn 1 cái sẽ thành đưa 100 %.
+
+**Luật sàn liên quan (đã có từ các lượt đo trước, không đo thêm):** Shopee nhận tồn khuyến mãi 1–1.000 mỗi phân loại ở bộ điều kiện rộng (khảo sát mục 7.2), đã tạo thật đợt 1 cái trên gian nhà; sàn giữ riêng số này từ lúc đợt được tạo. TikTok không giữ tồn, số lượng được bỏ trống; trần thật chưa đo.
+
+**Phương án đề xuất (theo cây, chưa làm):**
+
+| Tầng | Đổi gì |
+| --- | --- |
+| Sản phẩm sàn (`flash_sale_campaign_products`) | Thêm cột `stockMode` = `COUNT` (mặc định, như hiện nay) hoặc `PERCENT`; cột `promoStock` giữ giá trị (số cái, hoặc số % 1–100). Song song với cặp `discountMode` + `discountValue` đang có. |
+| Lá (`flash_sale_campaign_leaves`) | Giữ nguyên: ghi đè riêng vẫn là SỐ CÁI (như giá riêng là số tiền). |
+| Luật (`rules.ts`) | Một hàm thuần: số muốn đưa = phần nguyên của (số còn bán được × % ÷ 100), rồi đi tiếp qua `promoStockOf` (kẹp số còn bán được + trần sàn). Ra dưới 1 → phân loại không vào đợt, lý do mới đọc được ("10 % của 7 cái chưa đủ 1 cái"). |
+| Màn hình | Thanh hàng loạt: nút chọn "Theo số cái · Theo % tồn" cạnh ô số lượng; cột Số lượng từng sản phẩm có ô đơn vị (cái / %) và hiện số cái tính ra; dòng phân loại hiện số cái thật. |
+| Đợt gần đây, kết quả, kho | Không đổi: vẫn ghi và hiện số cái thật đã đưa lên sàn. |
+
+- **% tính trên gì:** số còn bán được lúc Hubsell đưa đợt lên sàn (đúng con số đang làm trần). Chiến dịch lặp lại mỗi ngày thì mỗi lần chạy tính lại theo tồn hôm đó.
+- **Quy mô:** không thêm lệnh gọi sàn, không thêm câu đọc database (số còn bán được đã nạp sẵn), một cột trên bảng nhỏ không nóng, phép tính là hàm thuần.
+- **Điểm cần biết:** hai khung nối nhau, đợt sau được tạo khi đợt trước còn giữ hàng → % của đợt sau tính trên phần còn lại. Tồn 100, đặt 50 %: 50 → 25 → 37 → 31… (mức thấp như 10 % thì gần như không đổi: 10 → 9 → 9). Em đề xuất giữ cách tính đơn giản này vì không bao giờ đưa quá số hàng có.
+- **Chưa kiểm:** tồn an toàn mặc định của từng shop (số đo trên chưa trừ); Shopee có sản phẩm nào thuộc bộ điều kiện đòi tồn khuyến mãi từ 5 cái không; trần số lượng TikTok.
+
+**Anh chốt 29/12 ~21:18: "Bỏ khỏi đợt"** — ra dưới 1 cái thì phân loại không vào đợt, không ép lên 1 cái.
+
+### 8c.1 ĐÃ DỰNG Ở LOCAL (ghi 21:32 29/12/2026) — chưa commit, chưa lên production
+
+| Tầng | Đã làm |
+| --- | --- |
+| Database | Cột `flash_sale_campaign_products.stockMode` (`COUNT` mặc định · `PERCENT`), migration `20261229220000_flash_sale_product_stock_mode` (bảng nhỏ, thêm cột có mặc định hằng số, vẫn lấy khóa có `lock_timeout` + thử lại). Đã áp DB local. Cột `promoStock` giữ giá trị: số cái, hoặc số % 1–100. |
+| Luật (`rules.ts`) | `StockMode`, `percentStockOf` (phần nguyên của số còn bán được × % ÷ 100, phép chia số nguyên), `validStock`; `planLeaf` tính số muốn đưa theo cách đặt rồi mới kẹp số còn bán được + trần sàn; lý do mới `stock_percent_low` ("Mức % tồn kho đang đặt chưa đủ 1 cái"), hết hàng thật vẫn là "Hết hàng có thể bán". Đặt theo % thì không bao giờ thành "không giới hạn" (TikTok). |
+| Lá | Không đổi: số riêng gõ ở phân loại luôn là SỐ CÁI, đè lên mức % của sản phẩm. |
+| Lưu / sao chép / API | `campaigns.ts` kiểm 1–100 khi theo %, ghi và sao chép `stockMode`; `routes/flash-sale.ts` trả `stockMode` + `limits.stockPercentMin / Max`; `data.ts › stockModeOf` (chuỗi lạ hoặc thiếu = số cái → bản web cũ gửi lên vẫn chạy như trước). |
+| Màn hình (`campaign-form.tsx`) | Thanh hàng loạt: nút "Theo số lượng · Theo % tồn kho" cạnh ô số lượng (anh Trung 29/12: chữ "Theo số cái" khách không hiểu, dễ đọc thành "sổ cái" → ⛔ dùng lại). Mỗi sản phẩm: ô số + ô đơn vị (cái / %), dưới ô hiện số cái tính ra ("= 6 – 34 cái"). Mỗi phân loại: số cái thật + dòng "20% của 67". Một dòng chú thích dưới thanh khi có sản phẩm đặt theo %. Đổi đơn vị thì đặt lại số (20 % hoặc 10 cái) để "20 cái" không bị hiểu thành "20 %". Sửa chiến dịch đang đặt theo % thì thanh hàng loạt mở sẵn ở % với mức đã lưu (bấm "Áp dụng" không lặng lẽ đưa về số cái). |
+| Không đổi | Worker, lớp gọi sàn, dòng đợt, kết quả đợt, kho: vẫn nhận và ghi số cái thật. Không thêm lệnh gọi sàn, không thêm câu đọc database. |
+
+- **Mức điền sẵn 20 %** (`STOCK_PERCENT_DEFAULT`) là số tự chọn có căn cứ: theo số đo ở trên, 20 % đưa vào đợt gần bằng tổng các shop đang đặt tay (2.182 so với 2.108), còn 10 % làm 55 phân loại ít hàng ra 0.
+- **Anh xem bản local ~21:40, góp ba điểm, đã sửa (21:50):** (1) chữ "Theo số cái" khách không hiểu → nút nay là "Theo số lượng · Theo % tồn kho", các câu liên quan ghi "% tồn kho"; (2) thanh áp hàng loạt lộn xộn → xếp HAI HÀNG THẲNG CỘT (hàng mức giảm, hàng số lượng; nhãn · nút chọn · ô nhập cùng cột, hai nút chọn rộng bằng nhau, ô nhập cùng bề ngang, nút Áp dụng đứng riêng bên phải cho cả hai; dưới 640 mỗi hàng tự xuống dòng); (3) dòng "= 9 – 51 cái" bị ô chọn đơn vị đè và dính sát ô → thẻ select bên trong `NativeSelect` mặc định cao 36 trong khung 32 nên tràn xuống 4 điểm ảnh; đã ép về 32 (cả ô đơn vị giảm giá cùng dòng) và thêm khoảng cách 4 điểm ảnh trên dòng số. Đo lại: ô số = ô chọn = 32, dòng số cách ô 4, không tràn ngang ở 320 / 375 / 1024 / 1280 / 1440.
+- **Sửa kèm:** bảng sản phẩm của form trước đây xếp thành bảng từ 1024; ở 1024 cột tên sản phẩm chỉ còn vài chục điểm ảnh (thêm ô đơn vị thì về 0). Nay xếp bảng từ 1280, hẹp hơn thì mỗi sản phẩm xếp dọc như trên điện thoại. Ở đúng 1280 cột tên còn 197 điểm ảnh (trước khi thêm ô đơn vị là 225): đã thu cột Số lượng và cột Lãi cho đỡ mất chỗ.
+- **Đã kiểm ở local:** bộ test Flash Sale 82 bài đạt (8 bài mới: phần nguyên, kẹp trần, dưới 1 cái thì loại, số riêng ở lá, TikTok, kiểm lúc lưu, trọn lượt với sàn giả 30 % / 10 % / tồn đổi / sao chép); cùng đồng bộ sản phẩm, đẩy tồn, khuyến mãi TikTok: 14 tệp 182 bài đạt, 1 bỏ qua. Kiểm kiểu backend + web, build backend, `next build` web (EXIT 0), eslint thư mục màn: sạch. Màn local (shop thử, chiến dịch "Theo % tồn" khung 17:00–19:00): 20 % của 67 / 30 / 171 ra 13 / 6 / 34; 10 % của 3 và 7 cái bị loại đúng lý do; áp hàng loạt 30 %, đổi đơn vị từng dòng, Lưu → "Đã lưu chiến dịch"; không tràn ngang ở 320, 375, 1024, 1279, 1280, 1440, 1700; chế độ tối đọc rõ; tab TikTok: bỏ trống vẫn là không giới hạn, đổi sang % ra "= 15 cái".
+- **CHƯA kiểm:** chạy với Shopee thật (phần gửi sàn không đổi, vẫn là số cái); bản web cũ + máy chủ mới trong lúc deploy lệch nhau (đã viết để chạy được, chưa thử thật).
+- **Lên production:** migration chỉ thêm một cột trên bảng nhỏ; máy chủ nên lên trước hoặc cùng lúc với web (web mới + máy chủ cũ thì lựa chọn % bị bỏ qua, lưu thành số cái).
 
 ## 9. Việc cần anh quyết / làm
 

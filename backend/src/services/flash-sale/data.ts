@@ -14,7 +14,7 @@ import { prisma } from "../../lib/prisma";
 import { effectiveSkuCost } from "../../lib/cost-price";
 import { availableToPush, getSafetyStockDefault, stockSyncOn } from "../../integrations/inventory-push";
 import { PLATFORM_FEE_RATE } from "../../marketplace/mockMarketplace";
-import { platformTraits, type DiscountMode, type LeafInput, type PlatformTraits, type ProductInput } from "./rules";
+import { platformTraits, type DiscountMode, type LeafInput, type PlatformTraits, type ProductInput, type StockMode } from "./rules";
 
 /** Luật Flash Sale của sàn mà gian thuộc về (rules.ts › PLATFORM_TRAITS); null = sàn chưa chạy được tính năng. */
 export function traitsOf(channel: Pick<Channel, "channelName">): PlatformTraits | null {
@@ -75,8 +75,11 @@ export interface ProductDraft {
   itemId: string;
   discountMode: DiscountMode;
   discountValue: number;
+  /** Cách đặt số lượng: số cái, hoặc % của số còn bán được (rules.ts › StockMode). */
+  stockMode: StockMode;
   promoStock: number;
   allowLoss: boolean;
+  /** Ghi đè riêng từng phân loại — `promoStock` ở đây luôn là SỐ CÁI. */
   leaves: { externalId: string; promoPrice: number | null; promoStock: number | null; excluded: boolean }[];
 }
 
@@ -155,6 +158,9 @@ export function unpollutedListPrice(stored: number, recent: RecentPromo | undefi
   return Math.round(recent.promoPrice) === Math.round(stored) ? recent.listPrice : stored;
 }
 
+/** Chuỗi lưu ở database / gửi từ màn hình → cách đặt số lượng; lạ hoặc thiếu = số cái. */
+export const stockModeOf = (raw: unknown): StockMode => (raw === "PERCENT" ? "PERCENT" : "COUNT");
+
 /** Các sản phẩm đã lưu của một chiến dịch ở dạng nháp. */
 export async function campaignDrafts(campaignId: string): Promise<ProductDraft[]> {
   const rows = await prisma.flashSaleCampaignProduct.findMany({
@@ -166,6 +172,7 @@ export async function campaignDrafts(campaignId: string): Promise<ProductDraft[]
     itemId: r.itemId,
     discountMode: r.discountMode === "AMOUNT" ? "AMOUNT" : "PERCENT",
     discountValue: r.discountValue,
+    stockMode: stockModeOf(r.stockMode),
     promoStock: r.promoStock,
     allowLoss: r.allowLoss,
     leaves: r.leaves.map((l) => ({ externalId: l.externalId, promoPrice: l.promoPrice === null ? null : Number(l.promoPrice), promoStock: l.promoStock, excluded: l.excluded })),
@@ -230,6 +237,7 @@ export async function loadProducts(channel: Pick<Channel, "id" | "userId" | "sto
       imageUrl: meta.get(d.itemId)?.imageUrl ?? null,
       discountMode: d.discountMode,
       discountValue: d.discountValue,
+      stockMode: d.stockMode,
       promoStock: d.promoStock,
       allowLoss: d.allowLoss,
       leaves: (byItem.get(d.itemId) ?? []).map((l) => (own.has(l.externalId) ? { ...l, override: own.get(l.externalId)! } : l)),

@@ -41,7 +41,7 @@ import {
   setCampaignEnabled,
 } from "../services/flash-sale/campaigns";
 import { tiktokNeedsReauthForPromotion } from "../integrations/tiktok/scopes";
-import { campaignDrafts, feeRateOf, ITEM_ID_RE, loadProducts, PLATFORM_NOTE, REAUTH_NOTE, traitsOf, type ProductDraft } from "../services/flash-sale/data";
+import { campaignDrafts, feeRateOf, ITEM_ID_RE, loadProducts, PLATFORM_NOTE, REAUTH_NOTE, stockModeOf, traitsOf, type ProductDraft } from "../services/flash-sale/data";
 import {
   freeSlots,
   LEAD_MINUTES_DEFAULT,
@@ -51,6 +51,8 @@ import {
   PLATFORM_TRAITS,
   planProduct,
   slotPatterns,
+  STOCK_PERCENT_MAX,
+  STOCK_PERCENT_MIN,
   upcomingSessions,
   validDiscount,
   type DiscountMode,
@@ -151,6 +153,7 @@ function planDTO(p: ProductPlan, seesCost: boolean, traits: PlatformTraits) {
     imageUrl: p.imageUrl,
     discountMode: p.discountMode,
     discountValue: p.discountValue,
+    stockMode: p.stockMode ?? "COUNT",
     promoStock: p.promoStock,
     allowLoss: p.allowLoss,
     okLeaves: p.okLeaves,
@@ -194,6 +197,7 @@ function draftsFromBody(raw: unknown, traits: PlatformTraits): ProductDraft[] {
       // Ô đang gõ dở (trống / ngoài khoảng) vẫn tính thử được: phép tính sẽ báo mức giảm ngoài khoảng của sàn.
       discountMode: ok ? (r.discountMode as DiscountMode) : r.discountMode === "AMOUNT" ? "AMOUNT" : "PERCENT",
       discountValue: Math.max(0, Math.floor(Number(r.discountValue) || 0)),
+      stockMode: stockModeOf(r.stockMode),
       promoStock: Math.max(0, Math.floor(Number(r.promoStock) || 0)),
       allowLoss: r.allowLoss === true,
       leaves: (Array.isArray(r.leaves) ? (r.leaves as Record<string, unknown>[]) : []).slice(0, 300).map((l) => ({
@@ -270,6 +274,9 @@ router.get(
         // Mức % nhỏ nhất khách được NHẬP (sàn tính mức giảm trên giá gốc thì nhập 1 % vẫn có thể đủ điều kiện).
         percentInputMin: percentInputMin(traits),
         promoStockMax: traits.promoStockMax,
+        // Khoảng % tồn khách được nhập khi đặt số lượng theo % (rules.ts › percentStockOf).
+        stockPercentMin: STOCK_PERCENT_MIN,
+        stockPercentMax: STOCK_PERCENT_MAX,
         purchaseLimitMax: traits.purchaseLimitMax,
       },
       // Những điểm màn hình phải vẽ khác theo sàn (rules.ts › PLATFORM_TRAITS).

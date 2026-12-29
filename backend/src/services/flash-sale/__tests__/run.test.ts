@@ -8,7 +8,7 @@ import { prisma } from "../../../lib/prisma";
 import { availableNet, channelPushValue } from "../../../integrations/inventory-push";
 import { createStockFixture, setStockSettings, type StockFixture } from "../../../integrations/__tests__/fixtures";
 import { CampaignInputError, copyCampaign, deleteCampaign, ensureChannelRow, saveCampaign, setCampaignEnabled } from "../campaigns";
-import { unpollutedListPrice } from "../data";
+import { campaignDrafts, unpollutedListPrice } from "../data";
 import type { FlashSaleDriver, LeafStock, SessionProductInput, SessionSpec } from "../driver";
 import { flashSaleMode, runFlashSaleForChannel, spreadOffsetMs, type SessionPayload } from "../run";
 
@@ -400,5 +400,47 @@ describe("Tạo flash sale tự động — chiến dịch một khung giờ", (
     await expect(save({ products: Array.from({ length: 11 }, (_, i) => ({ itemId: String(880000 + i), discountMode: "PERCENT", discountValue: 10, promoStock: 5 })) })).rejects.toThrow("tối đa 10 sản phẩm");
     await expect(save({ products: [{ itemId: "999999999", discountMode: "PERCENT", discountValue: 10, promoStock: 5 }] })).rejects.toThrow("không còn bán trên gian");
     await expect(save({ products: [{ itemId: ITEM, discountMode: "PERCENT", discountValue: 95, promoStock: 5 }] })).rejects.toThrow("Mức giảm không hợp lệ");
+    // Số lượng theo % tồn: ngoài 1–100 thì không lưu.
+    const pct = (promoStock: number) => save({ products: [{ itemId: ITEM, discountMode: "PERCENT", discountValue: 10, stockMode: "PERCENT", promoStock }] });
+    await expect(pct(0)).rejects.toThrow("theo % tồn kho phải từ 1 đến 100");
+    await expect(pct(101)).rejects.toThrow("theo % tồn kho phải từ 1 đến 100");
+  });
+
+  it("SỐ LƯỢNG THEO % TỒN (anh Trung 29/12): phần nguyên của số còn bán được lúc đưa lên sàn; dưới 1 cái thì phân loại không vào đợt", async () => {
+    await reset();
+    const percent = (promoStock: number) => saveCampaign(channel, campaignId, { ...FORM, products: [{ itemId: ITEM, discountMode: "PERCENT", discountValue: 10, stockMode: "PERCENT", promoStock }] }, NOW);
+    const leavesOf = async () => ((await sessions())[0].payload as unknown as SessionPayload).products[0].leaves.map((l) => [l.externalId, l.promoStock, l.state]);
+
+    // 30 %: lá đã nối kho — Tổng kho còn 50 → 15; lá chưa nối — tồn sàn 8 → 2,4 → 2.
+    await percent(30);
+    expect((await campaignDrafts(campaignId)).map((d) => [d.stockMode, d.promoStock])).toEqual([["PERCENT", 30]]);
+    const p = fakePlatform();
+    expect(await run(p, createAt())).toMatchObject({ status: "ok", created: 1 });
+    expect(await leavesOf()).toEqual([
+      [LEAF, 15, "ok"],
+      [LEAF2, 2, "ok"],
+    ]);
+    expect(p.reservedOf(LEAF)).toBe(15); // đúng số gửi lên sàn
+    expect((await product()).promoHoldQuantity).toBe(15);
+
+    // Tồn đổi thì lượt sau tính lại theo tồn mới: kho còn 20 → 30 % = 6.
+    await reset();
+    await percent(30);
+    await prisma.product.update({ where: { id: productId }, data: { quantityInStock: 20 } });
+    expect(await run(fakePlatform(), createAt())).toMatchObject({ status: "ok", created: 1 });
+    expect((await leavesOf())[0]).toEqual([LEAF, 6, "ok"]);
+
+    // 10 %: lá chưa nối 8 cái → 0,8 → KHÔNG vào đợt (không ép 1 cái); lá đã nối 50 → 5 vẫn chạy.
+    await reset();
+    await percent(10);
+    const q = fakePlatform();
+    expect(await run(q, createAt())).toMatchObject({ status: "ok", created: 1 });
+    expect(await leavesOf()).toEqual([[LEAF, 5, "ok"]]);
+    expect(q.reservedOf(LEAF2)).toBe(0);
+
+    // Sao chép giữ nguyên cách đặt theo %.
+    await copyCampaign(channel, campaignId, [{ startMin: 1260, endMin: 1440 }], NOW);
+    const copy = await prisma.flashSaleCampaign.findFirstOrThrow({ where: { channelId: channel.id, slotStartMin: 1260 }, include: { products: true } });
+    expect(copy.products.map((x) => [x.stockMode, x.promoStock])).toEqual([["PERCENT", 10]]);
   });
 });

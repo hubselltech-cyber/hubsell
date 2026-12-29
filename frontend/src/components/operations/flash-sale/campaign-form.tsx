@@ -26,6 +26,7 @@ import {
   type FlashSaleLeafPlan,
   type FlashSaleProductDraft,
   type FlashSaleProductPlan,
+  type FlashSaleStockMode,
 } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { PRODUCT_NAME_CLAMP, TEXT_SUB, TEXT_TABLE_HEAD } from "@/lib/typography";
@@ -42,14 +43,36 @@ import { cn } from "@/lib/utils";
  *   · khung giờ do sàn định → chọn trong bộ khung của sàn; shop tự đặt giờ → bốn ô chọn giờ phút;
  *   · sàn cho bỏ trống số lượng → ô trống nghĩa là không giới hạn số bán ở giá Flash Sale.
  *
+ * SỐ LƯỢNG đặt theo số cái hoặc theo % TỒN (anh Trung 29/12/2026): % tính trên số còn bán được của từng
+ * phân loại lúc đưa lên sàn, lấy phần nguyên, ra dưới 1 cái thì phân loại không vào đợt. Số riêng gõ ở
+ * từng phân loại luôn là số cái.
+ *
  * Form chỉ giữ CÁC Ô KHÁCH ĐẶT (bản nháp). Giá Flash Sale, số lượng thật, lãi, cảnh báo dưới hòa vốn do
  * máy chủ tính (cùng hàm với lúc gửi sàn) và trả về sau mỗi lần sửa — màn hình không tự tính.
  */
 
-/** Cột Số lượng rộng hơn khi ô được bỏ trống: dưới ô có dòng chữ "không giới hạn". */
-const gridOf = (stockLimitOptional: boolean) =>
-  "grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 " +
-  (stockLimitOptional ? "lg:grid-cols-[1.25rem_minmax(0,1fr)_9.5rem_9rem_6rem_10rem_2rem]" : "lg:grid-cols-[1.25rem_minmax(0,1fr)_9.5rem_9rem_4.5rem_10rem_2rem]");
+/**
+ * Lưới của bảng sản phẩm. Cột Số lượng: ô số + ô đơn vị (cái / %), dưới ô có dòng chữ ("không giới hạn" hoặc
+ * số cái tính ra từ %). Xếp thành bảng từ 1280 (xl): hẹp hơn thì cột tên sản phẩm không còn chỗ (đo 29/12/2026:
+ * ở 1024 cột tên về 0) → dưới 1280 mỗi sản phẩm xếp dọc từng dòng như trên điện thoại. Cột Lãi hẹp hơn một nấc
+ * ở 1280–1535 để trả chỗ cho tên.
+ */
+const GRID = "grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 xl:grid-cols-[1.25rem_minmax(0,1fr)_9.5rem_9rem_7.25rem_9rem_2rem] 2xl:grid-cols-[1.25rem_minmax(0,1fr)_9.5rem_9rem_7.25rem_10rem_2rem]";
+
+/**
+ * Mức % tồn điền sẵn khi khách chuyển sang đặt theo %. SỐ TỰ CHỌN, có căn cứ: đo 29/12/2026 trên 256 phân
+ * loại đang chạy của bốn gian, 20 % đưa vào đợt gần bằng tổng số cái các shop đang đặt tay (2.182 so với
+ * 2.108), còn 10 % làm 55 phân loại ít hàng ra 0 (docs/FLASH-SALE-TU-DONG.md mục 8c).
+ */
+const STOCK_PERCENT_DEFAULT = 20;
+/** Số cái điền sẵn ở sàn bắt buộc có số lượng. */
+const STOCK_COUNT_DEFAULT = 10;
+
+/** Thanh áp hàng loạt: hai nút chọn của một hàng chia đôi bề ngang cột → nút chọn của hai hàng rộng bằng nhau. */
+const BULK_TOGGLE = "grid grid-cols-2 overflow-hidden rounded-md border bg-card sm:w-full";
+const bulkToggleButton = (on: boolean) => cn("px-2.5 py-1 text-center text-sm whitespace-nowrap", on ? "bg-primary font-medium text-primary-foreground" : "text-slate-900 hover:bg-slate-50");
+/** Ô nhập của hai hàng cùng một bề ngang (đủ cho số tiền giảm như 1.000.000) để thẳng cột. */
+const BULK_INPUT = "h-8 w-28 bg-card text-right tabular-nums";
 
 /** Chữ dưới ô số lượng đang để trống ở sàn cho bỏ trống. */
 const UNLIMITED = "không giới hạn";
@@ -99,7 +122,6 @@ export function CampaignForm({
   const patterns = data.slots.patterns;
   const freeSlot = traits.slotMode === "free";
   const optionalQty = traits.stockLimitOptional;
-  const GRID = gridOf(optionalQty);
   // Hôm nay theo giờ Việt Nam, lấy một lần lúc mở form (ngày chạy sớm nhất của chiến dịch một ngày).
   const [today] = useState(vnDateKey);
 
@@ -122,7 +144,8 @@ export function CampaignForm({
   const [bulkMode, setBulkMode] = useState<FlashSaleDiscountMode>("PERCENT");
   const [bulkValue, setBulkValue] = useState("10");
   // Sàn cho bỏ trống số lượng: mặc định để trống (không giới hạn) — đó là cách gần hết shop đang đặt trên TikTok.
-  const [bulkQty, setBulkQty] = useState(optionalQty ? "" : "10");
+  const [bulkQty, setBulkQty] = useState(optionalQty ? "" : String(STOCK_COUNT_DEFAULT));
+  const [bulkStockMode, setBulkStockMode] = useState<FlashSaleStockMode>("COUNT");
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -137,6 +160,12 @@ export function CampaignForm({
         setPlans(new Map(c.products.map((p) => [p.itemId, p])));
         setFeeRate(c.feeRate);
         setSelected(new Set(c.drafts.map((d) => d.itemId)));
+        // Chiến dịch đang đặt theo % tồn: thanh hàng loạt mở sẵn ở % với đúng mức đã lưu — để bấm "Áp dụng"
+        // (đổi mức giảm) không lặng lẽ đưa số lượng về "10 cái".
+        if (c.drafts.length > 0 && c.drafts.every((d) => d.stockMode === "PERCENT")) {
+          setBulkStockMode("PERCENT");
+          setBulkQty(String(c.drafts[0].promoStock));
+        }
       })
       .catch((err) => alive && toast.error(apiErrorMessage(err, "Không tải được chiến dịch")))
       .finally(() => alive && setLoading(false));
@@ -178,6 +207,11 @@ export function CampaignForm({
 
   const patch = (itemId: string, change: Partial<FlashSaleProductDraft>) => setDrafts((prev) => prev.map((d) => (d.itemId === itemId ? { ...d, ...change } : d)));
 
+  /** Số lượng điền sẵn khi đổi cách đặt: % → mức mặc định; số cái → 10, hoặc bỏ trống ở sàn cho không giới hạn. */
+  const defaultStock = (mode: FlashSaleStockMode) => (mode === "PERCENT" ? STOCK_PERCENT_DEFAULT : optionalQty ? 0 : STOCK_COUNT_DEFAULT);
+  /** Ô số lượng chỉ nhận chữ số; theo % thì không vượt mức tối đa. */
+  const stockInput = (mode: FlashSaleStockMode, raw: string) => (mode === "PERCENT" ? Math.min(limits.stockPercentMax ?? 100, Number(digits(raw, 3))) : Number(digits(raw, 4)));
+
   /** Ghi đè một phân loại; ghi đè trống hết thì bỏ dòng (phân loại về mức của sản phẩm). */
   function patchLeaf(itemId: string, externalId: string, change: Partial<FlashSaleProductDraft["leaves"][number]>) {
     setDrafts((prev) =>
@@ -194,12 +228,12 @@ export function CampaignForm({
   function addProducts(itemIds: string[]) {
     const mode = bulkMode;
     const value = Number(bulkValue) > 0 ? Number(bulkValue) : 10;
-    const qty = Number(bulkQty) > 0 ? Number(bulkQty) : optionalQty ? 0 : 10;
+    const qty = Number(bulkQty) > 0 ? Number(bulkQty) : defaultStock(bulkStockMode);
     setDrafts((prev) => [
       ...prev,
       ...itemIds
         .filter((id) => !prev.some((d) => d.itemId === id))
-        .map((itemId) => ({ itemId, discountMode: mode, discountValue: value, promoStock: qty, allowLoss: false, leaves: [] })),
+        .map((itemId) => ({ itemId, discountMode: mode, discountValue: value, stockMode: bulkStockMode, promoStock: qty, allowLoss: false, leaves: [] })),
     ]);
     setSelected((prev) => new Set([...prev, ...itemIds]));
   }
@@ -207,8 +241,10 @@ export function CampaignForm({
   function applyBulk() {
     const value = Number(bulkValue);
     const qty = Number(bulkQty);
-    if (!(value > 0) || (!optionalQty && !(qty > 0))) {
-      toast.error(optionalQty ? "Nhập mức giảm trước khi áp dụng." : "Nhập mức giảm và số lượng trước khi áp dụng.");
+    // Theo % tồn thì luôn phải có số; theo số cái thì chỉ sàn cho bỏ trống mới được để trống.
+    const qtyOptional = optionalQty && bulkStockMode === "COUNT";
+    if (!(value > 0) || (!qtyOptional && !(qty > 0))) {
+      toast.error(qtyOptional ? "Nhập mức giảm trước khi áp dụng." : "Nhập mức giảm và số lượng trước khi áp dụng.");
       return;
     }
     if (selected.size === 0) {
@@ -219,7 +255,7 @@ export function CampaignForm({
     setDrafts((prev) =>
       prev.map((d) =>
         selected.has(d.itemId)
-          ? { ...d, discountMode: bulkMode, discountValue: value, promoStock: qty > 0 ? qty : 0, leaves: d.leaves.filter((l) => l.excluded).map((l) => ({ ...l, promoPrice: null, promoStock: null })) }
+          ? { ...d, discountMode: bulkMode, discountValue: value, stockMode: bulkStockMode, promoStock: qty > 0 ? qty : 0, leaves: d.leaves.filter((l) => l.excluded).map((l) => ({ ...l, promoPrice: null, promoStock: null })) }
           : d
       )
     );
@@ -399,51 +435,81 @@ export function CampaignForm({
           <p className="text-sm text-muted-foreground">Chưa có sản phẩm nào. Bấm “Thêm sản phẩm” ở bước 3.</p>
         ) : (
           <>
-            {/* GIẢM HÀNG LOẠT: theo % hoặc theo số tiền, cho các sản phẩm đang tích. */}
-            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted px-3 py-2 text-sm text-slate-900">
-              <span>
-                Giảm cho <b className="tabular-nums">{formatNumber(selected.size)}</b> sản phẩm đã tích
-              </span>
-              <span className="inline-flex overflow-hidden rounded-md border bg-card">
-                {(["PERCENT", "AMOUNT"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    aria-pressed={bulkMode === m}
-                    onClick={() => {
-                      setBulkMode(m);
-                      setBulkValue(m === "PERCENT" ? "10" : "10000");
-                    }}
-                    className={cn("px-2.5 py-1 text-sm", bulkMode === m ? "bg-primary font-medium text-primary-foreground" : "text-slate-900 hover:bg-slate-50")}
-                  >
-                    {m === "PERCENT" ? "Theo %" : "Theo số tiền"}
-                  </button>
-                ))}
-              </span>
-              <span className="flex items-center gap-1.5">
-                {bulkMode === "PERCENT" ? (
-                  <Input value={bulkValue} onChange={(e) => setBulkValue(digits(e.target.value, 2))} inputMode="numeric" className="h-8 w-16 bg-card text-right tabular-nums" aria-label="Mức giảm hàng loạt, phần trăm" />
-                ) : (
-                  <CurrencyInput value={bulkValue} onValueChange={setBulkValue} className="h-8 w-28 bg-card text-right tabular-nums" aria-label="Mức giảm hàng loạt, số tiền" />
-                )}
-                <span>{bulkMode === "PERCENT" ? "%" : "đ"}</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                Số lượng mỗi phân loại
-                <Input
-                  value={bulkQty}
-                  onChange={(e) => setBulkQty(digits(e.target.value, 4))}
-                  inputMode="numeric"
-                  placeholder={optionalQty ? "∞" : undefined}
-                  className="h-8 w-16 bg-card text-right tabular-nums"
-                  aria-label={optionalQty ? "Số lượng hàng loạt, bỏ trống là không giới hạn" : "Số lượng hàng loạt"}
-                />
-                {optionalQty && <span className={TEXT_SUB}>bỏ trống = {UNLIMITED}</span>}
-              </span>
-              <Button size="sm" variant="outline" className="bg-card" onClick={applyBulk}>
+            {/*
+              ÁP HÀNG LOẠT cho các sản phẩm đang tích — HAI HÀNG THẲNG CỘT (anh Trung 29/12/2026): hàng mức giảm
+              (theo % / theo số tiền) và hàng số lượng (theo số lượng / theo % tồn kho); nhãn, nút chọn, ô nhập
+              của hai hàng cùng cột, nút Áp dụng đứng riêng bên phải cho cả hai. Dưới 640 mỗi hàng tự xuống dòng.
+            */}
+            <div className="mb-3 grid items-center gap-x-3 gap-y-2 rounded-lg bg-muted px-3 py-2.5 text-sm text-slate-900 sm:grid-cols-[auto_auto_auto_minmax(0,1fr)]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:contents">
+                <span>
+                  Giảm cho <b className="tabular-nums">{formatNumber(selected.size)}</b> sản phẩm đã tích
+                </span>
+                <span className={BULK_TOGGLE}>
+                  {(["PERCENT", "AMOUNT"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={bulkMode === m}
+                      onClick={() => {
+                        setBulkMode(m);
+                        setBulkValue(m === "PERCENT" ? "10" : "10000");
+                      }}
+                      className={bulkToggleButton(bulkMode === m)}
+                    >
+                      {m === "PERCENT" ? "Theo %" : "Theo số tiền"}
+                    </button>
+                  ))}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  {bulkMode === "PERCENT" ? (
+                    <Input value={bulkValue} onChange={(e) => setBulkValue(digits(e.target.value, 2))} inputMode="numeric" className={BULK_INPUT} aria-label="Mức giảm hàng loạt, phần trăm" />
+                  ) : (
+                    <CurrencyInput value={bulkValue} onValueChange={setBulkValue} className={BULK_INPUT} aria-label="Mức giảm hàng loạt, số tiền" />
+                  )}
+                  <span>{bulkMode === "PERCENT" ? "%" : "đ"}</span>
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:contents">
+                <span className="sm:col-start-1">Số lượng mỗi phân loại</span>
+                <span className={BULK_TOGGLE}>
+                  {(["COUNT", "PERCENT"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      aria-pressed={bulkStockMode === m}
+                      onClick={() => {
+                        setBulkStockMode(m);
+                        setBulkQty(defaultStock(m) > 0 ? String(defaultStock(m)) : "");
+                      }}
+                      className={bulkToggleButton(bulkStockMode === m)}
+                    >
+                      {m === "COUNT" ? "Theo số lượng" : "Theo % tồn kho"}
+                    </button>
+                  ))}
+                </span>
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <Input
+                    value={bulkQty}
+                    onChange={(e) => setBulkQty(String(stockInput(bulkStockMode, e.target.value) || ""))}
+                    inputMode="numeric"
+                    placeholder={optionalQty && bulkStockMode === "COUNT" ? "∞" : undefined}
+                    className={BULK_INPUT}
+                    aria-label={bulkStockMode === "PERCENT" ? "Số lượng hàng loạt, phần trăm tồn kho" : optionalQty ? "Số lượng hàng loạt, bỏ trống là không giới hạn" : "Số lượng hàng loạt"}
+                  />
+                  <span>{bulkStockMode === "PERCENT" ? "%" : "cái"}</span>
+                  {optionalQty && bulkStockMode === "COUNT" && <span className={TEXT_SUB}>bỏ trống = {UNLIMITED}</span>}
+                </span>
+              </div>
+              <Button size="sm" variant="outline" className="justify-self-start bg-card sm:col-start-4 sm:row-span-2 sm:row-start-1 sm:self-center" onClick={applyBulk}>
                 Áp dụng
               </Button>
             </div>
+            {(bulkStockMode === "PERCENT" || drafts.some((d) => d.stockMode === "PERCENT")) && (
+              <p className={cn(TEXT_SUB, "mb-3")}>
+                Số lượng theo % tồn kho tính trên số còn bán được của từng phân loại lúc Hubsell đưa đợt lên sàn, lấy phần nguyên. Phân loại nào ra dưới 1 cái thì không vào đợt đó.
+              </p>
+            )}
             {traits.discountBase === "original" && (
               <p className={cn(TEXT_SUB, "mb-3")}>
                 Mức giảm bạn đặt được trừ từ giá đang bán. Sàn yêu cầu giá Flash Sale thấp hơn giá gốc ít nhất {limits.discountMinPercent}%, nên sản phẩm đang giảm giá sẵn chỉ cần bớt thêm một ít.
@@ -451,7 +517,7 @@ export function CampaignForm({
             )}
 
             <div className="overflow-hidden rounded-lg border">
-              <div className={cn(TEXT_TABLE_HEAD, GRID, "hidden border-b py-2 lg:grid")}>
+              <div className={cn(TEXT_TABLE_HEAD, GRID, "hidden border-b py-2 xl:grid")}>
                 <input
                   type="checkbox"
                   className="size-4 accent-slate-900"
@@ -464,7 +530,10 @@ export function CampaignForm({
                 <span className="text-right">Giá Flash Sale</span>
                 <span
                   className="text-right"
-                  title={optionalQty ? "Số cái tối đa mỗi phân loại được bán ở giá Flash Sale. Bỏ trống = không giới hạn, bán tới khi hết giờ hoặc hết hàng." : "Số lượng mỗi phân loại đưa vào đợt (không vượt số còn bán được)"}
+                  title={
+                    (optionalQty ? "Số cái tối đa mỗi phân loại được bán ở giá Flash Sale. Bỏ trống = không giới hạn, bán tới khi hết giờ hoặc hết hàng." : "Số lượng mỗi phân loại đưa vào đợt (không vượt số còn bán được).") +
+                    " Chọn % để đặt theo phần trăm số còn bán được."
+                  }
                 >
                   Số lượng
                 </span>
@@ -514,7 +583,7 @@ export function CampaignForm({
                         <button
                           type="button"
                           onClick={() => remove(d.itemId)}
-                          className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-red-600 lg:order-last"
+                          className="rounded p-1 text-muted-foreground hover:bg-red-50 hover:text-red-600 xl:order-last"
                           title="Bỏ sản phẩm khỏi chiến dịch"
                           aria-label="Bỏ sản phẩm khỏi chiến dịch"
                         >
@@ -522,8 +591,8 @@ export function CampaignForm({
                         </button>
 
                         {/* GIẢM RIÊNG từng sản phẩm: mức + đơn vị (% hoặc đ). */}
-                        <span className="col-span-3 flex items-center gap-1.5 lg:col-span-1">
-                          <span className={cn(TEXT_SUB, "lg:hidden")}>Giảm</span>
+                        <span className="col-span-3 flex items-center gap-1.5 xl:col-span-1">
+                          <span className={cn(TEXT_SUB, "xl:hidden")}>Giảm</span>
                           {d.discountMode === "PERCENT" ? (
                             <Input
                               value={d.discountValue ? String(d.discountValue) : ""}
@@ -541,7 +610,7 @@ export function CampaignForm({
                             />
                           )}
                           <NativeSelect
-                            className="h-8 w-16"
+                            className="h-8 w-16 [&_select]:h-8"
                             value={d.discountMode}
                             onChange={(e) => {
                               const m = e.target.value as FlashSaleDiscountMode;
@@ -555,29 +624,51 @@ export function CampaignForm({
                             <option value="AMOUNT">đ</option>
                           </NativeSelect>
                         </span>
-                        <span className="col-span-3 flex items-baseline justify-between gap-2 lg:col-span-1 lg:block lg:text-right">
-                          <span className={cn(TEXT_SUB, "lg:hidden")}>Giá Flash Sale</span>
+                        <span className="col-span-3 flex items-baseline justify-between gap-2 xl:col-span-1 xl:block xl:text-right">
+                          <span className={cn(TEXT_SUB, "xl:hidden")}>Giá Flash Sale</span>
                           <span>
                             <span className="block text-sm font-semibold tabular-nums text-slate-900">{plan ? `${rangeText(priced.map((l) => l.promoPrice))} đ` : "…"}</span>
                             <span className={cn(TEXT_SUB, "block tabular-nums")}>{plan ? rangeText(priced.map((l) => l.listPrice)) : ""}</span>
                           </span>
                         </span>
-                        <span className="col-span-3 flex items-center justify-between gap-2 lg:col-span-1 lg:justify-end">
-                          <span className={cn(TEXT_SUB, "lg:hidden")}>Số lượng mỗi phân loại</span>
+                        <span className="col-span-3 flex items-center justify-between gap-2 xl:col-span-1 xl:justify-end">
+                          <span className={cn(TEXT_SUB, "xl:hidden")}>Số lượng mỗi phân loại</span>
                           <span className="flex flex-col items-end">
-                            <Input
-                              value={d.promoStock ? String(d.promoStock) : ""}
-                              onChange={(e) => patch(d.itemId, { promoStock: Number(digits(e.target.value, 4)) })}
-                              inputMode="numeric"
-                              placeholder={optionalQty ? "∞" : undefined}
-                              className="h-8 w-16 text-right tabular-nums"
-                              aria-label={optionalQty ? "Số lượng mỗi phân loại, bỏ trống là không giới hạn" : "Số lượng mỗi phân loại"}
-                            />
-                            {optionalQty && !d.promoStock && <span className={cn(TEXT_SUB, "whitespace-nowrap")}>{UNLIMITED}</span>}
+                            <span className="flex items-center gap-1">
+                              <Input
+                                value={d.promoStock ? String(d.promoStock) : ""}
+                                onChange={(e) => patch(d.itemId, { promoStock: stockInput(d.stockMode, e.target.value) })}
+                                inputMode="numeric"
+                                placeholder={optionalQty && d.stockMode === "COUNT" ? "∞" : undefined}
+                                className="h-8 w-14 text-right tabular-nums"
+                                aria-label={d.stockMode === "PERCENT" ? "Số lượng mỗi phân loại, phần trăm tồn kho" : optionalQty ? "Số lượng mỗi phân loại, bỏ trống là không giới hạn" : "Số lượng mỗi phân loại"}
+                              />
+                              <NativeSelect
+                                className="h-8 w-14 [&_select]:h-8 [&_select]:pr-6 [&_select]:pl-2"
+                                value={d.stockMode}
+                                onChange={(e) => {
+                                  const m = e.target.value as FlashSaleStockMode;
+                                  // Đổi đơn vị thì đặt lại số: "20 cái" không được hiểu thành "20 %" hay ngược lại.
+                                  patch(d.itemId, { stockMode: m, promoStock: defaultStock(m) });
+                                }}
+                                aria-label="Đơn vị số lượng"
+                              >
+                                <option value="COUNT">cái</option>
+                                <option value="PERCENT">%</option>
+                              </NativeSelect>
+                            </span>
+                            {/* Dòng dưới ô cách ô một khoảng (mt-1) — con số tính ra không được dính / khuất dưới ô chọn đơn vị. */}
+                            {d.stockMode === "PERCENT" ? (
+                              <span className={cn(TEXT_SUB, "mt-1 whitespace-nowrap tabular-nums")} title="Số lượng mỗi phân loại tính ra từ % tồn kho lúc này">
+                                {plan ? (ok.length > 0 ? `= ${rangeText(ok.map((l) => l.promoStock))} cái` : "= 0 cái") : "…"}
+                              </span>
+                            ) : (
+                              optionalQty && !d.promoStock && <span className={cn(TEXT_SUB, "mt-1 whitespace-nowrap")}>{UNLIMITED}</span>
+                            )}
                           </span>
                         </span>
-                        <span className="col-span-3 flex items-baseline justify-between gap-2 text-sm lg:col-span-1 lg:block lg:text-right">
-                          {seesCost && <span className={cn(TEXT_SUB, "lg:hidden")}>Lãi mỗi cái</span>}
+                        <span className="col-span-3 flex items-baseline justify-between gap-2 text-sm xl:col-span-1 xl:block xl:text-right">
+                          {seesCost && <span className={cn(TEXT_SUB, "xl:hidden")}>Lãi mỗi cái</span>}
                           {!seesCost || !plan ? null : ok.length === 0 ? (
                             <span className={TEXT_SUB}>—</span>
                           ) : profits.length > 0 ? (
@@ -711,7 +802,7 @@ function LeafTable({
               <th className="px-3 py-2 text-right font-medium" title="Gõ giá riêng cho phân loại; bỏ trống = theo mức giảm của sản phẩm">
                 Giá Flash Sale
               </th>
-              <th className="px-3 py-2 text-right font-medium" title="Gõ số lượng riêng; bỏ trống = theo số lượng của sản phẩm">
+              <th className="px-3 py-2 text-right font-medium" title="Gõ số lượng riêng cho phân loại; bỏ trống = theo số lượng của sản phẩm">
                 Số lượng
               </th>
               {seesCost && <th className="px-3 py-2 text-right font-medium">Lãi mỗi cái</th>}
@@ -755,7 +846,7 @@ function LeafTable({
                     </div>
                   </td>
                   <td className="px-3 py-2">
-                    <div className="flex items-center justify-end">
+                    <div className="flex flex-col items-end">
                       <Input
                         // Phân loại không giới hạn và chưa có số riêng: để trống, không hiện "0".
                         value={o?.promoStock ? String(o.promoStock) : l.unlimited ? "" : String(l.promoStock)}
@@ -767,6 +858,12 @@ function LeafTable({
                         title={`${l.unlimited ? "Không giới hạn. " : ""}Còn bán được ${formatNumber(l.available)}`}
                         aria-label={`Số lượng của ${l.variantName ?? l.channelSku}${l.unlimited ? ", đang không giới hạn" : ""}`}
                       />
+                      {/* Đặt theo % tồn và chưa gõ số riêng: nói rõ số cái này từ đâu ra. */}
+                      {draft.stockMode === "PERCENT" && !o?.promoStock && !excluded && (
+                        <span className={cn(TEXT_SUB, "mt-1 whitespace-nowrap tabular-nums")}>
+                          {formatNumber(draft.promoStock)}% của {formatNumber(Math.max(0, l.available))}
+                        </span>
+                      )}
                     </div>
                   </td>
                   {seesCost && (

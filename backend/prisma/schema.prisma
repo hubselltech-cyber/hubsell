@@ -5765,7 +5765,11 @@ model FlashSaleCampaignProduct {
   discountMode  String
   /// Số phần trăm, hoặc số đồng giảm trên mỗi cái.
   discountValue Int
-  /// Tồn khuyến mãi mỗi phân loại (không vượt số còn bán được lúc đưa lên sàn).
+  /// "COUNT" = `promoStock` là SỐ CÁI mỗi phân loại; "PERCENT" = `promoStock` là SỐ % (1–100) của số còn
+  /// bán được lúc đưa lên sàn, lấy phần nguyên (anh Trung 29/12/2026 — rules.ts › percentStockOf).
+  stockMode     String            @default("COUNT")
+  /// Số lượng mỗi phân loại theo `stockMode`: số cái (0 = không giới hạn, chỉ ở sàn cho bỏ trống) hoặc số %.
+  /// Luôn không vượt số còn bán được lúc đưa lên sàn.
   promoStock    Int
   /// Khách đã bấm "Vẫn chạy" ở hộp cảnh báo giá dưới hòa vốn.
   allowLoss     Boolean           @default(false)

@@ -23,6 +23,8 @@ import {
   validDiscount,
   basePriceOf,
   percentInputMin,
+  percentStockOf,
+  validStock,
   type CampaignSchedule,
   type LeafInput,
   type ProductRule,
@@ -279,5 +281,74 @@ describe("khung giờ ở sàn cho shop tự đặt giờ (TikTok)", () => {
     expect(slotsOverlap({ startMin: 540, endMin: 660 }, { startMin: 600, endMin: 720 })).toBe(true);
     expect(slotsOverlap({ startMin: 540, endMin: 660 }, { startMin: 660, endMin: 720 })).toBe(false);
     expect(slotsOverlap({ startMin: 0, endMin: 1440 }, { startMin: 700, endMin: 710 })).toBe(true);
+  });
+});
+
+describe("số lượng theo % tồn (anh Trung 29/12/2026: 'theo % số lượng hàng tồn… lấy phần chẵn', dưới 1 cái thì 'Bỏ khỏi đợt')", () => {
+  const PCT = (percent: number): ProductRule => ({ ...RULE, stockMode: "PERCENT", promoStock: percent });
+
+  it("lấy phần NGUYÊN của số còn bán được × %", () => {
+    expect(percentStockOf(60, 10)).toBe(6);
+    expect(percentStockOf(47, 20)).toBe(9); // 9,4
+    expect(percentStockOf(19, 10)).toBe(1); // 1,9 → 1, không làm tròn lên
+    expect(percentStockOf(7, 10)).toBe(0); // 0,7
+    expect(percentStockOf(1, 99)).toBe(0);
+    expect(percentStockOf(1, 100)).toBe(1);
+    expect(percentStockOf(333, 100)).toBe(333);
+    expect(percentStockOf(-6, 50)).toBe(0); // Có thể bán âm
+    expect(percentStockOf(60, 0)).toBe(0);
+    expect(percentStockOf(60, 250)).toBe(60); // % lọt quá 100 thì coi như 100, không đưa quá số có
+    // Phép chia số nguyên, không lệch dấu phẩy động: 29 % của 100 phải là 29 (0,29 × 100 = 28,999… ở số thực).
+    expect(percentStockOf(100, 29)).toBe(29);
+    expect(percentStockOf(1000, 57)).toBe(570);
+  });
+
+  it("phân loại đủ hàng: vào đợt với đúng số tính ra; vẫn kẹp trần của sàn", () => {
+    expect(planLeaf(leaf(), PCT(10), FEE, SHOPEE)).toMatchObject({ ok: true, promoStock: 6, unlimited: false });
+    expect(planLeaf(leaf({ available: 47 }), PCT(20), FEE, SHOPEE)).toMatchObject({ ok: true, promoStock: 9 });
+    expect(planLeaf(leaf({ available: 5000 }), PCT(50), FEE, SHOPEE)).toMatchObject({ ok: true, promoStock: SHOPEE.promoStockMax });
+    expect(planLeaf(leaf({ available: 3 }), PCT(100), FEE, SHOPEE)).toMatchObject({ ok: true, promoStock: 3 });
+  });
+
+  it("ra dưới 1 cái → BỎ phân loại khỏi đợt với lý do riêng, không ép lên 1", () => {
+    const low = planLeaf(leaf({ available: 7 }), PCT(10), FEE, SHOPEE);
+    expect(low).toMatchObject({ ok: false, reason: "stock_percent_low", promoStock: 0 });
+    expect(leafReasonText("stock_percent_low", SHOPEE)).toBe("Mức % tồn kho đang đặt chưa đủ 1 cái");
+    // Hết hàng thật thì vẫn là lý do hết hàng, không đổ cho mức %.
+    expect(planLeaf(leaf({ available: 0 }), PCT(10), FEE, SHOPEE).reason).toBe("no_stock");
+    expect(planLeaf(leaf({ available: -6 }), PCT(10), FEE, SHOPEE).reason).toBe("no_stock");
+  });
+
+  it("số riêng gõ ở phân loại luôn là SỐ CÁI, đè lên mức % của sản phẩm", () => {
+    expect(planLeaf(leaf({ available: 7, override: { promoStock: 3 } }), PCT(10), FEE, SHOPEE)).toMatchObject({ ok: true, promoStock: 3 });
+    expect(planLeaf(leaf({ override: { promoStock: 30 } }), PCT(10), FEE, SHOPEE)).toMatchObject({ ok: true, promoStock: 30 });
+  });
+
+  it("sàn cho bỏ trống số lượng (TikTok): đặt theo % thì KHÔNG thành không giới hạn, kể cả khi ra 0", () => {
+    expect(planLeaf(leaf(), PCT(25), FEE, TIKTOK)).toMatchObject({ ok: true, unlimited: false, promoStock: 15 });
+    expect(planLeaf(leaf({ available: 2 }), PCT(25), FEE, TIKTOK)).toMatchObject({ ok: false, unlimited: false, reason: "stock_percent_low" });
+  });
+
+  it("sản phẩm: phân loại ít hàng rơi ra, phân loại đủ hàng vẫn chạy; rơi hết thì nêu đúng lý do", () => {
+    const base = { itemId: "100", name: "Áo", imageUrl: null, ...PCT(10) };
+    const mixed = planProduct({ ...base, leaves: [leaf(), leaf({ externalId: "100-2", available: 9 })] }, FEE, SHOPEE);
+    expect(mixed).toMatchObject({ inSession: true, okLeaves: 1, stockMode: "PERCENT", promoStock: 10 });
+    const none = planProduct({ ...base, leaves: [leaf({ available: 9 }), leaf({ externalId: "100-2", available: 4 })] }, FEE, SHOPEE);
+    expect(none).toMatchObject({ inSession: false, reason: "Mức % tồn kho đang đặt chưa đủ 1 cái" });
+    // Không ghi cách đặt = số cái như trước nay.
+    expect(planProduct({ itemId: "100", name: "Áo", imageUrl: null, ...RULE, leaves: [leaf()] }, FEE, SHOPEE)).toMatchObject({ stockMode: "COUNT", promoStock: 10 });
+  });
+
+  it("kiểm lúc lưu: % từ 1 đến 100; số cái theo trần sàn, bỏ trống chỉ ở sàn cho bỏ trống", () => {
+    expect(validStock("PERCENT", 1, SHOPEE)).toBe(true);
+    expect(validStock("PERCENT", 100, SHOPEE)).toBe(true);
+    expect(validStock("PERCENT", 0, SHOPEE)).toBe(false);
+    expect(validStock("PERCENT", 0, TIKTOK)).toBe(false); // theo % thì không có "bỏ trống"
+    expect(validStock("PERCENT", 101, SHOPEE)).toBe(false);
+    expect(validStock("PERCENT", 12.5, SHOPEE)).toBe(false);
+    expect(validStock("COUNT", 0, SHOPEE)).toBe(false);
+    expect(validStock("COUNT", 0, TIKTOK)).toBe(true);
+    expect(validStock("COUNT", 1000, SHOPEE)).toBe(true);
+    expect(validStock("COUNT", 1001, SHOPEE)).toBe(false);
   });
 });
