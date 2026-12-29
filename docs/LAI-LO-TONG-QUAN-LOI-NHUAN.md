@@ -31,7 +31,7 @@ Nguồn đã đọc: Shopify Analytics (Overview, Compare, heatmap Weekly Sales 
 
 ## 3. Thiết kế đã làm
 
-Mọi khối là một câu SUM/GROUP BY trên sổ cái với **đúng bộ lọc của bảng** (chip trạng thái, Hoàn/Trả, Lợi nhuận âm, tìm mã đơn, tab sàn); kỳ liền trước cùng độ dài gọi cùng câu với range khác. Không kéo đơn lên RAM (trụ 1 KIEN-TRUC-QUY-MO-TRIEU-DON).
+Mọi khối là một câu SUM/GROUP BY trên sổ cái với **đúng bộ lọc của bảng** (chip trạng thái, Hoàn/Trả, Lợi nhuận âm, Đã đối soát, tìm mã đơn, tab sàn); kỳ liền trước cùng độ dài gọi cùng câu với range khác. Không kéo đơn lên RAM (trụ 1 KIEN-TRUC-QUY-MO-TRIEU-DON).
 
 | # | Khối | Trả lời | Dạng | Ghi chú |
 |---|---|---|---|---|

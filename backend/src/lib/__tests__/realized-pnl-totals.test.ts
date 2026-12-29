@@ -82,6 +82,8 @@ describe("pnlSummaryTotals — bằng tổng kết cũ và bằng phép cộng t
     { name: "Đã hủy", f: { shippingStatus: ShippingStatus.CANCELLED }, count: 1 },
     { name: "Hoàn/Trả", f: { returnsOnly: true }, count: 2 },
     { name: "Lợi nhuận âm", f: { lossOnly: true }, count: 2 }, // đơn đang hoàn (−171k) + đơn lỗ
+    { name: "Đã đối soát", f: { settledOnly: true }, count: 5 }, // a, e, f, g + đơn lỗ; đơn chờ đối soát / đang giao / hủy bị loại
+    { name: "Đã đối soát + lỗ", f: { settledOnly: true, lossOnly: true }, count: 1 }, // chỉ đơn lỗ đã quyết toán; đơn đang hoàn (−171k) chưa đối soát nên không vào
     { name: "tìm mã đơn (chứa chuỗi, không phân biệt hoa thường)", f: { search: "loss" }, count: 1 },
     { name: "tìm + lọc chồng nhau", f: { search: "2609test", shippingStatus: ShippingStatus.DELIVERED, lossOnly: true }, count: 1 },
     { name: "không khớp gì", f: { search: "khong-co" }, count: 0 },

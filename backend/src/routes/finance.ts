@@ -463,12 +463,6 @@ export async function loadRealizedPnl(
 // GET /api/finance/realized-pnl — bảng lãi/lỗ thực hiện chi tiết theo sàn
 router.get("/realized-pnl", async (req: AuthRequest, res, next) => {
   try {
-    const statusKey =
-      typeof req.query.status === "string"
-        ? req.query.status.toLowerCase()
-        : "";
-    const shippingStatus = RECON_STATUS[statusKey]; // undefined = tất cả
-
     const rawSize = Number(req.query.pageSize);
     const pageSize = PNL_PAGE_SIZES.includes(rawSize) ? rawSize : 20;
     const page = Math.max(1, Math.floor(Number(req.query.page)) || 1);
@@ -487,19 +481,10 @@ router.get("/realized-pnl", async (req: AuthRequest, res, next) => {
     //     hoàn" là chuyện thường) nên lọc theo returnType, không map RECON_STATUS;
     //   · "Lợi nhuận âm": đơn LỖ theo ĐÚNG cột lợi nhuận bảng hiển thị
     //     (profitAfterTax = tiền về ví − giá vốn);
+    //   · "Đã đối soát": đơn sàn đã quyết toán (isSettled) — trục độc lập thứ ba;
     //   · tìm theo MÃ ĐƠN (chứa chuỗi, không phân biệt hoa thường).
-    const lossOnly =
-      req.query.lossOnly === "true" || req.query.lossOnly === "1";
-    const search =
-      typeof req.query.search === "string"
-        ? req.query.search.trim().toLowerCase()
-        : "";
-    const filter: LedgerPnlFilter = {
-      ...(shippingStatus ? { shippingStatus } : {}),
-      ...(statusKey === "returning" ? { returnsOnly: true } : {}),
-      ...(lossOnly ? { lossOnly: true } : {}),
-      ...(search ? { search } : {}),
-    };
+    // MỘT hàm đọc query cho cả route này lẫn /insights để hai nơi không lệch nhau.
+    const filter = pnlFilterFromQuery(req.query);
 
     // Xuất Excel gọi rowsOnly=1 + cursor: chỉ lấy dòng, đọc tiếp theo con trỏ,
     // không tính lại tóm tắt ở mỗi trang.
@@ -662,17 +647,19 @@ router.get("/realized-pnl/order/:orderId", async (req: AuthRequest, res, next) =
 
 /**
  * Bộ lọc của bảng Lãi/Lỗ từ query — cùng luật với GET /realized-pnl: tab trạng
- * thái giao, "Hoàn/Trả" theo trục returnType, "Lợi nhuận âm", tìm mã đơn.
+ * thái giao, "Hoàn/Trả" theo trục returnType, "Lợi nhuận âm", "Đã đối soát", tìm mã đơn.
  */
 function pnlFilterFromQuery(q: AuthRequest["query"]): LedgerPnlFilter {
   const statusKey = typeof q.status === "string" ? q.status.toLowerCase() : "";
-  const shippingStatus = RECON_STATUS[statusKey];
+  const shippingStatus = RECON_STATUS[statusKey]; // undefined = tất cả
   const lossOnly = q.lossOnly === "true" || q.lossOnly === "1";
+  const settledOnly = q.settledOnly === "true" || q.settledOnly === "1";
   const search = typeof q.search === "string" ? q.search.trim().toLowerCase() : "";
   return {
     ...(shippingStatus ? { shippingStatus } : {}),
     ...(statusKey === "returning" ? { returnsOnly: true } : {}),
     ...(lossOnly ? { lossOnly: true } : {}),
+    ...(settledOnly ? { settledOnly: true } : {}),
     ...(search ? { search } : {}),
   };
 }
@@ -687,9 +674,9 @@ router.get("/realized-pnl/insights", async (req: AuthRequest, res, next) => {
     const prevRange = previousRangeOf(range);
     const manualTxnScope = manualTxnScopeOf(req, scope);
     // Cầu nối sang Lợi nhuận ròng chỉ có nghĩa khi xem ĐỦ đơn của kỳ (chip "Tất
-    // cả", không tìm mã, không chỉ đơn lỗ) — lọc hẹp thì thẻ chỉ là một phần kỳ.
+    // cả", không tìm mã, không chỉ đơn lỗ, không chỉ đơn đã đối soát) — lọc hẹp thì thẻ chỉ là một phần kỳ.
     const plainFilter =
-      !filter.shippingStatus && !filter.returnsOnly && !filter.lossOnly && !filter.search;
+      !filter.shippingStatus && !filter.returnsOnly && !filter.lossOnly && !filter.settledOnly && !filter.search;
 
     // Trục ngày của biểu đồ — cùng luật với GET /realized-pnl (mốc 00:00 giờ VN,
     // không lọc ngày → 30 ngày gần nhất, kỳ dài cắt còn 92 điểm cuối).

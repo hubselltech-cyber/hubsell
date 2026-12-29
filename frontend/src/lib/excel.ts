@@ -486,6 +486,7 @@ export async function exportRealizedPnl(filter: {
   range?: DateRange;
   status?: ReconciliationStatus;
   lossOnly?: boolean;
+  settledOnly?: boolean;
 }): Promise<number> {
   const channel: ChannelFilterQuery | undefined =
     filter.platform === "ALL" ? undefined : { channelName: filter.platform };
@@ -500,6 +501,7 @@ export async function exportRealizedPnl(filter: {
       channel,
       status: filter.status,
       lossOnly: filter.lossOnly,
+      settledOnly: filter.settledOnly,
       cursor,
     });
     all.push(...res.rows);

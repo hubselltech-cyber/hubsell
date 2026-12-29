@@ -99,6 +99,8 @@ describe.skipIf(!ledgerReady)("Lãi/Lỗ thực hiện — sổ cái = kéo đơ
         { name: "Hoàn/Trả", f: { returnsOnly: true } },
         { name: "Lợi nhuận âm", f: { lossOnly: true } },
         { name: "Đã giao + lỗ", f: { shippingStatus: ShippingStatus.DELIVERED, lossOnly: true } },
+        { name: "Đã đối soát", f: { settledOnly: true } },
+        { name: "Đã đối soát + Hoàn/Trả", f: { settledOnly: true, returnsOnly: true } },
         ...(fragment ? [{ name: `tìm "${fragment}"`, f: { search: fragment } }] : []),
         { name: "tìm ký tự đại diện", f: { search: "%_" } },
       ];

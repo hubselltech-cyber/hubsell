@@ -27,19 +27,26 @@ export interface LedgerPnlFilter {
   returnsOnly?: boolean;
   /** Nút "Lợi nhuận âm": chỉ đơn lỗ (profitAfterTax < 0). */
   lossOnly?: boolean;
+  /**
+   * Nút "Đã đối soát" (29/12/2026): chỉ đơn sàn đã quyết toán (isSettled) — đúng
+   * nhãn "đã đối soát" dưới cột Trạng thái của bảng. Trục ĐỘC LẬP với trạng thái
+   * giao và hoàn/trả nên chồng được với mọi lọc khác.
+   */
+  settledOnly?: boolean;
   /** Tìm MÃ ĐƠN: chứa chuỗi, không phân biệt hoa thường (đã trim, chữ thường). */
   search?: string;
 }
 
 /** Đơn có khớp bộ lọc không — dùng cho đường cũ (dòng computePnlRow) và test (dòng sổ). */
 export function matchesPnlFilter(
-  r: Pick<PnlRow, "shippingStatus" | "returnType" | "profitAfterTax" | "orderCode">
-    | Pick<OrderLedgerRow, "shippingStatus" | "returnType" | "profitAfterTax" | "orderCode">,
+  r: Pick<PnlRow, "shippingStatus" | "returnType" | "profitAfterTax" | "orderCode" | "isSettled">
+    | Pick<OrderLedgerRow, "shippingStatus" | "returnType" | "profitAfterTax" | "orderCode" | "isSettled">,
   f: LedgerPnlFilter
 ): boolean {
   if (f.shippingStatus && r.shippingStatus !== f.shippingStatus) return false;
   if (f.returnsOnly && r.returnType === null) return false;
   if (f.lossOnly && !isLossOrder(r)) return false;
+  if (f.settledOnly && !r.isSettled) return false;
   if (f.search && !r.orderCode.toLowerCase().includes(f.search)) return false;
   return true;
 }

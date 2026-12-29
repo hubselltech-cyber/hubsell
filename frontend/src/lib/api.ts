@@ -1273,6 +1273,7 @@ export function fetchRealizedPnlInsights(params: {
   channel?: ChannelFilterQuery;
   status?: ReconciliationStatus;
   lossOnly?: boolean;
+  settledOnly?: boolean;
   search?: string;
 }) {
   const qs = new URLSearchParams({
@@ -1280,6 +1281,7 @@ export function fetchRealizedPnlInsights(params: {
     ...channelFilterToQuery(params.channel),
     ...(params.status && params.status !== "all" ? { status: params.status } : {}),
     ...(params.lossOnly ? { lossOnly: "true" } : {}),
+    ...(params.settledOnly ? { settledOnly: "true" } : {}),
     ...(params.search ? { search: params.search } : {}),
   }).toString();
   return apiFetch<RealizedPnlInsights>(
@@ -1296,6 +1298,7 @@ export function fetchRealizedPnlRows(params: {
   channel?: ChannelFilterQuery;
   status?: ReconciliationStatus;
   lossOnly?: boolean;
+  settledOnly?: boolean;
   search?: string;
   cursor?: string | null;
 }) {
@@ -1304,6 +1307,7 @@ export function fetchRealizedPnlRows(params: {
     ...channelFilterToQuery(params.channel),
     ...(params.status && params.status !== "all" ? { status: params.status } : {}),
     ...(params.lossOnly ? { lossOnly: "true" } : {}),
+    ...(params.settledOnly ? { settledOnly: "true" } : {}),
     ...(params.search ? { search: params.search } : {}),
     ...(params.cursor ? { cursor: params.cursor } : {}),
     rowsOnly: "1",
@@ -1320,6 +1324,8 @@ export function fetchRealizedPnl(params: {
   status?: ReconciliationStatus;
   /** Chỉ lấy đơn LỖ (lợi nhuận thực tế < 0). */
   lossOnly?: boolean;
+  /** Chỉ lấy đơn sàn ĐÃ ĐỐI SOÁT (isSettled) — chồng được với mọi lọc khác. */
+  settledOnly?: boolean;
   /** Tìm theo MÃ ĐƠN (contains, không phân biệt hoa thường). */
   search?: string;
   page?: number;
@@ -1330,6 +1336,7 @@ export function fetchRealizedPnl(params: {
     ...channelFilterToQuery(params.channel),
     ...(params.status && params.status !== "all" ? { status: params.status } : {}),
     ...(params.lossOnly ? { lossOnly: "true" } : {}),
+    ...(params.settledOnly ? { settledOnly: "true" } : {}),
     ...(params.search ? { search: params.search } : {}),
     ...(params.page ? { page: String(params.page) } : {}),
     ...(params.pageSize ? { pageSize: String(params.pageSize) } : {}),

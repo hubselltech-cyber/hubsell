@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
+  BadgeCheck,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -87,6 +88,9 @@ export default function RealizedPnlPage() {
   const [range, setRange] = useState<DateRange>(defaultRange);
   const [status, setStatus] = useState<ReconciliationStatus>("all");
   const [lossOnly, setLossOnly] = useState(false);
+  // "Đã đối soát" (29/12/2026): nút BẬT / TẮT như "Lợi nhuận âm", không nằm trong nhóm trạng thái —
+  // đối soát là trục riêng nên chồng được với Giao thành công / Hoàn-Trả / Lợi nhuận âm.
+  const [settledOnly, setSettledOnly] = useState(false);
   // Tìm theo mã đơn: searchInput là ô gõ, search là giá trị đã debounce 400ms
   // (tránh dội API theo từng phím).
   const [searchInput, setSearchInput] = useState("");
@@ -120,6 +124,7 @@ export default function RealizedPnlPage() {
       platform,
       status,
       lossOnly,
+      settledOnly,
       search,
       page,
       pageSize,
@@ -130,6 +135,7 @@ export default function RealizedPnlPage() {
         channel: channelOf(platform),
         status,
         lossOnly,
+        settledOnly,
         search,
         page,
         pageSize,
@@ -149,6 +155,7 @@ export default function RealizedPnlPage() {
       platform,
       status,
       lossOnly,
+      settledOnly,
       search,
     }),
     queryFn: () =>
@@ -157,6 +164,7 @@ export default function RealizedPnlPage() {
         channel: channelOf(platform),
         status,
         lossOnly,
+        settledOnly,
         search,
       }),
     enabled: allowed && tab === "overview",
@@ -184,6 +192,8 @@ export default function RealizedPnlPage() {
     setSelected(new Map());
     // Sang tab Cửa hàng mà đang lọc "Đang vận chuyển"… (không có ở quầy) → về "Tất cả" để không ra bảng rỗng khó hiểu.
     if (t === "counter" && !COUNTER_STATUS_KEYS.includes(status)) setStatus("all");
+    // Hóa đơn quầy không qua đối soát của sàn → tab Cửa hàng không có nút này, tắt luôn để khỏi lọc ngầm.
+    if (t === "counter") setSettledOnly(false);
   }
   function changeStatus(s: ReconciliationStatus) {
     setStatus(s);
@@ -192,6 +202,11 @@ export default function RealizedPnlPage() {
   }
   function toggleLossOnly() {
     setLossOnly((v) => !v);
+    setPage(1);
+    setSelected(new Map());
+  }
+  function toggleSettledOnly() {
+    setSettledOnly((v) => !v);
     setPage(1);
     setSelected(new Map());
   }
@@ -214,7 +229,7 @@ export default function RealizedPnlPage() {
         count = exportPnlRows(platform, [...selected.values()]);
       } else {
         // KHÔNG chọn → xuất toàn bộ theo bộ lọc hiện tại (logic cũ).
-        count = await exportRealizedPnl({ platform, range, status, lossOnly });
+        count = await exportRealizedPnl({ platform, range, status, lossOnly, settledOnly });
       }
       if (count === 0) {
         toast.info("Không có đơn nào để xuất");
@@ -357,6 +372,25 @@ export default function RealizedPnlPage() {
               <TrendingDown className="size-4" />
               Lợi nhuận âm
             </button>
+            {/* Bộ lọc nhanh: chỉ đơn sàn ĐÃ ĐỐI SOÁT (số thật từ sao kê, không còn ước tính).
+                Viền + nền nhạt khi tắt để không lẫn với nhóm trạng thái bên trái; tab Cửa hàng không có. */}
+            {tab !== "counter" && (
+              <button
+                type="button"
+                aria-pressed={settledOnly}
+                onClick={toggleSettledOnly}
+                title="Chỉ hiện đơn sàn đã quyết toán — số thật từ sao kê, không còn ước tính"
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors",
+                  settledOnly
+                    ? "border-emerald-600 bg-emerald-600 text-white"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                )}
+              >
+                <BadgeCheck className="size-4" />
+                Đã đối soát
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <DateRangePicker value={range} onChange={changeRange} disabled={loading} />

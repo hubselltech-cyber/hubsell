@@ -97,6 +97,7 @@ const PREFETCHERS: Record<string, (qc: QueryClient) => void> = {
         platform: "ALL",
         status: "all",
         lossOnly: false,
+        settledOnly: false,
         search: "",
         page: 1,
         pageSize: 20,

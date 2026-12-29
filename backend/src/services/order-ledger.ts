@@ -1221,6 +1221,7 @@ function ledgerPnlWhere(
   if (f.shippingStatus) parts.push(Prisma.sql`${a}"shippingStatus" = ${f.shippingStatus}::"ShippingStatus"`);
   if (f.returnsOnly) parts.push(Prisma.sql`${a}"returnType" IS NOT NULL`);
   if (f.lossOnly) parts.push(Prisma.sql`${a}"isLoss"`);
+  if (f.settledOnly) parts.push(Prisma.sql`${a}"isSettled"`);
   // Chứa chuỗi, không phân biệt hoa thường — chỉ mục GIN trigram
   // "order_ledger_orderCode_trgm_idx" phục vụ mẫu từ 3 ký tự trở lên.
   if (f.search) parts.push(Prisma.sql`${a}"orderCode" ILIKE ${`%${escapeLike(f.search)}%`}`);
