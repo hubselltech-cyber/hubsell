@@ -583,3 +583,49 @@ Vì thế không sửa con số 90 giây. Bỏ hẳn việc gọi sàn trong req
 - Chưa chạy với worker thật gọi sàn thật ở máy (database dev mang gian thật, không cho worker local gọi sàn). Phần worker dựa vào test có hàm giả; lượt thật đầu tiên là trên production, soi bằng dòng `[Quét sớm]`.
 - App chưa thử trên điện thoại thật; chưa soi nền tối trên app (bản web của app không theo chế độ tối giả lập).
 - Đồng hồ máy web và máy worker lệch nhau vài giây thì một lượt xin sát lúc lượt quét bắt đầu có thể được đáp bởi lượt kế thay vì lượt này: thừa một lượt quét, không sai dữ liệu.
+
+**App đã OTA 15:26 29/12/2026 (anh: "Em cứ tự OTA và đặt các biến môi trường nhé. chỉ cần ghi nhớ lại là được"):**
+
+- Kênh production, chỉ runtime 1.6.2 (bản khách đang dùng), nhóm `03c5412d`. Rút lại = republish nhóm trước `1c7f3818`.
+- Dựng từ nhánh ở máy `ota/1.6.2-quet-ma-hoi-lai-san` (`2025ce09` = `6fa4f98c` + đúng một commit màn quét), cây sạch tạm, `--clear-cache`. Soát gói: 228 tệp nguồn của cả hai hệ máy trùng từng chữ với cây, đủ 28 màn.
+- App mới gặp máy chủ cũ thì chạy như trước (máy chủ cũ không trả `pending`), nên OTA trước khi đẩy máy chủ là an toàn.
+- Runtime 1.6.3 (chờ Apple duyệt), 1.6.1, 1.6.0 chưa có bản này: máy chủ trả câu "khoảng một phút nữa quét lại mã này" cho app cũ.
+
+**Hẹn đẩy máy chủ + web: 23:05 29/12/2026** (ngoài giờ bán; migration có `ALTER TABLE "Channel"`, cần khóa bảng trong tích tắc nên không đẩy lúc đang có báo cáo dài chạy). Nhánh đẩy riêng `day/lat-4b` = `3dfb734c` + `05b6eb50` trên `origin/master` `90a1a09c`, đã `tsc` trên chính cây đó. Phiên chính tự đẩy bằng đồng hồ nền; lịch dự phòng `hubsell-day-chan-lay-lat-4b-29-12-23h05` chạy 23:45. Kết quả đẩy ghi ở mục 13.10.
+
+### 13.11. Tin đơn bị trả lại khi một gian dồn sự kiện: ĐO trước, CHƯA đổi cách ghi (29/12/2026 15:28 → 15:35)
+
+**Vì sao chọn việc này làm kế:** theo bảng điểm, 253 trên 254 lỗi hết kết nối của ngày 27/12 và 5 trên 8 của ngày 28/12 là tin đơn bị trả lại (mục 13.7). Đây là nguồn lỗi lớn nhất còn lại.
+
+**Vì sao KHÔNG đổi cách ghi ngay:** đường nhận tin đơn là chỗ sai một lần là mất hoặc nhân đôi đơn. Hỏng hiện nay là hỏng lành (sàn gửi lại, 27/12 không mất tin nào). Ngày 01/01 là ngày sale, anh vắng tới 03/01. Đổi đường ghi tin đơn không người trông ngay trước ngày cao điểm là rủi ro lớn hơn lợi ích. Lượt này chỉ thêm thước đo và dựng lại sự cố ở máy để lần sửa có số.
+
+**Đo ở máy (database dev, làn 3 kết nối, một gian dồn 332 sự kiện cùng lúc):**
+
+| Mỗi giao dịch mất | Ghi được | Bị từ chối (P2028) | Thời gian |
+|---|---|---|---|
+| ~2 mili giây (database ở máy, nhanh) | 332 | 0 | 0,2 giây |
+| ~30 mili giây (giả lập chậm 20 mili giây mỗi dòng) | 312 | 20 | 2,0 giây |
+| ~77 mili giây (giả lập chậm 60 mili giây mỗi dòng) | 130 | 202 | 2,1 giây |
+
+- Dựng lại đúng dạng production tối 27/12 (ghi 79, từ chối 253). Luật rút ra: **sức chứa một đợt dồn = số kết nối của làn × 2 giây ÷ thời gian một giao dịch.** Hai giây là hạn mở giao dịch mặc định của Prisma, không phải số ai chọn. Từ 79 lượt ghi được suy ngược: lúc đó mỗi giao dịch mất khoảng 75–100 mili giây.
+- Mọi lượt bị từ chối đều chờ đúng 2 giây rồi lỗi; không lượt nào lỗi trong lúc đang ghi.
+
+**Số phía database production (bảng mẫu câu lệnh theo giờ, chỉ đọc):**
+
+- Câu ghi `webhook_events` không nằm trong nhóm câu tốn thời gian nhất của giờ nào: bản thân nó rẻ.
+- Câu "ghi đè việc đang chờ cùng khóa" của hàng đợi (`upsertQueued` → `boss.upsert`) thì đắt: 27/12 22h 3.016 lượt, trung bình 52,9 mili giây, đọc 252 MB; 29/12 10h 1.348 lượt, trung bình 76,4 mili giây, đọc 615 MB. Hai nơi gọi: ghi tin đơn Shopee có mã vận đơn khi đơn đó đã có việc đang chờ (`services/webhook-inbox.ts`, chạy NGAY TRONG giao dịch của làn), và đối soát tồn sau khi đẩy (`integrations/shopee/inventory-sync.ts`). Chưa tách được mỗi nơi bao nhiêu lượt.
+- Hệ quả: một đợt dồn tin đơn Shopee rơi vào nhánh này thì mỗi giao dịch mất hơn 50 mili giây, tức làn chỉ chứa được khoảng 100 sự kiện trong 2 giây. Đợt dồn 27/12 là TikTok (không có nhánh này), nên vì sao lúc đó giao dịch mất 75–100 mili giây vẫn CHƯA biết.
+
+**Đã làm (chỉ đo, không đổi hành vi):** `backend/src/lib/ingest-meter.ts` + gắn vào `recordOrderEvent` / `recordAuthEvent`. Mỗi 10 phút tiến trình web in một dòng:
+
+`[Làn webhook] 10 phút: N sự kiện · lỗi X · chờ kết nối tb / đỉnh · giao dịch tb / đỉnh · cùng lúc nhiều nhất M · giây dồn nhất HH:MM:SS có K sự kiện (gian …xxxxx: k)`
+
+Đợt dồn kế tiếp sẽ cho biết nghẽn ở chờ kết nối hay ở bản thân giao dịch, và gian nào dồn. Test: 4 ca thuần; 50 ca webhook + hàng đợi sự kiện sẵn có vẫn đạt.
+
+**Hướng sửa đề xuất, chờ anh duyệt sau ngày 03/01 (chưa code):**
+
+1. **Tách câu ghi đè đắt ra khỏi giao dịch của làn** hoặc làm nó rẻ đi. Muốn rẻ đi cần xem kế hoạch chạy của câu `boss.upsert` trên bảng hàng đợi (đọc 250–600 MB mỗi giờ là dấu hiệu quét rộng). Lưu ý đã có lệnh cấm tự thêm chỉ mục bảng hàng đợi, nên việc này phải trình riêng.
+2. **Ghi theo mẻ có trần và công bằng theo gian:** các sự kiện tới cùng lúc vào chung một giao dịch (khuôn `lib/group-commit.ts`), số mẻ chạy cùng lúc không quá số kết nối của làn, và mỗi gian một hàng riêng để một gian dồn không bắt gian khác chờ. Sự kiện chờ trong hàng của ứng dụng với hạn rõ ràng, thay vì chờ 2 giây mặc định của Prisma.
+3. Không đề xuất tăng cỡ làn hay kéo dài hạn 2 giây: đó là chỉnh số, không đổi được luật sức chứa ở trên.
+
+Thứ tự em đề nghị: đọc dòng `[Làn webhook]` qua ngày 01/01 → làm (1) nếu số xác nhận → rồi mới (2).

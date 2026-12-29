@@ -32,6 +32,7 @@ import { Prisma, WebhookJobStatus } from "@prisma/client";
 
 import { prisma, prismaIngest } from "../lib/prisma";
 import { enqueue, QUEUES, upsertQueued } from "../lib/queue";
+import { ingestMeter, startIngestMeterLog } from "../lib/ingest-meter";
 
 /** Sàn có sự kiện đơn đi qua hộp thư đến. Thêm sàn = thêm handler ở workers/event-queue.ts. */
 export type OrderEventSource = "SHOPEE" | "LAZADA" | "TIKTOK";
@@ -88,6 +89,29 @@ export interface RecordOrderEventResult {
 }
 
 /**
+ * Mở giao dịch trên làn webhook và ĐO nó (lib/ingest-meter.ts, 29/12/2026): tách thời gian chờ kết nối khỏi thời gian
+ * giao dịch, để lần dồn sự kiện kế tiếp biết nghẽn ở đâu. Không đổi cách ghi: vẫn một sự kiện một giao dịch.
+ */
+async function ingestTx<T>(shopId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  startIngestMeterLog();
+  const t0 = Date.now();
+  let t1 = 0;
+  ingestMeter.enter(shopId);
+  try {
+    const result = await prismaIngest.$transaction(async (tx) => {
+      t1 = Date.now();
+      return fn(tx);
+    });
+    ingestMeter.leave({ waitMs: t1 - t0, workMs: Date.now() - t1, ok: true });
+    return result;
+  } catch (err) {
+    const t2 = Date.now();
+    ingestMeter.leave({ waitMs: (t1 || t2) - t0, workMs: t1 ? t2 - t1 : 0, ok: false });
+    throw err;
+  }
+}
+
+/**
  * Ghi một sự kiện đơn ĐÃ QUA kiểm chữ ký + xếp việc, trong một giao dịch.
  * Ném khi database lỗi hoặc hàng đợi chưa sẵn sàng — nơi gọi quyết định trả gì cho sàn.
  */
@@ -100,7 +124,7 @@ export async function recordOrderEvent(input: RecordOrderEventInput): Promise<Re
     ...(input.trackingNo ? { trackingNo: input.trackingNo } : {}),
     eventType: input.eventType,
   };
-  return prismaIngest.$transaction(async (tx) => {
+  return ingestTx(input.shopId, async (tx) => {
     // createMany + skipDuplicates thay cho create + bắt P2002: lỗi trùng khóa
     // bên trong giao dịch sẽ làm hỏng cả giao dịch.
     const inserted = await tx.webhookEvent.createMany({
@@ -151,7 +175,7 @@ export interface RecordAuthEventInput {
 export async function recordAuthEvent(input: RecordAuthEventInput): Promise<RecordOrderEventResult> {
   const bodyHash = crypto.createHash("sha256").update(input.rawBody).digest("hex");
   const eventId = crypto.randomUUID();
-  return prismaIngest.$transaction(async (tx) => {
+  return ingestTx(input.shopId, async (tx) => {
     const inserted = await tx.webhookEvent.createMany({
       data: [
         {
