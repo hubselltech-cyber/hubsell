@@ -33,6 +33,13 @@ import {
 import { orderListCounts } from "../services/order-list-counts";
 import { type PinnedShadowInput, effectivePinnedMode, shadowComparePinned, shouldShadowPinned } from "../services/order-list-shadow";
 import { exactLookupWheres, lookupChannelIds, looseLookupIds, returnCodeLookupIds } from "../services/order-lookup";
+import {
+  FAST_SYNC_POLL_MS,
+  fastSyncState,
+  lookupMissMessage,
+  requestFastSync,
+  scanRescueEnabled,
+} from "../services/fast-sync-request";
 import { getLabelStore, loadSavedLabel, LABEL_ARCHIVE_DAYS } from "../services/label-archive";
 import { applySavedLabelTemplate, buildPrintFile } from "../services/label-print";
 import { summarizePickLines } from "../lib/pick-summary";
@@ -68,14 +75,7 @@ import {
 } from "../services/fulfillment/confirm-skip";
 import { CancelDecideError, decideCancelRequest } from "../services/cancel-request-decide";
 import { OrderTrackingError, getOrderTrackingForOwner } from "../services/order-tracking";
-import { isShopeeConfigured } from "../integrations/shopee/config";
-import { syncShopeeOrders } from "../integrations/shopee/service";
-import { syncShopeeReturns } from "../integrations/shopee/returns-sync";
-import { isLazadaConfigured } from "../integrations/lazada/config";
-import { syncLazadaOrders } from "../integrations/lazada/service";
-import { isTikTokConfigured } from "../integrations/tiktok/config";
 import { POS_ORDER_LOCKED } from "../services/pos-channel";
-import { syncTiktokOrders } from "../integrations/tiktok/service";
 import { needsReturnRefresh, refreshReturnStateForOrder } from "../integrations/return-refresh";
 import {
   BULK_PROCESS_FROM,
@@ -1398,16 +1398,13 @@ router.post("/bulk/mark-printed", async (req: AuthRequest, res, next) => {
  * Khớp lỏng để cuối vì nó dễ ra nhiều kết quả; ra nhiều thì báo rõ chứ không
  * đoán bừa lấy đơn đầu tiên — quét nhầm đơn là cộng kho nhầm sản phẩm.
  *
- * TỰ CHỮA LÀNH: tra trượt mà user có gian sàn thật → đồng bộ nhanh (đơn trục
- * update 2 ngày + yêu cầu hoàn Shopee) rồi tra lại MỘT lần. Nhân viên kho quét
- * kiện vừa về là ra đơn ngay cả khi worker nền chưa tới nhịp — không ai phải
- * biết nút "Đồng bộ" ở đâu. Cooldown theo user chống đốt quota khi quét liên
- * tiếp nhiều mã lạ (mã hỏng, tem đơn vị khác).
+ * TRA TRƯỢT (lát 4b 29/12/2026, docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md mục 13.8): máy chủ KHÔNG gọi sàn trong
+ * request nữa. Trước đây đồng bộ lần lượt mọi gian ngay tại đây (88–140 giây, 91 % vẫn không ra đơn, mốc nghỉ nằm
+ * trong RAM). Nay ghi một mốc xin quét sớm lên gian (services/fast-sync-request.ts) rồi trả 404 NGAY kèm
+ * `pending: true` + `retryAfterMs`; worker order-auto-sync hỏi sàn ở nền. Màn quét hỏi lại bằng `recheck=1`:
+ * còn chờ thì chỉ tốn một câu đọc Channel, hết chờ thì tra lại đúng một lần và KHÔNG xin nữa. App / web bản cũ
+ * không biết `pending` vẫn dùng được: câu lỗi nói rõ "khoảng một phút nữa quét lại mã này".
  */
-const LOOKUP_SYNC_COOLDOWN_MS = 90 * 1000;
-/** ownerId → lần đồng bộ cứu quét gần nhất (in-memory, mất khi restart là vô hại). */
-const lastLookupSyncAt = new Map<string, number>();
-
 router.get("/lookup", async (req: AuthRequest, res, next) => {
   try {
     const raw = typeof req.query.code === "string" ? req.query.code.trim() : "";
@@ -1417,6 +1414,20 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
     }
     // Máy quét hay kèm khoảng trắng/xuống dòng ở cuối; mã QR có thể là URL
     const code = raw.replace(/\s+/g, "");
+    // ?fast=1 (app mobile, chế độ Quét nhiều 12/11/2026): CHỈ đọc DB, không hỏi sàn lần nào.
+    // Quét liên tục cả xấp kiện mà tem nào cũng có mã phân tuyến (không ra đơn) — để nguyên
+    // thì mỗi mã lạ kích một lượt hỏi sàn, vừa chậm vừa tốn call sàn.
+    const fast = req.query.fast === "1";
+    // ?recheck=1: màn quét hỏi lại sau khi đã nhận `pending`. Worker chưa đáp thì trả lời luôn, không tra.
+    const recheck = req.query.recheck === "1";
+    const allowed = req.allowedChannelIds ?? null;
+    if (recheck) {
+      const waiting = await fastSyncState(req.ownerId!, allowed);
+      if (waiting.pending) {
+        res.status(404).json({ error: lookupMissMessage(raw, waiting), pending: true, retryAfterMs: FAST_SYNC_POLL_MS });
+        return;
+      }
+    }
 
     const scope: Prisma.OrderWhereInput = {
       channel: { userId: req.ownerId! },
@@ -1472,12 +1483,6 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
     };
 
     let { order, ambiguous } = await findByCode();
-    let resynced = false;
-    // ?fast=1 (app mobile, chế độ Quét nhiều 12/11/2026): CHỈ đọc DB, không hỏi sàn lần nào.
-    // Quét liên tục cả xấp kiện mà tem nào cũng có mã phân tuyến (không ra đơn) — để nguyên
-    // thì mỗi mã lạ kích một lượt đồng bộ mọi gian, vừa chậm vừa tốn call sàn.
-    const fast = req.query.fast === "1";
-
     // LÁT C (29/10/2026, docs/DON-HOAN-VA-SAO-KE.md mục 8): đơn thấy nhưng trục hoàn
     // còn NONE mà kiện ĐÃ RỜI SHOP (đang giao / đã giao) → hỏi sàn đúng đơn này một
     // lần (chi tiết đơn + yêu cầu hoàn, nghỉ 5' mỗi đơn) rồi tra lại, thay vì trả
@@ -1495,53 +1500,6 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
       }
     }
 
-    // TỰ CHỮA LÀNH — tra trượt thì hỏi thẳng sàn rồi tra lại một lần.
-    if (!order && !ambiguous && !fast) {
-      const now = Date.now();
-      const last = lastLookupSyncAt.get(req.ownerId!) ?? 0;
-      if (now - last > LOOKUP_SYNC_COOLDOWN_MS) {
-        const realChannels = await prisma.channel.findMany({
-          where: {
-            userId: req.ownerId!,
-            ...(req.allowedChannelIds ? { id: { in: req.allowedChannelIds } } : {}),
-            channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
-            status: "ACTIVE",
-            refreshToken: { not: null },
-            hibernatedAt: null, // gian ngủ đông (hết gói quá ân hạn) không hỏi sàn
-          },
-        });
-        if (realChannels.length > 0) {
-          lastLookupSyncAt.set(req.ownerId!, now);
-          resynced = true;
-          for (const channel of realChannels) {
-            try {
-              if (channel.channelName === ChannelName.SHOPEE) {
-                if (!isShopeeConfigured()) continue;
-                await syncShopeeOrders(channel, {
-                  daysBack: 2,
-                  timeRangeField: "update_time",
-                });
-                await syncShopeeReturns(channel, { daysBack: 7 });
-              } else if (channel.channelName === ChannelName.TIKTOK) {
-                if (!isTikTokConfigured()) continue;
-                await syncTiktokOrders(channel, { daysBack: 2, byUpdateTime: true });
-              } else {
-                if (!isLazadaConfigured()) continue;
-                await syncLazadaOrders(channel, { daysBack: 2, byUpdateTime: true });
-              }
-            } catch (err) {
-              // Một gian lỗi không chặn gian khác — mục tiêu là cứu lượt quét.
-              console.warn(
-                `[Lookup] Đồng bộ cứu quét lỗi gian "${channel.shopName}":`,
-                (err as Error).message
-              );
-            }
-          }
-          ({ order, ambiguous } = await findByCode());
-        }
-      }
-    }
-
     if (ambiguous) {
       res.status(409).json({
         error: `Mã "${raw}" khớp với ${ambiguous.length} đơn — quét lại hoặc nhập chính xác mã vận đơn`,
@@ -1554,13 +1512,32 @@ router.get("/lookup", async (req: AuthRequest, res, next) => {
     }
 
     if (!order) {
+      // Quét nhiều (fast) hoặc công tắc SCAN_RESCUE tắt: chỉ trả lời từ dữ liệu đang có.
+      if (fast || (!recheck && !scanRescueEnabled())) {
+        res.status(404).json({ error: lookupMissMessage(raw, null) });
+        return;
+      }
+      if (recheck) {
+        // Lượt tra lại sau khi worker đã đáp (hoặc quá thời gian chờ): trả lời dứt khoát, KHÔNG xin nữa.
+        const state = await fastSyncState(req.ownerId!, allowed);
+        console.log(
+          `[Cứu quét] tra lại sau khi hỏi sàn: KHÔNG ra đơn${state.stuck ? " (worker chưa đáp, hết thời gian chờ)" : ""} · chủ shop ${req.ownerId}`
+        );
+        res.status(404).json({ error: lookupMissMessage(raw, { ...state, pending: false }, { asked: true }), pending: false });
+        return;
+      }
+      const asked = await requestFastSync(req.ownerId!, allowed);
+      console.log(
+        `[Cứu quét] trượt → xin quét sớm ${asked.queued} gian · ${asked.pending ? "màn quét chờ" : asked.stuck ? "worker chưa đáp lượt trước" : asked.recentAgoMs !== null ? "vừa hỏi sàn, không xin lại" : "không gian nào hỏi sàn được"} · chủ shop ${req.ownerId}`
+      );
       res.status(404).json({
-        error: resynced
-          ? `Không tìm thấy đơn nào có mã "${raw}" — đã hỏi lại sàn vẫn không có. Kiểm tra tem có đúng kiện của shop không.`
-          : `Không tìm thấy đơn nào có mã "${raw}"`,
+        error: lookupMissMessage(raw, asked),
+        pending: asked.pending,
+        ...(asked.pending ? { retryAfterMs: FAST_SYNC_POLL_MS } : {}),
       });
       return;
     }
+    if (recheck) console.log(`[Cứu quét] tra lại sau khi hỏi sàn: RA ĐƠN · chủ shop ${req.ownerId}`);
 
     // ?detail=1 (app mobile, nút QR "Chi tiết đơn hàng" — anh Trung 04/10): kèm
     // khối THÔNG TIN THANH TOÁN theo số của sàn (phí, thuế, tiền sàn trả về).

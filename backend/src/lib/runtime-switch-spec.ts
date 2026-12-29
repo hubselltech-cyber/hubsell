@@ -131,6 +131,15 @@ export const SWITCH_SPECS: Record<RuntimeSwitchKey, SwitchSpec> = {
       { value: "10", label: "10" },
     ],
   },
+  SCAN_RESCUE: {
+    label: "Quét mã không ra đơn: hỏi lại sàn",
+    help: "Mặc định bật: quét mã không ra đơn thì Hubsell trả lời ngay, rồi hỏi lại sàn ở nền (mỗi gian tối đa 5 phút một lượt) và màn quét tự tra lại. Tắt thì chỉ trả lời từ dữ liệu đang có; đơn mới vẫn về theo nhịp đồng bộ thường.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Bật (mặc định)" },
+      { value: "off", label: "Tắt" },
+    ],
+  },
   HUBSELL_EXPIRED_KEEPS_PACKING: {
     label: "Hubsell hết hạn thì còn dùng Packing",
     help: "Mặc định bật: tài khoản Hubsell hết hạn vẫn quay và xem video bằng số giờ còn lại; giao diện và màn khóa tính năng nâng cao không đổi. Tắt là về luật cũ: hết hạn thì khóa cả quay video.",

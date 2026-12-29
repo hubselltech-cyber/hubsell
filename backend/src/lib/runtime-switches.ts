@@ -27,6 +27,7 @@ export const RUNTIME_SWITCH_KEYS = {
   REQUEST_GATE_MODE: "Cổng công bằng theo shop (lib/request-gate.ts): (trống) tắt · shadow = chỉ đếm · on = việc nặng của một shop vượt trần thì xếp hàng trong hàng của chính shop đó",
   REQUEST_GATE_PER_SHOP: "Cổng theo shop: số việc nặng một shop được chạy cùng lúc (trống = mặc định trong mã)",
   REQUEST_GATE_GLOBAL: "Cổng theo shop: số việc nặng cả máy chủ web chạy cùng lúc (trống = mặc định trong mã)",
+  SCAN_RESCUE: "Quét mã tra trượt thì xin worker hỏi lại sàn ở nền (services/fast-sync-request.ts): (trống) bật, mặc định · off = chỉ trả lời từ dữ liệu đang có",
   HUBSELL_EXPIRED_KEEPS_PACKING: "Gói Hubsell hết hạn thì VẪN quay video bằng số giờ còn lại (giao diện không đổi): (trống) bật, mặc định từ lát 2 · 0 = khóa cả quay video như cũ",
 } as const;
 

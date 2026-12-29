@@ -474,6 +474,15 @@ model Channel {
   lastSyncError String?
   /// Số NHỊP đồng bộ đơn lỗi LIÊN TIẾP — thành công là reset về 0.
   syncFailCount Int       @default(0)
+  /// XIN QUÉT ĐƠN SỚM (29/12/2026, lát 4b docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md mục 13.8; services/fast-sync-request.ts):
+  /// màn quét mã tra trượt thì máy chủ web ghi mốc này rồi trả lời ngay; worker order-auto-sync nhặt gian có mốc TRƯỚC
+  /// gian thường, chạy lượt quét nhanh như mọi khi, đọc xong đơn + yêu cầu hoàn thì đặt lại NULL. NULL = không ai chờ.
+  /// Chỉ mục MỘT PHẦN chỉ có trong SQL migration 20261229150000_channel_fast_sync_request:
+  ///   Channel_fastSyncRequestedAt_idx (fastSyncRequestedAt) WHERE fastSyncRequestedAt IS NOT NULL
+  fastSyncRequestedAt DateTime?
+  /// Lần gần nhất worker ĐÁP một lượt xin quét sớm (kể cả lượt đọc sàn bị lỗi) — căn cứ của khoảng cách tối thiểu
+  /// giữa hai lượt xin, để gian đang lỗi kết nối không bị hỏi sàn dồn dập.
+  fastSyncServedAt    DateTime?
 
   // ── Số dư VÍ SÀN THẬT (bảng Phân bổ dòng tiền) ──
   /// Số dư ví hiện tại sàn báo (Shopee: current_balance của giao dịch ví mới

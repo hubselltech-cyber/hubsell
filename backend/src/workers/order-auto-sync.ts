@@ -40,7 +40,7 @@
 // thích cũ). Mặc định 10; "0" = tắt toàn bộ.
 // ============================================================
 
-import { ChannelName, type Channel } from "@prisma/client";
+import { ChannelName, type Channel, type Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { isShopeeConfigured } from "../integrations/shopee/config";
 import { forceTokenRefresh, shouldForceRefreshAfterScanFailure } from "../integrations/auth-loss";
@@ -106,6 +106,7 @@ import {
   type HistoryWrite,
 } from "../services/history-cursor";
 import { readHistoryFees, readHistoryOrders, runHistoryTier, type HistoryTierDeps } from "./history-tier";
+import { serveFastSyncRequest } from "../services/fast-sync-request";
 
 // ---------- Cấu hình nhịp ----------
 
@@ -214,6 +215,25 @@ export function dueTiers(
 /** Đường lui ADS_LANE=0: vòng đồng bộ đơn nhặt lại cả xung + lịch sử ads như trước 19/10/2026. */
 export function adsInOrderSync(): boolean {
   return !ADS_CADENCE.LANE;
+}
+
+/**
+ * Điều kiện nhặt gian đang có người xin quét sớm: đủ điều kiện hỏi sàn như gian thường, có mốc xin, chưa ai cầm
+ * (hoặc khóa đã mồ côi). Tách ra để test chạy đúng câu này trên database. `"fastSyncRequestedAt" IS NOT NULL` phải
+ * khớp vị từ của chỉ mục một phần trong migration 20261229150000_channel_fast_sync_request.
+ */
+export function fastSyncRequestedWhere(stale: Date, skipIds: string[]): Prisma.ChannelWhereInput {
+  return {
+    channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
+    status: "ACTIVE",
+    refreshToken: { not: null },
+    hibernatedAt: null,
+    fastSyncRequestedAt: { not: null },
+    AND: [
+      { OR: [{ syncLockedAt: null }, { syncLockedAt: { lt: stale } }] },
+      ...(skipIds.length > 0 ? [{ id: { notIn: skipIds } }] : []),
+    ],
+  };
 }
 
 // ---------- Trạng thái worker ----------
@@ -325,6 +345,19 @@ async function tick(): Promise<void> {
     }
     if (freeLeft <= 0) return;
 
+    // GIAN CÓ NGƯỜI XIN QUÉT SỚM (lát 4b 29/12/2026, services/fast-sync-request.ts) — nhặt TRƯỚC gian thường: có
+    // nhân viên kho đang đứng chờ ở màn quét. Câu riêng theo chỉ mục một phần "Channel_fastSyncRequestedAt_idx"
+    // (bình thường 0 dòng), ai xin trước đi trước. Chạy đúng lượt thường (NORMAL_RUN) — không có đường gọi sàn riêng.
+    const requested = await prisma.channel.findMany({
+      where: fastSyncRequestedWhere(stale, [...inFlight]),
+      orderBy: { fastSyncRequestedAt: "asc" },
+      take: freeLeft,
+    });
+    for (const c of requested) {
+      if (await claimAndRun(c, now, NORMAL_RUN)) freeLeft--;
+    }
+    if (freeLeft <= 0) return;
+
     const candidates = await prisma.channel.findMany({
       where: {
         channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
@@ -410,8 +443,8 @@ function historyTierDeps(): HistoryTierDeps {
   };
 }
 
-/** Chạy các tầng đến hạn cho MỘT gian rồi ghi hạn kế tiếp + nhả khóa. */
-async function processChannel(channel: Channel, run: ChannelRun = NORMAL_RUN): Promise<void> {
+/** Chạy các tầng đến hạn cho MỘT gian rồi ghi hạn kế tiếp + nhả khóa. (export cho test: order-auto-sync-fast-request-db.test.ts) */
+export async function processChannel(channel: Channel, run: ChannelRun = NORMAL_RUN): Promise<void> {
   const startedAt = Date.now();
   // Lượt CHỈ nạp lịch sử (nhặt bằng câu riêng): không chạy tầng nào khác, không đụng lịch quét thường.
   const tiers = run.historyOnly
@@ -471,6 +504,27 @@ async function processChannel(channel: Channel, run: ChannelRun = NORMAL_RUN): P
   let adsSynced = false;
   let pulse: AdsPulseResult | null = null;
   let watermark: WatermarkWrite | null = null;
+  // ĐÁP LƯỢT XIN QUÉT SỚM (lát 4b): gọi một lần ngay khi lượt đã đọc xong đơn + yêu cầu hoàn (không đợi các bước
+  // phí / vận đơn / tầng giờ phía sau), và gọi lại ở finally làm lưới đỡ — lượt thoát sớm hay ném lỗi cũng phải
+  // xóa mốc, không thì gian bị nhặt lại mỗi nhịp. Luôn hỏi database (mốc có thể được ghi SAU lúc nhặt gian).
+  let fastSyncAnswered = false;
+  const answerFastSync = async (): Promise<void> => {
+    if (fastSyncAnswered) return;
+    fastSyncAnswered = true;
+    try {
+      const done = Date.now();
+      if (await serveFastSyncRequest(channel.id, new Date(startedAt), new Date(done))) {
+        const asked = channel.fastSyncRequestedAt?.getTime();
+        console.log(
+          `[Quét sớm] gian "${channel.shopName}": đọc xong đơn + yêu cầu hoàn sau ${((done - startedAt) / 1000).toFixed(1)} giây` +
+            (asked ? `, chờ nhặt ${Math.max(0, (startedAt - asked) / 1000).toFixed(1)} giây` : "")
+        );
+      }
+    } catch (err) {
+      fastSyncAnswered = false; // finally thử lại một lần
+      console.warn(`[Quét sớm] Không xóa được mốc xin gian "${channel.shopName}":`, (err as Error).message);
+    }
+  };
 
   try {
     if (channel.channelName === ChannelName.SHOPEE && !isShopeeConfigured()) return;
@@ -480,7 +534,7 @@ async function processChannel(channel: Channel, run: ChannelRun = NORMAL_RUN): P
     if (!run.historyOnly) {
       // Tầng nhanh chạy MỌI lượt (rẻ, idempotent) — gian được nhặt vì tầng giờ/ads
       // đến hạn thì tiện vét luôn; cửa sổ sâu khi trùng nhịp giờ.
-      const fast = await runFastTier(channel, { deep: tiers.hourly, backfill });
+      const fast = await runFastTier(channel, { deep: tiers.hourly, backfill, onReadsDone: answerFastSync });
       changed = fast.changed;
       ordersOk = fast.ordersOk;
       ordersTruncated = fast.ordersTruncated;
@@ -500,6 +554,8 @@ async function processChannel(channel: Channel, run: ChannelRun = NORMAL_RUN): P
   } catch (err) {
     console.error(`[Auto-sync] Lỗi xử lý gian "${channel.shopName}":`, (err as Error).message);
   } finally {
+    // Lượt chỉ nạp lịch sử không đọc đơn mới → không đáp; gian vẫn còn mốc, nhịp kế nhặt bằng lượt thường.
+    if (!run.historyOnly) await answerFastSync();
     const now = Date.now();
     if (run.history && !historyWrite) {
       // Được giao chạy tầng nạp mà không tới nơi (sàn chưa cấu hình, tầng trước ném lỗi):
@@ -594,7 +650,12 @@ function warnIfIncomplete(
 // ============================================================
 async function runFastTier(
   channel: Channel,
-  opts: { deep: boolean; backfill?: boolean }
+  opts: {
+    deep: boolean;
+    backfill?: boolean;
+    /** Gọi ngay khi đã đọc xong ĐƠN + YÊU CẦU HOÀN của gian (thứ màn quét mã cần) — trước các bước phí / vận đơn. */
+    onReadsDone?: () => Promise<void>;
+  }
 ): Promise<{ changed: boolean; ordersOk: boolean; ordersTruncated: boolean; watermark: WatermarkWrite | null }> {
   let changed = false;
   let ordersOk = false;
@@ -722,6 +783,8 @@ async function runFastTier(
         (err as Error).message
       );
     }
+    // Đơn + yêu cầu hoàn đã đọc xong → đáp lượt xin quét sớm của màn quét mã (lát 4b), không đợi các bước sau.
+    await opts.onReadsDone?.();
     // --- KHÁCH XIN HỦY (cancellations/search, 23/10/2026): lưới đỡ cho webhook
     // type 11 rơi — quét yêu cầu biến động 3 ngày (sàn tự chấp nhận sau 48 h nên
     // không có yêu cầu chờ nào già hơn) + hạ cờ đơn sàn không còn báo chờ.
@@ -773,6 +836,8 @@ async function runFastTier(
         (err as Error).message
       );
     }
+    // Đơn + yêu cầu hoàn đã đọc xong → đáp lượt xin quét sớm của màn quét mã (lát 4b), không đợi các bước sau.
+    await opts.onReadsDone?.();
     return { changed, ordersOk, ordersTruncated, watermark };
   }
 
@@ -798,6 +863,8 @@ async function runFastTier(
       (err as Error).message
     );
   }
+  // Đơn + yêu cầu hoàn đã đọc xong → đáp lượt xin quét sớm của màn quét mã (lát 4b), không đợi các bước sau.
+  await opts.onReadsDone?.();
 
   // --- Phí ƯỚC TÍNH cho đơn chờ đối soát (anh Trung chốt 12/10, lát B băng
   // thông worker): mỗi lượt chỉ hỏi đơn CHƯA CÓ SỐ (chủ shop 06/08: phí đơn mới

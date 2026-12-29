@@ -2519,10 +2519,13 @@ export async function fetchOrderLabelsPdf(
 /**
  * Tra một đơn theo mã quét được từ máy quét barcode/QR hoặc camera.
  * Trả 409 kèm danh sách gợi ý nếu mã khớp nhiều đơn.
+ *
+ * Không ra đơn mà máy chủ đã nhờ hỏi lại sàn ở nền (29/12/2026): 404 kèm thân `{ pending: true, retryAfterMs }` —
+ * nơi gọi chờ rồi gọi lại với `recheck: true` (luật ở lib/scan-rescue.ts). Lượt `recheck` không xin hỏi sàn thêm.
  */
-export function lookupOrderByCode(code: string) {
+export function lookupOrderByCode(code: string, opts: { recheck?: boolean } = {}) {
   return apiFetch<{ order: Order }>(
-    `/api/orders/lookup?code=${encodeURIComponent(code)}`
+    `/api/orders/lookup?code=${encodeURIComponent(code)}${opts.recheck ? "&recheck=1" : ""}`
   );
 }
 

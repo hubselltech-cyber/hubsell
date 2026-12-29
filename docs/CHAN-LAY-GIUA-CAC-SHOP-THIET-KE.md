@@ -112,7 +112,7 @@ Lát đầu vì mọi lát sau nghiệm thu bằng nó. Hiện em đếm tay t�
 - Phải kiểm trước khi code: cỡ lô và nhịp nghỉ đo trên dev với shop giả 300.000 đơn; kết quả phải khớp từng dòng với cách chạy một lượt hiện nay.
 - Đổi database: một bảng trạng thái nhỏ, trình SQL trước.
 
-**4b. Quét mã tra đơn bị trượt** (hôm nay 60–114 giây vì đồng bộ lần lượt mọi gian ngay trong request).
+**4b. Quét mã tra đơn bị trượt** (hôm nay 60–114 giây vì đồng bộ lần lượt mọi gian ngay trong request). **→ ĐÃ CÓ SỐ + ĐÃ LÀM 29/12/2026: xem mục 13.7 (số), 13.8 (thiết kế), 13.9 (nhật ký). Hai gạch đầu dòng dưới là suy nghĩ lúc chưa có số, giữ để đối chiếu.**
 
 - Chưa thiết kế được, vì chưa có số: bao nhiêu lượt "cứu quét" thật sự tìm ra đơn. Nếu phần lớn tìm ra thì rút ngắn chờ sẽ làm nhân viên kho quét hụt nhiều hơn; nếu phần lớn không ra (mã phân tuyến, tem hãng khác) thì khách đang chờ một phút vô ích.
 - Bước đầu chỉ thêm một dòng đo (trượt → đồng bộ → có ra đơn không, mất bao lâu), đọc số ba ngày rồi trình hai hướng: giới hạn thời gian chờ, hoặc xin worker kéo rồi hỏi lại database theo nhịp.
@@ -432,6 +432,8 @@ Có dấu hiệu nào vượt ngưỡng: ghi đúng con số, báo anh NGAY ở 
 | 15:15 28/12 (lịch tự động) | 27/12, cả ngày (24 giờ) | 247.247 | 1.463 (168) | **254** | **253** | 23.195 | 6.124 / 4.043 / 2.409 | 6.893 / 5.426 / 4.931 | – | ⚠️ Lỗi dồn sau 19h, xem ghi chú 28/12. Số cổng của ngày này BẨN từ 12:53 đến 16:57, không dùng cả ngày để chọn trần |
 | 15:15 28/12 (lịch tự động) | 28/12, 00h → 15:15 | 172.925 | 1.669 (499) | 41 | 0 | 14.109 | 3.452 / 2.214 / 1.287 | 1.831 / 786 / 363 | 17 | Ngày thường đầu tiên. `/health` 10 lượt đều 200, chậm nhất 0,32 giây; tổng 23 / 90 kết nối; chờ 0, từ chối 0; không vượt ngưỡng 13.3 |
 | 15:17 28/12 (em, lúc khách kêu chậm) | 28/12, 00h → ~15:17 | 173.303 | 1.784 (15h: 614) | **43** | 0 | 14.198 | 3.522 (≥ 2; chưa lấy 3 / 4) | 850 (≥ 6; chưa lấy 4 / 8) | chưa đo | ⚠️ Nghẽn 15:05–15:16, chi tiết `KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 10.17. Vượt đích 20 lỗi / ngày. 27/12 cả ngày: 254 lỗi, 253 webhook trả lại, đều ở giờ 22h (trùng giờ deploy, chưa tra) |
+| 13:31 29/12 (lịch tự động) | 28/12, cả ngày (24 giờ) | 289.373 | 2.929 (15h: 685) | **51** | 5 | 26.084 | 7.051 / 4.531 / 2.594 | 3.633 / 1.473 / 756 | – | Lỗi ở ba giờ: 14h 2, 15h 41, 18h 8; cả 5 webhook trả lại ở 18h. Chờ 311, từ chối 0 (cổng bật thật từ 21:24). Quá đích dưới 20 lỗi / ngày |
+| 13:31 29/12 (lịch tự động) | 29/12, 00h → 13:31 | 127.979 | 519 (10h: 204) | 0 | 0 | 9.141 | 2.538 / 1.545 / 815 | 1.079 / 122 / 0 | 19 | Ngày đầu cổng BẬT THẬT (4 / shop, 6 cả máy) + làn nhẹ. `/health` 10 lượt đều 200, chậm nhất 0,35 giây; tổng 25 / 90 kết nối; chờ 930, từ chối 3; không vượt ngưỡng (xem ghi chú 29/12) |
 
 **⚠️ Ghi chú lượt 13:35 27/12 — số chạy bóng bị đếm dư, CHƯA dùng để chọn trần được:**
 
@@ -453,9 +455,131 @@ Có dấu hiệu nào vượt ngưỡng: ghi đúng con số, báo anh NGAY ở 
 - Tỷ lệ trên lượt nặng 28/12: cùng shop ≥ 2 / 3 / 4 = 24,5 % / 15,7 % / 9,1 %; cả máy ≥ 4 / 6 / 8 = 13,0 % / 5,6 % / 2,6 %. Chưa kiểm dòng `[Cổng bóng]` trong log để xác nhận ngày sạch.
 - Lượt sau: đọc câu B từng đoạn dưới 1.000 ký tự (`.slice(0, 900)`, `.slice(900, 1800)`…) TRƯỚC khi đặt câu C vào ô, vì câu C thay mất kết quả cũ.
 
+**★ 28/12/2026 tối — hiện trạng đã đổi, lượt soi các ngày 29–31/12 phải đọc theo đây** (chi tiết: `GIAM-TAI-DOC-DATABASE-THIET-KE.md` mục 13.10–13.14):
+
+- Lát 3 (làn nhẹ) ĐÃ BẬT 20:51 28/12 (`LIGHT_DB_POOL=2`).
+- Lát 2 (cổng theo shop) ĐÃ BẬT THẬT 21:24 28/12 theo lời anh ("Bật tối nay"): trần 4 mỗi shop, 6 cả máy, HQ 3. Chế độ và hai trần nay nằm ở bảng `platform_switches` (HQ → Sức khỏe → Công tắc vận hành), đè biến `REQUEST_GATE_MODE=shadow` còn trên Render. Vì vậy **ngưỡng báo động "`cho` / `tu_choi` khác 0 khi còn chạy bóng" của mục 13.3 KHÔNG còn áp dụng**: từ 21:24 28/12 cột `gateQueued` khác 0 là bình thường. Ngưỡng mới em tự đặt: `gateRejected` trên 0,1 % request trong ngày, hoặc thời gian chờ trung bình (`gateWaitMs` / `gateQueued`) trên 3 giây ở một giờ máy khỏe → báo anh kèm đường lui (chọn lại Chạy bóng ở HQ), lượt tự động KHÔNG tự đổi công tắc.
+
+**Ghi chú lượt 13:31 29/12 (thứ Ba; soi theo hiện trạng mới: cổng bật thật, làn nhẹ bật):**
+
+- **28/12 cả ngày: 51 lỗi hết kết nối, 5 webhook bị trả lại.** Theo giờ (câu B): 14h 2 lỗi, 15h 41 lỗi (cú nghẽn 15:05–15:16, 685 request chậm), 18h 8 lỗi + cả 5 webhook trả lại (403 request chậm). Giờ 18h trùng lượt đẩy `78e6c030` 18:13 và hai đợt dựng chỉ mục 18:26–18:28; mới là trùng giờ, chưa đối chiếu log. Mọi giờ khác 0. Ngày này KHÔNG đạt đích dưới 20.
+- **29/12 tới 13:31: 0 lỗi hết kết nối, 0 webhook trả lại** ở cả 14 giờ. Request chậm 519, giờ đông nhất 10h (204), các giờ còn lại từ 69 trở xuống. Bảng điểm có dòng của giờ 13h.
+- Tỷ lệ trên lượt nặng. 28/12: cùng shop ≥ 2 / 3 / 4 = 27,0 % / 17,4 % / 9,9 %; cả máy ≥ 4 / 6 / 8 = 13,9 % / 5,6 % / 2,9 %. 29/12: cùng shop 27,8 % / 16,9 % / 8,9 %; cả máy 11,8 % / 1,3 % / 0 %. Từ 21:24 28/12 cổng giữ thật nên cột "cả máy ≥ 8" về 0 là do trần 6, không so thẳng với các ngày chạy bóng được.
+- Cổng bật thật, 29/12: 930 lượt phải chờ (10,2 % lượt nặng), 3 lượt bị từ chối = 0,002 % request, dưới ngưỡng 0,1 %. Thời gian chờ trung bình CHƯA đo: ba câu A / B / C không lấy cột `gateWaitMs`, luật của lịch không cho chạy câu khác. Chưa biết 3 lượt từ chối rơi vào giờ nào.
+- Kết nối: bộ gộp 19 (hai lượt trước 17; thêm 2 của làn nhẹ), tổng 25 / 90. Chưa kiểm dòng `[Cổng bóng]` trong log.
+
 ### 13.5. Lượt tổng kết 31/12
 
 1. **Lát 1 (làn webhook):** lấy `loi_ket_noi` và `webhook_tra_lai` của ba ngày thường 28, 29, 30/12 (câu A). Cả ba ngày dưới 20 lỗi là ĐẠT. Chưa đạt thì dùng câu B xem dồn vào giờ nào, và so `webhook_tra_lai` với `loi_ket_noi`: nếu lỗi còn lại không phải của webhook thì gốc nằm ở đường khác, ghi rõ, không đề xuất tăng cỡ làn.
 2. **Đối chiếu thẻ với đếm tay** cho ngày 30/12: log web Render, khoảng `r=2026-12-29@17:00:00~2026-12-30@17:00:00` (mốc trong `r=` là giờ UTC), lọc `Unable to start a transaction`; cuộn nạp hết dòng rồi đếm theo `data-log-id` (cách làm ở tệp ghi nhớ `hubsell-khach-keu-app-cham-2026-12-23.md`). So với `loi_ket_noi` của 30/12. Lệch dưới 2 % (hoặc không quá 3 lượt khi số nhỏ) là khớp. Lệch nhiều thì ghi rõ, nguyên nhân có thể là lỗi bị một route tự nuốt (mục 11.2 điểm 1).
 3. **Lát 2 (trần của cổng):** (⚠️ đọc ghi chú 13:35 27/12 ở mục 13.4 trước: chỉ dùng số của các ngày / giờ sạch.) cộng ba ngày thường. Tính tỷ lệ `cung_shop_2`, `_3`, `_4` trên `nang` và `ca_may_4`, `_6`, `_8` trên `nang`. Đề xuất trần mỗi shop = mức nhỏ nhất mà dưới 1 % lượt nặng chạm; nếu cả mức 4 vẫn trên 1 % thì nói rõ và đề xuất đo thêm bậc cao hơn thay vì đoán. Tương tự cho trần cả máy. Đây là đề xuất để anh chốt, KHÔNG tự đặt biến, KHÔNG bật `on`.
 4. Nhắc việc còn phải làm trước khi bật `on`: rà từng màn web và app khi nhận 503 `SERVER_BUSY`.
+
+### 13.7. Tra ba chỗ lỗi chưa rõ nguyên nhân (29/12/2026 14:34 → 14:38, anh: "Tra log đi"; chỉ đọc, chưa sửa gì)
+
+Nguồn: log web Render, `request_hourly_stats` theo từng máy, `webhook_events`, `db_statement_samples`, đọc mã.
+
+**(1) 22h ngày 27/12: 254 lỗi hết kết nối, 253 webhook trả lại. KHÔNG do deploy.**
+
+- 253 lỗi nằm trọn trong hai giây 22:40:10–22:40:11, đều là webhook TikTok, trên máy `…pg2ql` đã chạy hơn nửa giờ. Phút đó chỉ có hai request chậm, bể chính không bị báo cáo chiếm. Lỗi thứ 254 chưa tìm ra dòng log.
+- Một gian TikTok (`…42535`) bắn 332 sự kiện của 331 đơn trong khoảng bốn giây. Làn 3 kết nối ghi được 79, còn 253 cái chờ quá 2 giây (hạn mặc định của Prisma khi mở giao dịch) nên bị trả 500.
+- **Không mất tin nào:** TikTok gửi lại sau hai phút; phút 22:42 có đúng 253 sự kiện của gian này, cả 332 dòng đều `SUCCESS`.
+- Ở lượt gửi lại, chính làn đó ghi khoảng 150 sự kiện / giây, không lỗi. Lúc 22:40 chỉ được 14–32 / giây. **Chưa biết vì sao lúc 22:40 chậm hơn.** Ước "70–100 giao dịch / giây mỗi kết nối" ở mục 5 là quá lạc quan.
+- Kết luận: làn riêng chặn được chuyện webhook chờ sau báo cáo, nhưng không chịu nổi một đợt dồn vài trăm sự kiện khi database trả lời chậm.
+
+**(2) 18h ngày 28/12: 8 lỗi, 5 webhook trả lại. KHÔNG do deploy hay dựng chỉ mục.**
+
+- Cả 5 webhook lỗi lúc 18:05:21, giữa cú nghẽn 18:01–18:05 (request chậm tới 105 giây), trước lượt đẩy 18:11 và trước đợt dựng chỉ mục 18:26. Hai máy web dựng sau đó không có lỗi nào. Ba lỗi còn lại cùng máy, chưa tìm ra dòng log.
+- Lúc đó đĩa database chạm trần (mục 13.6 của `GIAM-TAI-DOC-DATABASE-THIET-KE.md`): đúng giới hạn đã nói trước ở mục 7.
+
+**(3) 10:00–10:16 ngày 29/12: cổng có lượt chờ 24,5 giây, 3 lượt bị từ chối.**
+
+- Hai đợt dồn: 10:06:21–10:07:13 (có lúc 42 request cùng chạy, khoảng tám shop mở app cùng lúc) và 10:14:04–10:14:39. Ba lượt từ chối là `finance/analytics` của hai shop, chờ đủ 25 giây.
+- Suốt 15 phút đó shop `…o30wnl` quét mã không ra đơn; mỗi lượt trượt kéo theo một lượt đồng bộ mọi gian NGAY TRONG request, dài 88–140 giây, gần như nối đuôi nhau. Cả hai đợt dồn đều rơi vào lúc có một lượt đồng bộ như vậy đang chạy. **Đây là trùng giờ, chưa chứng minh là nguyên nhân:** cũng có lượt đồng bộ chạy mà không ai chậm.
+- Database cả giờ 10h đọc 39,2 GB, ít hơn cùng giờ hôm trước (56,5 GB).
+
+**★ Số của lát 4b nay đã có (quét mã tra đơn bị trượt), log 25/12 00:00 → 29/12 14:35:**
+
+| Lượt `GET /api/orders/lookup` từ 40 giây trở lên | Số lượt | Tỷ lệ |
+|---|---|---|
+| Không ra đơn (404) | 136 | 91 % |
+| Ra đơn (200 / 304) | 9 | 6 % |
+| Lỗi máy chủ (500 / 503) | 4 | 3 % |
+| **Tổng** | **149** | |
+
+- Tức nhân viên kho đứng chờ một tới hai phút, và hơn 9 trên 10 lần vẫn không ra đơn. Hai shop chiếm gần hết: `…wtiicf` 76 lượt, `…o30wnl` 56 lượt.
+- Giới hạn của số này: log chỉ ghi request từ 5 giây; mốc 40 giây là em tự chọn để tách lượt có đồng bộ, nên lượt cứu quét xong dưới 40 giây chưa được đếm.
+- **Hai lỗi trong mã** (`routes/orders.ts`, đường `/lookup`): (a) thời gian nghỉ 90 giây tính từ lúc BẮT ĐẦU đồng bộ, mà đồng bộ dài hơn 90 giây, nên nghỉ bằng không; (b) giữa lúc đọc mốc nghỉ và lúc ghi mốc có một câu chờ database, nên hai lượt quét sát nhau cùng lọt qua và chạy hai lượt đồng bộ song song (khớp log: hai lượt cùng bắt đầu 10:10:42 và 10:10:47).
+- Riêng phần đọc database của một lượt trượt cũng nặng: câu khớp lỏng trung bình 3,9 giây (26 lượt giờ 13h 29/12).
+
+**Đề xuất, chờ anh:**
+
+1. **Lát 4b (nên làm trước):** quét trượt thì trả lời ngay "chưa thấy đơn" và xin worker kéo gian ở nền, app hỏi lại sau ít giây; mỗi shop chỉ một lượt kéo một lúc. Bớt chờ vô ích cho kho và bớt một việc dài khỏi máy web.
+2. **Webhook ghi theo mẻ:** gom các sự kiện tới cùng lúc vào một giao dịch (đã có sẵn khuôn `lib/group-commit.ts` ở phần video), thay vì mỗi sự kiện một giao dịch. Không gấp vì TikTok đã gửi lại đủ. Không đề xuất tăng cỡ làn hay kéo dài hạn chờ: đó là vá ngưỡng.
+
+### 13.8. Lát 4b: quét mã trượt thì trả lời ngay, worker hỏi sàn ở nền (thiết kế chốt 29/12/2026 14:46; anh: "Làm lát 4b đi", "tuân thủ mô hình lớn, không làm kiểu vá")
+
+**Vì sao cách cũ sai theo mô hình lớn (`KIEN-TRUC-QUY-MO-TRIEU-DON.md` mục 4, 5):**
+
+- Khuôn K4 (trạng thái trong RAM): mốc nghỉ 90 giây nằm trong một `Map` của tiến trình web. Thêm máy web thứ hai là mỗi máy một mốc riêng.
+- Khuôn K5 (vòng tuần tự): một request đi lần lượt mọi gian của shop, gọi sàn từng gian, giữ một chỗ của máy web 88–140 giây.
+- Nguyên tắc 4 (việc nền là bản ghi bền, có người nhận): việc hỏi sàn sống trong request, khách ngắt mạng là mất.
+
+Vì thế không sửa con số 90 giây. Bỏ hẳn việc gọi sàn trong request.
+
+**Cách mới:**
+
+1. **Xin quét sớm = một bản ghi trên gian.** Hai cột mới ở `Channel`: `fastSyncRequestedAt` (đang có người chờ, worker xong thì xóa) và `fastSyncServedAt` (lần gần nhất worker đáp một lượt xin). Một định nghĩa duy nhất ở `services/fast-sync-request.ts`.
+2. **Worker đồng bộ đơn sẵn có làm việc này**, không thêm đường gọi sàn nào. Mỗi nhịp nó nhặt gian đang có người xin trước gian thường, chạy đúng lượt quét nhanh như mọi khi, đọc xong đơn và yêu cầu hoàn thì xóa mốc xin. Khóa `syncLockedAt` có sẵn bảo đảm mỗi gian chỉ một lượt một lúc, kể cả khi có nhiều worker.
+3. **Số lượt gọi sàn giảm, không tăng.** Lượt quét sớm thay cho lượt quét thường kế tiếp (hạn kế được tính lại từ lúc xong). Cách cũ là gọi thêm ngoài lịch.
+4. **Máy chủ web trả lời ngay.** Quét trượt → ghi mốc xin → trả 404 kèm `pending: true` và `retryAfterMs`. Màn quét hỏi lại bằng `recheck=1`: còn chờ thì chỉ tốn một câu đọc `Channel`; hết chờ thì tra lại đúng một lần và KHÔNG xin nữa.
+5. **App cũ không biết hỏi lại** vẫn dùng được: câu lỗi nói rõ "khoảng một phút nữa quét lại mã này".
+
+**Giới hạn, có hiện cho người dùng (nguyên tắc 3):**
+
+| Số | Giá trị | Căn cứ |
+|---|---|---|
+| Khoảng cách tối thiểu giữa hai lượt quét sớm của một gian | 5 phút | Tự chọn: nửa nhịp quét gốc 10 phút, tức một gian bị quét trượt liên tục cũng chỉ bị hỏi sàn tối đa khoảng gấp đôi bình thường. Tính từ lần đồng bộ đơn thành công gần nhất hoặc lần đáp gần nhất, nên gian đang lỗi kết nối cũng bị chặn. Gặp giới hạn thì câu trả lời nói "vừa hỏi sàn cách đây N phút". |
+| Màn quét chờ tối đa | 120 giây | Tự chọn: worker nhặt việc mỗi 20 giây, cộng một lượt quét. Lượt đồng bộ cũ dài nhất đo được là 140 giây nhưng đi lần lượt từng gian; nay các gian chạy song song. Quá hạn thì báo "sàn trả lời chậm, quét lại sau ít phút". |
+| Mốc xin coi là treo, xin lại được | 15 phút | Bằng hạn khóa mồ côi của worker (`LOCK_STALE_MS`). |
+| Nhịp màn quét hỏi lại | 5 giây | Tự chọn: nhỏ hơn nhịp nhặt 20 giây của worker thì không nhanh thêm. |
+
+**Đường lui:** công tắc `SCAN_RESCUE` ở HQ → Sức khỏe → Công tắc vận hành. Chọn "Tắt" thì quét trượt chỉ trả lời từ dữ liệu đang có, không xin worker.
+
+**Đo (nguyên tắc 7):** dòng log `[Cứu quét]` ở web (trượt → xin mấy gian; tra lại ra đơn hay không, chờ bao lâu) và `[Quét sớm]` ở worker (chờ nhặt bao lâu, đọc xong sau bao lâu). Trên bảng điểm: số lượt `/api/orders/lookup` từ 40 giây phải về gần 0.
+
+**Cố ý không đổi:**
+
+- Đơn đã thấy nhưng chưa có tin hoàn: máy chủ vẫn hỏi sàn đúng một đơn đó ngay trong request (hai lượt gọi, nghỉ 5 phút mỗi đơn). Đây là việc khác, nhỏ và có trần; chưa có số nói nó gây chậm.
+- Câu khớp lỏng (trung bình 3,9 giây ở shop lớn): giữ nguyên, mỗi lượt trượt vẫn chạy hai lần như cũ (lúc quét và lúc tra lại).
+- Chế độ Quét nhiều của app (`fast=1`): vẫn không hỏi sàn.
+
+**Đổi database (trình trước, áp khi đẩy):** hai cột `TIMESTAMP` cho phép trống trên `Channel` và một chỉ mục một phần chỉ chứa gian đang có người xin. Không ghi lại dòng nào; bảng `Channel` nhỏ nên dựng chỉ mục trong tích tắc.
+
+### 13.9. Nhật ký lát 4b ở máy (29/12/2026 14:40 → 15:19; chưa lên production tại thời điểm ghi mục này)
+
+**Tệp:**
+
+| Tệp | Việc |
+|---|---|
+| `backend/prisma/migrations/20261229150000_channel_fast_sync_request/` | Hai cột `Channel.fastSyncRequestedAt`, `fastSyncServedAt` + chỉ mục một phần `Channel_fastSyncRequestedAt_idx` |
+| `backend/src/services/fast-sync-request.ts` (mới) | Một định nghĩa: gian đứng ở đâu, xin, trạng thái, worker đáp, câu trả lời khi không ra đơn, công tắc |
+| `backend/src/routes/orders.ts` | Đường `/lookup`: bỏ hẳn gọi sàn + mốc nghỉ trong RAM; thêm `recheck=1`, thân 404 có `pending` / `retryAfterMs` |
+| `backend/src/workers/order-auto-sync.ts` | Nhặt gian có người xin trước gian thường; đáp ngay sau khi đọc xong đơn + yêu cầu hoàn (ba nhánh sàn) + lưới đỡ cuối lượt |
+| `backend/src/lib/runtime-switches.ts`, `runtime-switch-spec.ts` | Công tắc `SCAN_RESCUE` (trống = bật · `off` = tắt), hiện ở HQ → Sức khỏe → Công tắc vận hành |
+| `frontend/src/lib/scan-rescue.ts`, `hubsell-mobile/src/lib/scan-rescue.ts` (mới, hai bản giống hệt) | Luật chờ rồi hỏi lại phía máy khách, thuần |
+| `frontend/src/components/orders/scan-return-box.tsx` | Ô quét không đứng chờ: mã lạ có thông báo riêng ở góc màn, có kết quả thì tự đổi và tự nhận hàng |
+| `hubsell-mobile/src/screens/ScanScreen.tsx` | Trạng thái "Chưa thấy đơn, đang hỏi lại sàn" + nút "Quét mã khác" |
+
+**Kết quả kiểm (đã chạy thật, 29/12):**
+
+- Test mới: luật thuần + hàng rào 18 ca; đường tra mã trên database dev 14 ca; worker đáp lượt xin (chạy `processChannel` thật, hàm gọi sàn Lazada thay bằng hàm giả) 6 ca; máy khách 7 ca ở web + 7 ca ở app. Thử gỡ từng mắt xích trong worker (lưới đỡ cuối lượt, điểm đáp sau khi đọc xong) thì test đỏ đúng chỗ.
+- Bộ đầy đủ máy chủ: 4.938 đạt / 9 trượt. Tám ca trượt là tám ca đỏ sẵn (mục 11.4). Ca thứ chín ở `plan-overage.test.ts` ("HQ miễn…") KHÔNG do lát này: test dùng gói thử hết kỳ 20/12/2026 và đồng hồ thật, nên từ khi quá hạn ân hạn nó báo `EXPIRED`. Chưa sửa (thuộc phần phí vượt).
+- `tsc` máy chủ + web + app đạt; `npm run build` máy chủ đạt; `next build` đạt; thư viện web 197 ca, app 419 ca đạt.
+- Chạy thật ở máy (máy chủ vai `web`, không worker, không gọi sàn; worker đóng vai bằng `serveFastSyncRequest`): tra trượt trả lời sau 39 mili giây (production cũ: 88–140 giây). Web: quét hai mã lạ liên tiếp, ô quét rảnh ngay; đơn về thì thông báo đổi thành "Đã thấy đơn…" và đơn được nhận; mã không có thì ra câu dứt khoát. App (bản web của app, 375 px, mã dài 36 ký tự): panel chờ → tự đổi sang đơn; bấm "Quét mã khác" thì lượt chờ cũ dừng, không gọi máy chủ thêm.
+
+**Chưa kiểm / giới hạn:**
+
+- Chưa chạy với worker thật gọi sàn thật ở máy (database dev mang gian thật, không cho worker local gọi sàn). Phần worker dựa vào test có hàm giả; lượt thật đầu tiên là trên production, soi bằng dòng `[Quét sớm]`.
+- App chưa thử trên điện thoại thật; chưa soi nền tối trên app (bản web của app không theo chế độ tối giả lập).
+- Đồng hồ máy web và máy worker lệch nhau vài giây thì một lượt xin sát lúc lượt quét bắt đầu có thể được đáp bởi lượt kế thay vì lượt này: thừa một lượt quét, không sai dữ liệu.
