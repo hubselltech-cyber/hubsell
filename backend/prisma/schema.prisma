@@ -2179,7 +2179,13 @@ model ChannelProduct {
   channelSku  String // mã SKU trên sàn
   productName String // tên hiển thị trên sàn
   variantName String? // phân loại trên sàn (size/màu)
-  price       Decimal @default(0) @db.Decimal(12, 2) // giá niêm yết trên sàn
+  price       Decimal @default(0) @db.Decimal(12, 2) // giá ĐANG BÁN trên sàn (Shopee current_price: đã gồm khuyến mãi đang chạy)
+  /// GIÁ GỐC trên sàn khi nó CAO HƠN giá đang bán (Shopee price_info.original_price lúc phân loại đang
+  /// trong chương trình giảm giá). NULL = giá gốc bằng giá đang bán, hoặc sàn / adapter không trả.
+  /// 29/12/2026 (docs/FLASH-SALE-TU-DONG.md mục 8b): Shopee tính mức giảm tối thiểu của Flash Sale trên
+  /// giá này (đo trên gian nhà), không phải trên `price`. Chỉ lượt đồng bộ sản phẩm ghi
+  /// (marketplace/product-sync.ts), từ đúng phản hồi nó đang đọc — không thêm lệnh gọi sàn.
+  originalPrice Decimal? @db.Decimal(12, 2)
   imageUrl    String?
   externalId  String? // id sản phẩm bên phía sàn
 

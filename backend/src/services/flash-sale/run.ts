@@ -16,8 +16,9 @@
 // giữ tồn cho đợt (TikTok) thì bỏ hẳn các bước về phần sàn giữ (đọc lại, lưới đỡ, tính vào Đang giữ);
 // sàn cho shop tự đặt giờ (TikTok) thì khung giờ dựng từ chính chiến dịch, không hỏi sàn.
 //
-// CHẾ ĐỘ: FLASH_SALE_MODE=live mới gửi lệnh GHI lên sàn. Mặc định "shadow" = CHẠY THỬ: tính và ghi lại
-// đợt sẽ tạo (trạng thái SHADOW) để soi, không gọi lệnh ghi nào.
+// CHẾ ĐỘ (flashSaleMode): "live" = gửi lệnh GHI lên sàn; "shadow" = CHẠY THỬ: tính và ghi lại đợt sẽ tạo
+// (trạng thái SHADOW) để soi, không gọi lệnh ghi nào. Không đặt biến FLASH_SALE_MODE thì theo từng sàn
+// (rules.ts › PLATFORM_TRAITS.liveByDefault — từ 29/12/2026 Shopee gửi thật, TikTok chạy thử).
 //
 // RÀO QUY MÔ (docs mục "Quy mô"): không giữ trạng thái trong RAM — khóa lượt = nextRunAt của dòng vé
 // (worker giành bằng UPDATE có điều kiện); mỗi chiến dịch ≤ 10 sản phẩm nên mọi câu đọc đều có trần; lệnh
@@ -36,6 +37,7 @@ import {
   freeSlots,
   isDue,
   planProduct,
+  platformTraits,
   SYNTHETIC_SLOT_PREFIX,
   upcomingSessions,
   type CampaignSchedule,
@@ -48,9 +50,15 @@ import { upcomingSlots } from "./slots";
 
 export type FlashSaleMode = "live" | "shadow";
 
-/** live = gửi lệnh ghi lên sàn; mọi giá trị khác (kể cả chưa đặt) = chạy thử. */
-export function flashSaleMode(env: NodeJS.ProcessEnv = process.env): FlashSaleMode {
-  return env.FLASH_SALE_MODE === "live" ? "live" : "shadow";
+/**
+ * Chế độ chạy của MỘT SÀN. Biến FLASH_SALE_MODE ép cả hệ thống: "shadow" = mọi sàn chạy thử (ĐƯỜNG LUI,
+ * không cần deploy lại mã), "live" = mọi sàn gửi thật. Không đặt = theo từng sàn: sàn đã đo đủ lệnh ghi
+ * trên gian nhà thì gửi thật, sàn chưa đo thì chạy thử (PLATFORM_TRAITS.liveByDefault).
+ */
+export function flashSaleMode(platform: string, env: NodeJS.ProcessEnv = process.env): FlashSaleMode {
+  if (env.FLASH_SALE_MODE === "live") return "live";
+  if (env.FLASH_SALE_MODE === "shadow") return "shadow";
+  return platformTraits(platform)?.liveByDefault ? "live" : "shadow";
 }
 
 export type LeafState = "ok" | "rejected" | "released";
@@ -271,7 +279,7 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
   const found = await prisma.flashSaleChannel.findUnique({ where: { channelId }, include: { channel: true } });
   if (!found) return { status: "off", created: 0, skipped: 0, error: null, nextRunAt: null };
   const { channel, ...row0 } = found;
-  const mode = deps.mode ?? flashSaleMode();
+  const mode = deps.mode ?? flashSaleMode(channel.channelName);
   const driver = deps.driver !== undefined ? deps.driver : driverFor(channel.channelName);
   const traits = traitsOf(channel);
   /** Sàn có cắt riêng tồn cho đợt không — không thì mọi bước về "phần sàn giữ" đều bỏ. */
@@ -312,7 +320,9 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
     });
     for (const s of upcoming) {
       const orphan = !gateOpen || !s.campaignId || !enabledIds.has(s.campaignId);
-      if (s.status !== "STALE" && !orphan) continue;
+      // Dòng CHẠY THỬ của khung chưa tới mà nay gian đã gửi sàn thật (vừa chuyển chế độ): bỏ để bước 4 tạo đợt thật.
+      const rehearsal = live && s.status === "SHADOW" && !s.platformId;
+      if (s.status !== "STALE" && !orphan && !rehearsal) continue;
       if (s.platformId) {
         // Đợt đang có trên sàn mà lượt này không được gửi lệnh ghi → để nguyên, không coi như đã gỡ.
         if (!live) {
@@ -396,7 +406,7 @@ export async function runFlashSaleForChannel(channelId: string, now: Date = new 
 
     for (const { campaign, slot } of due) {
       if (have.has(slot.timeslotId)) continue;
-      const outcome = await openSession({ channel, campaign: campaign.row, slot, feeRate, traits, live, synthetic: slotSource.synthetic, driver, source, reservedWaits });
+      const outcome = await openSession({ channel, campaign: campaign.row, slot, now, feeRate, traits, live, synthetic: slotSource.synthetic, driver, source, reservedWaits });
       if (outcome.kind === "created") created++;
       else if (outcome.kind === "skipped") skipped++;
       else {
@@ -437,6 +447,7 @@ async function openSession(a: {
   channel: Channel;
   campaign: FlashSaleCampaign;
   slot: SlotLike;
+  now: Date;
   feeRate: number;
   traits: PlatformTraits;
   live: boolean;
@@ -446,7 +457,7 @@ async function openSession(a: {
   reservedWaits: number[];
 }): Promise<Outcome> {
   const { channel, campaign, slot } = a;
-  const products = await loadProducts(channel, await campaignDrafts(campaign.id));
+  const products = await loadProducts(channel, await campaignDrafts(campaign.id), a.now);
   const plans = products.map((p) => planProduct(p, a.feeRate, a.traits));
   const payload = buildPayload(plans);
   const base = {

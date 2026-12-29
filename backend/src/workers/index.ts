@@ -178,7 +178,7 @@ export function startAllWorkers(): void {
   // số đẩy sàn không dùng; tắt STOCK_COMMITTED_OFF=1.
   startStockCommittedWorker();
   // Tạo flash sale tự động (23/12/2026, docs/FLASH-SALE-TU-DONG.md): vé theo gian ở flash_sale_channels,
-  // tới mốc của từng chiến dịch mới đưa lên sàn. Mặc định CHẠY THỬ (không gửi lệnh ghi lên sàn) — FLASH_SALE_MODE=live mới
-  // gửi thật; tắt hẳn FLASH_SALE_OFF=1.
+  // tới mốc của từng chiến dịch mới đưa lên sàn. Từ 29/12/2026 Shopee GỬI SÀN THẬT, TikTok còn chạy thử (run.ts ›
+  // flashSaleMode); FLASH_SALE_MODE=shadow ép mọi sàn về chạy thử; tắt hẳn FLASH_SALE_OFF=1.
   startFlashSaleWorker();
 }

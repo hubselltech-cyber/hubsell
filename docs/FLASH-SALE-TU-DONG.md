@@ -2,6 +2,7 @@
 
 > Tệp HIỆN TRẠNG ngắn của tính năng. Số đo trên gian thật, API ba sàn, đối thủ, lý do từng quyết định: [FLASH-SALE-TU-DONG-KHAO-SAT.md](FLASH-SALE-TU-DONG-KHAO-SAT.md).
 >
+> **★ TỪ 29/12/2026: SHOPEE GỬI SÀN THẬT theo mặc định của mã (anh Trung: "Làm trọn vẹn, push lên cho khách dùng thật luôn"), TikTok vẫn chạy thử — mục 4 + 8b. Các câu "production đang chạy thử" bên dưới là hiện trạng trước ngày này.**
 > **Dựng 23–24/12/2026 theo mô hình CHIẾN DỊCH MỘT KHUNG GIỜ; LIVE `df5c5c09` 22:27 24/12/2026 (anh: "Dọn dẹp, commit và push lên nhé"). Trên production đang CHẠY THỬ: tính và ghi lại từng đợt, KHÔNG gửi lệnh ghi lên sàn cho tới khi đặt `FLASH_SALE_MODE=live` cho worker (⛔ em không tự bật). Phép thử sát giờ trên gian nhà đã xong (mục 0), tham số chốt theo số đo (mục 2), kết quả từng đợt ở mục 7b.**
 > **TikTok: LIVE `78e3b22d` 12:15 26/12/2026 (mục 7c; anh: "Dọn dẹp commit và push lên đi nhé") — production vẫn CHẠY THỬ, CHƯA gọi lệnh ghi nào của TikTok trên gian thật.** Anh Trung 26/12: "Làm trên local trước em nhé. Shop nào muốn tính năng thì ủy quyền lại thì để họ tự ủy quyền lại" · "Anh yêu cầu tiêu chuẩn làm cũng phải chất lượng cực cao giống như em đã làm với shopee".
 > Anh Trung 23/12 tối: "Chia thiết kế, phần nào làm được trước thì làm còn các phần phải đợi kết quả đo thì làm sau. Làm trên local, code gọn gàng sạch sẽ, bao quát chuẩn, tuân thủ mô hình tree, đặc biệt chú trọng tới vấn đề mô hình lớn để tránh vì một vấn đề mà sập cả app".
@@ -81,15 +82,16 @@ Màn hình KHÔNG tự tính giá / số lượng / lãi: form chỉ giữ các 
 
 | Biến môi trường | Nghĩa |
 | --- | --- |
-| *(không đặt)* | **CHẠY THỬ** (mặc định): tới mốc, worker tính và ghi lại đợt sẽ tạo (trạng thái `SHADOW`), KHÔNG gửi lệnh ghi nào lên sàn. Màn hình có dải báo "Đang chạy thử". |
-| `FLASH_SALE_MODE=live` | Gửi lệnh tạo / gỡ đợt thật lên sàn. ⛔ Em không tự bật. |
+| *(không đặt)* | **Theo từng sàn** (`rules.ts › PLATFORM_TRAITS.liveByDefault`, từ 29/12/2026): **Shopee GỬI SÀN THẬT** (lệnh ghi đã gọi thật trên gian nhà 22, 24, 29/12); **TikTok CHẠY THỬ** (chưa gọi lệnh ghi nào trên gian thật): tới mốc chỉ tính và ghi lại đợt (trạng thái `SHADOW`), gian TikTok thấy hộp vàng "Gian này đang chạy thử". |
+| `FLASH_SALE_MODE=shadow` | **ĐƯỜNG LUI:** ép MỌI sàn về chạy thử, không cần deploy lại mã. Đợt đã lên sàn giữ nguyên tới hết khung. |
+| `FLASH_SALE_MODE=live` | Ép mọi sàn gửi thật, kể cả TikTok. ⛔ Không đặt khi TikTok chưa đo xong chín điểm ở mục 7c. |
 | `FLASH_SALE_OFF=1` | Tắt hẳn worker (không cần deploy lại mã). |
 | `FLASH_SALE_CONCURRENCY` | Số gian chạy cùng lúc mỗi tiến trình worker (mặc định 20). |
 | `FLASH_SALE_SPREAD_SEC` | Rải mốc đưa lên sàn giữa các gian (mặc định 60 giây). |
 | `GATEWAY_SHOPEE_FLASH_SALE_PER_SEC` | Trần lệnh Flash Sale Shopee của cả app (mặc định 10 / giây mỗi lệnh). |
 | `GATEWAY_TIKTOK_PROMOTION_PER_SEC` | Trần nhóm lệnh khuyến mãi TikTok của MỖI GIAN (mặc định 2 / giây, dồn 4) — từ 26/12. |
 
-Đường lui khi đã bật `live`: xóa biến (về chạy thử) — đợt đã lên sàn giữ nguyên cho tới hết khung; muốn gỡ ngay thì tắt chiến dịch TRƯỚC khi xóa biến (gỡ đợt cần quyền gửi lệnh ghi).
+Đường lui: đặt `FLASH_SALE_MODE=shadow` cho worker (và web, để màn hiện đúng hộp chạy thử) — đợt đã lên sàn giữ nguyên cho tới hết khung; muốn gỡ ngay thì tắt chiến dịch TRƯỚC khi đặt biến (gỡ đợt cần quyền gửi lệnh ghi). Gian vừa chuyển từ chạy thử sang gửi thật: dòng chạy thử của khung chưa tới được bỏ để tạo đợt thật nếu còn kịp giờ.
 
 ## 5. Cấu trúc (bám `MO-HINH-CAY-SAN-PHAM-SAN.md`, thêm tầng chiến dịch)
 
@@ -149,7 +151,7 @@ Ba cột mới ngoài cụm bảng: `ChannelProduct.channelReservedStock` (phầ
 
 - **Khung giờ:** nhận diện bằng giờ bắt đầu + giờ kết thúc. Lặp lại = chạy mọi ngày sàn mở đúng khung đó; ngày sale (bộ khung khác) thì chiến dịch ngày thường tự nghỉ.
 - **Đưa lên sàn:** giờ chạy − số phút khách đặt − độ lệch của gian. Còn dưới 90 giây tới giờ chạy thì thôi không tạo.
-- **Giá:** theo % → làm tròn XUỐNG 100 đ; theo số tiền → trừ đúng số khách nhập. Mức giảm thật phải 5–90 % (luật sàn).
+- **Giá:** mức giảm khách đặt trừ từ giá ĐANG BÁN: theo % → làm tròn XUỐNG 100 đ; theo số tiền → trừ đúng số khách nhập. Giá Flash Sale phải thấp hơn giá đang bán (rào của Hubsell, sàn không chặn). Mức giảm thật phải 5–90 % **so với giá gốc** ở Shopee (luật sàn, đo 29/12 — mục 8b); chưa có giá gốc thì so với giá đang bán. *(Sửa ở local 29/12, chưa lên production.)*
 - **Rào không lỗ:** giá hòa vốn = giá vốn ÷ (1 − phí sàn). Phí sàn = Σ sàn khấu trừ ÷ Σ doanh thu của đơn đã quyết toán 30 ngày của chính gian; chưa đủ 1 triệu đồng doanh thu đã quyết toán thì dùng tỷ lệ tạm tính. Chưa có giá vốn → không chặn, ghi "chưa có giá vốn".
 - **Số lượng:** số khách đặt cho mỗi phân loại, không vượt số còn bán được lúc đưa lên sàn (lá đã nối kho + bật đồng bộ: theo Có thể bán của Tổng kho; lá chưa nối: tồn sàn trừ phần sàn đang giữ).
 - **Tổng kho:** phần sàn giữ cộng vào Đang giữ; gian thường nhận Có thể bán (kẹp 0); gian đang giữ nhận Có thể bán + phần chính nó giữ.
@@ -242,6 +244,82 @@ Anh Trung 26/12: "Làm trên local trước em nhé. Shop nào muốn tính năn
 - Tồn khuyến mãi tối thiểu theo ngành hàng chưa kiểm trước khi gửi — sàn từ chối thì lý do hiện ở phân loại đó.
 
 Bản dựng đầu (23/12 sáng: bật công tắc theo gian, chạy mãi, ba tab) đã được thay hẳn; không còn mã của nó trong cây.
+
+## 8b. Hai ca khách 29/12/2026 — đã tra, CHƯA sửa mã (ghi 13:14 29/12)
+
+Anh Trung 29/12: "kiểm tra lại các vấn đề của khách gặp phải khi dùng tính năng Flash sale… tìm ra nguyên nhân từ đâu, kiểm tra quy trình và pháp lý của sàn từ đó đối chiếu lại với Hubsell rồi đưa ra phương án fix". Tra bằng câu SQL chỉ đọc trên production (chỉ các bảng `flash_sale_*` + lá của hai chiến dịch) và tài liệu Shopee; không gọi lệnh sàn nào.
+
+**Hai triệu chứng**
+
+| Khách | Kêu gì | Số trên production |
+| --- | --- | --- |
+| Khách `…fd7gm` (1 gian Shopee) | "Bật trên hub khung 0–2h đêm… trong shop không thấy có" | Hai chiến dịch lặp lại (00:00–02:00, 02:00–09:00) tạo 20:30 ngày 28/12. Worker tính đúng mốc (23:49 và 01:49), ghi hai dòng đợt CHẠY THỬ, không có mã đợt của sàn. Mỗi đợt 6 sản phẩm / 19 phân loại đạt, 3–4 sản phẩm bị loại vì "Mức giảm phải từ 5% đến 90%" |
+| Khách `…t3n21y` (2 gian Shopee, 1 gian TikTok) | "Giảm thêm 1k so với giá đang bán… nó bắt lỗi không đủ 5%", bên ShipXanh tạo được | Không có chiến dịch nào được lưu |
+
+**Nguyên nhân 1 — production vẫn CHẠY THỬ.** Cả hệ thống có 11 dòng đợt (8 bị bỏ, 3 chạy thử), không dòng nào có mã đợt của sàn: Hubsell chưa từng gửi lệnh tạo Flash Sale nào cho gian khách. Màn có dải "Đang chạy thử… chưa gửi lên sàn" nhưng khách không đọc ra nghĩa "chưa hoạt động". Bốn gian đang có chiến dịch: ba gian khách, một gian nhà.
+
+**Nguyên nhân 2 — mức giảm 5 % tính trên sai giá gốc.**
+- Hubsell lưu `ChannelProduct.price` = `current_price` của Shopee (`marketplace/adapters/shopee-adapter.ts`). Tài liệu Shopee `get_item_base_info`: "If product under a onging promotion, current_price will be the promotion price" → với shop đang chạy Chương trình giảm giá hằng ngày, đây là giá ĐÃ giảm.
+- `rules.ts › planLeaf` tính mức giảm = (giá này − giá Flash Sale) ÷ giá này, dưới 5 % thì loại.
+- Khách `…fd7gm`: giảm 10.000 đ; giá 189.000 / 199.000 thì 5,0–5,3 % (đạt), giá 209.000 / 219.000 thì 4,6–4,8 % (loại). Gian nhà ANO cũng vậy: 10.000 trên 269.000 = 3,7 %, tám đợt liền 25–28/12 đều bị bỏ.
+- Luật sàn theo tài liệu: `get_item_criteria` trả `min_discount` / `max_discount` (đo 21/12: 5–90 %) và `need_lowest_price` ("lower than lowest price in last 7 days (exclude Shopee Flash Deals)"); dòng sản phẩm trong đợt (`get_shop_flash_sale_items`) chỉ có `original_price` + `input_promotion_price`. Tài liệu API và trang Seller Education Hub (SG, bài 672, đọc 29/12) KHÔNG nói rõ phần trăm tính trên giá nào → đã đo bằng lệnh ghi trên gian nhà, xem khối ✅ ngay dưới.
+
+**✅ ĐÃ ĐO 13:17–13:24 ngày 29/12 trên gian nhà ANO (anh: "Thử trên ANO") — đừng đo lại.** Sản phẩm `…15439`, hai phân loại, giá gốc 350.000, giá đang bán 269.000 (đang trong Chương trình giảm giá của shop, giảm 23 %). Ba đợt thử ở ba khung xa nhất (11/01/2027 15:00, 17:00, 19:00), tồn khuyến mãi 1 cái, mỗi đợt xóa ngay sau khi đọc:
+
+| Giá Flash Sale gửi lên | So giá gốc 350.000 | So giá đang bán 269.000 | Sàn trả lời |
+| --- | --- | --- | --- |
+| 268.000 | giảm 23,4 % | thấp hơn 1.000 đ (0,4 %) | NHẬN |
+| 269.000 | giảm 23,1 % | bằng | NHẬN |
+| 300.000 | giảm 14,3 % | CAO hơn 31.000 đ | NHẬN |
+| 332.500 | giảm đúng 5,0 % | cao hơn | NHẬN |
+| 333.000 | giảm 4,86 % | cao hơn | TỪ CHỐI: "Not meet the Promotion Price criteria" |
+| 340.000 | giảm 2,9 % | cao hơn | TỪ CHỐI, cùng câu |
+
+Kết luận đo được:
+- **Mức giảm 5 % tính trên GIÁ GỐC** (`original_price`), ranh giới đúng 5,0 %. Giá đang bán không tham gia điều kiện này. Khách nói đúng; luật trong `planLeaf` sai mốc.
+- Dòng sản phẩm trong đợt sàn ghi `original_price` = 350.000, không phải giá đang bán.
+- **Sàn KHÔNG chặn giá Flash Sale cao hơn giá đang bán** (300.000 được nhận trong khi đang bán 269.000) → rào "giá Flash Sale phải thấp hơn giá đang bán" Hubsell phải tự dựng, sàn không đỡ.
+- Phân loại bị từ chối vẫn nằm lại trong đợt ở trạng thái tắt (`status 0`), sàn tự điền giá = giá gốc, tồn khuyến mãi = cả tồn, nhưng KHÔNG giữ tồn (phần giữ 0).
+- Dọn: ba đợt đã xóa (sàn báo xóa được), phần sàn giữ về 0, tồn hai phân loại về 171 và 67 như trước khi thử; máy worker không còn tệp tạm, `git status` = 0 (kiểm 13:24). Script có lệnh ghi chỉ nằm ở scratchpad.
+- Chưa đo: điều kiện "thấp hơn giá thấp nhất 7 ngày" (gian này không bị áp); ngành hàng khác có mức tối thiểu khác 5 % không (đọc `get_item_criteria` của từng gian mới biết); sản phẩm KHÔNG có chương trình giảm giá thì giá gốc = giá đang bán nên luật cũ vẫn đúng cho ca đó.
+
+**Rủi ro cùng gốc, lộ ra khi bật gửi sàn thật (chưa xảy ra):** lúc đợt đang chạy, `current_price` chính là giá Flash Sale (đo 24/12: 75.000 → 67.500 lúc 17:01). Chiến dịch nối khung (khách `…fd7gm` có 00–02 rồi 02–09 cùng sản phẩm) tạo đợt sau lúc đợt trước đang chạy; nếu lượt đồng bộ sản phẩm kịp ghi giá Flash Sale vào `price` thì đợt sau giảm chồng lên giá đã giảm. Chưa kiểm lượt đồng bộ giá chạy dày tới đâu.
+
+**Thấy thêm, chưa kiểm:** tỷ lệ phí thật đang lưu của bốn gian là 29–42 % (tỷ lệ tạm tính 11–12 %). Nó nâng giá hòa vốn và hạ "lãi mỗi cái" trên form. Chưa biết số này đúng (sàn khấu trừ gồm cả ship, mã giảm giá, quảng cáo) hay công thức đang gom thừa.
+
+**Phương án sửa (đề xuất, ⏳ anh chốt) — theo cây Gian → Chiến dịch → Sản phẩm sàn → Lá:**
+
+| Tầng | Việc | Rào quy mô |
+| --- | --- | --- |
+| Lá (dữ liệu) | Thêm cột `ChannelProduct.originalPrice` (cho phép trống), lượt đồng bộ sản phẩm có sẵn ghi `original_price` từ đúng phản hồi đang đọc | Không thêm lệnh gọi sàn, không script điền bù; cột trống thì lùi về `price`. Migration một bảng nóng theo khuôn `lock_timeout` + thử lại |
+| Luật (`rules.ts`) | Thêm một dòng ở `PLATFORM_TRAITS`: mức giảm tối thiểu so với giá nào (Shopee: giá gốc). `planLeaf` nhận cả giá gốc lẫn giá đang bán: phần trăm tính trên giá gốc; giá Flash Sale phải THẤP hơn giá đang bán; "giảm theo số tiền" vẫn trừ từ giá đang bán (đúng thói quen "bớt 1k") | Hàm thuần, không rẽ nhánh theo tên sàn; màn xem trước và worker dùng chung nên số trên màn = số gửi sàn |
+| Đợt (`run.ts`) | Chốt giá nền của lá lúc tạo đợt không lấy giá đang là giá Flash Sale của đợt Hubsell đang chạy (dùng `listPrice` đã ghi trong dòng đợt đang chạy của chính lá đó) | Đọc thêm tối đa một dòng đợt đang chạy của gian, có trần |
+| Gian (vận hành) | Công tắc gửi sàn thật THEO GIAN (danh sách cho phép) thay cho một biến chung cả hệ thống, để mở dần: gian nhà → ba gian khách đang chờ → mọi gian | Sai một gian không lan; đường lui từng gian |
+| Màn | Gian còn chạy thử: hộp vàng đầu trang nói thẳng "Chưa tạo Flash Sale trên Shopee" + dòng đợt ghi "Chạy thử — chưa lên sàn"; câu loại vì mức giảm nêu giá gốc, giá đang bán, mức giảm thật | Chỉ chữ, không thêm câu đọc |
+
+**Thứ tự đề xuất:** (0) ~~phép thử có ghi trên gian nhà ANO~~ ĐÃ XONG 29/12, luật đã chốt bằng số đo; (1) cột giá gốc + luật mới + test (các mức giá trong bảng đo làm ca test); (2) rào giảm chồng; (3) công tắc theo gian, bật gian nhà chạy một ngày; (4) bật cho ba gian khách.
+
+### 8b.1 ĐÃ SỬA Ở LOCAL (ghi 13:37 29/12/2026, anh: "Sửa ở local") — chưa commit, chưa lên production
+
+Ba việc đầu của bảng phương án + (13:58 29/12, anh: "Làm trọn vẹn, push lên cho khách dùng thật luôn có sao đâu") chế độ gửi sàn theo TỪNG SÀN: Shopee gửi thật mặc định, TikTok chạy thử (mục 4); hộp báo chạy thử đổi sang màu vàng, nói thẳng "Hubsell CHƯA tạo Flash Sale trên sàn". Công tắc theo từng GIAN không làm: mới bốn gian có chiến dịch, khách tự bật / tắt chiến dịch của mình, đường lui cả hệ thống là một biến.
+
+| Việc | Đã làm | Tệp |
+| --- | --- | --- |
+| Lưu giá gốc | Cột `ChannelProduct.originalPrice` (cho phép trống). Lượt đồng bộ sản phẩm có sẵn ghi `original_price` của Shopee từ đúng phản hồi đang đọc, CHỈ khi cao hơn giá đang bán; hết chương trình giảm giá thì xóa về trống; adapter không đọc được (TikTok, Lazada) thì giữ nguyên | migration `20261229140000_channel_product_original_price` (khuôn `lock_timeout` + thử lại) · `marketplace/adapters/shopee-adapter.ts › shopeeOriginalPrice` · `marketplace/product-sync.ts` |
+| Luật giá | `PLATFORM_TRAITS.discountBase` (Shopee: `original`, TikTok: `list`). `planLeaf`: mức giảm 5–90 % so với `basePriceOf` (giá gốc nếu có, không thì giá đang bán), so bằng số nguyên đồng (trước đây so số đã làm tròn: 4,97 % lọt). Lý do mới `not_below_list`: giá Flash Sale bằng / cao hơn giá đang bán thì loại. Ô % lúc lưu nhận từ 1 (`percentInputMin`) | `services/flash-sale/rules.ts` · `campaigns.ts` · `routes/flash-sale.ts` |
+| Rào giảm chồng | Lúc nạp dữ liệu, phân loại nào có giá đang lưu đúng bằng giá Flash Sale của đợt Hubsell gần nhất đã lên sàn (26 giờ, tối đa 14 đợt — số tự chọn) thì lấy lại giá đang bán đã ghi trong đợt đó. Chạy thử không có đợt trên sàn nên không đổi gì | `services/flash-sale/data.ts › recentPromoPrices, unpollutedListPrice` |
+| Màn hình | Bảng phân loại: dưới giá đang bán có dòng "giá gốc 350.000" gạch ngang khi hai giá khác nhau; rê vào "−23,4 %" thấy "So với giá gốc…"; một dòng chú thích dưới thanh giảm hàng loạt (chỉ ở sàn tính trên giá gốc) | `frontend/…/flash-sale/campaign-form.tsx` · `lib/api.ts` |
+| Shop thử local | Thêm chiến dịch 15:00–17:00 "Bớt thêm 1k so với giá đang bán": sản phẩm đúng số đo (gốc 350.000, đang bán 269.000), một phân loại gõ giá riêng cao hơn giá đang bán, một sản phẩm mới giảm sẵn 3 % | `backend/scripts/dev-seed-flash-sale.ts` |
+
+**Đã kiểm ở máy:** 74 bài test Flash Sale đạt (13 bài mới, gồm chế độ theo sàn và chuyển từ chạy thử sang gửi thật; phần dưới đây ghi lúc 13:37 khi mới có 72 bài: 6 bài luật theo đúng sáu mức giá đã đo, rào giảm chồng trọn lượt + hàm thuần, giá gốc đi trọn lượt từ cột tới lệnh gửi sàn giả); thêm 2 bài `shopeeOriginalPrice` và 1 bài đồng bộ ghi / giữ / xóa giá gốc trên DB local; cùng lượt với đồng bộ sản phẩm, đẩy tồn, lệnh khuyến mãi TikTok, hai bài rào cấu trúc: 26 tệp, 268 bài đạt. Kiểm kiểu backend + web sạch, `npm run build` backend sạch, eslint thư mục màn sạch. Nhìn màn thật ở local (1440 sáng + tối, 375 không tràn ngang): 268.000 hiện "Chạy" kèm −23,4 %; phân loại gõ 300.000 báo "Giá Flash Sale phải thấp hơn giá đang bán"; sản phẩm giảm sẵn 3 % báo "Mức giảm phải từ 5% đến 90% so với giá gốc".
+
+**Chưa kiểm / lưu ý trước khi đẩy:**
+- (Đã làm thêm 14:00 29/12: bấm Lưu qua giao diện với ca mới — "Đã lưu chiến dịch"; 1280 có form, 320 và 1700 ở danh sách không cuộn ngang; tab TikTok hiện hộp vàng, tab Shopee không còn dải chạy thử.)
+- Chưa chạy lượt đồng bộ sản phẩm với Shopee thật: tên trường `original_price` đã thấy trong phản hồi thật (lượt đọc 29/12) nhưng đường ghi vào cột mới chỉ qua test với adapter giả.
+- **Tải lúc lên production:** lượt đồng bộ sản phẩm đầu tiên của mỗi gian Shopee sau deploy sẽ ghi một lần cho mọi phân loại đang trong chương trình giảm giá (một câu cập nhật theo khóa chính mỗi dòng, tuần tự trong lượt của gian). Cỡ tương đương một ngày sale đổi giá đồng loạt; không có script điền bù. Chưa đếm có bao nhiêu dòng. Nên đẩy vào giờ vắng và xem bảng điểm tốc độ sau đó.
+- Giá gốc chỉ có sau lượt đồng bộ sản phẩm kế của gian; trước đó luật chạy như cũ (so với giá đang bán). Chưa kiểm nhịp đồng bộ sản phẩm thật của các gian.
+- Rào giảm chồng không phân biệt được ca người bán tự đặt giá bán đúng bằng giá Flash Sale hôm trước (ghi ở chú thích mã).
+- Chưa có công tắc gửi sàn theo từng gian; TikTok chưa gửi thật.
 
 ## 9. Việc cần anh quyết / làm
 

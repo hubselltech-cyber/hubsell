@@ -204,4 +204,24 @@ describe("product-sync: externalId là danh tính, mã trùng thêm đuôi phân
     const kept = await prisma.product.findUniqueOrThrow({ where: { id: keep.id } });
     expect(kept.isActive).toBe(true);
   });
+
+  it("6. giá gốc (29/12/2026): có số thì ghi, adapter không đọc thì giữ, sàn báo hết giảm giá (null) thì xóa", async () => {
+    const ch = await prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    const one = (over: Partial<NormalizedChannelProduct>) => ({ complete: true, products: [p({ channelSku: "GG-1", externalId: "55501-1", price: 269000, ...over })] });
+    const read = async () => {
+      const r = await prisma.channelProduct.findUniqueOrThrow({ where: { channelId_channelSku: { channelId, channelSku: "GG-1" } }, select: { price: true, originalPrice: true } });
+      return [Number(r.price), r.originalPrice === null ? null : Number(r.originalPrice)];
+    };
+    fetchProducts.mockResolvedValue(one({ originalPrice: 350000 }));
+    await syncChannelProducts(ch);
+    expect(await read()).toEqual([269000, 350000]);
+    // Lượt sau adapter không đọc giá gốc (thiếu trường) → giữ; và không tính là dòng đổi.
+    fetchProducts.mockResolvedValue(one({}));
+    expect((await syncChannelProducts(ch)).updated).toBe(0);
+    expect(await read()).toEqual([269000, 350000]);
+    // Chương trình giảm giá hết: giá đang bán về giá gốc, adapter trả null → xóa giá gốc đang lưu.
+    fetchProducts.mockResolvedValue(one({ price: 350000, originalPrice: null }));
+    await syncChannelProducts(ch);
+    expect(await read()).toEqual([350000, null]);
+  });
 });

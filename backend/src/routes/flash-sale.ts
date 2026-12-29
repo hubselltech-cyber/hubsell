@@ -47,6 +47,7 @@ import {
   LEAD_MINUTES_DEFAULT,
   LEAD_MINUTES_OPTIONS,
   leafReasonText,
+  percentInputMin,
   PLATFORM_TRAITS,
   planProduct,
   slotPatterns,
@@ -125,7 +126,6 @@ router.get("/", async (req: AuthRequest, res, next) => {
       if (c.enabled) on.set(c.channelId, c._count._all);
     }
     res.json({
-      mode: flashSaleMode(),
       channels: channels.map((c) => ({
         id: c.id,
         shopName: c.shopName,
@@ -162,6 +162,8 @@ function planDTO(p: ProductPlan, seesCost: boolean, traits: PlatformTraits) {
       variantName: l.variantName,
       channelSku: l.channelSku,
       listPrice: l.listPrice,
+      // Giá làm mốc tính mức giảm theo luật sàn (Shopee: giá gốc khi sản phẩm đang giảm giá sẵn).
+      basePrice: l.basePrice,
       promoPrice: l.promoPrice,
       discountPercent: l.discountPercent,
       promoStock: l.promoStock,
@@ -246,7 +248,8 @@ router.get(
       ? await sessionResults(channel.id, sessions.flatMap((s) => (s.platformId ? [s.platformId] : [])), feeRateOf(channel, row))
       : null;
     return {
-      mode: flashSaleMode(),
+      // Chế độ của SÀN mà gian thuộc về (Shopee gửi sàn thật, TikTok còn chạy thử — run.ts › flashSaleMode).
+      mode: flashSaleMode(channel.channelName),
       channel: {
         id: channel.id,
         shopName: channel.shopName,
@@ -264,11 +267,13 @@ router.get(
         leadMinutesDefault: LEAD_MINUTES_DEFAULT,
         discountMinPercent: traits.discountMinPercent,
         discountMaxPercent: traits.discountMaxPercent,
+        // Mức % nhỏ nhất khách được NHẬP (sàn tính mức giảm trên giá gốc thì nhập 1 % vẫn có thể đủ điều kiện).
+        percentInputMin: percentInputMin(traits),
         promoStockMax: traits.promoStockMax,
         purchaseLimitMax: traits.purchaseLimitMax,
       },
       // Những điểm màn hình phải vẽ khác theo sàn (rules.ts › PLATFORM_TRAITS).
-      traits: { slotMode: traits.slotMode, holdsStock: traits.holdsStock, stockLimitOptional: traits.stockLimitOptional, sessionResults: traits.ordersCarrySessionId },
+      traits: { slotMode: traits.slotMode, holdsStock: traits.holdsStock, stockLimitOptional: traits.stockLimitOptional, sessionResults: traits.ordersCarrySessionId, discountBase: traits.discountBase },
       seesCost,
       // Bộ khung của sàn gom theo kiểu ngày (ngày thường / ngày sale) — màn chọn khung + nút sao chép dùng.
       // Sàn cho shop tự đặt giờ thì không có bộ khung nào (patterns rỗng).

@@ -31,13 +31,23 @@ export interface PlatformTraits {
   slotMode: "platform" | "free";
   /** Sàn cắt riêng tồn cho đợt từ lúc đợt được tạo → phải đọc lại phần sàn giữ, có lưới đỡ nhả tồn. */
   holdsStock: boolean;
+  /**
+   * Khi không đặt biến FLASH_SALE_MODE: true = GỬI LỆNH GHI THẬT lên sàn, false = chạy thử. Chỉ bật cho sàn
+   * đã đo đủ lệnh ghi trên gian nhà (run.ts › flashSaleMode).
+   */
+  liveByDefault: boolean;
   /** Dòng đơn mang mã đợt của sàn → gom được số đơn / lãi của từng đợt (services/flash-sale/results.ts). */
   ordersCarrySessionId: boolean;
   /** Trần số SẢN PHẨM một chiến dịch. */
   maxProducts: number;
-  /** Mức giảm thật cho phép (%). */
+  /** Mức giảm thật cho phép (%), tính trên giá ở `discountBase`. */
   discountMinPercent: number;
   discountMaxPercent: number;
+  /**
+   * Sàn tính mức giảm trên giá nào: "original" = giá GỐC chưa trừ khuyến mãi đang chạy; "list" = giá đang
+   * bán. Giá Flash Sale thì ở sàn nào cũng phải THẤP hơn giá đang bán — đó là rào của Hubsell (planLeaf).
+   */
+  discountBase: "original" | "list";
   /** true = ô số lượng được bỏ trống, nghĩa là không giới hạn số bán ở giá Flash Sale. */
   stockLimitOptional: boolean;
   /** Số lượng tối đa một phân loại khi có đặt. */
@@ -50,6 +60,13 @@ export interface PlatformTraits {
  * SHOPEE — đo trên gian thật 21–22/12/2026 (khảo sát mục 7.2–7.4): tối đa 10 sản phẩm mỗi đợt (41 gian
  * đang chạy), mức giảm 5–90 % và tồn khuyến mãi tối đa 1.000 mỗi phân loại (get_item_criteria, bộ điều
  * kiện chặt hơn trong hai bộ), sàn giữ tồn từ lúc tạo đợt, dòng đơn ghi mã đợt (đo 24/12).
+ * Mức giảm 5 % tính trên GIÁ GỐC, không phải giá đang bán — đo 29/12/2026 trên gian nhà bằng lệnh ghi
+ * (docs/FLASH-SALE-TU-DONG.md mục 8b): sản phẩm giá gốc 350.000, đang bán 269.000; sàn nhận 268.000,
+ * 269.000, 300.000, 332.500 (đúng 5,0 %), từ chối 333.000 (4,86 %) và 340.000. Sàn KHÔNG chặn giá Flash
+ * Sale cao hơn giá đang bán.
+ * GỬI SÀN THẬT mặc định từ 29/12/2026 (anh Trung: "Làm trọn vẹn, push lên cho khách dùng thật luôn"): lệnh
+ * tạo đợt / thêm phân loại / xóa / tắt đã gọi thật trên gian nhà ngày 22, 24 và 29/12.
+ * TikTok vẫn chạy thử mặc định: CHƯA gọi lệnh ghi nào của TikTok trên gian thật (docs mục 7c, chín điểm chưa đo).
  *
  * TIKTOK — tài liệu Promotion API đọc 21/12 và 26/12/2026 + số đo 23/12 (khảo sát mục 3, 7.5, 7.9):
  *   · không có khung giờ của sàn; đợt shop tự tạo KHÔNG giữ tồn (252 gian, 625 SKU đang chạy);
@@ -65,10 +82,12 @@ export const PLATFORM_TRAITS = {
   SHOPEE: {
     slotMode: "platform",
     holdsStock: true,
+    liveByDefault: true,
     ordersCarrySessionId: true,
     maxProducts: 10,
     discountMinPercent: 5,
     discountMaxPercent: 90,
+    discountBase: "original",
     stockLimitOptional: false,
     promoStockMax: 1000,
     purchaseLimitMax: 999,
@@ -76,10 +95,12 @@ export const PLATFORM_TRAITS = {
   TIKTOK: {
     slotMode: "free",
     holdsStock: false,
+    liveByDefault: false,
     ordersCarrySessionId: false,
     maxProducts: 30,
     discountMinPercent: 1,
     discountMaxPercent: 99,
+    discountBase: "list",
     stockLimitOptional: true,
     promoStockMax: 1000,
     purchaseLimitMax: 99,
@@ -301,7 +322,7 @@ export function slotsOverlap(a: { startMin: number; endMin: number }, b: { start
 // ───────────────────────── Giá, rào không lỗ, tồn khuyến mãi ─────────────────────────
 
 /** Vì sao một phân loại không vào đợt. Chữ cho khách ở leafReasonText. */
-export type LeafSkipReason = "excluded" | "no_price" | "discount_range" | "below_floor" | "no_stock";
+export type LeafSkipReason = "excluded" | "no_price" | "not_below_list" | "discount_range" | "below_floor" | "no_stock";
 
 /** Câu cho khách về lý do một phân loại không vào đợt. */
 export function leafReasonText(reason: LeafSkipReason, traits: PlatformTraits): string {
@@ -310,8 +331,10 @@ export function leafReasonText(reason: LeafSkipReason, traits: PlatformTraits): 
       return "Bạn đã tắt phân loại này";
     case "no_price":
       return "Chưa có giá bán trên sàn";
+    case "not_below_list":
+      return "Giá Flash Sale phải thấp hơn giá đang bán";
     case "discount_range":
-      return `Mức giảm phải từ ${traits.discountMinPercent}% đến ${traits.discountMaxPercent}%`;
+      return `Mức giảm phải từ ${traits.discountMinPercent}% đến ${traits.discountMaxPercent}%${traits.discountBase === "original" ? " so với giá gốc" : ""}`;
     case "below_floor":
       return "Giá khuyến mãi thấp hơn giá hòa vốn";
     case "no_stock":
@@ -355,8 +378,10 @@ export interface LeafInput {
   externalId: string;
   variantName: string | null;
   channelSku: string;
-  /** Giá đang bán trên sàn. */
+  /** Giá đang bán trên sàn (đã gồm khuyến mãi đang chạy của shop). */
   listPrice: number;
+  /** Giá gốc trên sàn khi cao hơn giá đang bán; null / thiếu = bằng giá đang bán hoặc chưa biết. */
+  originalPrice?: number | null;
   /** Giá vốn hiệu lực (lib/cost-price › effectiveSkuCost); 0 = chưa có. */
   cost: number;
   /** Số còn bán được để đưa vào đợt (đã trừ đơn đang giữ + phần sàn / gian khác đang giữ). */
@@ -379,8 +404,10 @@ export interface LeafPlan {
   variantName: string | null;
   channelSku: string;
   listPrice: number;
+  /** Giá làm mốc tính mức giảm theo luật của sàn: giá gốc (sàn tính trên giá gốc và có giá gốc), ngược lại giá đang bán. */
+  basePrice: number;
   promoPrice: number;
-  /** Mức giảm THẬT (%), một chữ số thập phân. */
+  /** Mức giảm THẬT so với `basePrice` (%), một chữ số thập phân — chỉ để hiển thị; luật so bằng số nguyên đồng. */
   discountPercent: number;
   /** Số lượng đưa vào đợt; 0 khi `unlimited`. */
   promoStock: number;
@@ -398,11 +425,28 @@ export interface LeafPlan {
   belowFloor: boolean;
 }
 
-/** Tính một LÁ: giá, tồn khuyến mãi, lãi, có vào đợt không và vì sao không. */
+/**
+ * Giá làm mốc cho mức giảm tối thiểu / tối đa của sàn. Sàn tính trên giá gốc (Shopee) mà phân loại đang có
+ * giá gốc cao hơn giá đang bán → giá gốc; mọi ca khác (sàn tính trên giá đang bán, chưa đồng bộ được giá
+ * gốc, không có chương trình giảm giá) → giá đang bán, tức đúng luật cũ.
+ */
+export function basePriceOf(leaf: Pick<LeafInput, "listPrice" | "originalPrice">, traits: Pick<PlatformTraits, "discountBase">): number {
+  const original = Number(leaf.originalPrice ?? 0);
+  return traits.discountBase === "original" && original > leaf.listPrice ? original : leaf.listPrice;
+}
+
+/**
+ * Tính một LÁ: giá, tồn khuyến mãi, lãi, có vào đợt không và vì sao không. Mức giảm khách đặt (% hoặc số
+ * tiền) luôn trừ từ giá ĐANG BÁN; điều kiện mức giảm của sàn thì so với `basePriceOf`.
+ */
 export function planLeaf(leaf: LeafInput, rule: ProductRule, feeRate: number, traits: PlatformTraits): LeafPlan {
   const ownPrice = leaf.override?.promoPrice && leaf.override.promoPrice > 0 ? Math.floor(leaf.override.promoPrice) : null;
   const promoPrice = ownPrice ?? promoPriceOf(leaf.listPrice, rule.discountMode, rule.discountValue);
-  const discountPercent = leaf.listPrice > 0 ? Math.round(((leaf.listPrice - promoPrice) / leaf.listPrice) * 1000) / 10 : 0;
+  const basePrice = basePriceOf(leaf, traits);
+  const discountPercent = basePrice > 0 ? Math.round(((basePrice - promoPrice) / basePrice) * 1000) / 10 : 0;
+  // So bằng số nguyên đồng, không so số đã làm tròn một chữ số: 4,96 % làm tròn thành 5,0 % nhưng sàn vẫn từ chối.
+  const cut = (basePrice - promoPrice) * 100;
+  const inRange = cut >= traits.discountMinPercent * basePrice && cut <= traits.discountMaxPercent * basePrice;
   const floorPrice = floorPriceOf(leaf.cost, feeRate);
   const belowFloor = floorPrice !== null && promoPrice < floorPrice;
   const wanted = leaf.override?.promoStock && leaf.override.promoStock > 0 ? leaf.override.promoStock : rule.promoStock;
@@ -412,7 +456,9 @@ export function planLeaf(leaf: LeafInput, rule: ProductRule, feeRate: number, tr
   let reason: LeafSkipReason | null = null;
   if (leaf.override?.excluded) reason = "excluded";
   else if (!(leaf.listPrice > 0) || !(promoPrice > 0)) reason = "no_price";
-  else if (discountPercent < traits.discountMinPercent || discountPercent > traits.discountMaxPercent) reason = "discount_range";
+  // Sàn không chặn giá Flash Sale cao hơn giá đang bán (đo 29/12/2026) → Hubsell tự chặn.
+  else if (promoPrice >= leaf.listPrice) reason = "not_below_list";
+  else if (!inRange) reason = "discount_range";
   else if (belowFloor && !rule.allowLoss) reason = "below_floor";
   // Không giới hạn vẫn phải còn hàng để bán: phân loại hết hàng không đưa vào đợt.
   else if (unlimited ? !(leaf.available > 0) : promoStock < 1) reason = "no_stock";
@@ -422,6 +468,7 @@ export function planLeaf(leaf: LeafInput, rule: ProductRule, feeRate: number, tr
     variantName: leaf.variantName,
     channelSku: leaf.channelSku,
     listPrice: leaf.listPrice,
+    basePrice,
     promoPrice,
     discountPercent,
     promoStock,
@@ -488,10 +535,19 @@ export function summarizeSkips(leaves: LeafPlan[], traits: PlatformTraits): stri
   return top ? leafReasonText(top[0], traits) : "Không có phân loại nào đủ điều kiện";
 }
 
+/**
+ * Mức giảm theo % nhỏ nhất khách được NHẬP. Sàn tính mức giảm trên giá gốc thì "giảm thêm 1 % so với giá
+ * đang bán" vẫn có thể đủ điều kiện (sản phẩm đã giảm sẵn) → chỉ chặn số vô nghĩa; điều kiện thật kiểm ở
+ * từng phân loại (planLeaf).
+ */
+export function percentInputMin(traits: Pick<PlatformTraits, "discountBase" | "discountMinPercent">): number {
+  return traits.discountBase === "original" ? 1 : traits.discountMinPercent;
+}
+
 /** Mức giảm khách nhập có hợp lệ không (kiểm thô lúc lưu; từng phân loại còn kiểm lại theo giá thật). */
 export function validDiscount(mode: unknown, value: unknown, traits: PlatformTraits): mode is DiscountMode {
   const v = Number(value);
   if (!Number.isInteger(v)) return false;
-  if (mode === "PERCENT") return v >= traits.discountMinPercent && v <= traits.discountMaxPercent;
+  if (mode === "PERCENT") return v >= percentInputMin(traits) && v <= traits.discountMaxPercent;
   return mode === "AMOUNT" && v > 0 && v < 1_000_000_000;
 }

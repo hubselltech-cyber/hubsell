@@ -96,6 +96,7 @@ const LEAF_SELECT = {
   productName: true,
   variantName: true,
   price: true,
+  originalPrice: true,
   imageUrl: true,
   channelStock: true,
   channelReservedStock: true,
@@ -106,6 +107,53 @@ const LEAF_SELECT = {
 } as const;
 
 const itemOf = (externalId: string) => externalId.split("-")[0];
+
+/**
+ * RÀO GIẢM CHỒNG. Lúc một đợt Flash Sale đang chạy, giá "đang bán" sàn trả chính là giá Flash Sale (đo
+ * 24/12/2026: 75.000 → 67.500 trong khung) — lượt đồng bộ sản phẩm chạy đúng lúc đó sẽ ghi giá Flash Sale
+ * vào ChannelProduct.price, và nó nằm đó tới lượt đồng bộ kế. Chiến dịch nối khung (00–02 rồi 02–09 cùng
+ * sản phẩm) hoặc chiến dịch lặp lại hôm sau mà lấy giá đó làm mốc thì giảm chồng lên giá đã giảm.
+ * Cách chặn: xem các đợt Hubsell ĐÃ ĐƯA LÊN SÀN và đã bắt đầu trong 26 giờ qua của gian; phân loại nào có
+ * giá đang lưu đúng bằng giá Flash Sale của đợt gần nhất thì lấy lại giá đang bán đã ghi trong đợt đó.
+ * Chạy thử không có đợt nào trên sàn nên câu đọc trả rỗng. Có trần: 14 đợt (ngày sale 12 khung + dư), mỗi
+ * đợt tối đa một chiến dịch sản phẩm — hai con số là SỐ TỰ CHỌN.
+ * Ca không phân biệt được: người bán tự đặt giá bán đúng bằng giá Flash Sale hôm trước → Hubsell vẫn lấy
+ * giá cũ làm mốc cho tới khi giá đổi.
+ */
+const GUARD_WINDOW_MS = 26 * 60 * 60 * 1000;
+const GUARD_SESSIONS = 14;
+
+export interface RecentPromo {
+  listPrice: number;
+  promoPrice: number;
+}
+
+/** Giá đang bán + giá Flash Sale của từng phân loại ở đợt GẦN NHẤT đã lên sàn và đã bắt đầu (id lá → giá). */
+export async function recentPromoPrices(channelId: string, now: Date): Promise<Map<string, RecentPromo>> {
+  const sessions = await prisma.flashSaleSession.findMany({
+    where: { channelId, platformId: { not: null }, startAt: { lte: now }, endAt: { gt: new Date(now.getTime() - GUARD_WINDOW_MS) } },
+    orderBy: { startAt: "desc" },
+    take: GUARD_SESSIONS,
+    select: { payload: true },
+  });
+  const out = new Map<string, RecentPromo>();
+  for (const s of sessions) {
+    const products = (s.payload as { products?: { leaves?: { externalId?: string; listPrice?: number; promoPrice?: number; state?: string }[] }[] } | null)?.products ?? [];
+    for (const p of products) {
+      for (const l of p.leaves ?? []) {
+        if (!l.externalId || l.state !== "ok" || out.has(l.externalId)) continue;
+        out.set(l.externalId, { listPrice: Number(l.listPrice) || 0, promoPrice: Number(l.promoPrice) || 0 });
+      }
+    }
+  }
+  return out;
+}
+
+/** Giá đang bán dùng làm mốc: giá đang lưu, trừ khi nó chính là giá Flash Sale của đợt Hubsell vừa chạy. Hàm thuần. */
+export function unpollutedListPrice(stored: number, recent: RecentPromo | undefined): number {
+  if (!recent || !(recent.listPrice > stored)) return stored;
+  return Math.round(recent.promoPrice) === Math.round(stored) ? recent.listPrice : stored;
+}
 
 /** Các sản phẩm đã lưu của một chiến dịch ở dạng nháp. */
 export async function campaignDrafts(campaignId: string): Promise<ProductDraft[]> {
@@ -129,12 +177,13 @@ export async function campaignDrafts(campaignId: string): Promise<ProductDraft[]
  *   · lá đã nối Tổng kho + đang bật đồng bộ tồn → bể chung của Tổng kho (đã trừ đơn đang giữ và phần các
  *     gian đang giữ cho Flash Sale), không vượt phần bán thường còn trên sàn;
  *   · lá chưa nối → tồn sàn trừ phần sàn đang giữ.
- * Một chiến dịch tối đa 10 sản phẩm nên đây là MỘT câu đọc, không cần chia lô.
+ * Giá: giá đang bán (qua rào giảm chồng — recentPromoPrices) + giá gốc nếu lượt đồng bộ đã ghi.
+ * Một chiến dịch có trần số sản phẩm nên đây là MỘT câu đọc lá + một câu đọc đợt gần đây, không cần chia lô.
  */
-export async function loadProducts(channel: Pick<Channel, "id" | "userId" | "stockSyncEnabled">, drafts: ProductDraft[]): Promise<LoadedProduct[]> {
+export async function loadProducts(channel: Pick<Channel, "id" | "userId" | "stockSyncEnabled">, drafts: ProductDraft[], now: Date = new Date()): Promise<LoadedProduct[]> {
   const items = drafts.filter((d) => ITEM_ID_RE.test(d.itemId));
   if (items.length === 0) return [];
-  const [cps, safetyDefault] = await Promise.all([
+  const [cps, safetyDefault, recent] = await Promise.all([
     prisma.channelProduct.findMany({
       where: {
         channelId: channel.id,
@@ -145,6 +194,7 @@ export async function loadProducts(channel: Pick<Channel, "id" | "userId" | "sto
       orderBy: { channelSku: "asc" },
     }),
     getSafetyStockDefault(channel.userId),
+    recentPromoPrices(channel.id, now),
   ]);
 
   const byItem = new Map<string, LoadedLeaf[]>();
@@ -163,7 +213,8 @@ export async function loadProducts(channel: Pick<Channel, "id" | "userId" | "sto
         externalId: cp.externalId!,
         variantName: cp.variantName,
         channelSku: cp.channelSku,
-        listPrice: Number(cp.price),
+        listPrice: unpollutedListPrice(Number(cp.price), recent.get(cp.externalId!)),
+        originalPrice: cp.originalPrice === null ? null : Number(cp.originalPrice),
         cost: effectiveSkuCost(cp),
         available: linked ? (onChannel === null ? pool : Math.min(pool, onChannel)) : (onChannel ?? 0),
         linked,

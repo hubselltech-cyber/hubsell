@@ -12270,6 +12270,8 @@ export interface FlashSaleTraits {
   stockLimitOptional: boolean;
   /** Tính được số đơn / doanh thu / lãi của từng đợt (sàn có ghi mã đợt trên đơn). */
   sessionResults: boolean;
+  /** Sàn tính mức giảm tối thiểu trên giá nào: "original" = giá gốc (Shopee, đo 29/12/2026), "list" = giá đang bán. */
+  discountBase: "original" | "list";
 }
 
 /** Bộ khung giờ của sàn theo kiểu ngày. Khung tính bằng phút trong ngày, giờ Việt Nam (1440 = 24:00). */
@@ -12337,6 +12339,8 @@ export interface FlashSaleChannelDetail {
     leadMinutesDefault: number;
     discountMinPercent: number;
     discountMaxPercent: number;
+    /** Mức % nhỏ nhất khách được nhập (điều kiện thật của sàn kiểm ở từng phân loại). */
+    percentInputMin: number;
     promoStockMax: number;
     purchaseLimitMax: number;
   };
@@ -12366,7 +12370,10 @@ export interface FlashSaleLeafPlan {
   variantName: string | null;
   channelSku: string;
   listPrice: number;
+  /** Giá làm mốc tính mức giảm theo luật sàn; lớn hơn `listPrice` khi sàn tính trên giá gốc và sản phẩm đang giảm giá sẵn. */
+  basePrice: number;
   promoPrice: number;
+  /** Mức giảm thật so với `basePrice` (%). */
   discountPercent: number;
   /** Số lượng đưa vào đợt; 0 khi `unlimited`. */
   promoStock: number;
@@ -12464,7 +12471,7 @@ export interface FlashSaleSessionDetail extends Omit<FlashSaleSessionRow, "campa
 const flashSaleBase = (channelId: string) => `/api/flash-sale/channels/${channelId}`;
 
 export function fetchFlashSaleChannels() {
-  return apiFetch<{ mode: FlashSaleMode; channels: FlashSaleChannelRow[] }>("/api/flash-sale");
+  return apiFetch<{ channels: FlashSaleChannelRow[] }>("/api/flash-sale");
 }
 
 export function fetchFlashSaleChannel(channelId: string) {

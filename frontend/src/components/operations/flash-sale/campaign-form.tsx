@@ -444,6 +444,11 @@ export function CampaignForm({
                 Áp dụng
               </Button>
             </div>
+            {traits.discountBase === "original" && (
+              <p className={cn(TEXT_SUB, "mb-3")}>
+                Mức giảm bạn đặt được trừ từ giá đang bán. Sàn yêu cầu giá Flash Sale thấp hơn giá gốc ít nhất {limits.discountMinPercent}%, nên sản phẩm đang giảm giá sẵn chỉ cần bớt thêm một ít.
+              </p>
+            )}
 
             <div className="overflow-hidden rounded-lg border">
               <div className={cn(TEXT_TABLE_HEAD, GRID, "hidden border-b py-2 lg:grid")}>
@@ -726,10 +731,20 @@ function LeafTable({
                   </td>
                   <td className="px-3 py-2 text-right whitespace-nowrap text-slate-700">
                     <Money value={l.listPrice} />
+                    {l.basePrice > l.listPrice && (
+                      <span className={cn(TEXT_SUB, "block tabular-nums")}>
+                        giá gốc <span className="line-through">{formatNumber(l.basePrice)}</span>
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex items-center justify-end gap-1.5">
-                      <span className={cn(TEXT_SUB, "tabular-nums whitespace-nowrap")}>−{String(l.discountPercent).replace(".", ",")}%</span>
+                      <span
+                        className={cn(TEXT_SUB, "tabular-nums whitespace-nowrap")}
+                        title={l.basePrice > l.listPrice ? `So với giá gốc ${formatNumber(l.basePrice)} đ` : "So với giá đang bán"}
+                      >
+                        −{String(l.discountPercent).replace(".", ",")}%
+                      </span>
                       <CurrencyInput
                         value={String(o?.promoPrice ?? l.promoPrice)}
                         onValueChange={(v) => onLeaf(l.externalId, { promoPrice: Number(v) > 0 ? Number(v) : null })}

@@ -19,7 +19,7 @@
 //   · tắt hẳn bằng một biến: FLASH_SALE_OFF=1 (không cần deploy lại mã).
 // Gian tới hạn nhiều hơn sức chạy thì các gian sau TRỄ; đợt nào trễ quá giờ thì bị bỏ (mất một khung
 // không hại gì) — không dồn, không xếp hàng vô hạn.
-// Gửi lệnh ghi thật lên sàn: FLASH_SALE_MODE=live (mặc định chạy thử).
+// Gửi lệnh ghi thật hay chạy thử: theo từng sàn (run.ts › flashSaleMode); FLASH_SALE_MODE=shadow ép mọi sàn chạy thử.
 // ============================================================
 
 import { prisma } from "../lib/prisma";
@@ -47,7 +47,7 @@ export function startFlashSaleWorker(): void {
   setTimeout(() => void runFlashSaleCycle(), FIRST_RUN_DELAY_MS).unref();
   setInterval(() => void runFlashSaleCycle(), POLL_MS).unref();
   console.log(
-    `[Flash-sale] BẬT — chế độ ${flashSaleMode() === "live" ? "GỬI SÀN THẬT" : "chạy thử (không gửi lệnh ghi lên sàn)"}, hỏi mỗi ${POLL_MS / 1000}s, ${concurrency} gian song song`
+    `[Flash-sale] BẬT — ${["SHOPEE", "TIKTOK"].map((p) => `${p}: ${flashSaleMode(p) === "live" ? "GỬI SÀN THẬT" : "chạy thử"}`).join(", ")}; hỏi mỗi ${POLL_MS / 1000}s, ${concurrency} gian song song`
   );
 }
 

@@ -8,8 +8,9 @@ import { prisma } from "../../../lib/prisma";
 import { availableNet, channelPushValue } from "../../../integrations/inventory-push";
 import { createStockFixture, setStockSettings, type StockFixture } from "../../../integrations/__tests__/fixtures";
 import { CampaignInputError, copyCampaign, deleteCampaign, ensureChannelRow, saveCampaign, setCampaignEnabled } from "../campaigns";
+import { unpollutedListPrice } from "../data";
 import type { FlashSaleDriver, LeafStock, SessionProductInput, SessionSpec } from "../driver";
-import { runFlashSaleForChannel, spreadOffsetMs, type SessionPayload } from "../run";
+import { flashSaleMode, runFlashSaleForChannel, spreadOffsetMs, type SessionPayload } from "../run";
 
 const NOW = new Date("2026-12-23T03:00:00Z"); // 10:00 giờ Việt Nam
 const at = (iso: string) => new Date(`2026-12-${iso}Z`);
@@ -187,6 +188,27 @@ describe("Tạo flash sale tự động — chiến dịch một khung giờ", (
     expect((await product()).promoHoldQuantity).toBe(0);
   });
 
+  it("chế độ theo sàn: Shopee gửi sàn thật, TikTok chạy thử; biến FLASH_SALE_MODE ép cả hệ thống (shadow = đường lui)", () => {
+    expect(flashSaleMode("SHOPEE", {})).toBe("live");
+    expect(flashSaleMode("TIKTOK", {})).toBe("shadow");
+    expect(flashSaleMode("LAZADA", {})).toBe("shadow");
+    expect(flashSaleMode("SHOPEE", { FLASH_SALE_MODE: "shadow" })).toBe("shadow");
+    expect(flashSaleMode("TIKTOK", { FLASH_SALE_MODE: "live" })).toBe("live");
+  });
+
+  it("gian vừa chuyển từ chạy thử sang gửi sàn thật: dòng chạy thử của khung chưa tới được thay bằng đợt thật", async () => {
+    await reset();
+    const p = fakePlatform();
+    await run(p, createAt(), "shadow");
+    expect((await sessions()).map((s) => [s.status, s.platformId])).toEqual([["SHADOW", null]]);
+    const r = await run(p, new Date(createAt().getTime() + 30_000));
+    expect(r).toMatchObject({ status: "ok", created: 1 });
+    expect(p.calls.create).toBe(1);
+    const [s] = await sessions();
+    expect(s.status).toBe("CREATED");
+    expect(s.platformId).not.toBeNull();
+  });
+
   it("khung khách đã tự tạo đợt trên sàn → bỏ khung đó, không coi là lỗi", async () => {
     await reset();
     const p = fakePlatform();
@@ -318,6 +340,49 @@ describe("Tạo flash sale tự động — chiến dịch một khung giờ", (
     const second = await run(p, new Date(at("23T13:50:00").getTime() - spreadOffsetMs(channel.id)));
     expect(second.created).toBe(1);
     expect((await sessions()).map((s) => s.timeslotId)).toEqual(["910001", "910002"]);
+  });
+
+  it("RÀO GIẢM CHỒNG: lượt đồng bộ ghi giá Flash Sale của đợt trước vào giá đang bán → đợt nối khung vẫn tính từ giá thường", async () => {
+    await reset();
+    await saveCampaign(channel, null, { ...FORM, slotStartMin: 1260, slotEndMin: 1440 }, NOW);
+    const p = fakePlatform();
+    await run(p, createAt()); // đợt 12:00–15:00 lên sàn: 75.000 → 67.500
+    const leafRow = { channelId_channelSku: { channelId: channel.id, channelSku: `FS-${fx.suffix}-1` } };
+    try {
+      // Đồng bộ sản phẩm chạy lúc đợt đang chạy: sàn trả giá "đang bán" = giá Flash Sale (đo 24/12/2026).
+      await prisma.channelProduct.update({ where: leafRow, data: { price: 67_500 } });
+      const second = await run(p, new Date(at("23T13:50:00").getTime() - spreadOffsetMs(channel.id)));
+      expect(second.created).toBe(1);
+      const s2 = (await sessions()).find((s) => s.timeslotId === "910002")!;
+      // Không có rào: 67.500 − 10 % = 60.700. Có rào: lấy lại giá đang bán 75.000 đã ghi trong đợt trước.
+      // (Phân loại thứ hai không vào đợt này: sàn giả còn giữ hết 8 cái tồn của nó cho đợt trước.)
+      expect((s2.payload as unknown as SessionPayload).products[0].leaves.map((l) => [l.externalId, l.listPrice, l.promoPrice])).toEqual([[LEAF, 75_000, 67_500]]);
+    } finally {
+      await prisma.channelProduct.update({ where: leafRow, data: { price: 75_000 } });
+    }
+    // Hàm thuần: giá đang lưu khác giá Flash Sale đợt trước (người bán đổi giá thật) thì dùng giá đang lưu.
+    expect(unpollutedListPrice(67_500, { listPrice: 75_000, promoPrice: 67_500 })).toBe(75_000);
+    expect(unpollutedListPrice(70_000, { listPrice: 75_000, promoPrice: 67_500 })).toBe(70_000);
+    expect(unpollutedListPrice(67_500, undefined)).toBe(67_500);
+  });
+
+  it("giá gốc do lượt đồng bộ ghi: giảm 1.000 đ so với giá đang bán vẫn vào đợt (Shopee tính 5 % trên giá gốc)", async () => {
+    await reset();
+    await saveCampaign(channel, campaignId, { ...FORM, products: [{ itemId: ITEM, discountMode: "AMOUNT", discountValue: 1_000, promoStock: 5 }] }, NOW);
+    const where = { channelId: channel.id, externalId: { in: [LEAF, LEAF2] } };
+    try {
+      // Chưa có giá gốc: 1.000 / 75.000 = 1,3 % → cả hai phân loại bị loại, khung bị bỏ.
+      const before = await run(fakePlatform(), createAt(), "shadow");
+      expect(before).toMatchObject({ created: 0, skipped: 1 });
+      await prisma.flashSaleSession.deleteMany({ where: { channelId: channel.id } });
+      // Đồng bộ ghi giá gốc 100.000 (đang bán 75.000 = đã giảm 25 %) → 74.000 là giảm 26 % so với giá gốc.
+      await prisma.channelProduct.updateMany({ where, data: { originalPrice: 100_000 } });
+      const p = fakePlatform();
+      expect(await run(p, createAt())).toMatchObject({ status: "ok", created: 1 });
+      expect([...p.sessions.values()][0].products[0].leaves.map((l) => l.price)).toEqual([74_000, 74_000]);
+    } finally {
+      await prisma.channelProduct.updateMany({ where, data: { originalPrice: null } });
+    }
   });
 
   it("tạo dòng vé của gian: nhiều lượt cùng lúc không tranh nhau (gặp thật 23/12: upsert song song vỡ khóa duy nhất)", async () => {

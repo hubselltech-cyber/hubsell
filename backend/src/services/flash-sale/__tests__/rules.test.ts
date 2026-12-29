@@ -21,6 +21,8 @@ import {
   syntheticSlots,
   upcomingSessions,
   validDiscount,
+  basePriceOf,
+  percentInputMin,
   type CampaignSchedule,
   type LeafInput,
   type ProductRule,
@@ -117,7 +119,11 @@ describe("giá khuyến mãi", () => {
   });
   it("kiểm thô mức giảm lúc lưu", () => {
     expect(validDiscount("PERCENT", 10, SHOPEE)).toBe(true);
-    expect(validDiscount("PERCENT", 3, SHOPEE)).toBe(false);
+    // Shopee tính mức giảm trên GIÁ GỐC: "giảm 3 % so với giá đang bán" vẫn có thể đủ 5 % so với giá gốc
+    // → lúc lưu không chặn; từng phân loại kiểm theo giá thật (planLeaf).
+    expect(validDiscount("PERCENT", 3, SHOPEE)).toBe(true);
+    expect(validDiscount("PERCENT", 0, SHOPEE)).toBe(false);
+    expect(percentInputMin(SHOPEE)).toBe(1);
     expect(validDiscount("PERCENT", 91, SHOPEE)).toBe(false);
     expect(validDiscount("AMOUNT", 20_000, SHOPEE)).toBe(true);
     expect(validDiscount("AMOUNT", 0, SHOPEE)).toBe(false);
@@ -159,6 +165,42 @@ describe("rào không lỗ + tồn khuyến mãi", () => {
     expect(some).toMatchObject({ inSession: true, okLeaves: 1 });
     const none = planProduct({ ...base, leaves: [leaf({ cost: 70_000 }), leaf({ externalId: "100-2", cost: 70_000 })] }, FEE, SHOPEE);
     expect(none).toMatchObject({ inSession: false, needsLossConfirm: true, reason: "Giá khuyến mãi thấp hơn giá hòa vốn" });
+  });
+});
+
+describe("Shopee tính mức giảm trên GIÁ GỐC — số đo 29/12/2026 trên gian nhà (docs mục 8b)", () => {
+  // Sản phẩm thử: giá gốc 350.000, đang bán 269.000 (đang trong chương trình giảm giá của shop).
+  const onSale = (over: Partial<LeafInput> = {}) => leaf({ listPrice: 269_000, originalPrice: 350_000, cost: 0, ...over });
+  const priced = (promoPrice: number, over: Partial<LeafInput> = {}) => planLeaf(onSale({ override: { promoPrice }, ...over }), RULE, FEE, SHOPEE);
+
+  it("bớt 1.000 đ so với giá đang bán: đủ điều kiện (sàn nhận 268.000) — ca hai khách kêu", () => {
+    expect(planLeaf(onSale(), { ...RULE, discountMode: "AMOUNT", discountValue: 1_000 }, FEE, SHOPEE)).toMatchObject({ ok: true, promoPrice: 268_000, basePrice: 350_000, discountPercent: 23.4 });
+    // Ca khách kêu: giảm 10.000 trên giá đang bán 209.000 (trước đây 4,8 % → loại).
+    expect(planLeaf(onSale({ listPrice: 209_000, originalPrice: 260_000 }), { ...RULE, discountMode: "AMOUNT", discountValue: 10_000 }, FEE, SHOPEE)).toMatchObject({ ok: true, promoPrice: 199_000 });
+  });
+  it("ranh giới đúng 5,0 % so với giá gốc: 332.500 đạt, 333.000 và 340.000 bị loại", () => {
+    const nearOriginal = { listPrice: 345_000 }; // giá đang bán gần giá gốc để chỉ điều kiện 5 % quyết định
+    expect(priced(332_500, nearOriginal)).toMatchObject({ ok: true, discountPercent: 5 });
+    expect(priced(333_000, nearOriginal).reason).toBe("discount_range");
+    expect(priced(340_000, nearOriginal).reason).toBe("discount_range");
+  });
+  it("so bằng số nguyên đồng: 4,97 % làm tròn ra 5,0 % vẫn bị loại", () => {
+    expect(priced(332_600, { listPrice: 345_000 })).toMatchObject({ ok: false, reason: "discount_range", discountPercent: 5 });
+  });
+  it("sàn KHÔNG chặn giá Flash Sale bằng / cao hơn giá đang bán (269.000 và 300.000 được nhận) → Hubsell tự chặn", () => {
+    expect(priced(269_000).reason).toBe("not_below_list");
+    expect(priced(300_000).reason).toBe("not_below_list");
+    expect(leafReasonText("not_below_list", SHOPEE)).toBe("Giá Flash Sale phải thấp hơn giá đang bán");
+  });
+  it("chưa có giá gốc (chưa đồng bộ lại, hoặc sản phẩm không giảm giá): mốc là giá đang bán như trước", () => {
+    expect(planLeaf(onSale({ originalPrice: null }), { ...RULE, discountMode: "AMOUNT", discountValue: 1_000 }, FEE, SHOPEE)).toMatchObject({ ok: false, reason: "discount_range", basePrice: 269_000 });
+    expect(basePriceOf({ listPrice: 269_000 }, SHOPEE)).toBe(269_000);
+    expect(basePriceOf({ listPrice: 269_000, originalPrice: 200_000 }, SHOPEE)).toBe(269_000); // giá gốc thấp hơn giá đang bán = dữ liệu lệch, bỏ
+  });
+  it("sàn tính trên giá đang bán (TikTok) thì không dùng giá gốc; câu lý do chỉ Shopee mới ghi 'so với giá gốc'", () => {
+    expect(basePriceOf({ listPrice: 269_000, originalPrice: 350_000 }, TIKTOK)).toBe(269_000);
+    expect(leafReasonText("discount_range", SHOPEE)).toContain("so với giá gốc");
+    expect(leafReasonText("discount_range", TIKTOK)).not.toContain("giá gốc");
   });
 });
 

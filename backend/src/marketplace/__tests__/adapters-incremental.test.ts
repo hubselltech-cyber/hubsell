@@ -50,7 +50,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { lazadaProductAdapter, lazadaUpdatedAtSec } from "../adapters/lazada-adapter";
-import { pickShopeeItemsToRefresh, shopeeModelImage, shopeeProductAdapter } from "../adapters/shopee-adapter";
+import { pickShopeeItemsToRefresh, shopeeModelImage, shopeeOriginalPrice, shopeeProductAdapter } from "../adapters/shopee-adapter";
 import { isTiktokSearchTooManyError, tiktokProductAdapter } from "../adapters/tiktok-adapter";
 
 const channel = { id: "ch1", shopName: "TEST", userId: "u1" } as Channel;
@@ -109,6 +109,19 @@ describe("shopeeModelImage (thuần) — ảnh riêng từng phân loại", () =
     expect(shopeeModelImage(tiers, {})).toBeNull();
     expect(shopeeModelImage(tiers, { tier_index: [9] })).toBeNull();
     expect(shopeeModelImage([], { tier_index: [0] })).toBeNull();
+  });
+});
+
+describe("shopeeOriginalPrice (thuần) — giá gốc chỉ lưu khi cao hơn giá đang bán", () => {
+  it("đang trong chương trình giảm giá: trả giá gốc (số đo 29/12/2026: gốc 350.000, đang bán 269.000)", () => {
+    expect(shopeeOriginalPrice([{ original_price: 350_000 }], 269_000)).toBe(350_000);
+  });
+  it("giá gốc bằng / thấp hơn giá đang bán, sàn không trả, giá đang bán 0 → null", () => {
+    expect(shopeeOriginalPrice([{ original_price: 269_000 }], 269_000)).toBeNull();
+    expect(shopeeOriginalPrice([{ original_price: 200_000 }], 269_000)).toBeNull();
+    expect(shopeeOriginalPrice([{}], 269_000)).toBeNull();
+    expect(shopeeOriginalPrice(undefined, 269_000)).toBeNull();
+    expect(shopeeOriginalPrice([{ original_price: 350_000 }], 0)).toBeNull();
   });
 });
 

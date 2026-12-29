@@ -22,8 +22,14 @@ export interface NormalizedChannelProduct {
   productName: string;
   /** Phân loại (size/màu…) nếu là biến thể; null nếu sản phẩm đơn. */
   variantName: string | null;
-  /** Giá niêm yết trên sàn. */
+  /** Giá ĐANG BÁN trên sàn (Shopee current_price: đã gồm khuyến mãi đang chạy). */
   price: number;
+  /**
+   * Giá GỐC khi nó cao hơn giá đang bán (phân loại đang trong chương trình giảm giá). Ba trạng thái:
+   * số = giá gốc; null = sàn báo giá gốc bằng giá đang bán (xóa số đang lưu); thiếu = adapter không đọc
+   * được (giữ số đang lưu). Shopee tính mức giảm tối thiểu của Flash Sale trên giá này (đo 29/12/2026).
+   */
+  originalPrice?: number | null;
   imageUrl: string | null;
   /** Id phía sàn (item_id / model_id…) để đối chiếu về sau. */
   externalId: string | null;

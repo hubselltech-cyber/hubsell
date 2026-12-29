@@ -87,7 +87,8 @@ async function main() {
 
   // ---------- Sản phẩm sàn (cây: sản phẩm → phân loại), danh tính = ID sàn ----------
   let itemSeq = 28_400_100_000;
-  interface LeafSpec { variant: string | null; sku: string; price: number; stock: number; cost?: number; link?: boolean }
+  /** `original`: giá gốc khi phân loại đang trong chương trình giảm giá của shop (cao hơn `price` = giá đang bán). */
+  interface LeafSpec { variant: string | null; sku: string; price: number; original?: number; stock: number; cost?: number; link?: boolean }
   // `tiktok`: ID lá TikTok luôn là "productId-skuId", kể cả sản phẩm một phân loại (Shopee sản phẩm đơn chỉ có id sản phẩm).
   const mkItem = async (channelId: string, name: string, leaves: LeafSpec[], opts: { kho?: boolean; tiktok?: boolean } = {}) => {
     const itemId = String(itemSeq++);
@@ -102,6 +103,7 @@ async function main() {
           productName: name,
           variantName: l.variant,
           price: l.price,
+          originalPrice: l.original ?? null,
           imageUrl: img(itemId),
           externalId: l.variant === null && !opts.tiktok ? itemId : `${itemId}-${510_000_000 + Number(itemId.slice(-4)) * 10 + leafSeq++}`,
           channelStock: l.stock,
@@ -176,6 +178,34 @@ async function main() {
     channelA,
     null,
     { name: "Xả hàng tối", slotStartMin: 1260, slotEndMin: 1440, repeatDaily: true, leadMinutes: 5, purchaseLimit: 2, products: polo.map((id) => ({ itemId: id, discountMode: "AMOUNT", discountValue: 20_000, promoStock: 5 })) },
+    now
+  );
+  // Ca hai khách kêu 29/12/2026 (docs mục 8b): sản phẩm ĐANG GIẢM GIÁ SẴN, chỉ bớt thêm 1.000 đ so với giá đang bán.
+  // Số của sản phẩm đầu = đúng số đo trên gian nhà (gốc 350.000, đang bán 269.000).
+  const hoodie = await mkItem(A.id, "Áo Hoodie Nỉ Bông Form Rộng (đang giảm giá sẵn 23 %)", [
+    { variant: "Đen, L", sku: "HOODIE-NI-DEN-L", price: 269_000, original: 350_000, stock: 67, cost: 150_000 },
+    { variant: "Xám, XL", sku: "HOODIE-NI-XAM-XL", price: 269_000, original: 350_000, stock: 171, cost: 131_000 },
+    { variant: "Kem, M (gõ giá riêng cao hơn giá đang bán)", sku: "HOODIE-NI-KEM-M", price: 269_000, original: 350_000, stock: 30, cost: 131_000 },
+  ]);
+  const jogger = await mkItem(A.id, "Quần Jogger Kaki Túi Hộp (mới giảm sẵn 3 %)", [
+    { variant: "Rêu, 30", sku: "JOGGER-KAKI-REU-30", price: 339_000, original: 350_000, stock: 40, cost: 160_000 },
+    { variant: "Đen, 31", sku: "JOGGER-KAKI-DEN-31", price: 339_000, original: 350_000, stock: 22, cost: 160_000 },
+  ]);
+  const hoodieLeaf3 = `${hoodie}-${510_000_000 + Number(hoodie.slice(-4)) * 10 + 2}`;
+  await saveCampaign(
+    channelA,
+    null,
+    {
+      name: "Bớt thêm 1k so với giá đang bán",
+      slotStartMin: 900,
+      slotEndMin: 1020,
+      repeatDaily: true,
+      leadMinutes: 10,
+      products: [
+        { itemId: hoodie, discountMode: "AMOUNT", discountValue: 1_000, promoStock: 5, leaves: [{ externalId: hoodieLeaf3, promoPrice: 300_000 }] },
+        { itemId: jogger, discountMode: "AMOUNT", discountValue: 1_000, promoStock: 5 },
+      ],
+    },
     now
   );
   await copyCampaign(channelA, night.id, [{ startMin: 540, endMin: 600 }], now);
@@ -328,7 +358,7 @@ async function main() {
   console.log("\n=== SHOP THỬ FLASH SALE (local) ===");
   console.log(`Đăng nhập : ${OWNER_EMAIL}`);
   console.log(`Mật khẩu  : ${password}`);
-  console.log(`Gian A    : ${A.id} — 3 chiến dịch (12:00–15:00, 21:00–24:00, 09:00–10:00 ngày sale đang tắt)`);
+  console.log(`Gian A    : ${A.id} — 4 chiến dịch (12:00–15:00, 15:00–17:00 sản phẩm đang giảm giá sẵn, 21:00–24:00, 09:00–10:00 ngày sale đang tắt)`);
   console.log(`Gian TikTok: ${T.id} — 3 chiến dịch (09:00–11:00, 20:00–22:00, cả ngày mai); gian TikTok thứ hai hiện hộp Kết nối lại`);
   console.log("Màn hình  : /operations-assistant/flash-sale   ·   TikTok: thêm ?san=tiktok   ·   Tổng kho: /products (tìm TUI-TOTE, BINH-NUOC)");
 }

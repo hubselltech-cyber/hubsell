@@ -19,6 +19,7 @@ import {
   platformTraits,
   slotLabel,
   slotsOverlap,
+  percentInputMin,
   validDiscount,
   validSlotMinutes,
   type DiscountMode,
@@ -114,7 +115,7 @@ function cleanProducts(raw: unknown, traits: PlatformTraits): ProductDraft[] {
     if (!ITEM_ID_RE.test(itemId) || seen.has(itemId)) continue;
     seen.add(itemId);
     if (!validDiscount(r.discountMode, r.discountValue, traits)) {
-      throw new CampaignInputError(`Mức giảm không hợp lệ: theo % phải từ ${traits.discountMinPercent} đến ${traits.discountMaxPercent}, theo số tiền phải lớn hơn 0.`);
+      throw new CampaignInputError(`Mức giảm không hợp lệ: theo % phải từ ${percentInputMin(traits)} đến ${traits.discountMaxPercent}, theo số tiền phải lớn hơn 0.`);
     }
     // Sàn cho bỏ trống số lượng: 0 = không giới hạn số bán ở giá Flash Sale.
     const promoStock = Math.floor(Number(r.promoStock) || 0);

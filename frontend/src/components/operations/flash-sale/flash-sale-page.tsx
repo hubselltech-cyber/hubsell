@@ -23,7 +23,6 @@ import {
   type FlashSaleCampaignRow,
   type FlashSaleChannelDetail,
   type FlashSaleChannelRow,
-  type FlashSaleMode,
 } from "@/lib/api";
 import { CHANNEL_META } from "@/lib/channel-meta";
 import { formatNumber } from "@/lib/format";
@@ -79,7 +78,7 @@ function Notice({ tone, children }: { tone: "info" | "warn"; children: React.Rea
 }
 
 export function FlashSalePage() {
-  const [list, setList] = useState<{ mode: FlashSaleMode; channels: FlashSaleChannelRow[] } | null>(null);
+  const [list, setList] = useState<{ channels: FlashSaleChannelRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [platform, setPlatform] = useState<PlatformTab>("SHOPEE");
   const [channelId, setChannelId] = useState<string | null>(null);
@@ -281,7 +280,7 @@ function ChannelCampaigns({ channel }: { channel: FlashSaleChannelRow }) {
 
   return (
     <>
-      {notice && <Notice tone="info">{notice}</Notice>}
+      {notice && <Notice tone="warn">{notice}</Notice>}
       {data.lastRun.error && <Notice tone="warn">Lượt gần nhất: {data.lastRun.error}</Notice>}
 
       <Card className="gap-0 overflow-hidden p-0">

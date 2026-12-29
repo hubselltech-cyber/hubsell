@@ -113,6 +113,6 @@ export function liveSessionOf<T extends { campaignId: string | null; status: str
 /** Một câu về chế độ đang chạy — nói thật, không để khách tưởng đợt đã lên sàn. */
 export function modeNotice(mode: FlashSaleMode): string | null {
   return mode === "shadow"
-    ? "Đang chạy thử: tới giờ Hubsell tính từng đợt (sản phẩm, giá, số lượng) và ghi lại để bạn xem, chưa gửi lên sàn."
+    ? "Gian này đang chạy thử: Hubsell CHƯA tạo Flash Sale trên sàn. Tới giờ, Hubsell chỉ tính từng đợt (sản phẩm, giá, số lượng) và ghi lại ở Đợt gần đây để bạn xem trước."
     : null;
 }

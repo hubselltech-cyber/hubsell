@@ -48,6 +48,18 @@ function shopeeStatusToNorm(status?: string): "ACTIVE" | "DELISTED" {
   return status === "NORMAL" ? "ACTIVE" : "DELISTED";
 }
 
+/**
+ * Giá GỐC của một phân loại khi nó CAO HƠN giá đang bán (đang trong chương trình giảm giá của shop / của
+ * sàn), ngược lại null. `current_price` là giá sau khuyến mãi đang chạy (tài liệu get_item_base_info);
+ * Shopee tính mức giảm tối thiểu của Flash Sale trên `original_price` (đo 29/12/2026 trên gian nhà —
+ * docs/FLASH-SALE-TU-DONG.md mục 8b). Chỉ lưu khi khác giá đang bán để lượt đồng bộ đầu sau khi có cột
+ * không phải ghi lại mọi dòng. Hàm thuần, có test.
+ */
+export function shopeeOriginalPrice(priceInfo: { original_price?: number }[] | undefined, currentPrice: number): number | null {
+  const original = Number(priceInfo?.[0]?.original_price ?? 0) || 0;
+  return original > currentPrice && currentPrice > 0 ? original : null;
+}
+
 /** Sản phẩm ĐƠN (không có phân loại): 1 item = 1 dòng chuẩn. */
 function transformItem(info: ShopeeItemBaseInfo): NormalizedChannelProduct {
   const sku = shopeeChannelSku({ itemId: info.item_id, itemSku: info.item_sku });
@@ -57,6 +69,7 @@ function transformItem(info: ShopeeItemBaseInfo): NormalizedChannelProduct {
     productName: info.item_name ?? sku,
     variantName: null,
     price,
+    originalPrice: shopeeOriginalPrice(info.price_info, price),
     imageUrl: info.image?.image_url_list?.[0] ?? null,
     externalId: String(info.item_id),
     itemSku: info.item_sku?.trim() || null,
@@ -102,6 +115,7 @@ function transformModel(
     productName: info.item_name ?? sku,
     variantName: model.model_name ?? null,
     price,
+    originalPrice: shopeeOriginalPrice(model.price_info?.length ? model.price_info : info.price_info, price),
     imageUrl: shopeeModelImage(tiers, model) ?? info.image?.image_url_list?.[0] ?? null,
     externalId: `${info.item_id}-${model.model_id}`,
     itemSku: info.item_sku?.trim() || null,

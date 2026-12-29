@@ -113,6 +113,8 @@ interface ExistingRow {
   status: ChannelProductStatus;
   productName: string;
   price: number;
+  /** Giá gốc khi cao hơn giá đang bán; null / thiếu = không có. */
+  originalPrice?: number | null;
   imageUrl: string | null;
   itemSku: string | null;
   channelStock: number | null;
@@ -127,6 +129,7 @@ const ROW_SELECT = {
   status: true,
   productName: true,
   price: true,
+  originalPrice: true,
   imageUrl: true,
   itemSku: true,
   channelStock: true,
@@ -134,7 +137,7 @@ const ROW_SELECT = {
 } satisfies Prisma.ChannelProductSelect;
 
 type RawRow = Prisma.ChannelProductGetPayload<{ select: typeof ROW_SELECT }>;
-const toRow = (r: RawRow): ExistingRow => ({ ...r, price: Number(r.price) });
+const toRow = (r: RawRow): ExistingRow => ({ ...r, price: Number(r.price), originalPrice: r.originalPrice === null ? null : Number(r.originalPrice) });
 
 /**
  * Chọn dòng cũ đại diện cho một externalId khi DB lỡ có nhiều dòng cùng id sàn
@@ -152,6 +155,8 @@ export function pickRowForExternalId<T extends { channelSku: string; status: Cha
 export interface SyncRowData {
   productName: string;
   price: number;
+  /** Giá gốc khi cao hơn giá đang bán. null = sàn báo không có → xóa số đang lưu; thiếu = adapter không đọc → giữ. */
+  originalPrice?: number | null;
   externalId: string | null;
   /** null = adapter không đọc được → giữ giá trị đang lưu. */
   imageUrl: string | null;
@@ -167,6 +172,7 @@ export interface SyncRowData {
 export type RowPatch = Partial<SyncRowData> & { channelSku?: string };
 
 const money = (n: number) => Math.round(n * 100);
+const moneyOrNull = (n: number | null | undefined) => (n === null || n === undefined ? null : money(n));
 
 /**
  * So dòng sàn với dòng đang lưu → chỉ các cột KHÁC (null = không khác gì, không ghi). Hàm thuần.
@@ -180,6 +186,7 @@ export function diffChannelProductRow(
   const patch: RowPatch = {};
   if (data.productName !== row.productName) patch.productName = data.productName;
   if (money(data.price) !== money(row.price)) patch.price = data.price;
+  if (data.originalPrice !== undefined && moneyOrNull(data.originalPrice) !== moneyOrNull(row.originalPrice)) patch.originalPrice = data.originalPrice;
   if (data.externalId !== row.externalId) patch.externalId = data.externalId;
   if (data.imageUrl !== null && data.imageUrl !== row.imageUrl) patch.imageUrl = data.imageUrl;
   if (data.variantName !== null && data.variantName !== row.variantName) patch.variantName = data.variantName;
@@ -362,9 +369,9 @@ export async function syncChannelProducts(
       shadow.missed++;
       if (patch === "created") shadow.missedBy.created++;
       else {
-        const { channelStock, channelStockLocationId, price, status, ...rest } = patch;
+        const { channelStock, channelStockLocationId, price, originalPrice, status, ...rest } = patch;
         if (channelStock !== undefined || channelStockLocationId !== undefined) shadow.missedBy.stock++;
-        if (price !== undefined) shadow.missedBy.price++;
+        if (price !== undefined || originalPrice !== undefined) shadow.missedBy.price++;
         if (status !== undefined) shadow.missedBy.status++;
         if (Object.keys(rest).length > 0) shadow.missedBy.other++;
       }
@@ -376,6 +383,7 @@ export async function syncChannelProducts(
     const data: SyncRowData = {
       productName: p.productName,
       price: p.price,
+      ...(p.originalPrice !== undefined ? { originalPrice: p.originalPrice } : {}),
       externalId: p.externalId,
       // Ảnh/phân loại: adapter không đọc được (TikTok products/search không trả
       // ảnh, chỉ chi tiết từng SP mới có) → giữ giá trị cũ thay vì xóa trắng.
@@ -463,6 +471,7 @@ export async function syncChannelProducts(
           channelSku: key,
           productName: data.productName,
           price: data.price,
+          ...(data.originalPrice != null ? { originalPrice: data.originalPrice } : {}),
           externalId: data.externalId,
           ...(data.imageUrl !== null ? { imageUrl: data.imageUrl } : {}),
           ...(data.variantName !== null ? { variantName: data.variantName } : {}),
