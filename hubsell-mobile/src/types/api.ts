@@ -296,6 +296,16 @@ export interface LookupAmbiguousBody {
   candidates: { orderCode: string; trackingCode: string | null }[];
 }
 
+/**
+ * Body lỗi 404 của GET /api/orders/lookup khi không ra đơn (29/12/2026). `pending: true` = máy chủ đang nhờ hỏi lại
+ * sàn ở nền, chờ `retryAfterMs` rồi gọi lại kèm recheck=1. Máy chủ bản cũ chỉ trả `error`.
+ */
+export interface LookupPendingBody {
+  error: string;
+  pending?: boolean;
+  retryAfterMs?: number;
+}
+
 export interface ReceiveReturnResponse {
   order: OrderDto;
   /** true = sàn CHƯA báo hoàn mà kho đã cầm kiện (hoàn "ngoài luồng"). */

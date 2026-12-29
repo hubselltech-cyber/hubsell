@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Keyboard,
@@ -22,6 +22,7 @@ import { ApiError } from "@/api/client";
 import type { LookupAmbiguousBody, OrderDto, OrderPaymentDto } from "@/types/api";
 import { CHANNEL_LABEL, RETURN_STATUS, SHIPPING_STATUS, returnBadge } from "@/lib/labels";
 import { playScanSound } from "@/lib/scan-sounds";
+import { RescueAborted, RescueTimedOut, rescueWaitMs, waitForRescue } from "@/lib/scan-rescue";
 import { Badge } from "@/components/Badge";
 import { ActionButton } from "@/components/ActionButton";
 import { OrderDetailPanel } from "@/components/OrderDetailPanel";
@@ -52,6 +53,8 @@ type Panel =
   | { type: "order"; order: OrderDto; payment?: OrderPaymentDto }
   | { type: "candidates"; code: string; total: number; list: Candidate[] }
   | { type: "error"; message: string }
+  // Chưa thấy đơn, máy chủ đang nhờ hỏi lại sàn ở nền (29/12/2026) — màn tự tra lại, có kết quả thì đổi panel.
+  | { type: "waiting"; code: string }
   | { type: "done"; message: string; warn?: string };
 
 /** Một đơn trong danh sách "mã khớp nhiều đơn" — từ lượt tìm theo vài ký tự hoặc 409 của lookup. */
@@ -114,7 +117,20 @@ export function ScanScreen({
   const { kbLift, kbOpen } = useKeyboardLift(rootRef);
   const navInset = embedded || kbLift > 0 ? 0 : insets.bottom;
 
+  /**
+   * Lượt chờ Hubsell hỏi lại sàn đang chạy (mỗi lúc một lượt, vì mỗi lúc màn chỉ có một panel). Bấm "Quét mã khác",
+   * quét mã mới hay rời màn thì số này đổi → lượt chờ cũ tự dừng, kết quả của nó không đè lên màn.
+   */
+  const rescueSeq = useRef(0);
+  useEffect(
+    () => () => {
+      rescueSeq.current += 1;
+    },
+    []
+  );
+
   const reset = useCallback(() => {
+    rescueSeq.current += 1;
     setPanel(null);
     setDamageNote("");
     scanLock.current = false;
@@ -167,9 +183,30 @@ export function ScanScreen({
   const handleCode = useCallback(async (code: string) => {
     const trimmed = code.trim();
     if (!trimmed) return;
+    const seq = ++rescueSeq.current; // mã mới → lượt chờ cũ (nếu có) dừng
     setBusy(true);
     try {
-      const res = await lookupOrder(trimmed, { detail });
+      let res: Awaited<ReturnType<typeof lookupOrder>>;
+      try {
+        res = await lookupOrder(trimmed, { detail });
+      } catch (first) {
+        // KHÔNG RA ĐƠN mà máy chủ đang nhờ hỏi lại sàn: báo ngay cho người quét (tiếng "chưa xong", không phải
+        // tiếng lỗi), rồi tự tra lại theo nhịp máy chủ bảo. Người quét không phải đứng chờ: bấm "Quét mã khác".
+        const waitMs = rescueWaitMs(first);
+        if (waitMs === null) throw first;
+        playScanSound("duplicate");
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+        setPanel({ type: "waiting", code: trimmed });
+        setBusy(false);
+        res = await waitForRescue({
+          recheck: () => lookupOrder(trimmed, { detail, recheck: true }),
+          firstWaitMs: waitMs,
+          sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          aborted: () => rescueSeq.current !== seq,
+        });
+      }
+      // Kết quả về sau khi người quét đã chuyển sang mã khác / rời màn: bỏ.
+      if (rescueSeq.current !== seq) return;
       // Âm phân biệt ngay từ lượt tra: đơn còn thao tác được = success;
       // đơn ĐÃ quét nhận/nhập kho/xử lý rồi = tiếng "quét trùng". Xem chi tiết
       // thì đơn nào tra ra cũng là thành công.
@@ -192,6 +229,8 @@ export function ScanScreen({
       }
       setPanel({ type: "order", order: res.order, payment: res.payment });
     } catch (err) {
+      // Người quét đã chuyển sang mã khác / rời màn trong lúc chờ: bỏ lặng lẽ, không đụng màn hiện tại.
+      if (err instanceof RescueAborted) return;
       playScanSound("error");
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       if (err instanceof ApiError && err.status === 409 && err.body) {
@@ -208,10 +247,11 @@ export function ScanScreen({
       }
       setPanel({
         type: "error",
-        message: err instanceof ApiError ? err.message : "Có lỗi xảy ra, thử lại",
+        message: err instanceof ApiError || err instanceof RescueTimedOut ? err.message : "Có lỗi xảy ra, thử lại",
       });
     } finally {
-      setBusy(false);
+      // Lượt chờ cũ kết thúc sau khi mã khác đã bắt đầu thì không được tắt vòng xoay của mã đó.
+      if (rescueSeq.current === seq) setBusy(false);
     }
   }, [detail]);
 
@@ -300,7 +340,7 @@ export function ScanScreen({
           <View className="items-center py-8">
             <ActivityIndicator size="large" color="#64748b" />
             <Text className="mt-3 text-sm text-slate-500 dark:text-slate-400">
-              Đang tra cứu — nếu chưa có sẽ tự hỏi lại sàn…
+              Đang tra cứu…
             </Text>
           </View>
         ) : null}
@@ -427,6 +467,33 @@ export function ScanScreen({
             </Text>
             <ActionButton
               label="Quét lại"
+              icon="scan-outline"
+              className="w-full"
+              onPress={reset}
+            />
+          </View>
+        ) : null}
+
+        {/* CHƯA THẤY ĐƠN, ĐANG HỎI LẠI SÀN: nói rõ đang làm gì và người quét không phải chờ. Một nút duy nhất. */}
+        {panel?.type === "waiting" ? (
+          <View className="items-center pt-2">
+            <View className="h-16 w-16 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-500/20">
+              <ActivityIndicator size="large" color="#d97706" />
+            </View>
+            <Text className="mt-3 text-center text-[17px] font-bold text-slate-900 dark:text-slate-100">
+              Chưa thấy đơn, đang hỏi lại sàn
+            </Text>
+            <Text className="mt-1 text-center text-sm text-slate-600 dark:text-slate-300">
+              Mã vừa quét
+            </Text>
+            <Text selectable className="mt-0.5 text-center text-sm font-semibold text-slate-900 dark:text-slate-100">
+              {panel.code}
+            </Text>
+            <Text className="mt-2 mb-4 text-center text-sm text-slate-600 dark:text-slate-300">
+              Khoảng một phút sẽ có kết quả ngay tại đây. Không cần chờ: bấm nút dưới để quét kiện khác.
+            </Text>
+            <ActionButton
+              label="Quét mã khác"
               icon="scan-outline"
               className="w-full"
               onPress={reset}

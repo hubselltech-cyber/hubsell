@@ -108,16 +108,19 @@ export function scanPacking(code: string) {
 }
 
 /**
- * Tra mã vận đơn/mã đơn từ máy quét. Backend TỰ CHỮA LÀNH: trượt thì đồng bộ
- * nhanh với sàn rồi tra lại — nên lượt gọi này có thể mất vài giây, UI phải
- * có trạng thái chờ. 409 = mã khớp nhiều đơn (body kèm candidates).
+ * Tra mã vận đơn/mã đơn từ máy quét. 409 = mã khớp nhiều đơn (body kèm candidates).
+ *
+ * KHÔNG RA ĐƠN (29/12/2026, lát 4b): máy chủ trả lời ngay. Nếu nó đã nhờ hỏi lại sàn ở nền thì 404 kèm thân
+ * `{ pending: true, retryAfterMs }` (LookupPendingBody) — màn quét chờ rồi gọi lại với `recheck: true`
+ * (luật ở lib/scan-rescue.ts). Máy chủ bản cũ từng đồng bộ với sàn ngay trong lượt gọi này (1–2 phút).
  */
-export function lookupOrder(code: string, opts: { detail?: boolean; fast?: boolean } = {}) {
+export function lookupOrder(code: string, opts: { detail?: boolean; fast?: boolean; recheck?: boolean } = {}) {
   // detail = xin kèm khối thông tin thanh toán của đơn (nút QR "Chi tiết đơn hàng").
   // fast   = máy chủ chỉ đọc DB, không tự hỏi sàn khi tra trượt (chế độ Quét nhiều — quét
   //          liên tục, mã phân tuyến trên tem không được kích một lượt đồng bộ).
+  // recheck = lượt hỏi lại sau khi máy chủ báo `pending` — máy chủ không xin hỏi sàn thêm.
   return api<LookupResponse>(
-    `/api/orders/lookup?code=${encodeURIComponent(code)}${opts.detail ? "&detail=1" : ""}${opts.fast ? "&fast=1" : ""}`
+    `/api/orders/lookup?code=${encodeURIComponent(code)}${opts.detail ? "&detail=1" : ""}${opts.fast ? "&fast=1" : ""}${opts.recheck ? "&recheck=1" : ""}`
   );
 }
 
