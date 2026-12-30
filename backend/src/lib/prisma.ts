@@ -1,5 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { productBudget } from "../config/products";
+import { dbBudgetWrapEnabled, startDbBudgetLog, wrapWithDbBudget } from "./db-budget-prisma";
 import { ingestPoolSize, laneDatabaseUrl, productPoolSize, productStatementTimeoutMs, resolveDatabaseUrl } from "./db-url";
 
 // Một instance PrismaClient dùng chung cho toàn app.
@@ -15,12 +16,19 @@ const globalForPrisma = globalThis as unknown as {
 // DB_POOL_TIMEOUT, không phải sửa chuỗi bí mật trên Dashboard.
 const databaseUrl = resolveDatabaseUrl();
 
-export const prisma =
+const basePrisma =
   globalForPrisma.prisma ??
   new PrismaClient({
     log: ["warn", "error"],
     ...(databaseUrl ? { datasourceUrl: databaseUrl } : {}),
   });
+
+// NGÂN SÁCH KẾT NỐI THEO SHOP (30/12/2026, lát C4 + C5 — lib/db-budget.ts): khi khởi động với DB_BUDGET_WRAP=1 thì bể
+// chính được bọc một lớp đếm / xếp hàng theo chủ shop của request đang chạy. Không đặt biến = xuất đúng đối tượng cũ,
+// không khác gì trước. Các làn riêng (webhook, nhẹ, Packing) KHÔNG bọc: chúng có bể riêng và luật riêng.
+export const mainPoolBudgeted = dbBudgetWrapEnabled();
+export const prisma: PrismaClient = mainPoolBudgeted ? wrapWithDbBudget(basePrisma) : basePrisma;
+if (mainPoolBudgeted) startDbBudgetLog();
 
 // LÀN WEBHOOK (26/12/2026, docs/CHAN-LAY-GIUA-CAC-SHOP-THIET-KE.md lát 1): bể kết nối riêng cho việc
 // "ghi sự kiện của sàn + xếp việc" (services/webhook-inbox.ts), để báo cáo của khách chiếm hết bể chính
@@ -64,7 +72,7 @@ export const packingLaneEnabled = prismaPacking !== prisma;
 export const packingLanePool = packingLaneEnabled ? packingPool : 0;
 
 if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+  globalForPrisma.prisma = basePrisma;
   if (ingestLaneEnabled) globalForPrisma.prismaIngest = prismaIngest;
   if (packingLaneEnabled) globalForPrisma.prismaPacking = prismaPacking;
 }

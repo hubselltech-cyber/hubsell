@@ -28,6 +28,8 @@ export const RUNTIME_SWITCH_KEYS = {
   REQUEST_GATE_PER_SHOP: "Cổng theo shop: số việc nặng một shop được chạy cùng lúc (trống = mặc định trong mã)",
   REQUEST_GATE_GLOBAL: "Cổng theo shop: số việc nặng cả máy chủ web chạy cùng lúc (trống = mặc định trong mã)",
   SCAN_RESCUE: "Quét mã tra trượt thì xin worker hỏi lại sàn ở nền (services/fast-sync-request.ts): (trống) bật, mặc định · off = chỉ trả lời từ dữ liệu đang có",
+  DB_BUDGET_MODE: "Ngân sách kết nối theo shop ở tầng gọi database (lib/db-budget.ts; chỉ có tác dụng khi tiến trình khởi động với DB_BUDGET_WRAP=1): (trống) tắt · shadow = chỉ đếm, in dòng [Bể chính bóng] · on = mỗi shop chạy cùng lúc tối đa DB_BUDGET_PER_SHOP câu trên bể chính, phần vượt chờ trong hàng của chính shop đó",
+  DB_BUDGET_PER_SHOP: "Ngân sách kết nối theo shop: số câu một shop được chạy cùng lúc trên bể chính (trống = mặc định trong mã)",
   PLAN_USAGE_MODE: "Số đơn của kỳ trong trạng thái gói (services/plan-usage.ts): (trống) = request tự đếm trên bảng đơn, đường cũ · shadow = worker đếm + ghi lên dòng thuê bao, khách vẫn nhận số đường cũ, so hai số · stored = request chỉ đọc số worker đã ghi",
   HUBSELL_EXPIRED_KEEPS_PACKING: "Gói Hubsell hết hạn thì VẪN quay video bằng số giờ còn lại (giao diện không đổi): (trống) bật, mặc định từ lát 2 · 0 = khóa cả quay video như cũ",
 } as const;

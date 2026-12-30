@@ -140,6 +140,28 @@ export const SWITCH_SPECS: Record<RuntimeSwitchKey, SwitchSpec> = {
       { value: "off", label: "Tắt" },
     ],
   },
+  DB_BUDGET_MODE: {
+    label: "Ngân sách kết nối theo shop: chế độ",
+    help: "Giới hạn số câu database một shop chạy cùng lúc trên bể chính của máy chủ web, cộng mọi màn shop đó đang mở, để một shop mở dồn báo cáo không giữ hết kết nối của shop khác. Chạy bóng chỉ đếm và in dòng [Bể chính bóng] mỗi 10 phút. Bật thật: câu vượt trần của CHÍNH shop đó phải chờ, quá 25 giây thì màn đó nhận báo bận. Chỉ có tác dụng khi máy chủ đã khởi động với biến DB_BUDGET_WRAP=1; chưa có biến đó thì chọn gì ở đây cũng như Tắt.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Tắt" },
+      { value: "shadow", label: "Chạy bóng (chỉ đếm)" },
+      { value: "on", label: "Bật thật (vượt trần thì chờ)" },
+    ],
+  },
+  DB_BUDGET_PER_SHOP: {
+    label: "Ngân sách kết nối theo shop: trần mỗi shop",
+    help: "Số câu database một shop được chạy cùng lúc trên bể chính khi ngân sách bật thật. Bể chính có 5 kết nối. Thấp thì chặn lây chắc hơn nhưng màn bắn nhiều câu song song của chính shop đó tải chậm hơn.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Mặc định trong mã (2)" },
+      { value: "1", label: "1" },
+      { value: "2", label: "2" },
+      { value: "3", label: "3" },
+      { value: "4", label: "4" },
+    ],
+  },
   PLAN_USAGE_MODE: {
     label: "Số đơn của gói: ai đếm",
     help: "Số đơn đã dùng trong kỳ (thanh mức ở trang Gói dịch vụ, chuông 80 % / vượt trần). Đường cũ: mỗi lần khách mở app máy chủ tự đếm lại trên bảng đơn. Đường mới: worker đếm theo lịch từng shop rồi ghi lại, khách mở app chỉ đọc số đã ghi nên không chờ theo khi database bận; số có thể cũ từ 15 phút tới 24 giờ tùy shop còn cách mốc bao xa, trang Gói dịch vụ ghi giờ cập nhật. Chạy bóng = khách vẫn nhận số đường cũ, worker đếm song song để so. Phiếu phí vượt cuối chu kỳ luôn đếm thật, không phụ thuộc công tắc này.",

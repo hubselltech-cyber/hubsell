@@ -6,6 +6,7 @@ import { prisma } from "../lib/prisma";
 import { SERVER_BUSY_CODE } from "../lib/request-ledger";
 import { notePoolTimeout } from "../lib/request-scoreboard";
 import { admitAfterAuth } from "./request-gate";
+import { runInRequestContext } from "../lib/request-context";
 import { hasPermission } from "../config/permission-registry";
 import { hasHqPermission } from "../config/platform-permission-registry";
 
@@ -141,7 +142,11 @@ export async function requireAuth(
 
     // Cổng công bằng theo shop (lát 2 chặn lây, middleware/request-gate.ts): việc nặng của shop nào xếp hàng
     // trong hàng của shop đó. REQUEST_GATE_MODE trống = gọi thẳng next() như trước.
-    admitAfterAuth(req, res, next);
+    // Từ đây trở đi là "request của shop này": mở ngữ cảnh để tầng gọi database chia ngân sách kết nối theo shop
+    // (lib/db-budget.ts). Mở TRƯỚC cổng để phần chờ ở cổng và handler chạy sau đó đều nằm trong ngữ cảnh.
+    // Ngữ cảnh chỉ là dữ liệu cho việc đếm: thiếu đường dẫn thì để trống, KHÔNG được làm hỏng bước đăng nhập.
+    const path = String(req.originalUrl || req.url || "").split("?")[0];
+    runInRequestContext({ ownerKey: req.ownerId, path }, () => admitAfterAuth(req, res, next));
   } catch (err) {
     replyServerBusy(res, "requireAuth", err);
   }

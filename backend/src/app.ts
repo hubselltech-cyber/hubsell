@@ -1,6 +1,7 @@
 import { installAsyncErrorNet } from "./lib/express-async-net";
 import { notePoolTimeout } from "./lib/request-scoreboard";
-import { trackInFlight } from "./lib/request-ledger";
+import { SERVER_BUSY_CODE, trackInFlight } from "./lib/request-ledger";
+import { DbBudgetBusyError } from "./lib/db-budget";
 import express from "express";
 import cors from "cors";
 import compression from "compression";
@@ -414,6 +415,14 @@ export function createApp() {
       _next: express.NextFunction
     ) => {
       notePoolTimeout(err, Date.now(), req.originalUrl || req.url);
+      // Ngân sách kết nối theo shop (lib/db-budget.ts): câu của CHÍNH shop này chờ quá hạn vì shop đang chạy quá nhiều
+      // câu cùng lúc → báo bận như cổng theo shop (web tự thử lại theo Retry-After), không phải lỗi máy chủ.
+      if (err instanceof DbBudgetBusyError) {
+        if (res.headersSent) return;
+        res.setHeader("Retry-After", "5");
+        res.status(503).json({ error: "Tài khoản đang tải nhiều dữ liệu cùng lúc. Vui lòng thử lại sau ít giây.", code: SERVER_BUSY_CODE });
+        return;
+      }
       console.error("[Lỗi API]", err);
       // Handler đã trả lời rồi mới lỗi (lưới lib/express-async-net.ts đưa về đây): không trả lời lần hai.
       if (res.headersSent) return;
