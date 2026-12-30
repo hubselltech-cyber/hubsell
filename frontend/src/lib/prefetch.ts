@@ -1,13 +1,20 @@
 /**
  * PREFETCH KHI HOVER LINK SIDEBAR — Tầng 1 kế hoạch UI đẳng cấp.
  *
- * Rê chuột lên một mục menu là nạp sẵn dữ liệu MẶC ĐỊNH của trang đó vào cache
- * React Query; bấm vào là số hiện tức thì thay vì "Đang tải dữ liệu…".
+ * Rê chuột lên một mục menu là nạp sẵn dữ liệu NHẸ của trang đó vào cache React Query.
+ *
+ * ⛔ KHÔNG TẢI TRƯỚC ĐƯỜNG NẶNG (30/12/2026, lát A6 của docs/GIAM-TAI-DOC-DATABASE-THIET-KE.md mục 17).
+ * Bản đầu tải trước cả báo cáo: rê chuột dọc menu Tài chính là máy chủ chạy Báo cáo dòng tiền hai kỳ, Lãi/Lỗ, Kiểm
+ * toán phí sàn hai lượt… dù khách chưa bấm vào trang nào. Mỗi báo cáo đọc theo lịch sử đơn của shop, và 30 giây sau
+ * rê lại là chạy lại. Sáng 30/12/2026 ba cú nghẽn đều có một shop lớn kéo về chùm báo cáo đúng bộ tham số mặc định
+ * này. Luật (nguyên tắc 9 của mô hình lớn — đường đọc của khách có ngân sách): chỉ tải trước thứ mà máy chủ KHÔNG
+ * xếp vào lớp nặng. "Nặng" có đúng một định nghĩa: `classifyRequest` ở backend/src/config/request-lanes.ts; test
+ * `__tests__/prefetch-fence.test.ts` chạy từng mục dưới đây và đỏ nếu có lượt gọi nào thuộc lớp đó.
+ * Trang báo cáo vì vậy hiện "đang tải" khi bấm vào — đúng bằng thời gian máy chủ tính, không còn tính thừa.
  *
  * Nguyên tắc sống còn: bộ (queryKey, tham số) ở đây phải sinh ra GIỐNG HỆT
- * state khởi tạo của trang đích (trang 1, bộ lọc mặc định) — key lệch một
- * trường là prefetch thành công mà trang vẫn tải lại từ đầu. Vì vậy key luôn
- * build qua lib/query-keys.ts và tham số chép đúng giá trị khởi tạo của trang.
+ * state khởi tạo của trang đích — key lệch một trường là prefetch thành công mà trang vẫn tải lại từ đầu.
+ * Vì vậy key luôn build qua lib/query-keys.ts và tham số chép đúng giá trị khởi tạo của trang.
  *
  * An toàn quyền: handler chỉ gắn lên các Link ĐÃ qua lọc quyền của sidebar,
  * nên không bao giờ prefetch trang người dùng không thấy; lỡ backend vẫn trả
@@ -16,34 +23,14 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 
-import {
-  channelFilterToQuery,
-  fetchAnalytics,
-  fetchChannels,
-  fetchDashboardSummary,
-  fetchFeeAudit,
-  fetchFinanceAnalytics,
-  fetchMySubscription,
-  fetchOrders,
-  fetchProducts,
-  fetchRealizedPnl,
-  fetchShippingDiscrepancies,
-  fetchWarehouseReturns,
-  type ChannelFilterQuery,
-} from "./api";
-import {
-  defaultRange,
-  previousRange,
-  RANGE_PRESETS,
-  rangeToQuery,
-} from "./date-range";
+import { fetchChannels, fetchMySubscription, fetchProducts } from "./api";
 import { qk } from "./query-keys";
 
-/** "Tất cả sàn" — cùng hình dạng ALL_CHANNELS của ChannelFilter. */
-const ALL: ChannelFilterQuery = { channelName: "", channelId: "" };
+/** Phần của QueryClient mà tải trước dùng — để test thay bằng bản ghi lại lượt gọi. */
+export type PrefetchClient = Pick<QueryClient, "prefetchQuery">;
 
-/** Danh sách gian hàng nuôi ChannelFilter — trang báo cáo nào cũng cần. */
-function prefetchChannels(qc: QueryClient) {
+/** Danh sách gian hàng nuôi ChannelFilter — trang báo cáo nào cũng cần; đọc bảng nhỏ theo chủ shop. */
+function prefetchChannels(qc: PrefetchClient) {
   qc.prefetchQuery({
     queryKey: qk.channels(),
     queryFn: () => fetchChannels(),
@@ -51,98 +38,16 @@ function prefetchChannels(qc: QueryClient) {
   });
 }
 
-const PREFETCHERS: Record<string, (qc: QueryClient) => void> = {
-  "/": (qc) => {
-    // Dashboard mở mặc định khoảng HÔM NAY (xem app/page.tsx)
-    const today = RANGE_PRESETS.find((p) => p.key === "today")!.resolve();
-    qc.prefetchQuery({
-      queryKey: qk.dashboardSummary(),
-      queryFn: fetchDashboardSummary,
-    });
-    qc.prefetchQuery({
-      queryKey: qk.analytics(today, ALL),
-      queryFn: () => fetchAnalytics(today, ALL),
-    });
-    prefetchChannels(qc);
-  },
-
-  "/orders": (qc) => {
-    const params = { page: 1, pageSize: 20, channel: ALL };
-    qc.prefetchQuery({
-      queryKey: qk.orders({ ...params, channel: channelFilterToQuery(ALL) }),
-      queryFn: () => fetchOrders(params),
-    });
-    prefetchChannels(qc);
-  },
-
-  "/finance/analytics": (qc) => {
-    const range = defaultRange();
-    qc.prefetchQuery({
-      queryKey: qk.financeAnalytics(range, ALL),
-      queryFn: () => fetchFinanceAnalytics(range, ALL),
-    });
-    qc.prefetchQuery({
-      queryKey: qk.financeAnalytics(previousRange(range), ALL),
-      queryFn: () =>
-        fetchFinanceAnalytics(previousRange(range), ALL).catch(() => null),
-    });
-    prefetchChannels(qc);
-  },
-
-  "/finance/realized-pnl": (qc) => {
-    const range = defaultRange();
-    qc.prefetchQuery({
-      queryKey: qk.realizedPnl({
-        ...rangeToQuery(range),
-        platform: "ALL",
-        status: "all",
-        lossOnly: false,
-        settledOnly: false,
-        search: "",
-        page: 1,
-        pageSize: 20,
-      }),
-      queryFn: () =>
-        fetchRealizedPnl({
-          range,
-          status: "all",
-          lossOnly: false,
-          search: "",
-          page: 1,
-          pageSize: 20,
-        }),
-    });
-  },
-
-  "/finance/fee-audit": (qc) => {
-    // Trang mở mặc định tab "ship" nhưng query fee-audit (summary 3 rổ + items
-    // payout) LUÔN chạy với tham số ghim mặc định — chép đúng auditParams khởi
-    // tạo của trang. Mặc định KHÔNG lọc ngày (range null → không có from/to,
-    // khoản chưa xử lý nào cũng đáng thấy) — key phải khớp trang lúc mới mở.
-    qc.prefetchQuery({
-      queryKey: qk.feeAudit({
-        tab: "payout",
-        page: 1,
-        pageSize: 20,
-        status: "",
-        channel: channelFilterToQuery(ALL),
-      }),
-      queryFn: () =>
-        fetchFeeAudit({ tab: "payout", page: 1, pageSize: 20, channel: ALL }),
-    });
-    // Bảng của tab "ship" mặc định — rổ #1 dùng chung endpoint Đối soát phí ship.
-    qc.prefetchQuery({
-      queryKey: qk.shippingDiscrepancies({
-        page: 1,
-        pageSize: 20,
-        status: "",
-        channel: channelFilterToQuery(ALL),
-      }),
-      queryFn: () =>
-        fetchShippingDiscrepancies({ page: 1, pageSize: 20, channel: ALL }),
-    });
-    prefetchChannels(qc);
-  },
+/**
+ * Mỗi mục: đường dẫn trên menu → những thứ NHẸ nạp sẵn. Trang báo cáo / danh sách đơn chỉ nạp sẵn bộ lọc gian hàng;
+ * số liệu của trang tải khi khách mở trang. Xuất ra để test rào đi hết từng mục.
+ */
+export const PREFETCHERS: Record<string, (qc: PrefetchClient) => void> = {
+  "/": prefetchChannels,
+  "/orders": prefetchChannels,
+  "/finance/analytics": prefetchChannels,
+  "/finance/fee-audit": prefetchChannels,
+  "/warehouse/returns": prefetchChannels,
 
   "/products": (qc) => {
     // PAGE_SIZE = 10 của hub Hàng hóa (app/products/page.tsx)
@@ -160,21 +65,6 @@ const PREFETCHERS: Record<string, (qc: QueryClient) => void> = {
       staleTime: 60_000,
     });
   },
-
-  "/warehouse/returns": (qc) => {
-    const params = { channel: ALL, page: 1, pageSize: 20 };
-    qc.prefetchQuery({
-      queryKey: qk.warehouseReturns({
-        status: undefined,
-        search: undefined,
-        channel: channelFilterToQuery(ALL),
-        page: 1,
-        pageSize: 20,
-      }),
-      queryFn: () => fetchWarehouseReturns(params),
-    });
-    prefetchChannels(qc);
-  },
 };
 
 /**
@@ -182,6 +72,6 @@ const PREFETCHERS: Record<string, (qc: QueryClient) => void> = {
  * lặng lẽ bỏ qua; staleTime mặc định 30s tự chặn việc rê chuột nhiều lần bắn
  * request lặp.
  */
-export function prefetchRoute(qc: QueryClient, href: string) {
+export function prefetchRoute(qc: PrefetchClient, href: string) {
   PREFETCHERS[href]?.(qc);
 }
