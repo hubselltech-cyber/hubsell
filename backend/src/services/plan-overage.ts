@@ -222,6 +222,11 @@ function cycleRowsSql(opts: {
   ownerId?: string;
   /** Chặn đầu trên khi đếm đơn của chu kỳ đang chạy (chỉ test / xem lại). */
   countUntil?: Date;
+  /**
+   * false = chỉ lấy HAI ĐẦU + TRẦN + ĐƠN GIÁ của chu kỳ, KHÔNG đếm đơn (`ordersCounted` = 0): câu khi đó chỉ đọc bảng
+   * chứng từ và bảng gói, không chạm bảng "Order". Dùng cho đường request của trạng thái gói (lát B3, cycleWindowFor).
+   */
+  withCount?: boolean;
 }): Prisma.Sql {
   const floor = opts.floor ?? 0;
   const at = ts(opts.at);
@@ -245,6 +250,25 @@ function cycleRowsSql(opts: {
     opts.countUntil != null
       ? Prisma.sql`LEAST(cy.c_end, ${ts(opts.countUntil)}::timestamp)`
       : Prisma.sql`cy.c_end`;
+
+  // Phần đếm đơn — MỘT định nghĩa cho tạm tính, chốt phiếu và lượt đếm của worker (services/plan-usage.ts).
+  const countedBody =
+    opts.withCount === false
+      ? Prisma.sql`SELECT cy.*, 0::int AS orders_counted FROM picked cy`
+      : Prisma.sql`
+      SELECT cy.*, oc.n::int AS orders_counted
+      FROM picked cy
+      CROSS JOIN LATERAL (
+        SELECT COUNT(*) AS n
+        FROM "Order" o
+        JOIN "Channel" ch ON ch."id" = o."channelId"
+        WHERE ch."userId" = cy.owner_id
+          -- Đơn bán tại quầy (gian OFFLINE) KHÔNG tính (anh Trung chốt 11/11/2026: "Không
+          -- tính") — cùng lý với trần số gian: không đồng bộ, không ăn hạn mức API của sàn.
+          AND ch."channelName" <> 'OFFLINE'
+          AND o."createdAt" >= cy.c_start
+          AND o."createdAt" < ${countUpper}
+      ) oc`;
 
   return Prisma.sql`
     WITH pays AS (
@@ -320,20 +344,7 @@ function cycleRowsSql(opts: {
         AND c_start >= ${firstCycleStart}::timestamp
         AND ${cycleFilter}
     ),
-    counted AS (
-      SELECT cy.*, oc.n::int AS orders_counted
-      FROM picked cy
-      CROSS JOIN LATERAL (
-        SELECT COUNT(*) AS n
-        FROM "Order" o
-        JOIN "Channel" ch ON ch."id" = o."channelId"
-        WHERE ch."userId" = cy.owner_id
-          -- Đơn bán tại quầy (gian OFFLINE) KHÔNG tính (anh Trung chốt 11/11/2026: "Không
-          -- tính") — cùng lý với trần số gian: không đồng bộ, không ăn hạn mức API của sàn.
-          AND ch."channelName" <> 'OFFLINE'
-          AND o."createdAt" >= cy.c_start
-          AND o."createdAt" < ${countUpper}
-      ) oc
+    counted AS (${countedBody}
     )
     SELECT
       owner_id AS "ownerId",
@@ -367,6 +378,42 @@ export async function cycleOverageFor(
       ORDER BY "cycleStart" DESC LIMIT 1`
   );
   return rows[0] ?? null;
+}
+
+/**
+ * CHU KỲ ĐANG CHẠY của một chủ shop, KHÔNG đếm đơn (lát B3 — đường request của trạng thái gói): hai đầu chu kỳ, trần,
+ * đơn giá lấy từ ĐÚNG câu của cycleOverageFor nhưng bỏ phần đọc bảng "Order" (`ordersCounted` / `overOrders` /
+ * `amount` trả 0). Số đơn do worker đếm rồi ghi lên dòng thuê bao; ghép lại bằng cycleOverageWith.
+ * null = lúc đó không nằm trong kỳ đã trả tiền nào thuộc diện tính phí vượt.
+ */
+export async function cycleWindowFor(ownerId: string, opts: { at?: Date } = {}): Promise<CycleOverageRow | null> {
+  const floor = await overageFloorPrice();
+  const rows = await prisma.$queryRaw<CycleOverageRow[]>(
+    Prisma.sql`${cycleWindowSql(ownerId, opts.at ?? new Date(), floor)}
+      ORDER BY "cycleStart" DESC LIMIT 1`
+  );
+  return rows[0] ?? null;
+}
+
+/** Câu của cycleWindowFor — tách ra để test khóa "không chạm bảng Order". */
+export function cycleWindowSql(ownerId: string, at: Date, floor: number | null): Prisma.Sql {
+  return cycleRowsSql({ mode: "current", at, floor, ownerId, withCount: false });
+}
+
+/**
+ * Tiền vượt của `over` đơn với đơn giá `unitPrice` (tối đa 2 chữ số thập phân), làm tròn tới đồng như
+ * `ROUND(over * unit_price)` kiểu numeric của câu SQL: tính bằng số nguyên (xu) để không dính sai số dấu phẩy động.
+ */
+export function overageAmount(over: number, unitPrice: number): number {
+  if (!(over > 0) || !(unitPrice > 0)) return 0;
+  const cents = over * Math.round(unitPrice * 100);
+  return Math.floor((cents + 50) / 100);
+}
+
+/** Ghép chu kỳ (cycleWindowFor) với số đơn đã đếm sẵn → cùng hình với kết quả của cycleOverageFor. */
+export function cycleOverageWith(window: CycleOverageRow, ordersCounted: number): CycleOverageRow {
+  const overOrders = Math.max(ordersCounted - window.orderCap, 0);
+  return { ...window, ordersCounted, overOrders, amount: overageAmount(overOrders, window.unitPrice) };
 }
 
 export type ClosedCycleCharge = CycleOverageRow & { id: string; dueAt: Date };

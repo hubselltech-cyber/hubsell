@@ -22,7 +22,7 @@
 //      "Đăng ký mua" lùi xuống làm đường phụ cho khách cần người hỗ trợ.
 // ============================================================
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -41,6 +41,7 @@ import { GatewayCheckoutDialog } from "@/components/settings/gateway-checkout-di
 import { CYCLES, PlanPricingMatrix, priceOf } from "@/components/settings/plan-pricing-matrix";
 import { overageNotice } from "@/components/settings/order-volume-picker";
 import { quotaPeriodText } from "@/lib/overage";
+import { USAGE_REFRESH_RECHECK_MS, usageCountedNote } from "@/lib/usage-counted";
 import { OveragePanel } from "@/components/settings/overage-panel";
 import { SettingsShell } from "@/components/settings/settings-shell";
 import { Button } from "@/components/ui/button";
@@ -64,6 +65,7 @@ import {
   getStoredUser,
   renewPackageWithWallet,
   requestPlanUpgrade,
+  requestPlanUsageRefresh,
   updateMyBillingProfile,
   type BillingCycle,
   type GatewayCheckout,
@@ -93,11 +95,14 @@ function UsageBar({
   used,
   limit,
   unit,
+  note,
 }: {
   label: string;
   used: number;
   limit: number | null;
   unit: string;
+  /** Dòng nhỏ dưới thanh (vd "Số đơn cập nhật lúc 14:05."). */
+  note?: string | null;
 }) {
   const ratio = limit && limit > 0 ? used / limit : null;
   return (
@@ -140,6 +145,7 @@ function UsageBar({
           />
         </div>
       )}
+      {note && <p className={TEXT_SUB}>{note}</p>}
     </div>
   );
 }
@@ -502,6 +508,25 @@ export default function SettingsPlanPage() {
     qc.invalidateQueries({ queryKey: qk.mySubscription() });
   };
 
+  // Máy chủ đếm số đơn theo lịch (có giờ đếm hoặc đang chờ đếm): khách mở trang này là xin đếm lại MỘT lần. Máy chủ
+  // tự bỏ qua nếu vừa đếm xong; được nhận thì tải lại sau khi worker kịp đếm. Máy chủ đếm ngay từng lượt thì không gọi.
+  const usageScheduled = data ? Boolean(data.orders.countedAt) || data.orders.pending === true : false;
+  const usageAsked = useRef(false);
+  useEffect(() => {
+    if (!usageScheduled || usageAsked.current) return;
+    usageAsked.current = true;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    requestPlanUsageRefresh()
+      .then((r) => {
+        if (!r.requested) return;
+        for (const ms of USAGE_REFRESH_RECHECK_MS) {
+          timers.push(setTimeout(() => qc.invalidateQueries({ queryKey: qk.mySubscription() }), ms));
+        }
+      })
+      .catch(() => {});
+    return () => timers.forEach(clearTimeout);
+  }, [usageScheduled, qc]);
+
   const requestMutation = useMutation({
     mutationFn: (p: { planId: string; cycle?: BillingCycle; contactPhone: string }) =>
       requestPlanUpgrade(p),
@@ -689,6 +714,7 @@ export default function SettingsPlanPage() {
                 used={data.orders.used}
                 limit={data.orders.limit}
                 unit="đơn"
+                note={usageCountedNote(data.orders)}
               />
               <UsageBar
                 label="Gian hàng trên sàn đang hoạt động"

@@ -8332,6 +8332,13 @@ export interface MySubscriptionResponse {
     state: OrderQuotaState;
     /** Hết ân hạn (khóa) sau mốc này — null khi chưa chạm 100%. */
     graceDeadline: string | null;
+    /**
+     * `used` được đếm lúc nào (30/12/2026 — máy chủ có thể đếm theo lịch thay vì đếm ngay). null / vắng = số vừa đếm
+     * ngay lúc trả lời (hoặc backend bản cũ) → không cần ghi giờ.
+     */
+    countedAt?: string | null;
+    /** true = kỳ vừa bắt đầu, số đơn của kỳ này chưa đếm xong: `used` tạm là 0, vài chục giây nữa có số. */
+    pending?: boolean;
   };
   /** graceDays: số ngày ân hạn của kỳ đang chạy (2; kỳ kết thúc trước 01/01/2027 còn 7). */
   expiry: { expired: boolean; lockDeadline: string | null; locked: boolean; graceDays?: number };
@@ -8415,6 +8422,14 @@ export interface MyBillingProfile {
 
 export function fetchMySubscription() {
   return apiFetch<MySubscriptionResponse>("/api/subscription/me");
+}
+
+/**
+ * Xin máy chủ đếm lại số đơn của kỳ (khách mở trang Gói dịch vụ). Máy chủ chỉ ghi nhận rồi đếm ở nền; `requested` =
+ * false khi vừa đếm xong chưa lâu, hoặc máy chủ đang đếm ngay trong từng lượt trả lời (không cần xin).
+ */
+export function requestPlanUsageRefresh() {
+  return apiFetch<{ requested: boolean }>("/api/subscription/usage/refresh", { method: "POST" });
 }
 
 // Lịch sử thanh toán CỐ TÌNH không phơi phía khách (anh Trung bỏ 22/08 khuya:

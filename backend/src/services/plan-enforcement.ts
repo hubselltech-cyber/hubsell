@@ -29,10 +29,23 @@
 // nên backfill đơn cũ không làm phồng tháng hiện tại → đếm bằng query trên
 // index (channelId, createdAt) + cache TTL trong RAM, không counter tăng dần
 // (counter sẽ sai âm thầm với 6 cửa ghi đơn + cascade xóa gian).
+//
+// ★ 30/12/2026 (lát B3, services/plan-usage.ts): AI đếm thì theo công tắc PLAN_USAGE_MODE. Đường cũ = lượt tính này
+// tự đếm (như mô tả trên). Đường mới = worker đếm lại theo vé từng chủ shop rồi ghi lên dòng thuê bao, lượt tính này
+// chỉ đọc số đã ghi và KHÔNG chạm bảng "Order". Vẫn là đếm lại từ đầu mỗi lần, không phải counter tăng dần.
 // ============================================================
 
 import type { NextFunction, Response } from "express";
 import { ChannelName, type Prisma } from "@prisma/client";
+import {
+  countOrdersSince,
+  cycleUsagePeriod,
+  monthUsagePeriod,
+  planUsageMode,
+  requestUsageRecount,
+  shadowMeter,
+  storedUsageFor,
+} from "./plan-usage";
 import { prisma } from "../lib/prisma";
 import { notify } from "./notifications";
 import { mailHq } from "./hq-mail";
@@ -43,6 +56,8 @@ import {
   OVERAGE_GRACE_HOURS,
   cycleLabel,
   cycleOverageFor,
+  cycleOverageWith,
+  cycleWindowFor,
   overageFloorPrice,
   overageNoticeText,
   overageUnitPrice,
@@ -194,6 +209,13 @@ export interface OwnerPlanState {
     state: OrderQuotaState;
     /** Hết ân hạn (khóa) sau mốc này — null khi chưa chạm 100% / không giới hạn. */
     graceDeadline: Date | null;
+    /**
+     * `used` được đếm lúc nào. null = vừa đếm ngay trong lượt tính này (đường cũ), hoặc đường mới mà worker chưa đếm
+     * kỳ này (xem `pending`). Trang Gói dịch vụ in "cập nhật lúc …" từ mốc này.
+     */
+    countedAt: Date | null;
+    /** true = đường mới và worker CHƯA đếm kỳ đang chạy (vừa sang kỳ / vừa mua gói): `used` tạm là 0, sẽ có sau ít giây. */
+    pending: boolean;
   };
   expiry: {
     expired: boolean;
@@ -234,6 +256,9 @@ export function invalidatePlanState(ownerId: string): void {
   // Lượt đang tính dở đã đọc dữ liệu TRƯỚC thay đổi này → request kế tiếp không được dùng
   // chung nó, và nó cũng không được ghi kết quả cũ vào cache (xem getOwnerPlanState).
   inflight.delete(ownerId);
+  // Đường mới (lát B3): việc vừa xảy ra có thể đổi kỳ đếm / trần → xin worker đếm lại ngay thay vì chờ tới hạn.
+  // Đường cũ thì hàm này không làm gì. Lỗi không được làm hỏng việc đang gọi (thanh toán, thêm gian…).
+  void requestUsageRecount(ownerId).catch(() => {});
 }
 
 // ---- Lịch VIỆT NAM (UTC+7, không DST): Render chạy múi giờ UTC nên mọi phép
@@ -350,8 +375,11 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   const now = new Date();
   const monthStart = vnMonthStart(now);
   const monthKey = monthKeyOf(now);
+  // AI ĐẾM ĐƠN (lát B3): đường cũ + chạy bóng → lượt này tự đếm; đường mới → chỉ đọc số worker đã ghi trên dòng thuê bao.
+  const usageMode = planUsageMode();
+  const storedMode = usageMode === "stored";
 
-  const [sub, channels, staff, ordersThisMonth, openChargeRows] = await Promise.all([
+  const [sub, channels, staff, countedInParallel, openChargeRows] = await Promise.all([
     prisma.subscription.findUnique({
       where: { userId: ownerId },
       include: {
@@ -376,13 +404,8 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
     prisma.user.count({ where: { ownerId } }),
     // Đơn tính vào trần = đơn của gian TRÊN SÀN. Đơn bán tại quầy (gian OFFLINE) không tính
     // (anh Trung chốt 11/11/2026 khi làm phí vượt) — một định nghĩa cho thanh mức dùng,
-    // luật khóa mềm và câu SQL phí vượt (services/plan-overage.ts).
-    prisma.order.count({
-      where: {
-        channel: { userId: ownerId, channelName: { not: ChannelName.OFFLINE } },
-        createdAt: { gte: monthStart },
-      },
-    }),
+    // luật khóa mềm và câu SQL phí vượt (countOrdersSince ở services/plan-usage.ts). Đường mới không đếm ở đây.
+    storedMode ? Promise.resolve(null) : countOrdersSince(ownerId, monthStart),
     // Nợ phí vượt đi theo CHỦ SHOP, không theo gói: hạ gói / hết hạn vẫn còn.
     prisma.planOverageCharge.findMany({
       where: { ownerId, status: "OPEN" },
@@ -400,7 +423,11 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
     }),
   ]);
 
-  const usage = { channels, staff, ordersThisMonth };
+  // Đường mới nhưng thuê bao này CHƯA TỪNG được worker đếm (vừa đăng ký, hoặc công tắc vừa bật mà worker chưa tới
+  // lượt): tự đếm như đường cũ cho tới lượt đếm đầu tiên. Không coi "chưa có số" là "0 đơn" — làm vậy sẽ mở khóa và
+  // phát lại chuông cho shop đang vượt trần. Worker ngừng hẳn thì thuê bao mới cũng chỉ lùi về đúng hành vi cũ.
+  const counting = !storedMode || (sub !== null && sub.usageCountedAt === null);
+  let ordersThisMonth = countedInParallel ?? (counting ? await countOrdersSince(ownerId, monthStart) : 0);
   const openCharges: OpenOverageCharge[] = openChargeRows.map((c) => ({
     id: c.id,
     month: c.month,
@@ -421,7 +448,8 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
       plan: null,
       committedOrders: null,
       subscription: null,
-      usage,
+      // Không có dòng thuê bao thì đường mới không có chỗ ghi số → 0 (không trần nào dựa vào số này).
+      usage: { channels, staff, ordersThisMonth },
       orders: {
         limit: null,
         planCap: null,
@@ -431,6 +459,8 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
         ratio: null,
         state: "ok",
         graceDeadline: null,
+        countedAt: null,
+        pending: false,
       },
       expiry: { expired: false, lockDeadline: null, locked: false, graceDays: EXPIRED_GRACE_DAYS },
       overage: {
@@ -493,10 +523,26 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   // thử / thuê bao HQ đổi tay không có kỳ trả tiền nào đang phủ → est = null → giữ luật
   // khóa mềm cũ (tháng dương lịch) bên dưới. ----
   const overageEligible = !sub.isTrial;
-  const [est, floor] = await Promise.all([
-    overageEligible ? cycleOverageFor(ownerId, { at: now }).catch(() => null) : Promise.resolve(null),
+  // Đường mới: chỉ lấy hai đầu + trần + đơn giá của chu kỳ (cycleWindowFor không chạm bảng "Order").
+  const [cycleRow, floor] = await Promise.all([
+    overageEligible
+      ? (counting ? cycleOverageFor(ownerId, { at: now }) : cycleWindowFor(ownerId, { at: now })).catch(() => null)
+      : Promise.resolve(null),
     overageFloorPrice().catch(() => null),
   ]);
+  // Số worker đã ghi cho ĐÚNG kỳ đang chạy (null = chưa đếm kỳ này). Kỳ = chu kỳ gói nếu có, không thì tháng dương lịch.
+  const usagePeriod = cycleRow ? cycleUsagePeriod(cycleRow) : monthUsagePeriod(now);
+  const storedUsage = storedUsageFor(sub, usagePeriod.key);
+  // Đường mới, worker đã từng đếm nhưng CHƯA đếm kỳ đang chạy: kỳ vừa bắt đầu (sang tháng, sang chu kỳ, vừa mua gói),
+  // số thật đang gần 0. Trả 0 kèm cờ pending, và KHÔNG đụng mốc chuông / đồng hồ ân hạn cho tới khi có số (bên dưới).
+  const usagePending = !counting && storedUsage === null;
+  let est = cycleRow;
+  if (!counting) {
+    const n = storedUsage?.orders ?? 0;
+    ordersThisMonth = n;
+    if (cycleRow) est = cycleOverageWith(cycleRow, n);
+  }
+  const usage = { channels, staff, ordersThisMonth };
   const billable = est !== null;
   const planUnitPrice = overageUnitPrice(sub.plan, floor);
   const unitPrice = est?.unitPrice ?? planUnitPrice;
@@ -519,6 +565,8 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   // ---- Trần đơn: reset lười khi sang chu kỳ / tháng mới, ghi mốc ân hạn khi chạm 100%. ----
   const limit = billable ? est!.orderCap : perOrder ? committedOrders : sub.plan.maxOrdersPerMonth;
   const usedOrders = billable ? est!.ordersCounted : ordersThisMonth;
+  // Chạy bóng: khách nhận số vừa đếm; ghi lại số worker đã lưu lệch bao nhiêu, cũ bao lâu, có làm khác mốc không.
+  if (usageMode === "shadow") shadowMeter.note({ live: usedOrders, stored: storedUsage, limit: limit ?? null, now });
   // Khóa của "kỳ đếm" đang chạy: chu kỳ gói (đã trả tiền) hoặc tháng dương lịch (còn lại) —
   // cột quotaMonth giữ chuỗi này để mốc chuông 80/100 % báo lại ở mỗi chu kỳ mới.
   const quotaKey = billable ? `c:${est!.cycleStart.toISOString().slice(0, 16)}` : monthKey;
@@ -566,7 +614,7 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   // GIÀNH QUYỀN PHÁT trước khi phát (07/12/2026): ghi mốc mới lên dòng thuê bao bằng
   // so-rồi-đổi; chỉ bên ghi được mới phát chuông (và thư báo sale). Trước đây phát xong mới
   // ghi mốc nên 20 request cùng tính là 20 chuông + 20 thư HQ.
-  const wantQuotaChime = targetLevel > notifiedLevel && !!limit;
+  const wantQuotaChime = !usagePending && targetLevel > notifiedLevel && !!limit;
   const quotaClaimed =
     wantQuotaChime &&
     (await casSubscription(
@@ -689,7 +737,7 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
     sub.quotaMonth !== quotaKey ||
     (sub.overQuotaSince?.getTime() ?? null) !== (overSince?.getTime() ?? null) ||
     sub.quotaNotifiedLevel !== nextNotifiedLevel;
-  if (dirty && !wantQuotaChime) {
+  if (dirty && !wantQuotaChime && !usagePending) {
     // casSubscription nuốt lỗi: theo dõi trần là tiện ích — không được làm vỡ request đang gọi
     await casSubscription(
       sub.id,
@@ -722,6 +770,8 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
       ratio,
       state: orderState,
       graceDeadline,
+      countedAt: counting ? null : (storedUsage?.countedAt ?? null),
+      pending: usagePending,
     },
     expiry: { expired, lockDeadline: expiryLockDeadline, locked: expiryLocked, graceDays: expiryGraceDays },
     overage: {

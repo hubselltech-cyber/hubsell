@@ -49,6 +49,7 @@ import { startPackVideoJanitorWorker } from "./pack-video-janitor";
 import { startPackingRematchWorker } from "./packing-rematch";
 import { startPlanHibernateWorker } from "./plan-hibernate";
 import { startPlanOverageCloseWorker } from "./plan-overage-close";
+import { startPlanUsageWorker } from "./plan-usage";
 import { startRecurringExpenseWorker } from "./recurring-expense";
 import { startLineIdBackfillWorker } from "./order-line-id-backfill";
 import { startProductBarcodeBackfillWorker } from "./product-barcode-backfill";
@@ -101,6 +102,8 @@ export function startAllWorkers(): void {
   startPlanHibernateWorker();
   // Chốt phí vượt trần đơn tháng trước từ 06:00 mùng 2 (11/11/2026, một câu INSERT … SELECT).
   startPlanOverageCloseWorker();
+  // Số đơn của kỳ cho trạng thái gói: đếm theo vé từng chủ shop (lát B3). Tự đứng yên khi công tắc PLAN_USAGE_MODE trống.
+  startPlanUsageWorker();
   // Chi phí định kỳ (26/11/2026): mỗi giờ ghi các khoản chi tới hạn của mọi luật còn chạy —
   // mỗi lô một câu INSERT … SELECT theo mốc, ngừng mấy ngày thì tự ghi bù; tắt RECURRING_EXPENSE_OFF=1.
   startRecurringExpenseWorker();

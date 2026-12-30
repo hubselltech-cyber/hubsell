@@ -12,6 +12,7 @@ import { prisma } from "../lib/prisma";
 import { requireAdmin, type AuthRequest } from "../middleware/auth";
 import { isMailerConfigured, sendMail } from "../lib/mailer";
 import { getOwnerPlanState } from "../services/plan-enforcement";
+import { USAGE_MIN_INTERVAL_MS, requestUsageRecount } from "../services/plan-usage";
 import { TAX_CODE_RE } from "../integrations/invoice/misa-einvoice";
 import { CYCLE_LABEL, planPriceFor } from "../services/subscription-service";
 import { isPerOrderPlan } from "../services/per-order-plan";
@@ -375,6 +376,19 @@ router.get("/me", async (req: AuthRequest, res, next) => {
 //   POST /api/subscription/open-hubsell  — tài khoản chỉ quay video mở Hubsell (chỉ chủ shop)
 //   POST /api/subscription/to-packing    — tài khoản Hubsell chưa nối gian chuyển sang chỉ quay video (chỉ chủ shop)
 // ============================================================
+
+// ============================================================
+// POST /api/subscription/usage/refresh — khách mở trang Gói dịch vụ: xin worker đếm lại số đơn của kỳ (lát B3,
+// services/plan-usage.ts). Chỉ kéo HẠN ĐẾM của dòng thuê bao về bây giờ; không đếm trong request. Có khoảng nghỉ
+// (mức tối thiểu giữa hai lượt đếm) nên mở đi mở lại trang không thành đếm dồn. Công tắc ở đường cũ thì trả false.
+// ============================================================
+router.post("/usage/refresh", async (req: AuthRequest, res, next) => {
+  try {
+    res.json({ requested: await requestUsageRecount(req.ownerId!, { minGapMs: USAGE_MIN_INTERVAL_MS }) });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get("/conversion", async (req: AuthRequest, res, next) => {
   try {

@@ -140,6 +140,16 @@ export const SWITCH_SPECS: Record<RuntimeSwitchKey, SwitchSpec> = {
       { value: "off", label: "Tắt" },
     ],
   },
+  PLAN_USAGE_MODE: {
+    label: "Số đơn của gói: ai đếm",
+    help: "Số đơn đã dùng trong kỳ (thanh mức ở trang Gói dịch vụ, chuông 80 % / vượt trần). Đường cũ: mỗi lần khách mở app máy chủ tự đếm lại trên bảng đơn. Đường mới: worker đếm theo lịch từng shop rồi ghi lại, khách mở app chỉ đọc số đã ghi nên không chờ theo khi database bận; số có thể cũ từ 15 phút tới 24 giờ tùy shop còn cách mốc bao xa, trang Gói dịch vụ ghi giờ cập nhật. Chạy bóng = khách vẫn nhận số đường cũ, worker đếm song song để so. Phiếu phí vượt cuối chu kỳ luôn đếm thật, không phụ thuộc công tắc này.",
+    kind: "choice",
+    choices: [
+      { value: "", label: "Đường cũ (request tự đếm)" },
+      { value: "shadow", label: "Chạy bóng (so hai số)" },
+      { value: "stored", label: "Đường mới (đọc số worker ghi)" },
+    ],
+  },
   HUBSELL_EXPIRED_KEEPS_PACKING: {
     label: "Hubsell hết hạn thì còn dùng Packing",
     help: "Mặc định bật: tài khoản Hubsell hết hạn vẫn quay và xem video bằng số giờ còn lại; giao diện và màn khóa tính năng nâng cao không đổi. Tắt là về luật cũ: hết hạn thì khóa cả quay video.",

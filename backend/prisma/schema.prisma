@@ -3897,6 +3897,14 @@ model Subscription {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
+  /// SỐ ĐƠN CỦA KỲ ĐẾM, do worker đếm lại rồi ghi (lát B3, services/plan-usage.ts — 30/12/2026). Request của khách
+  /// chỉ đọc bốn cột này, không đếm trên bảng Order. Không phải bộ đếm cộng dồn: mỗi lần ghi là một lượt đếm lại từ đầu.
+  /// `usageKey` = kỳ mà số này thuộc về (cùng chuỗi với quotaMonth: "c:<đầu chu kỳ>" hoặc "yyyy-MM"); khác kỳ hiện
+  /// tại thì số coi như chưa có. `usageNextCountAt` = hạn đếm lại (NULL = đếm ngay), worker nhặt theo cột này.
+  usageOrders        Int?
+  usageKey           String?
+  usageCountedAt     DateTime?
+  usageNextCountAt   DateTime?
   user      User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan      ServicePlan            @relation(fields: [planId], references: [id])
   payments  PackagePayment[]
@@ -3906,6 +3914,7 @@ model Subscription {
   @@map("subscriptions")
 }
 
+  @@index([usageNextCountAt])
 /// VÉ CHỐNG TRÙNG thư nhắc hạn gói (workers/subscription-reminder.ts, 19/09/2026).
 /// Mỗi (thuê bao, mốc nhắc, kỳ hạn) chỉ có MỘT dòng — worker chèn cả lô bằng
 /// createMany skipDuplicates kèm batchId của lượt mình rồi đọc lại theo batchId:
