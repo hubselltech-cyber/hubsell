@@ -3911,10 +3911,10 @@ model Subscription {
   reminders SubscriptionReminder[]
 
   @@index([currentPeriodEnd])
+  @@index([usageNextCountAt])
   @@map("subscriptions")
 }
 
-  @@index([usageNextCountAt])
 /// VÉ CHỐNG TRÙNG thư nhắc hạn gói (workers/subscription-reminder.ts, 19/09/2026).
 /// Mỗi (thuê bao, mốc nhắc, kỳ hạn) chỉ có MỘT dòng — worker chèn cả lô bằng
 /// createMany skipDuplicates kèm batchId của lượt mình rồi đọc lại theo batchId:

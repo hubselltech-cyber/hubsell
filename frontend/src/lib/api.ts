@@ -8424,6 +8424,11 @@ export function fetchMySubscription() {
   return apiFetch<MySubscriptionResponse>("/api/subscription/me");
 }
 
+/** Như fetchMySubscription nhưng xin máy chủ bỏ bộ đệm 60 giây của nó — trang Gói dịch vụ dùng sau khi xin đếm lại số đơn. */
+export function fetchMySubscriptionFresh() {
+  return apiFetch<MySubscriptionResponse>("/api/subscription/me?fresh=1");
+}
+
 /**
  * Xin máy chủ đếm lại số đơn của kỳ (khách mở trang Gói dịch vụ). Máy chủ chỉ ghi nhận rồi đếm ở nền; `requested` =
  * false khi vừa đếm xong chưa lâu, hoặc máy chủ đang đếm ngay trong từng lượt trả lời (không cần xin).

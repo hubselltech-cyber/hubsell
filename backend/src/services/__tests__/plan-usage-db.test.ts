@@ -19,6 +19,7 @@ import { getOwnerPlanState, invalidatePlanState } from "../plan-enforcement";
 import { cycleOverageFor } from "../plan-overage";
 import {
   USAGE_LEASE_MS,
+  USAGE_STALE_MS,
   claimDueUsage,
   cycleUsageKey,
   recountUsage,
@@ -186,7 +187,7 @@ describe("đường mới — request chỉ đọc số worker đã ghi", () => 
   });
 
   it("worker đã từng đếm nhưng chưa đếm kỳ đang chạy: pending, số tạm là 0, và lượt tính KHÔNG đếm trên bảng Order", async () => {
-    const stale = { usageOrders: 999, usageKey: "c:2001-01-01T00:00", usageCountedAt: new Date(NOW - 40 * DAY) };
+    const stale = { usageOrders: 999, usageKey: "c:2001-01-01T00:00", usageCountedAt: new Date(NOW - 60 * MIN) };
     await prisma.subscription.update({ where: { id: ids.subTrial }, data: stale });
     await prisma.subscription.update({ where: { id: ids.subPaid }, data: stale });
     const orderCount = vi.spyOn(prisma.order, "count");
@@ -204,6 +205,18 @@ describe("đường mới — request chỉ đọc số worker đã ghi", () => 
     for (const t of sqlTexts) expect(t).not.toContain('"Order"');
   });
 
+  it("số lưu QUÁ CŨ (worker ngừng, hoặc công tắc từng tắt lâu rồi bật lại): không tin, tự đếm như đường cũ", async () => {
+    // Cùng kỳ, nhưng đếm từ hơn 25 giờ trước và THẤP hơn số thật (3 so với 8 đơn): đọc nó là tụt mốc 80 %.
+    const month = (await recountUsage(await targetOf(ids.subTrial), new Date())).key;
+    const old = { usageOrders: 3, usageKey: month, usageCountedAt: new Date(Date.now() - USAGE_STALE_MS - 60_000) };
+    await prisma.subscription.update({ where: { id: ids.subTrial }, data: old });
+    expect((await stateIn("stored", ids.trial)).orders).toMatchObject({ used: 8, state: "warn", pending: false, countedAt: null });
+    // Còn trong hạn thì đọc số lưu (kể cả khi nó thấp hơn số thật: đó là độ trễ đã chấp nhận).
+    await prisma.subscription.update({ where: { id: ids.subTrial }, data: { ...old, usageCountedAt: new Date(Date.now() - 60 * MIN) } });
+    expect((await stateIn("stored", ids.trial)).orders).toMatchObject({ used: 3, state: "ok", pending: false });
+    await prisma.subscription.update({ where: { id: ids.subTrial }, data: { quotaMonth: null, overQuotaSince: null, quotaNotifiedLevel: 0 } });
+  });
+
   it("đếm lại ghi đúng số, đúng kỳ, hạn đếm kế; không chạm updatedAt", async () => {
     const before = await usageRow(ids.subTrial);
     const now = new Date();
@@ -219,12 +232,16 @@ describe("đường mới — request chỉ đọc số worker đã ghi", () => 
     expect(r.nextCountAt.getTime() - now.getTime()).toBeLessThan(DAY);
     expect(row.updatedAt.getTime()).toBe(before.updatedAt.getTime());
 
+    // Lượt đếm ĐẦU của chu kỳ: hẹn mức tối thiểu (15 phút) để lượt sau thấy được tốc độ.
+    await prisma.subscription.update({ where: { id: ids.subPaid }, data: { usageOrders: null, usageKey: null } });
+    const first = await recountUsage(await targetOf(ids.subPaid), now);
+    expect(Math.round((first.nextCountAt.getTime() - now.getTime()) / MIN)).toBe(15);
     const p = await recountUsage(await targetOf(ids.subPaid), now);
     const exact = await cycleOverageFor(ids.paid, { at: now });
     expect(p.orders).toBe(13);
     expect(p.orders).toBe(exact!.ordersCounted);
     expect(p.key).toBe(cycleUsageKey(exact!.cycleStart));
-    // Đã vượt trần của gói tính tiền phần vượt → mỗi giờ một lượt.
+    // Đã có lượt trước cùng kỳ + đã vượt trần của gói tính tiền phần vượt → mỗi giờ một lượt.
     expect(Math.round((p.nextCountAt.getTime() - now.getTime()) / MIN)).toBe(60);
   });
 
@@ -243,6 +260,8 @@ describe("đường mới — request chỉ đọc số worker đã ghi", () => 
         subscription: s.subscription && { ...s.subscription, daysLeft: null },
       });
       expect(strip(stored)).toEqual(strip(live));
+      // Ở đường mới trường này là số đơn của KỲ ĐANG ĐẾM (không còn câu đếm riêng theo tháng dương lịch).
+      expect(stored.usage.ordersThisMonth).toBe(stored.orders.used);
     }
     // Tiền vượt ghép từ số lưu = đúng tiền của câu chốt phiếu (làm tròn kiểu numeric).
     const exact = await cycleOverageFor(ids.paid, { at: new Date() });
@@ -270,6 +289,38 @@ describe("đường mới — request chỉ đọc số worker đã ghi", () => 
     await prisma.subscription.update({ where: { id: ids.subTrial }, data: { quotaMonth: null, overQuotaSince: null, quotaNotifiedLevel: 0 } });
   });
 
+  it("khóa mềm của gói dùng thử: vượt 100 %, chạm 120 %, hết 7 ngày ân hạn — đường mới ra đúng như đường cũ", async () => {
+    const sameAsLive = async (expectState: string, expectLocked: boolean) => {
+      await recountUsage(await targetOf(ids.subTrial), new Date());
+      const live = await stateIn("", ids.trial);
+      const stored = await stateIn("stored", ids.trial);
+      expect(live.orders.state).toBe(expectState);
+      expect(live.locked).toBe(expectLocked);
+      expect({ used: stored.orders.used, state: stored.orders.state, ratio: stored.orders.ratio, locked: stored.locked, reason: stored.lockedReason }).toEqual({
+        used: live.orders.used,
+        state: live.orders.state,
+        ratio: live.orders.ratio,
+        locked: live.locked,
+        reason: live.lockedReason,
+      });
+      expect(stored.orders.graceDeadline?.getTime() ?? null).toBe(live.orders.graceDeadline?.getTime() ?? null);
+    };
+    try {
+      await makeOrders("trialShopee", 3, new Date(NOW - 1000), "extra11"); // 11 / 10 đơn
+      await sameAsLive("over", false);
+      // Đồng hồ ân hạn đã chạy 8 ngày → khóa dù mới 110 %.
+      await prisma.subscription.update({ where: { id: ids.subTrial }, data: { overQuotaSince: new Date(Date.now() - 8 * DAY) } });
+      await sameAsLive("locked", true);
+      await prisma.subscription.update({ where: { id: ids.subTrial }, data: { overQuotaSince: new Date() } });
+      await makeOrders("trialShopee", 1, new Date(NOW - 1000), "extra12"); // 12 / 10 đơn = 120 %
+      await sameAsLive("locked", true);
+    } finally {
+      await prisma.order.deleteMany({ where: { channelId: channels.trialShopee, orderCode: { contains: "-extra1" } } });
+      await prisma.subscription.update({ where: { id: ids.subTrial }, data: { quotaMonth: null, overQuotaSince: null, quotaNotifiedLevel: 0 } });
+      await prisma.notification.deleteMany({ where: { ownerId: ids.trial } });
+    }
+  });
+
   it("chạy bóng: khách nhận số đường cũ; thước đo ghi lại số lưu lệch bao nhiêu", async () => {
     shadowMeter.drain();
     await recountUsage(await targetOf(ids.subPaid), new Date());
@@ -292,7 +343,8 @@ describe("nhặt vé và xin đếm lại", () => {
     const now = new Date();
     const first = await claimDueUsage(1, now, owners());
     expect(first.map((t) => t.id)).toEqual([ids.subPaid]);
-    expect(first[0]).toMatchObject({ userId: ids.paid, isTrial: false, plan: { maxOrdersPerMonth: 7, minOrdersPerMonth: null } });
+    expect(first[0]).toMatchObject({ userId: ids.paid, isTrial: false, hasActiveChannel: true, plan: { maxOrdersPerMonth: 7, minOrdersPerMonth: null } });
+    expect(first[0].leaseUntil!.getTime()).toBe(now.getTime() + USAGE_LEASE_MS);
     const second = await claimDueUsage(5, now, owners());
     expect(second.map((t) => t.id)).toEqual([ids.subTrial]);
     expect(await claimDueUsage(5, now, owners())).toEqual([]);
@@ -310,8 +362,43 @@ describe("nhặt vé và xin đếm lại", () => {
     expect(await usageRow(ids.subTrial)).toMatchObject({ usageOrders: 8 });
     expect(await usageRow(ids.subPaid)).toMatchObject({ usageOrders: 15 });
     expect(await runPlanUsageTick(new Date(), 5, owners())).toMatchObject({ claimed: 0, counted: 0 });
-    const backlog = await usageBacklog();
-    expect(backlog.due).toBeGreaterThanOrEqual(0);
+    // Hàng vé: cho hai dòng của test quá hạn 50 phút → số tới hạn tăng đúng 2, quá hạn lâu nhất ít nhất 50 phút.
+    const before = await usageBacklog();
+    await prisma.subscription.updateMany({ where: { id: { in: [ids.subTrial, ids.subPaid] } }, data: { usageNextCountAt: new Date(Date.now() - 50 * MIN) } });
+    const after = await usageBacklog();
+    expect(after.due - before.due).toBe(2);
+    expect(after.oldestOverdueMin).toBeGreaterThanOrEqual(50);
+    expect(after.neverCounted).toBe(before.neverCounted);
+  });
+
+  it("có người xin đếm lại TRONG LÚC worker đang đếm (vừa thanh toán): lời xin không bị ghi đè, lượt kế đếm lại ngay", async () => {
+    await prisma.subscription.update({ where: { id: ids.subPaid }, data: { usageNextCountAt: new Date(Date.now() - MIN) } });
+    const now = new Date();
+    const [claimed] = await claimDueUsage(1, now, [ids.paid]);
+    expect(claimed.id).toBe(ids.subPaid);
+    // Giữa lúc nhặt vé và lúc ghi kết quả: thanh toán xong, hạn bị kéo về bây giờ.
+    process.env.PLAN_USAGE_MODE = "stored";
+    expect(await requestUsageRecount(ids.paid, { now })).toBe(true);
+    delete process.env.PLAN_USAGE_MODE;
+    await recountUsage(claimed, new Date());
+    const row = await usageRow(ids.subPaid);
+    expect(row.usageOrders).toBe(15); // số vẫn được ghi
+    expect(row.usageNextCountAt!.getTime()).toBe(now.getTime()); // hạn giữ nguyên lời xin
+    expect((await claimDueUsage(1, new Date(), [ids.paid])).map((t) => t.id)).toEqual([ids.subPaid]);
+    // Không ai xin chen vào thì ghi hạn kế như thường.
+    const [again] = await claimDueUsage(1, new Date(Date.now() + USAGE_LEASE_MS + 1000), [ids.paid]);
+    await recountUsage(again, new Date());
+    expect((await usageRow(ids.subPaid)).usageNextCountAt!.getTime()).toBeGreaterThan(Date.now() + 10 * MIN);
+  });
+
+  it("worker lỗi khi đọc chu kỳ của khách đang trả tiền: NÉM lỗi, không ghi số của nhầm kỳ", async () => {
+    const before = await usageRow(ids.subPaid);
+    vi.spyOn(prisma, "$queryRaw").mockRejectedValueOnce(Object.assign(new Error("Timed out fetching a new connection"), { code: "P2024" }));
+    await expect(recountUsage(await targetOf(ids.subPaid), new Date())).rejects.toThrow("Timed out");
+    const row = await usageRow(ids.subPaid);
+    expect(row.usageKey).toBe(before.usageKey);
+    expect(row.usageOrders).toBe(before.usageOrders);
+    expect(row.usageCountedAt!.getTime()).toBe(before.usageCountedAt!.getTime());
   });
 
   it("invalidatePlanState ở đường mới kéo hạn đếm về ngay; khách xin đếm lại thì có khoảng nghỉ", async () => {
@@ -326,7 +413,7 @@ describe("nhặt vé và xin đếm lại", () => {
 
     // Thanh toán / đổi gói: kéo hạn về ngay, không cần khoảng nghỉ.
     invalidatePlanState(ids.trial);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 200; i++) {
       if ((await usageRow(ids.subTrial)).usageNextCountAt!.getTime() <= Date.now()) break;
       await new Promise((r) => setTimeout(r, 25));
     }

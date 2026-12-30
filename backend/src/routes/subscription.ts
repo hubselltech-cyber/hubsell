@@ -11,8 +11,8 @@ import { BillingCycle, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 import { requireAdmin, type AuthRequest } from "../middleware/auth";
 import { isMailerConfigured, sendMail } from "../lib/mailer";
-import { getOwnerPlanState } from "../services/plan-enforcement";
-import { USAGE_MIN_INTERVAL_MS, requestUsageRecount } from "../services/plan-usage";
+import { getOwnerPlanState, invalidatePlanStateCache } from "../services/plan-enforcement";
+import { USAGE_MIN_INTERVAL_MS, planUsageMode, requestUsageRecount } from "../services/plan-usage";
 import { TAX_CODE_RE } from "../integrations/invoice/misa-einvoice";
 import { CYCLE_LABEL, planPriceFor } from "../services/subscription-service";
 import { isPerOrderPlan } from "../services/per-order-plan";
@@ -213,7 +213,11 @@ router.get("/me", async (req: AuthRequest, res, next) => {
   try {
     // `allowStale`: số vừa hết hạn 60 giây thì trả ngay và tính lại ở nền (services/plan-enforcement.ts, STALE_OK_MS).
     // Sau thanh toán / đổi gói, `invalidatePlanState` đã xóa số cũ nên lượt này vẫn tính mới.
-    const state = await getOwnerPlanState(req.ownerId!, { allowStale: true });
+    // `?fresh=1` (trang Gói dịch vụ gọi sau khi xin đếm lại): bỏ bộ đệm 60 giây để thấy số worker vừa ghi. CHỈ nhận ở
+    // đường mới — ở đó lượt tính không chạm bảng đơn nên rẻ; ở đường cũ tham số này bị bỏ qua (không cho ép đếm lại).
+    const fresh = req.query.fresh === "1" && planUsageMode() === "stored";
+    if (fresh) invalidatePlanStateCache(req.ownerId!);
+    const state = await getOwnerPlanState(req.ownerId!, { allowStale: !fresh });
     const isShopAdmin = req.userRole === "ADMIN";
 
     // Yêu cầu mua đang chờ + số dư Ví + SĐT hồ sơ (điền sẵn ô "để lại SĐT") —

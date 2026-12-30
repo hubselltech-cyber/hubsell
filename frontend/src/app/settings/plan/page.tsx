@@ -66,6 +66,7 @@ import {
   renewPackageWithWallet,
   requestPlanUpgrade,
   requestPlanUsageRefresh,
+  fetchMySubscriptionFresh,
   updateMyBillingProfile,
   type BillingCycle,
   type GatewayCheckout,
@@ -512,20 +513,35 @@ export default function SettingsPlanPage() {
   // tự bỏ qua nếu vừa đếm xong; được nhận thì tải lại sau khi worker kịp đếm. Máy chủ đếm ngay từng lượt thì không gọi.
   const usageScheduled = data ? Boolean(data.orders.countedAt) || data.orders.pending === true : false;
   const usageAsked = useRef(false);
+  const usageGone = useRef(false);
+  const usageTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   useEffect(() => {
     if (!usageScheduled || usageAsked.current) return;
     usageAsked.current = true;
-    const timers: ReturnType<typeof setTimeout>[] = [];
     requestPlanUsageRefresh()
       .then((r) => {
-        if (!r.requested) return;
+        if (!r.requested || usageGone.current) return;
         for (const ms of USAGE_REFRESH_RECHECK_MS) {
-          timers.push(setTimeout(() => qc.invalidateQueries({ queryKey: qk.mySubscription() }), ms));
+          usageTimers.current.push(
+            setTimeout(() => {
+              // Lấy thẳng số mới (máy chủ bỏ bộ đệm của nó) rồi đặt vào bộ đệm chung của web.
+              fetchMySubscriptionFresh()
+                .then((next) => qc.setQueryData(qk.mySubscription(), next))
+                .catch(() => {});
+            }, ms)
+          );
         }
       })
       .catch(() => {});
-    return () => timers.forEach(clearTimeout);
   }, [usageScheduled, qc]);
+  // Rời trang thì hủy các lượt hẹn (kể cả lượt được hẹn sau khi lời xin trả về).
+  useEffect(() => {
+    const timers = usageTimers.current;
+    return () => {
+      usageGone.current = true;
+      timers.forEach(clearTimeout);
+    };
+  }, []);
 
   const requestMutation = useMutation({
     mutationFn: (p: { planId: string; cycle?: BillingCycle; contactPhone: string }) =>

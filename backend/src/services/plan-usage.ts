@@ -27,7 +27,7 @@ import { ChannelName, Prisma } from "@prisma/client";
 
 import { prisma } from "../lib/prisma";
 import { readSwitch } from "../lib/runtime-switches";
-import { cycleOverageFor, cycleWindowFor, vnMonthBounds, vnMonthKey, type CycleOverageRow } from "./plan-overage";
+import { cycleOverageFor, vnMonthBounds, vnMonthKey, type CycleOverageRow } from "./plan-overage";
 
 export type PlanUsageMode = "live" | "shadow" | "stored";
 
@@ -57,6 +57,20 @@ export const USAGE_OVER_INTERVAL_MS = 60 * MIN_MS;
 export const USAGE_SPIKE_FACTOR = 10;
 export const USAGE_SAFETY = 0.5;
 export const USAGE_LEASE_MS = 10 * MIN_MS;
+/**
+ * SỐ LƯU QUÁ CŨ thì request không tin nữa mà tự đếm như đường cũ: lâu hơn nhịp thưa nhất (MAX) cộng một giờ dư cho
+ * hàng vé. Vì sao phải có (lượt rà độc lập 30/12/2026): worker ngừng nhiều giờ, hoặc công tắc từng bật rồi tắt vài
+ * ngày rồi bật lại, thì số lưu thấp hơn số thật rất xa — đọc nó là mở khóa nhầm shop đang vượt trần và đặt lại đồng hồ
+ * ân hạn. Có mốc này thì worker chết chỉ làm hệ thống lùi về đúng hành vi cũ, không sai số.
+ */
+export const USAGE_STALE_MS = USAGE_MAX_INTERVAL_MS + HOUR_MS;
+/** Shop chưa có đơn nào trong kỳ nhưng CÒN gian đang nối: đếm lại mỗi giờ (đơn nạp về sau khi nối gian mang ngày của sàn). */
+export const USAGE_IDLE_ACTIVE_INTERVAL_MS = 60 * MIN_MS;
+
+/** Số lưu còn dùng được cho request không: đã từng đếm và chưa quá USAGE_STALE_MS. */
+export function usageIsFresh(countedAt: Date | null, now: Date): boolean {
+  return countedAt !== null && now.getTime() - countedAt.getTime() <= USAGE_STALE_MS;
+}
 
 /** Các mốc tỷ lệ của trần đơn mà luật gói có phản ứng (chuông 80 %, vượt 100 %, khóa mềm 120 %). */
 const MARK_RATIOS = [0.8, 1, 1.2] as const;
@@ -106,16 +120,6 @@ export function cycleUsagePeriod(cycle: CycleOverageRow): UsagePeriod {
   return { key: cycleUsageKey(cycle.cycleStart), start: cycle.cycleStart, end: cycle.cycleEnd, cycle };
 }
 
-/**
- * KỲ ĐẾM HIỆN TẠI của một thuê bao, KHÔNG đếm đơn: chu kỳ gói nếu `now` nằm trong một kỳ đã trả tiền thuộc diện phí
- * vượt (thuê bao không phải dùng thử), còn lại là tháng dương lịch. Cùng luật chọn với computeOwnerPlanState.
- * Lỗi khi đọc chu kỳ → coi như không có kỳ trả tiền (y như nhánh `.catch(() => null)` ở đó).
- */
-export async function currentUsagePeriod(ownerId: string, isTrial: boolean, now: Date): Promise<UsagePeriod> {
-  const cycle = isTrial ? null : await cycleWindowFor(ownerId, { at: now }).catch(() => null);
-  return cycle ? cycleUsagePeriod(cycle) : monthUsagePeriod(now);
-}
-
 export interface UsageColumns {
   usageOrders: number | null;
   usageKey: string | null;
@@ -135,6 +139,9 @@ export function storedUsageFor(row: UsageColumns, key: string): StoredUsage | nu
 
 /**
  * BAO LÂU NỮA ĐẾM LẠI (hàm thuần). Ý: shop còn xa mốc kế thì không cần đếm dày; càng gần mốc càng dày.
+ *   · Lượt đếm ĐẦU TIÊN của một kỳ (chưa có lượt trước cùng kỳ): MIN — phải có hai điểm mới thấy được tốc độ gần đây
+ *     (vừa nối gian, đơn đang nạp về; vừa sang kỳ mới).
+ *   · Chưa có đơn nào: shop còn gian đang nối thì mỗi giờ, không còn gian nào thì MAX.
  *   · Không có trần, hoặc đã qua mốc cuối: MAX.
  *   · Gói tính tiền phần vượt đã vượt trần: OVER (số tạm tính cần mới hơn).
  *   · Còn lại: thời gian tới mốc kế theo tốc độ nhanh nhất đã thấy (trung bình cả kỳ, hoặc từ lượt đếm trước) nhân
@@ -152,6 +159,8 @@ export function nextCountDelayMs(input: {
   now: Date;
   /** Lượt đếm trước CỦA CÙNG KỲ, nếu có — để thấy tốc độ gần đây. */
   previous?: StoredUsage | null;
+  /** Chủ shop còn gian trên sàn đang nối không (mặc định có). */
+  hasActiveChannel?: boolean;
 }): number {
   const { orders, limit, billable, now } = input;
   const nowMs = now.getTime();
@@ -162,6 +171,8 @@ export function nextCountDelayMs(input: {
     return untilPeriodEnd > 0 ? Math.min(bounded, Math.max(untilPeriodEnd, MIN_MS)) : USAGE_MIN_INTERVAL_MS;
   };
   if (!limit || limit <= 0) return cap(USAGE_MAX_INTERVAL_MS);
+  if (!input.previous) return cap(USAGE_MIN_INTERVAL_MS);
+  if (orders <= 0) return cap(input.hasActiveChannel === false ? USAGE_MAX_INTERVAL_MS : USAGE_IDLE_ACTIVE_INTERVAL_MS);
   if (billable && orders >= limit) return cap(USAGE_OVER_INTERVAL_MS);
 
   const nextMark = MARK_RATIOS.map((r) => Math.ceil(r * limit)).find((m) => m > orders);
@@ -184,6 +195,13 @@ export interface RecountTarget extends UsageColumns {
   userId: string;
   isTrial: boolean;
   plan: { maxOrdersPerMonth: number | null; minOrdersPerMonth: number | null };
+  /** Chủ shop còn gian trên sàn đang nối không (claimDueUsage điền; bỏ trống = coi như có). */
+  hasActiveChannel?: boolean;
+  /**
+   * Hạn thuê mà claimDueUsage vừa đặt cho dòng này. Có thì lúc ghi kết quả, nếu `usageNextCountAt` KHÔNG còn bằng hạn
+   * thuê (ai đó vừa xin đếm lại trong lúc đang đếm — thanh toán, đổi gói) thì giữ nguyên lời xin đó.
+   */
+  leaseUntil?: Date;
 }
 
 export interface RecountResult {
@@ -202,22 +220,12 @@ export interface RecountResult {
  */
 export async function recountUsage(target: RecountTarget, now: Date = new Date()): Promise<RecountResult> {
   const startedAt = Date.now();
-  const window = await currentUsagePeriod(target.userId, target.isTrial, now);
-  let orders: number;
-  let period = window;
-  if (window.cycle) {
-    // Đếm bằng ĐÚNG câu của phiếu phí vượt. Chu kỳ vừa hết giữa hai câu (hiếm) → rơi về tháng dương lịch như đường cũ.
-    const counted = await cycleOverageFor(target.userId, { at: now });
-    if (counted) {
-      period = cycleUsagePeriod(counted);
-      orders = counted.ordersCounted;
-    } else {
-      period = monthUsagePeriod(now);
-      orders = await countOrdersSince(target.userId, period.start);
-    }
-  } else {
-    orders = await countOrdersSince(target.userId, period.start);
-  }
+  // Kỳ đã trả tiền: đếm bằng ĐÚNG câu của phiếu phí vượt (một câu cho cả chu kỳ lẫn số đơn). Lỗi ở đây phải NÉM RA,
+  // không được nuốt rồi rơi về tháng dương lịch: làm vậy là ghi số của nhầm kỳ cho khách đang trả tiền (lượt rà độc
+  // lập 30/12/2026). Dòng lỗi tự tới hạn lại khi hết hạn thuê.
+  const counted = target.isTrial ? null : await cycleOverageFor(target.userId, { at: now });
+  const period = counted ? cycleUsagePeriod(counted) : monthUsagePeriod(now);
+  const orders = counted ? counted.ordersCounted : await countOrdersSince(target.userId, period.start);
 
   const limit = period.cycle ? period.cycle.orderCap : (target.plan.minOrdersPerMonth ?? target.plan.maxOrdersPerMonth);
   const delay = nextCountDelayMs({
@@ -228,14 +236,22 @@ export async function recountUsage(target: RecountTarget, now: Date = new Date()
     periodEnd: period.end,
     now,
     previous: storedUsageFor(target, period.key),
+    hasActiveChannel: target.hasActiveChannel,
   });
-  const nextCountAt = new Date(now.getTime() + delay);
+  // Nhịp thưa nhất được rải ±10 % để các shop không dồn về cùng một giờ mỗi ngày (giờ bật công tắc).
+  const spread = delay >= USAGE_MAX_INTERVAL_MS ? delay * (0.9 + Math.random() * 0.2) : delay;
+  const untilEnd = period.end.getTime() - now.getTime();
+  const nextCountAt = new Date(now.getTime() + (untilEnd > 0 ? Math.min(spread, Math.max(untilEnd, MIN_MS)) : spread));
+  // Có người xin đếm lại TRONG LÚC đang đếm (hạn không còn bằng hạn thuê) → giữ lời xin, lượt kế đếm lại ngay.
+  const nextSql = target.leaseUntil
+    ? Prisma.sql`CASE WHEN "usageNextCountAt" IS DISTINCT FROM ${ts(target.leaseUntil)}::timestamp THEN "usageNextCountAt" ELSE ${ts(nextCountAt)}::timestamp END`
+    : Prisma.sql`${ts(nextCountAt)}::timestamp`;
   await prisma.$executeRaw(Prisma.sql`
     UPDATE "subscriptions"
     SET "usageOrders" = ${orders}::int,
         "usageKey" = ${period.key},
         "usageCountedAt" = ${ts(now)}::timestamp,
-        "usageNextCountAt" = ${ts(nextCountAt)}::timestamp
+        "usageNextCountAt" = ${nextSql}
     WHERE "id" = ${target.id}
   `);
   return { key: period.key, orders, countedAt: now, nextCountAt, elapsedMs: Date.now() - startedAt };
@@ -250,7 +266,7 @@ export async function recountUsage(target: RecountTarget, now: Date = new Date()
 export async function claimDueUsage(limit: number, now: Date = new Date(), ownerIds?: readonly string[]): Promise<RecountTarget[]> {
   const lease = new Date(now.getTime() + USAGE_LEASE_MS);
   const ownerFilter = ownerIds ? Prisma.sql`AND s."userId" IN (${Prisma.join(ownerIds.length ? [...ownerIds] : [""])})` : Prisma.empty;
-  return prisma.$queryRaw<RecountTarget[]>(Prisma.sql`
+  const rows = await prisma.$queryRaw<RecountTarget[]>(Prisma.sql`
     WITH due AS (
       SELECT s."id"
       FROM "subscriptions" s
@@ -265,8 +281,14 @@ export async function claimDueUsage(limit: number, now: Date = new Date(), owner
     FROM due, "service_plans" p
     WHERE s."id" = due."id" AND p."id" = s."planId"
     RETURNING s."id", s."userId", s."isTrial", s."usageOrders", s."usageKey", s."usageCountedAt",
-      json_build_object('maxOrdersPerMonth', p."maxOrdersPerMonth", 'minOrdersPerMonth', p."minOrdersPerMonth") AS "plan"
+      json_build_object('maxOrdersPerMonth', p."maxOrdersPerMonth", 'minOrdersPerMonth', p."minOrdersPerMonth") AS "plan",
+      -- Cùng định nghĩa "gian tính vào trần" với countedChannelWhere ở plan-enforcement: gian trên sàn đang nối.
+      EXISTS (
+        SELECT 1 FROM "Channel" c
+        WHERE c."userId" = s."userId" AND c."status" = 'ACTIVE' AND c."channelName" <> 'OFFLINE'
+      ) AS "hasActiveChannel"
   `);
+  return rows.map((r) => ({ ...r, leaseUntil: lease }));
 }
 
 /**

@@ -45,6 +45,7 @@ import {
   requestUsageRecount,
   shadowMeter,
   storedUsageFor,
+  usageIsFresh,
 } from "./plan-usage";
 import { prisma } from "../lib/prisma";
 import { notify } from "./notifications";
@@ -249,6 +250,12 @@ export interface OwnerPlanState {
   lockedReason: LockedReason;
 }
 
+/** Chỉ bỏ số trong bộ đệm của tiến trình này (không xin đếm lại): lượt tính kế đọc lại dòng thuê bao. */
+export function invalidatePlanStateCache(ownerId: string): void {
+  cache.delete(ownerId);
+  inflight.delete(ownerId);
+}
+
 /** Gọi sau khi tạo/xóa gian, tạo/xóa nhân viên, ghi nhận thanh toán — trạng
  * thái tính lại ngay ở request kế tiếp thay vì chờ hết TTL. */
 export function invalidatePlanState(ownerId: string): void {
@@ -426,7 +433,9 @@ async function computeOwnerPlanState(ownerId: string): Promise<OwnerPlanState> {
   // Đường mới nhưng thuê bao này CHƯA TỪNG được worker đếm (vừa đăng ký, hoặc công tắc vừa bật mà worker chưa tới
   // lượt): tự đếm như đường cũ cho tới lượt đếm đầu tiên. Không coi "chưa có số" là "0 đơn" — làm vậy sẽ mở khóa và
   // phát lại chuông cho shop đang vượt trần. Worker ngừng hẳn thì thuê bao mới cũng chỉ lùi về đúng hành vi cũ.
-  const counting = !storedMode || (sub !== null && sub.usageCountedAt === null);
+  // Số lưu QUÁ CŨ (worker ngừng nhiều giờ, hoặc công tắc từng tắt một thời gian rồi bật lại) cũng vậy: tự đếm, không
+  // tin số cũ — số cũ thấp hơn số thật là mở khóa nhầm và đặt lại đồng hồ ân hạn (usageIsFresh, USAGE_STALE_MS).
+  const counting = !storedMode || (sub !== null && !usageIsFresh(sub.usageCountedAt, now));
   let ordersThisMonth = countedInParallel ?? (counting ? await countOrdersSince(ownerId, monthStart) : 0);
   const openCharges: OpenOverageCharge[] = openChargeRows.map((c) => ({
     id: c.id,
