@@ -117,6 +117,13 @@ export const HEALTH_THRESHOLDS = {
   watermarkLagWarnMin: 90,
   watermarkLagCritMin: 360,
   /**
+   * Số đơn của gói do worker đếm (lát B3, services/plan-usage.ts): thuê bao tới hạn đếm mà quá chừng này phút chưa
+   * được đếm → vàng / đỏ. MẶC ĐỊNH TỰ CHỌN: worker nhặt 5 thuê bao mỗi 15 giây, hàng vài trăm dòng hết trong khoảng
+   * 30 phút → 45' là đã chậm bất thường; 180' = worker đếm coi như ngừng (quá 25 giờ thì request tự đếm lại như cũ).
+   */
+  planUsageOverdueWarnMin: 45,
+  planUsageOverdueCritMin: 180,
+  /**
    * Nạp lịch sử theo mốc (lát 3.10): gian CÒN việc nạp mà mốc không lùi quá chừng này giờ = đứng
    * mốc. Anh Trung chốt 2 giờ (21/12/2026). Một lượt bình thường khoảng 1 phút và quay lại sau 30
    * giây; lượt lỗi thử lại sau 10 phút — 2 giờ là đã hơn chục lượt liền không tiến.

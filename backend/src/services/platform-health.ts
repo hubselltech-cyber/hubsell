@@ -24,6 +24,7 @@ import { DEAD_QUEUES, QUEUES } from "../lib/queue-config";
 import { collectInvoiceHealth, invoiceSignal, type InvoiceHealth } from "./invoice-health";
 import { collectStockCounterHealth, stockCounterSignal, type StockCounterHealth } from "./stock-committed";
 import { collectPackStorageHealth, packStorageSignal, type PackStorageHealth } from "./pack-video/storage-health";
+import { planUsageMode, usageBacklog } from "./plan-usage";
 import { DELIVERY_FAIL_FEATURE } from "../integrations/shopee/delivery-fail";
 import { ADS_CADENCE } from "../config/ads-cadence";
 import {
@@ -217,6 +218,16 @@ export interface WorkerLayer {
   history?: HistoryHealth | null;
   /** Bộ đếm "đang giữ" của kho (26/11/2026). null = không đọc được; vắng mặt ở ảnh chụp trước ngày này. */
   stockCounter?: StockCounterHealth | null;
+  /** Số đơn của gói do worker đếm (lát B3, 30/12/2026). null = không đọc được; vắng mặt ở ảnh chụp trước ngày này. */
+  planUsage?: PlanUsageHealth | null;
+}
+
+/** Hàng vé đếm số đơn của gói: chế độ đang chạy + bao nhiêu thuê bao tới hạn, chưa từng đếm, quá hạn lâu nhất. */
+export interface PlanUsageHealth {
+  mode: "live" | "shadow" | "stored";
+  due: number;
+  neverCounted: number;
+  oldestOverdueMin: number;
 }
 
 export interface InfraLayer {
@@ -510,7 +521,7 @@ export async function collectWorker(): Promise<WorkerLayer> {
     hibernatedAt: null, // gian ngủ đông (hết gói quá ân hạn) không tính là "trễ quét"
     channelName: { in: [ChannelName.SHOPEE, ChannelName.LAZADA, ChannelName.TIKTOK] },
   };
-  const [overdueFast15, overdueFast60, overduePulse, lockedStale, webhookPending, oldest, misaPending, stockPushPending, deliveryOverdue, breakers, syncStalled, adsAuthDisconnected, adsAuthDisconnected24h, tiktokPending, tiktokOldest, durableQueues, stockVerifyOldest, inbox, invoice, watermark, adsBackingOff, stockCounter, history] =
+  const [overdueFast15, overdueFast60, overduePulse, lockedStale, webhookPending, oldest, misaPending, stockPushPending, deliveryOverdue, breakers, syncStalled, adsAuthDisconnected, adsAuthDisconnected24h, tiktokPending, tiktokOldest, durableQueues, stockVerifyOldest, inbox, invoice, watermark, adsBackingOff, stockCounter, history, planUsage] =
     // LẦN LƯỢT như collectGrowth (lib/in-sequence.ts).
     await inSequence([
       () => safe("channel.count", prisma.channel.count({ where: { ...syncable, syncLockedAt: null, nextFastSyncAt: { lt: t15 } } }), 0),
@@ -573,6 +584,12 @@ export async function collectWorker(): Promise<WorkerLayer> {
       () => safe("channel.count", prisma.channel.count({ where: { ...syncable, adsBackoffUntil: { gt: new Date(now) } } }), 0),
       () => safe<StockCounterHealth | null>("stock.counter", collectStockCounterHealth(new Date(now)), null),
       () => safe<HistoryHealth | null>("channel.history", collectHistoryHealth(), null),
+      () =>
+        safe<PlanUsageHealth | null>(
+          "plan.usage",
+          usageBacklog(new Date(now)).then((b) => ({ mode: planUsageMode(), ...b })),
+          null
+        ),
     ]);
   const d24 = now - DAY_MS;
   // Hàng đợi webhook sàn = Shopee + TikTok gộp (cùng khuôn, cùng SLA).
@@ -621,6 +638,7 @@ export async function collectWorker(): Promise<WorkerLayer> {
     watermark,
     stockCounter,
     history,
+    planUsage,
   };
 }
 
@@ -857,6 +875,8 @@ export function evaluateSignals(m: HealthMetrics): HealthSignal[] {
     "Worker không kịp nhặt vé → thêm AUTO_SYNC_CONCURRENCY hoặc tách worker riêng"
   );
   push("worker.watermark", "Mốc nước quét đơn", ...watermarkSignal(w.watermark ?? null));
+  // Ảnh chụp trước 30/12/2026 không có trường này → bỏ dòng.
+  if (w.planUsage !== undefined) push("worker.planUsage", "Số đơn của gói (worker đếm)", ...planUsageSignal(w.planUsage));
   // Ảnh chụp trước 21/12/2026 không có trường này → bỏ dòng, không báo vàng oan khi xem lại ảnh cũ.
   if (w.history !== undefined) push("worker.history", "Nạp lịch sử gian mới", ...historySignal(w.history));
   push(
@@ -939,6 +959,29 @@ export function evaluateSignals(m: HealthMetrics): HealthSignal[] {
  * Gian chưa có mốc chỉ là thông tin (vừa deploy / vừa nối / lượt đầu chưa chạy) —
  * gian lỗi liên tiếp đã có dấu hiệu "sàn trễ đồng bộ" lo.
  */
+/**
+ * Dấu hiệu SỐ ĐƠN CỦA GÓI DO WORKER ĐẾM (lát B3). Đường cũ (request tự đếm) thì chỉ báo "tắt". Đang chạy bóng / đường
+ * mới: thuê bao tới hạn mà lâu không được đếm = worker đếm chậm hoặc ngừng. Không gây sai số (số lưu quá 25 giờ thì
+ * request tự đếm lại), nhưng khi đó tải đếm quay về đường request — phải biết trước khách.
+ */
+export function planUsageSignal(pu: PlanUsageHealth | null): [value: string, level: SignalLevel, hint: string] {
+  if (!pu) {
+    return ["không đọc được", "warn", "Cột usageNextCountAt chưa có? — migration 20261230150000_subscription_usage_snapshot đã áp chưa"];
+  }
+  if (pu.mode === "live") return ["tắt (request tự đếm, đường cũ)", "ok", "Bật ở HQ → Công tắc vận hành → \"Số đơn của gói: ai đếm\""];
+  const value =
+    `${pu.mode === "stored" ? "đường mới" : "chạy bóng"} · ${pu.due} thuê bao tới hạn` +
+    (pu.oldestOverdueMin > 0 ? ` · quá hạn lâu nhất ${pu.oldestOverdueMin}'` : "") +
+    (pu.neverCounted > 0 ? ` · ${pu.neverCounted} chưa từng đếm` : "");
+  const level: SignalLevel =
+    pu.oldestOverdueMin >= T.planUsageOverdueCritMin ? "crit" : pu.oldestOverdueMin >= T.planUsageOverdueWarnMin ? "warn" : "ok";
+  const hint =
+    level === "ok"
+      ? "Worker đếm theo vé từng chủ shop; shop xa mốc mỗi ngày một lượt, sát mốc 15 phút một lượt"
+      : "Worker đếm chậm hoặc ngừng — lọc log worker theo \"Đếm gói\". Số lưu quá 25 giờ thì request tự đếm lại như đường cũ (không sai số, nhưng tải đếm quay về đường request)";
+  return [value, level, hint];
+}
+
 export function watermarkSignal(wm: WatermarkHealth | null): [value: string, level: SignalLevel, hint: string] {
   if (!wm) {
     return ["không đọc được", "warn", "Cột ordersWatermarkAt chưa có? — migration 20261014230000_channel_orders_watermark đã áp chưa"];
